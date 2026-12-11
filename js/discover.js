@@ -141,12 +141,16 @@
     let photos = (S.settings.media || []).filter(m => m.kind === 'hero' && m.data);
     if (!photos.length) photos = (S.settings.media || []).filter(m => m.kind === 'reference' && m.data && m.source && m.licence);
     if (photos.length) { const p0 = photos[0], ref = p0.kind === 'reference'; return `<div class="h4-media photo">${photos.map((m, k) => `<img class="h-slide${k === 0 ? ' on' : ''}" src="${esc(m.data)}" alt="${esc((m.caption || {})[S.lang] || '')}">`).join('')}</div><p class="h-cap">${ref ? t('m7.refCap', { s: esc(p0.source), l: esc(p0.licence) }) : esc((p0.caption || {})[S.lang] || '') + (p0.completed ? ' · ' + t('w3.completed') : '')}</p>`; }
-    return `<div class="h4-media board" aria-hidden="true"><i class="hb-wal" style="${bgTex('walnut', '380px')}"></i><i class="hb-mar" style="${bgTex('marble', '700px')}"></i><i class="hb-bra" style="${bgTex('brass', '240px')}"></i><i class="hb-fab" style="${bgTex('boucle', '260px')}"></i><i class="hb-oak" style="${bgTex('oak', '420px')}"></i><i class="hb-light"></i></div><p class="h-cap">${t('d4.heroCap')}</p>`;
+    return `<div class="h4-media board" id="concept-hero" aria-hidden="true"><i class="hb-wal" style="${bgTex('walnut', '380px')}"></i><i class="hb-mar" style="${bgTex('marble', '700px')}"></i><i class="hb-bra" style="${bgTex('brass', '240px')}"></i><i class="hb-fab" style="${bgTex('boucle', '260px')}"></i><i class="hb-oak" style="${bgTex('oak', '420px')}"></i><i class="hb-light"></i></div><p class="h-cap"><span id="concept-caption">${t('d4.heroCap')}</span></p>`;
   };
   E.views.welcome = () => `<section class="home4">
-    <div class="h4"><div class="h4-copy"><h1>${t('d4.title')}</h1><p class="lead">${t('d4.lead')}</p>
-      <form class="h-ask" id="hAsk"><label class="sr" for="h-in">${t('w3.askLabel')}</label><textarea id="h-in" rows="3" maxlength="600" placeholder="${esc(t('w3.askPh'))}"></textarea><button class="btn" type="submit">${ic('spark')}<span>${t('w3.askGo')}</span></button></form>
-      <div class="row wrap h-btns"><button class="btn ghost" type="button" data-act="h6talk">${ic('mic')}<span>${t('h6.talk')}</span></button><a class="btn quiet" href="#collection">${t('d4.ctaColl')}</a><a class="link" href="#demo">${ic('play')}${t('w.demo')}</a></div></div>${homeHero()}</div>
+    <div class="h4"><div class="h4-copy"><h1>${t('w3.title')}</h1><p class="lead">${t('w3.lead')}</p>
+      <div class="row wrap h-btns"><button class="btn" data-act="designStart" data-v="kitchen">${t('w3.cta')}</button><a class="btn quiet" href="#collection">${S.lang === 'ar' ? 'استكشف مجموعاتنا' : 'Explore our collections'}</a></div>
+      <p class="help">${S.lang === 'ar' ? 'استكشف التصاميم · دون التزام بالشراء' : 'Explore designs · No purchase commitment'}</p>
+      <div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
+        ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
+          `<button class="btn ghost" data-act="designStart" data-v="${id}">${S.lang === 'ar' ? ar : en}</button>`).join('')}
+      </div></div>${homeHero()}</div>
     <div class="band h4-ai reveal"><div><p class="eyebrow">${t('d4.aiEy')}</p><h2>${t('d4.aiT')}</h2><p class="mute">${t('d4.aiD')}</p><ul class="h4-pts">${[1, 2, 3, 4].map(n => `<li>${ic('check')}<span>${t('d4.aiP' + n)}</span></li>`).join('')}</ul><a class="btn" href="#studio">${t('w3.cta')}</a></div>
       <div class="h4-chat" aria-label="${t('d4.chatEx')}"><p class="tag">${t('d4.chatEx')}</p><div class="msg user"><p>${t('d4.c1')}</p></div><div class="msg"><p>${t('d4.c2')}</p><div class="mcard3 mini"><div class="mc-price"><span class="mc-l">${t('k.estimate')}</span><b>${t('d4.c3')}</b><span class="mc-d down">${t('d4.c4')}</span></div></div></div></div></div>
     <div class="band reveal"><div class="row between wrap"><div><p class="eyebrow">${t('d4.collEy')}</p><h2>${t('d4.collT')}</h2></div><a class="link" href="#collection">${t('d4.seeAll')}</a></div>
@@ -163,6 +167,19 @@
     reveal();
     if (!E.K3D || !E.K3D.productThumb) return;
     E.texReady().then(() => {
+      const hero = $('#concept-hero');
+      if (hero && E.K3D.thumb && E.K3D.available()) {
+        const concept = E.newProject();
+        Object.assign(concept, { layout: 'L', islandOn: true, style: 'modern', cabMat: 'm-walnut', counterMat: 'm-quartz' });
+        concept.modules = E.generateLayout(concept);
+        const image = E.K3D.thumb(concept, 900, 740, { r: 7.4, tx: 2, ty: 1, tz: 2.6, th: 0.62, ph: 1.2, fov: 0.66 }, [0.93, 0.9, 0.85]);
+        if (image) {
+          hero.classList.replace('board', 'photo');
+          hero.innerHTML = `<img class="h-slide on" src="${esc(image)}" alt="">`;
+          const caption = $('#concept-caption');
+          if (caption) caption.textContent = S.lang === 'ar' ? 'تصميم ثلاثي الأبعاد توضيحي' : 'Demonstration render';
+        }
+      }
       $$('img[data-kind]').forEach(img => { const key = 'c:' + img.dataset.kind; if (!TH[key]) TH[key] = E.K3D.productThumb(img.dataset.kind, JSON.parse(img.dataset.o || '{}'), 560, 420); if (TH[key]) img.src = TH[key]; });
       $$('img[data-ex]').forEach(img => { const ex = EXAMPLES.find(x => x[0] === img.dataset.ex), key = 'e:' + ex[0]; if (!TH[key]) TH[key] = E.K3D.thumb(exProject(ex[1]), 640, 400, { ph: 1.02 }); if (TH[key]) img.src = TH[key]; });
     });
@@ -180,7 +197,7 @@
   E.ROUTES.push('inspiration', 'assist');
 
   /* ---------- navigation: five customer destinations ---------- */
-  E.NAV5 = [['welcome', 'home', 'nav4.discover'], ['studio', 'spark', 'nav4.designer'], ['collection', 'collection', 'nav4.collections'], ['designs', 'designs', 'nav4.projects'], ['assist', 'designer', 'nav4.assist']];
+  E.NAV5 = [['welcome', 'home', 'nav4.discover'], ['studio', 'spark', 'nav4.designer'], ['collection', 'collection', 'nav4.collections'], ['designs', 'designs', 'nav4.projects']];
   E.NAV5_ACTIVE = { welcome: ['welcome', 'inspiration'], studio: ['studio', 'ai', 'kitchen', 'options', 'furniture', 'consult'], collection: ['collection', 'materials'], designs: ['designs', 'quote'], assist: ['assist', 'designer', 'room', 'demo'] };
 
   /* ---------- staff: seven areas ---------- */

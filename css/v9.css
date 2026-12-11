@@ -22,3 +22,31 @@
 @media print{.m9tabs,.m9 .row,.page-h .btn{display:none}.dw9{border:0;page-break-inside:avoid}}
 
 .elka-start-types{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.elka-start-types a{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1px solid currentColor;border-radius:8px;color:inherit;text-decoration:none}.elka-start-types a:focus-visible{outline:3px solid #b08d5b;outline-offset:3px}.composer textarea{font-size:16px;min-height:64px}.ws-acts .btn{white-space:normal;min-height:44px}.ws-est{flex-wrap:wrap}.ws-sum{overflow-wrap:anywhere}
+
+.start-fields { display: grid; gap: 12px; margin-block: 16px; }
+.start-fields input, .start-fields select, .start-fields textarea { font-size: 16px; }
+.start-fields fieldset { min-inline-size: 0; }
+.start-layouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 10px; }
+.start-layouts label { border: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr; gap: 6px; padding: 8px; align-items: center; cursor: pointer; }
+.start-layouts label:has(:checked) { border-color: currentColor; }
+.start-layouts svg { width: 100%; height: 44px; stroke: currentColor; stroke-width: 6px; fill: none; }
+.start-layouts span { grid-column: 1 / -1; }
+.elka-start-types button { min-height: 44px; }
+.home7:not(.has-photo) .h4:has(#concept-hero.photo) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  padding: 0;
+}
+.home7:not(.has-photo) .h4:has(#concept-hero.photo) h1 { font-size: clamp(44px, 5vw, 76px); }
+.home7:not(.has-photo) .h4:has(#concept-hero.photo) > .h-cap { display: block; }
+.home7:not(.has-photo) .h4:has(#concept-hero.photo) .h-btns .btn.quiet,
+.home7:not(.has-photo) .h4:has(#concept-hero.photo) .elka-start-types .btn,
+.home7:not(.has-photo) .h4:has(#concept-hero.photo) .h4-copy .help { color: inherit; }
+#concept-hero.photo { display: block; min-height: 340px; }
+@media (min-width: 1024px) {
+  .ws[data-left="1"][data-right="0"] .ws-grid { grid-template-columns: minmax(290px, 33fr) minmax(0, 67fr); }
+}
+@media (max-width: 1023px) {
+  .home7:not(.has-photo) .h4:has(#concept-hero.photo) { grid-template-columns: minmax(0, 1fr); }
+  .home7:not(.has-photo) .h4:has(#concept-hero.photo) > .h-cap { order: -1; }
+}

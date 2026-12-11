@@ -80,6 +80,18 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
   /* the project summary the model reads now carries the brief, the cabinet codes and the approval state */
   const sum0 = A.Tools.summary.bind(A.Tools);
   A.Tools.summary = () => { const s = sum0(), p = S.project; s.customerBrief = p.brief || {};
+    s.supplierReferences = E.SupplierCatalogue?.records || [];
+    const quote = E.quoteOf(p);
+    s.requirements = {
+      targetBudgetJOD: p.budget || null,
+      currentEstimateJOD: quote.empty ? null : quote.total,
+      budgetDifferenceJOD: quote.empty || !p.budget ? null : quote.total - p.budget,
+      requiredMaterials: [p.locks?.cabMat && p.cabMat, p.locks?.counterMat && p.counterMat].filter(Boolean),
+      preferredMaterials: p.colours || [],
+      requiredLayoutFeatures: [p.locks?.island && 'island', p.locks?.layout].filter(Boolean),
+      optionalFeatures: Object.keys(p.lighting || {}).filter(key => p.lighting[key]),
+      householdRequirements: p.brief || {},
+    };
     if ((p.modules || []).length && E.Mfg) { try { const m = E.Mfg.model(p); s.revision = m.rev; s.cabinets = m.cabs.map(c => c.code + ' ' + c.type + ' ' + c.W + 'mm (' + c.run + ')').join(', '); s.approvals = E.Mfg.state(p).filter(x => x.ok).map(x => x.stage); } catch (e) { } }
     return s; };
 
@@ -102,6 +114,6 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
   /* ---------------- clear labelling of who answered ---------------- */
   AI.banner = () => { const md = A.modeOn(), st = AI.status();
     const txt = md === 'claude' ? t('ai9.st.claude') : md === 'local' ? t('ai9.st.local', { m: (E.CAP.local && E.CAP.local.model) || '' }) : st.sample ? t('ai9.st.guidedOffer') : E.ENV && E.ENV.mode === 'local' ? t('ai9.st.noLocal') : t('ai9.st.outside');
-    return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${t(md === 'guided' ? 'ai9.lbl.fb' : 'ai9.lbl.gen')}</b> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
+    return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${S.lang === 'ar' ? ({ guided: 'مساعد تصميم موجّه', local: 'مساعد ذكاء اصطناعي محلي', claude: 'مساعد تصميم بالذكاء الاصطناعي' })[md] : ({ guided: 'Guided design assistant', local: 'Local AI assistant', claude: 'AI design assistant' })[md]}</b> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
   ['ai', 'studio'].forEach(r => { const v0 = E.views[r]; if (v0) E.views[r] = () => v0().replace('<div class="log" id="chatlog"', () => AI.banner() + '<div class="log" id="chatlog"'); });
 })(window.ELKA);

@@ -12,7 +12,7 @@
     'o6.ch.cab': 'Fronts: {a} → {b}', 'o6.ch.top': 'Countertop: {a} → {b}', 'o6.ch.hd': 'Handles: {a} → {b}', 'o6.ch.light': 'Lighting added: {v}',
     'o6.l.plinth': 'plinth LED with sensor', 'o6.l.inside': 'in-cabinet LED', 'o6.l.pendants': 'pendants over the island',
     'o6.keep': 'The layout and storage are unchanged. Say "undo" to go back. Prices are demonstration estimates until ELKA approves a quotation.',
-    'o6.c.quote': 'See the estimate',
+    'o6.c.quote': 'Review my price estimate',
     /* stock */
     'inv.mto': 'Made to order · about {n} weeks', 'inv.toConfirm': 'Availability to be confirmed by ELKA staff',
     'inv.inStock': '{n} available · confirmed by staff on {d}', 'inv.incoming': 'More expected {d} · confirmed by staff on {c}', 'inv.dateTbc': '(date to be confirmed)',

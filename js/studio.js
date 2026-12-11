@@ -175,7 +175,7 @@
             ${isK(p) && !(E.isDraft && E.isDraft(p)) ? `<button class="ws-mini" data-act="wstab" data-v="design"><img id="wsMiniImg" alt=""><span><b id="wsMiniEst">${E.quoteOf(p).empty ? '' : money(E.quoteOf(p).total)}</b><small>${t('g4.openDesign')}</small></span>${ic('arrow', 'flip')}</button>` : ''}
             <div class="log" id="chatlog" aria-live="polite"></div>
             <div class="sugg" id="wsSugg" aria-label="${t('ws.sugg')}">${suggHTML()}</div>
-            <form class="composer" id="aiform"><label class="sr" for="ai-in">${t('ai.placeholder')}</label><textarea id="ai-in" rows="2" maxlength="800" placeholder="${t('ws.placeholder')}"></textarea>
+            <form class="composer" id="aiform"><label class="sr" for="ai-in">${t('ai.placeholder')}</label><textarea id="ai-in" rows="2" maxlength="800" placeholder="${t('ai.placeholder')}"></textarea>
               ${E.Voice ? E.Voice.micHTML() : E.CAP.dict ? `<button type="button" class="ib" id="ai-mic" data-act="ai-mic" aria-label="${t('ai.mic')}">${ic('mic')}</button>` : ''}<a class="ib" href="#room" aria-label="${t('ws.photo')}" title="${t('ws.photo')}">${ic('image')}</a><button class="btn" type="submit" aria-label="${t('ai.send')}">${ic('send', 'flip')}</button></form>
 </div>
           <div class="ws-lp" data-p="brief" id="wsBrief"${S.wsLeft === 'brief' ? '' : ' hidden'}>${briefHTML()}</div>

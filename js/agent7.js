@@ -63,12 +63,14 @@
   const storeScore = q => { const s = store(q); return s.base + s.wall * 0.8 + s.tall * 0.9 + s.drawers * 0.3; };
   /* evaluate real candidate layouts for the room; returns them scored, invalid ones removed */
   R.layouts = (p, opts = {}) => {
-    const wantIsl = opts.island != null ? opts.island : (p.islandOn || p.layout === 'island' || hasIsl(p));
+    const requiredIsland = !!locks(p).island;
+    const wantIsl = requiredIsland || (opts.island != null ? opts.island : (p.islandOn || p.layout === 'island' || hasIsl(p)));
     const types = opts.only ? [opts.only] : ['L', 'U', 'galley', 'straight', 'peninsula'].filter(x => !opts.exclude || !opts.exclude.includes(x));
     const pref = { low: 0.6, medium: 1, high: 1.5 }[p.storage] || 1, out = [];
-    types.forEach(layout => [wantIsl, false].filter((v, i, a) => a.indexOf(v) === i).forEach(isl => {
+    types.forEach(layout => (requiredIsland ? [true] : [wantIsl, false]).filter((v, i, a) => a.indexOf(v) === i).forEach(isl => {
       if (layout === 'peninsula' && isl) return; const q = build(p, { layout, islandOn: !!isl }); if (!q.modules.length) return;
       const err = errors(q); if (err.length) return; if (isl && !hasIsl(q)) return;
+      if (requiredIsland && islW(q) < locks(p).island) return;
       const warn = E.validate(q, 0).filter(x => x.sev === 'warn').length, total = E.total(q), minTotal = cheapest(q);
       let score = storeScore(q) * pref - warn * 1.5 + (layout === p.layout ? 0.5 : 0);
       if (p.budget) score += minTotal <= p.budget ? 8 : -((minTotal - p.budget) / p.budget) * 30;
@@ -119,11 +121,44 @@
   const storedTop = p => E.mat(p.counterMat) && E.mat(p.counterMat).use.includes('top');
 
   const PLANS = {
+    async budgetRevision(text, msg) {
+      const p = S.project;
+      const previous = E.total(p);
+      await step(msg, 'understand', () => A.guided(text, true));
+      const goal = p.budget;
+      const result = await step(msg, 'budget', st => {
+        let fit = fitWithin(p, goal, { cab: true });
+        if (fit && !fit.fits) {
+          const options = E.optionCandidates(p).sort((a, b) => a.total - b.total);
+          const lowest = options[0];
+          if (lowest && lowest.total < E.total(p)) {
+            const from = { cabMat: p.cabMat, counterMat: p.counterMat, handle: p.handle };
+            E.applyOption(lowest.cfg);
+            fit = Object.assign({}, fit, { from, cfg: lowest.cfg });
+          }
+        }
+        st.note = money(E.total(p));
+        return fit;
+      });
+      await step(msg, 'render', show3d);
+      const total = E.total(p);
+      const ar = S.lang === 'ar';
+      const detail = result && result.cfg ? tradeoff(result) : (ar ? 'أبقيت التشطيبات الحالية.' : 'I kept the current finishes.');
+      const reason = total > goal
+        ? (ar ? `الفرق عن ميزانيتك ${money(total - goal)}. خيارات التشطيب التي جرّبتها مع الجوز والجزيرة لم تحقق الميزانية. يمكننا مراجعة توزيع الخزائن لتقليل التكلفة.` : `The estimate is ${money(total - goal)} over budget. The finish options I checked with walnut and the island did not reach your target. We can review the cabinet layout for savings.`)
+        : (ar ? 'التقدير ضمن الميزانية.' : 'The estimate is within budget.');
+      return { text: [
+        ar ? `احتفظت بالجزيرة واعتمدت قشرة الجوز الطبيعي. الميزانية ${money(goal)}، والتقدير الآن ${money(total)} مقارنةً بـ ${money(previous)}.`
+          : `I kept the island and specified natural walnut veneer. Your target is ${money(goal)}. The revised estimate is ${money(total)}, compared with ${money(previous)}.`,
+        detail, reason
+      ].filter(Boolean).join(' '), chips: [['go', 'quote', t('o6.c.quote')]] };
+    },
     /* a complete brief: design it end to end */
     async design(text, msg) {
       const p = S.project; let g, stated, assum = [], best, fit = null, before = 0;
-      await step(msg, 'understand', () => { const a0 = Object.assign({}, p.answered); g = A.guided(text); E._card = null;
+      await step(msg, 'understand', () => { const a0 = Object.assign({}, p.answered); g = A.guided(text, true); E._card = null;
         stated = { cab: /walnut|oak|ash|lacquer|melamine|acrylic|veneer|جوز|سنديان|لاكر/i.test(text) && !!p.answered.materials, top: /counter|worktop|quartz|marble|granite|porcelain|cream (?:stone|top)|سطح|رخام|كوارتز|جرانيت/i.test(text) };
+        if (RX.islandTalk.test(text) && !RX.explicitIsland.test(text) && hasIsl(p)) locks(p).island = islW(p);
         return a0; });
       await step(msg, 'room', st => { if (!p.answered.dims) assum.push(t('r7.a.dims', { l: p.room.L / 100, w: p.room.W / 100 })); if (!p.answered.ceiling) assum.push(t('r7.a.ceiling', { h: p.room.H }));
         if (!(p.room.doors || []).length && !(p.room.windows || []).length) assum.push(t('r7.a.open')); st.note = E.ltr((p.room.L / 100) + ' × ' + (p.room.W / 100) + ' m'); });
@@ -137,7 +172,7 @@
       if (p.budget) await step(msg, 'budget', st => { if (before <= p.budget) { st.note = t('r7.within', { d: money(p.budget - before) }); return; }
         if ((stated.cab || stated.top) && hasIsl(p)) { const lk = locks(p), k0 = { c: lk.cabMat, t: lk.counterMat }, w0 = islW(p);
           for (const [lc, lt] of [[stated.cab, stated.top], [stated.cab, false]].filter(([a, b]) => a || b)) { lk.cabMat = !!lc || k0.c; lk.counterMat = !!lt || k0.t;
-            for (const w of [w0, 240, 210, 180].filter((v, i, a) => a.indexOf(v) === i && v <= w0)) { if (w !== islW(p)) Tools.island({ action: 'resize', widthCm: w }); const f = E.Opt ? E.Opt.luxuryUnder(p, p.budget) : null; if (f && f.fits) { if (f.cfg) E.Opt.apply(f); fit = Object.assign(f, { islandTo: w !== w0 ? w : 0 }); break; } }
+            for (const w of [w0, 240, 210, 180].filter((v, i, a) => a.indexOf(v) === i && v <= w0)) { if (lk.island && w !== lk.island) continue; if (w !== islW(p)) Tools.island({ action: 'resize', widthCm: w }); const f = E.Opt ? E.Opt.luxuryUnder(p, p.budget) : null; if (f && f.fits) { if (f.cfg) E.Opt.apply(f); fit = Object.assign(f, { islandTo: w !== w0 ? w : 0 }); break; } }
             if (fit && fit.fits) break; if (islW(p) !== w0) Tools.island({ action: 'resize', widthCm: w0 }); }
           lk.cabMat = k0.c; lk.counterMat = k0.t; if (!k0.c) delete lk.cabMat; if (!k0.t) delete lk.counterMat; if (!(fit && fit.fits) && islW(p) !== w0) Tools.island({ action: 'resize', widthCm: w0 }); }
         if (!(fit && fit.fits)) fit = fitWithin(p, p.budget, stated);
@@ -150,7 +185,9 @@
       if (p.budget) {
         if (before <= p.budget) parts.push(t('r7.d.inBudget', { total: money(total), b: money(p.budget) }));
         else if (fit && fit.fits) parts.push(t(changedMats ? 'r7.d.fitted' : 'r7.d.fittedKeep', { total: money(total), b: money(p.budget), was: money(before), first: fit.from ? L(E.mat(fit.from.cabMat).name) : '', what: [swapped ? t('r7.t.lay', { v: layName(p.layout) }) : '', fit.islandTo ? t('r7.t.isl', { w: fit.islandTo }) : '', changedMats ? tradeoff(fit) : ''].filter(Boolean).join(t('r7.and')) || t('r7.noTrade') }));
-        else parts.push(t('r7.d.cannot', { total: money(total), b: money(p.budget) }));
+        else parts.push(S.lang === 'ar'
+          ? `التقدير ${money(total)}، أي أعلى من ميزانيتك بمقدار ${money(total - p.budget)}. يمكننا تجربة تقليل عدد الخزائن الطويلة مع الاحتفاظ بالتشطيبات والجزيرة المطلوبة.`
+          : `The estimate is ${money(total)}, ${money(total - p.budget)} over your target. We can try fewer tall cabinets while retaining the requested finish and island.`);
       } else parts.push(t('r7.d.total', { total: money(total) }));
       if (assum.length) parts.push(t('r7.d.assume', { v: assum.slice(0, 2).join(t('r7.and')) }));
       else parts.push(t('r7.d.next'));
@@ -234,6 +271,8 @@
   /* which plan a request needs (null = an ordinary guided turn) */
   R.planFor = text => {
     const p = S.project, s = text;
+    if (isK(p) && p.modules.length && !RX.dims.test(s) && E.budgetIntent(s, p.budget) !== null &&
+        /walnut|جوز/i.test(s) && RX.islandTalk.test(s)) return { k: 'budgetRevision' };
     if (RX.storageCap.test(s)) return { k: 'storageCap' };
     if (/cheaper|less expensive|lower (?:the )?(?:price|cost)|reduce (?:the )?(?:price|cost)|too expensive|find savings|save (?:some )?money|أرخص|ارخص|أوفر|اوفر|غالي|خفض|توفير|وفّر|وفر/i.test(s) && isK(p) && p.modules.length && !E.quoteOf(p).empty && !RX.dims.test(s)) return { k: 'cheaper' };
     if (RX.another.test(s)) return { k: 'another' };

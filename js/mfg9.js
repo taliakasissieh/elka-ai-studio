@@ -163,19 +163,20 @@
 
   /* ---------------- approvals: stages tied to one revision ---------------- */
   M9.STAGES = ['prelim', 'customer', 'site', 'technical', 'mfgspec', 'released'];
+  const canApprove = () => E.ENV?.mode === 'local' && E.Store?.mode === 'server' && !!S.staff?.user;
   const STAFF_STAGE = { site: true, technical: true, mfgspec: true, released: true };
   M9.state = p => { const rev = M9.rev(p), recs = p.approvals || []; let prev = true;
     return M9.STAGES.map(s => { const r = s === 'prelim' ? { rev, by: 'ELKA AI', at: p.updated || Date.now() } : recs.filter(x => x.stage === s).slice(-1)[0];
-      const ok = !!(r && r.rev === rev && prev); const st = { stage: s, ok, outdated: !!(r && r.rev !== rev), rec: r || null, blocked: !prev }; prev = ok; return st; }); };
+      const ok = !!(r && r.rev === rev && prev && (!STAFF_STAGE[s] || canApprove())); const st = { stage: s, ok, outdated: !!(r && r.rev !== rev), rec: r || null, blocked: !prev }; prev = ok; return st; }); };
   M9.approve = (p, stage, who) => { const st = M9.state(p), i = M9.STAGES.indexOf(stage); if (i <= 0) return { error: 'stage' };
     if (!st[i - 1].ok) return { error: 'order', need: st[i - 1].stage };
-    if (STAFF_STAGE[stage] && !(S.staff && S.staff.authed)) return { error: 'staff' };
+    if (STAFF_STAGE[stage] && !canApprove()) return { error: 'staff' };
     const mdl = M9.model(p); if (stage !== 'customer' && mdl.valid.some(v => v.sev === 'err')) return { error: 'invalid', v: mdl.valid.filter(v => v.sev === 'err') };
     if (stage === 'released' && M9.isDemoRules()) return { error: 'demoRules' };
     p.approvals = (p.approvals || []).concat([{ stage, rev: mdl.rev, by: who || (stage === 'customer' ? t('m9.customer') : M9.who()), at: Date.now() }]);
     if (stage === 'released') M9.release(p, mdl); return { ok: true, rev: mdl.rev }; };
   /* the work order is frozen at release; a later change makes it visibly mismatched */
-  M9.release = (p, mdl) => { const nest = M9.nest(mdl), b = M9.bom(mdl, nest), wo = { id: 'WO-' + p.ref + '-' + mdl.rev.slice(0, 6), kind: 'workorder', pid: p.id, ref: p.ref, rev: mdl.rev, created: Date.now(), by: M9.who(), status: 'released', data: M9.json(p, mdl, nest, b) };
+  M9.release = (p, mdl) => { if (!canApprove() || !M9.state(p).find(stage => stage.stage === 'released').ok) return null; const nest = M9.nest(mdl), b = M9.bom(mdl, nest), wo = { id: 'WO-' + p.ref + '-' + mdl.rev.slice(0, 6), kind: 'workorder', pid: p.id, ref: p.ref, rev: mdl.rev, created: Date.now(), by: M9.who(), status: 'released', data: M9.json(p, mdl, nest, b) };
     if (E.Store && E.Store.put) E.Store.put(wo); return wo; };
   M9.workOrder = p => (S.records || []).filter(r => r.kind === 'workorder' && r.pid === p.id).sort((a, b) => b.created - a.created)[0] || null;
   M9.mismatch = p => { const wo = M9.workOrder(p); return wo && wo.rev !== M9.rev(p) ? wo : null; };
