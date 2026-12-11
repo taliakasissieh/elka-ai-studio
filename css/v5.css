@@ -1,0 +1,67 @@
+/* ELKA AI v5 — voice consultant: full-screen voice mode, live design dock, mode switch, controls; 2020 Design V13 panel. */
+.vmode{display:inline-flex;gap:2px;padding:3px;background:var(--stone);border-radius:999px}
+.vmode button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--mute);cursor:pointer;font:inherit;font-size:calc(13.5px * var(--tk))}
+.vmode button .ic{width:16px;height:16px}.vmode button.on{background:var(--paper);color:var(--ink);box-shadow:var(--sh1)}
+.vmode.ws-vmode{margin:8px 12px 0;align-self:flex-start}
+.vmode.dark{background:rgba(255,255,255,.08)}.vmode.dark button{color:rgba(246,241,231,.7)}.vmode.dark button.on{background:#f6f1e7;color:#2b1d12}
+.v-mic.rec,.vbtn.mic.rec{background:#8c3b2a;color:#fff;border-color:#8c3b2a}
+.v-mic.rec::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:2px solid #c9a96e}
+.v-mic{position:relative}
+
+/* full-screen voice mode: warm walnut, ivory text, champagne accents */
+.vo{position:fixed;inset:0;z-index:120;background:radial-gradient(120% 90% at 50% 0%,#4a3020 0%,#2b1d12 55%,#1d140c 100%);color:#f6f1e7;overflow:auto;overscroll-behavior:contain}
+.vo[hidden]{display:none}body.vo-open{overflow:hidden}
+.vo-in{min-height:100%;display:grid;grid-template-rows:auto 1fr auto;max-width:980px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) clamp(14px,3vw,28px) max(14px,env(safe-area-inset-bottom))}
+.vo-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0}.vo-h .logo,.vo-h svg{color:#f6f1e7}.vo-h .vmode{margin-inline:auto}
+.vo-ht{display:flex;gap:6px}
+.vbtn{display:inline-grid;place-items:center;min-width:48px;min-height:48px;padding:0 12px;border-radius:999px;border:1px solid rgba(246,241,231,.22);background:rgba(246,241,231,.06);color:inherit;cursor:pointer;font:inherit;gap:6px}
+.vbtn:hover{background:rgba(246,241,231,.12)}.vbtn:disabled{opacity:.35;cursor:default}.vbtn[aria-pressed=true]{border-color:#c9a96e;color:#e6cf9f}
+.vbtn.sm{min-width:40px;min-height:40px;font-size:13.5px}.vbtn .ic{width:20px;height:20px}
+.vbtn.mic.big{display:inline-flex;align-items:center;gap:10px;min-height:64px;padding:0 26px 0 22px;background:#c9a96e;border-color:#c9a96e;color:#2b1d12;font-weight:500;font-size:calc(16px * var(--tk));box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.vbtn.mic.big .ic{width:26px;height:26px}.vbtn.mic.big.rec{background:#f6f1e7;border-color:#f6f1e7;color:#8c3b2a}
+.vo-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:center;padding:12px 0}
+.vo-stage{display:grid;justify-items:center;gap:6px;text-align:center}
+canvas.v-orb{width:min(46vh,340px);height:min(46vh,340px);display:block}
+.v-state{margin:0;font:300 calc(24px * var(--tk))/1.2 var(--fd);letter-spacing:.01em;color:#f6f1e7}
+.v-note{margin:0;max-width:40ch;font-size:calc(14px * var(--tk));color:#e6cf9f}
+.vo-cap{display:grid;gap:10px;align-content:start;min-height:120px}
+.vo-cap p{margin:0}.vo-you{font-size:calc(15px * var(--tk));color:rgba(246,241,231,.72)}.vo-you::before{content:"“"}.vo-you::after{content:"”"}
+.vo-ai{font:300 calc(clamp(20px,2.2vw,26px) * var(--tk))/1.4 var(--fd);color:#f6f1e7}
+.vo-card{grid-column:1/-1;display:grid;gap:10px;color:var(--ink)}
+.vo-card .mcard3,.vo-card .pcard3,.vo-card .ocard3{background:#f6f1e7;border-color:transparent}
+.vo-card .chips .chip{background:rgba(246,241,231,.08);color:#f6f1e7;border-color:rgba(246,241,231,.25)}
+.vo-card .chips .chip:hover{background:rgba(246,241,231,.16)}
+.vo-hello{margin:0;color:rgba(246,241,231,.82);font:300 calc(20px * var(--tk))/1.45 var(--fd)}
+.vo-tr{grid-column:1/-1;color:rgba(246,241,231,.8)}.vo-tr summary{min-height:40px;cursor:pointer}
+.vo-log{display:grid;gap:6px;max-height:40vh;overflow:auto;padding:6px 0}.vo-log p{margin:0;padding:8px 12px;border-radius:12px;background:rgba(246,241,231,.06);white-space:pre-wrap}.vo-log p.me{background:rgba(201,169,110,.16);justify-self:end;max-width:85%}
+.vo-f{display:grid;gap:10px;justify-items:center;padding-top:8px}
+.vo-ctl{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.vo-type{display:flex;gap:8px;width:min(620px,100%)}.vo-type input{flex:1;min-height:48px;border-radius:999px;border:1px solid rgba(246,241,231,.3);background:rgba(246,241,231,.08);color:#f6f1e7;padding:0 18px;font:inherit}
+.vo-type input::placeholder{color:rgba(246,241,231,.55)}
+.v-priv{display:flex;gap:8px;align-items:flex-start;max-width:62ch;margin:0;font-size:12.5px;color:rgba(246,241,231,.66)}.v-priv .ic{flex:none;width:14px;height:14px;margin-top:2px}
+.vo-label{margin:0;font-size:12px;color:rgba(246,241,231,.5);text-align:center}
+@media (max-width:760px){.vo-main{grid-template-columns:1fr;text-align:center}canvas.v-orb{width:min(38vh,240px);height:min(38vh,240px)}.vo-cap{justify-items:center;min-height:0}.vo-h .vmode{order:3;width:100%;justify-content:center}.vo-h .vmode button span{display:none}}
+
+/* live design: a compact voice bar over the workspace */
+.vdock{position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(var(--tab, 0px) + 14px);display:flex;align-items:center;gap:10px;width:min(720px,calc(100vw - 20px));padding:8px 10px;border-radius:999px;background:#2b1d12;color:#f6f1e7;box-shadow:0 16px 40px rgba(20,12,6,.35)}
+.vdock[hidden]{display:none}.vdock canvas.v-orb.sm{width:48px;height:48px;flex:none}
+.vd-t{flex:1;min-width:0;display:grid}.vd-t .v-state{font:500 14px/1.2 var(--fb)}.vd-cap{font-size:13px;color:rgba(246,241,231,.75);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vd-t .v-note{font-size:12px}
+.vd-ctl{display:flex;gap:4px;flex:none}.vd-ctl .vbtn{min-width:44px;min-height:44px;padding:0}
+.vd-ctl .vbtn.mic{background:#c9a96e;border-color:#c9a96e;color:#2b1d12}.vd-ctl .vbtn.mic.rec{background:#f6f1e7;color:#8c3b2a}
+body[data-vmode=live] .ws-canvas{padding-bottom:80px}
+@media (max-width:600px){.vdock{border-radius:22px;flex-wrap:wrap}.vd-ctl{width:100%;justify-content:space-between}.vd-ctl [data-act=vkeys]{display:none}}
+@media (prefers-reduced-motion:reduce){.vbtn,.vmode button{transition:none}}
+.vo-heard{font:300 20px/1.4 var(--fd)}
+
+/* 2020 Design V13 record */
+.d21-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.d21-h h3{margin:2px 0 4px}
+.d21 form{margin:12px 0}.d21 .wide{grid-column:1/-1}.d21 h4{margin:16px 0 8px}
+.tag.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.tag.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.tag.done{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.tag.part{background:var(--champ-soft);color:var(--accent)}.tag.todo{background:var(--stone);color:var(--mute)}
+.ladder li{margin-bottom:8px}
+/* dialogs and notices always sit above the voice screens */
+body.vo-open #modal,body[data-vmode=live] #modal{z-index:140}
+body.vo-open #toast{z-index:141;bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+body[data-vmode=live] #toast{z-index:141;bottom:calc(var(--tab, 0px) + 96px)}
+.vo-you:empty,.vo-ai:empty{display:none}
+@media (max-width:760px){.vo-h .vmode button span{display:inline}.vo-h .vmode{width:100%}.vo-h .vmode button{flex:1;justify-content:center}}

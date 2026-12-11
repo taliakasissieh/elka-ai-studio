@@ -1,0 +1,22 @@
+/* ELKA AI V9 — technical workspace, approvals, drawings, cutting layouts, AI status */
+.ai9s{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px;padding:8px 12px;font-size:var(--ds-t-caption);border-inline-start:3px solid var(--ds-line-strong);background:var(--ds-sunken);color:var(--ds-ink-2)}
+.ai9s.gen{border-color:var(--ds-ok)}.ai9s.fb{border-color:var(--ds-accent-ink)}.ai9s b{color:var(--ds-ink)}
+.tag.fb{background:var(--ds-sunken);color:var(--ds-accent-ink);border:1px solid var(--ds-accent)}
+.m9 .banner{margin:0 0 var(--ds-s4)}.err9{border-color:var(--ds-warn)!important;color:var(--ds-warn)}
+.m9tabs{margin:0 0 var(--ds-s5);flex-wrap:wrap}
+.m9g{display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:var(--ds-s6)}
+@media (max-width:900px){.m9g{grid-template-columns:1fr}}
+.st9s{display:grid;gap:8px;counter-reset:st}.st9{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;padding:10px 12px;border:1px solid var(--ds-line);background:var(--ds-raised)}
+.st9 b{font-weight:500}.st9 span{grid-column:1;font-size:var(--ds-t-caption);color:var(--ds-ink-3)}.st9 .btn{grid-row:1/3;grid-column:2}
+.st9.ok{border-inline-start:3px solid var(--ds-ok)}.st9.ok span{color:var(--ds-ok)}.st9.old{border-inline-start:3px solid var(--ds-warn)}.st9.old span{color:var(--ds-warn)}.st9.wait{opacity:.62}
+.m9prev,.dw9{background:#fff;border:1px solid var(--ds-line);padding:6px;margin:0 0 var(--ds-s4);overflow:auto}
+.td9{display:block;min-width:520px;height:auto}
+.m9cabs .tbl tr.on td{background:var(--ds-sunken)}.m9cabs .link{font-weight:600}
+.m9sel{margin-top:var(--ds-s5)}.m9sel .td9{background:#fff;border:1px solid var(--ds-line);margin:var(--ds-s3) 0}
+.tbl.sm td,.tbl.sm th{font-size:var(--ds-t-caption);padding:4px 6px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.mono.sm{font-size:12px}
+.sh9s{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--ds-s4);margin-top:var(--ds-s4)}
+.sh9{margin:0}.sh9 svg{display:block;width:100%;height:auto;background:#fff}.sh9 figcaption{font-size:var(--ds-t-caption);color:var(--ds-ink-3);margin-top:4px}
+.m9rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 16px;margin:var(--ds-s4) 0}
+.ap9{border-top:1px solid var(--ds-line);margin-top:var(--ds-s6)}
+.r9img{display:block;width:100%;height:auto;margin:0 0 var(--ds-s3);background:var(--ds-sunken)}
+@media print{.m9tabs,.m9 .row,.page-h .btn{display:none}.dw9{border:0;page-break-inside:avoid}}
