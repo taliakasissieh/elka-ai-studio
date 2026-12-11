@@ -11,7 +11,7 @@
   const count = (arr, f) => Object.entries(arr.reduce((a, r) => { const k = f(r); if (k) a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
 
   E.views.staff = () => {
-    const LOCAL = E.ENV && E.ENV.mode === 'local';
+    const LOCAL = E.ENV && E.ENV.mode === 'local' && E.ENV.storage !== 'browser';
     if (!S.staff.authed) return LOCAL ? `<section class="band"><div class="login panel"><h1>${t('sf.title')}</h1><p class="mute">${t('sf.secureNote')}</p>
       <form id="loginf"><label class="fld"><span>${t('sf.user')}</span><input id="lg-user" autocomplete="username" maxlength="40"></label><label class="fld"><span>${t('sf.password')}</span><input id="lg-pass" type="password" autocomplete="current-password" maxlength="200"></label><button class="btn" type="submit">${t('sf.enter')}</button></form></div></section>`
       : `<section class="band"><div class="login panel"><h1>${t('sf.title')}</h1><p class="note">${t('sf.demoAccess')}</p>

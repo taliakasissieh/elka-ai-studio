@@ -22,7 +22,7 @@
     const values = [];
     for (const pattern of patterns) for (const m of s.matchAll(new RegExp(pattern, 'gi'))) {
       const prefix = s.slice(Math.max(0,m.index-45),m.index);
-      if (/over\s*$|exceed(?:ed|s)?\s+(?:my |our |the )?$|(?:not|never|don't|do not)\s+(?:change|increase|raise)\s+(?:my |the )?$/i.test(prefix)) continue;
+      if (/(?:زدت|زادت|تجاوزت|تخطيت)\s+(?:عن\s+)?$|over\s*$|exceed(?:ed|s)?\s+(?:my |our |the )?$|(?:not|never|don't|do not)\s+(?:change|increase|raise)\s+(?:my |the )?$/i.test(prefix)) continue;
       const v = Number(m[1].replace(/,/g,'')) * (m[2] ? 1000 : 1);
       if (Number.isFinite(v) && v >= 300) values.push(Math.round(v));
     }
@@ -54,7 +54,7 @@
       if (inp.layout && ['straight', 'L', 'U', 'galley', 'island', 'peninsula'].includes(inp.layout)) { p.layout = inp.layout; regen = true; done.push('layout'); }
       if (inp.style && E.STYLES.includes(inp.style)) { set('style', inp.style); p.answered.style = true; }
       if (inp.cabinetMaterial && E.mat(inp.cabinetMaterial) && E.mat(inp.cabinetMaterial).use.includes('cab')) { set('cabMat', inp.cabinetMaterial, 'cabinetMaterial'); p.answered.materials = true; if (E.mat(p.cabMat).paint && !p.colour) p.colour = 'ivory'; }
-      if (inp.cabinetColour && E.colour(inp.cabinetColour)) { set('colour', inp.cabinetColour, 'cabinetColour'); if (!E.mat(p.cabMat).paint) { p.cabMat = 'm-lacquer'; done.push('cabinetMaterial→lacquer (colour needs a painted finish)'); } }
+      if (inp.cabinetColour && E.colour(inp.cabinetColour) && !(p.locks && p.locks.cabMat && !E.mat(p.cabMat).paint)) { set('colour', inp.cabinetColour, 'cabinetColour'); if (!E.mat(p.cabMat).paint) { p.cabMat = 'm-lacquer'; done.push('cabinetMaterial→lacquer (colour needs a painted finish)'); } }
       if (inp.countertopMaterial && E.mat(inp.countertopMaterial) && E.mat(inp.countertopMaterial).use.includes('top')) { set('counterMat', inp.countertopMaterial, 'countertop'); p.answered.materials = true; }
       if (inp.handle && E.HANDLES.some(h => h.id === inp.handle)) set('handle', inp.handle);
       if (inp.budgetJOD > 0 && (activeBudgetText === null || budgetIntent(activeBudgetText, p.budget) === Math.round(inp.budgetJOD))) { p.budget = Math.round(inp.budgetJOD); p.answered.budget = true; done.push('budget'); }
@@ -162,7 +162,7 @@
   const TOPK = /counter|worktop|\btops?\b|سطح|رخامة|الأسطح|اسطح/i;
   const APP_W = [[/dishwasher|جلاية|جلّاية/i, 'dw'], [/microwave|مايكرويف|ميكروويف/i, 'micro'], [/wine|مبرد/i, 'wine'], [/fridge|refrigerator|ثلاجة|براد/i, 'fridge'], [/hood|extractor|شفاط|شفّاط/i, 'hood'], [/oven|فرن/i, 'oven'], [/hob|cooktop|stove|موقد|غاز|بوتجاز/i, 'hob']];
 
-  function guided(text) {
+  function guided(text, deferBudgetFit = false) {
     const s = norm(E.NLU ? E.NLU.pre(text) : text), p = S.project, notes = [], chips = []; let reply = [], regen = false, priced = false, s2skip = false;
     const wasDraft = !!(E.isDraft && E.isDraft(p));
     const ar = S.lang === 'ar';
@@ -171,13 +171,32 @@
     if (dm) { let a = E.num(dm[1].replace(',', '.')), b = E.num(dm[3].replace(',', '.')); const u = (dm[2] || dm[4] || '').toLowerCase(); const cm = /cm|سم/.test(u) || a > 30 || b > 30; if (!cm) { a *= 100; b *= 100; } if (a >= 150 && b >= 150 && a <= 1500 && b <= 1500) { p.room.L = Math.round(a); p.room.W = Math.round(b); p.answered.dims = true; regen = true; priced = true; notes.push(t('g.n.dims', { l: (a / 100).toFixed(2), w: (b / 100).toFixed(2) })); } }
     const cm = s.match(RX.ceiling); if (cm) { let h = E.num(cm[1].replace(',', '.')); if (h < 10) h *= 100; if (h >= 200 && h <= 450) { p.room.H = Math.round(h); p.answered.ceiling = true; regen = true; notes.push(t('g.n.ceiling', { h: Math.round(h) })); } }
     const bm = budgetIntent(text, p.budget); if (bm !== null) { p.budget = bm; p.answered.budget = true; priced = true; notes.push(t('g.n.budget', { b: money(p.budget) })); }
-    WORDS.forEach(([rx, f, v]) => { if (rx.test(s)) { if (f === 'layout' && /luxur|فخم/i.test(s) && v === 'straight') return; if (v === 'island' && (RX.noIsland.test(s) || RX.bigIsland.test(s) || RX.smallIsland.test(s) || RX.addIsland.test(s))) return; if (p[f] !== v) { p[f] = v; if (f === 'layout') { regen = true; priced = true; } } p.answered[f === 'layout' ? 'type' : f] = true; notes.push(t(f === 'layout' ? 'g.n.layout' : 'g.n.style', { v: t((f === 'layout' ? 'lay.' : 'st.') + v) })); } });
+    WORDS.forEach(([rx, f, v]) => { if (rx.test(s)) { if (f === 'layout' && /luxur|فخم/i.test(s) && v === 'straight') return; if (v === 'island' && ((p.locks && p.locks.island) || RX.noIsland.test(s) || RX.bigIsland.test(s) || RX.smallIsland.test(s) || RX.addIsland.test(s))) return; if (p[f] !== v) { p[f] = v; if (f === 'layout') { regen = true; priced = true; } } p.answered[f === 'layout' ? 'type' : f] = true; notes.push(t(f === 'layout' ? 'g.n.layout' : 'g.n.style', { v: t((f === 'layout' ? 'lay.' : 'st.') + v) })); } });
     if (/kitchen|مطبخ/i.test(s) && p.type !== 'kitchen' && !RX.wardrobe.test(s)) { p.type = 'kitchen'; p.answered.type = true; }
+    const walnut = /walnut|جوز/i.test(s) && /kitchen|cabinet|front|finish|natural|مطبخ|خزائن|واجهات|طبيعي/i.test(s)
+      && !/compare|versus|قارن|مقارنة|no walnut|without walnut|بدون جوز/i.test(s);
+    if (walnut) {
+      p.cabMat = 'm-walnut';
+      p.locks = Object.assign({}, p.locks, { cabMat: true });
+      p.answered.materials = true;
+      priced = true;
+    }
+    p.brief = p.brief || {};
+    if (/children|kids|أطفال|اطفال|ولاد/i.test(s)) p.brief.household = ar ? 'أطفال' : 'Children';
+    if (/easy.to.clean|سهل.{0,6}التنظيف/i.test(s)) p.brief.cleaning = ar ? 'سهل التنظيف' : 'Easy to clean';
+    if (/hidden storage|تخزين مخفي/i.test(s)) {
+      p.brief.storage = ar ? 'تخزين مخفي' : 'Hidden storage';
+      if (p.storage !== 'high') { p.storage = 'high'; regen = true; }
+      p.answered.storage = true;
+    }
+    if (walnut && /cream|كريمي/i.test(s)) {
+      p.colours = [...new Set([...(p.colours || []), 'walnut', 'cream'])];
+    }
     /* materials by clause: "walnut cabinets with cream countertops" */
     s.split(/,|\bwith\b|\band\b|\bbut\b| مع | و|؛/i).forEach(cl => {
-      if (TOPK.test(cl)) { const m = TOP_W.find(([rx]) => rx.test(cl)); if (m) { p.counterMat = m[1]; p.answered.materials = true; priced = true; notes.push(t('g.n.top', { v: L(E.mat(m[1]).name) })); } return; }
-      const w = CAB_W.find(([rx]) => rx.test(cl)); if (w) { p.cabMat = w[1]; p.answered.materials = true; priced = true; notes.push(t('g.n.cab', { v: L(E.mat(w[1]).name) })); }
-      const c = COL_W.find(([rx]) => rx.test(cl)); if (c && !w && /cabinet|front|door|kitchen|خزائن|واجهات|ابواب|أبواب|مطبخ|colou?r|لون/i.test(cl)) { p.colour = c[1]; if (!E.mat(p.cabMat).paint) p.cabMat = 'm-lacquer'; p.answered.materials = true; priced = true; notes.push(t('g.n.colour', { v: L(E.colour(c[1]).name) })); }
+      if (TOPK.test(cl)) { const m = TOP_W.find(([rx]) => rx.test(cl)); if (m && !(walnut && m[1] === 'm-quartz' && !/quartz|كوارتز/i.test(cl))) { p.counterMat = m[1]; p.answered.materials = true; priced = true; notes.push(t('g.n.top', { v: L(E.mat(m[1]).name) })); } return; }
+      const w = CAB_W.find(([rx]) => rx.test(cl)); if (w && (!walnut || w[1] === 'm-walnut')) { p.cabMat = w[1]; p.answered.materials = true; priced = true; notes.push(t('g.n.cab', { v: L(E.mat(w[1]).name) })); }
+      const c = COL_W.find(([rx]) => rx.test(cl)); if (c && !w && !walnut && !(p.locks && p.locks.cabMat) && /cabinet|front|door|kitchen|خزائن|واجهات|ابواب|أبواب|مطبخ|colou?r|لون/i.test(cl)) { p.colour = c[1]; if (!E.mat(p.cabMat).paint) p.cabMat = 'm-lacquer'; p.answered.materials = true; priced = true; notes.push(t('g.n.colour', { v: L(E.colour(c[1]).name) })); }
       const tm = TOP_W.slice(0, 5).find(([rx]) => rx.test(cl)); if (tm && !w) { p.counterMat = tm[1]; p.answered.materials = true; priced = true; notes.push(t('g.n.top', { v: L(E.mat(tm[1]).name) })); }
     });
     APP_W.forEach(([rx, k]) => { const neg = new RegExp('(?:\\bno|\\bwithout|بدون|بلا)\\s+(?:a\\s+|an\\s+|the\\s+)?(?:' + rx.source + ')', 'i'); if (neg.test(s)) { p.appliances[k] = false; regen = true; notes.push(t('g.n.noappl', { v: L(E.appl(k).name) })); } else if (rx.test(s) && /need|want|include|add|with|بدي|أريد|اريد|مع|بحاجة/i.test(s) && !p.appliances[k]) { p.appliances[k] = true; regen = true; notes.push(t('g.n.appl', { v: L(E.appl(k).name) })); } });
@@ -192,11 +211,11 @@
     let fitMiss = false; const tg = s.match(RX.target); let target = null; if (tg) { target = E.num(tg[1].replace(/,/g, '')); if (tg[2]) target *= 1000; if (!(target >= 300)) target = null; }
     if (bm !== null) target = bm;
     let luxDone = false;
-    if (E.Opt && RX.luxury.test(s) && (target || bm) && !E.quoteOf(p).empty) {
+    if (!deferBudgetFit && E.Opt && RX.luxury.test(s) && (target || bm) && !E.quoteOf(p).empty) {
       /* V6: "more luxurious but keep it under N" — deterministic search over finishes, handles and lighting */
       const goal = target || p.budget, r = E.Opt.luxuryUnder(p, goal); if (r.cfg) E.Opt.apply(r);
       reply.push(E.Opt.explain(r, goal)); luxDone = true; s2skip = true; priced = false; if (r.cfg) chips.push(['k3', '', t('g.c.3d')], ['go', 'quote', t('o6.c.quote')]);
-    } else if ((RX.fit.test(s) || target || (RX.cheaper.test(s) && p.budget && E.total(p) > p.budget)) && !E.quoteOf(p).empty) {
+    } else if (!deferBudgetFit && (RX.fit.test(s) || target || (RX.cheaper.test(s) && p.budget && E.total(p) > p.budget)) && !E.quoteOf(p).empty) {
       const goal = target || p.budget; if (!goal) { reply.push(t('g.q.budget')); }
       else { const r = Tools.fit(goal); priced = false; if (r.already) reply.push(t('g.fitAlready', { total: money(r.totalJOD), d: money(r.spareJOD) })); else if (r.fits) reply.push(t('g.fit', { b: money(goal), a: money(r.beforeJOD), total: money(r.afterJOD), cab: L(E.mat(p.cabMat).name), top: E.mat(p.counterMat) ? L(E.mat(p.counterMat).name) : '' })); else { reply.push(t('g.fitNone', { b: money(goal), min: money(r.lowestPossibleJOD || 0) })); ['straight', 'L'].filter(l => l !== p.layout).forEach(l => chips.push(['lay', l, t('lay.' + l)])); if (p.modules.some(m => m.type === 'island')) chips.push(['say', t('g3.s.noIsland'), t('g3.c.noIsland')]); fitMiss = true; } chips.push(['go', 'options', t('g.c.options')]); }
       s2skip = !fitMiss;
@@ -329,7 +348,7 @@ Rules:
   /* Local AI on the showroom computer: the local server relays to Ollama; tools still run here in the page. */
   /* one round with the local model; with voice on, the reply streams so finished sentences can be spoken while the rest arrives */
   async function localRound(api, msgs, schema, msg) {
-    const st = (S.settings && S.settings.voice) || {}, canStream = st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
+    const st = (S.settings && S.settings.voice) || {}, canStream = E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
     if (canStream) {
       try {
         const r = await fetch(api + '/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });

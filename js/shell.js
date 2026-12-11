@@ -139,7 +139,7 @@
         <div class="h-scrim"></div>
         <div class="h-copy"><p class="eyebrow">${esc(t('w3.eyebrow'))}</p><h1>${t('w3.title')}</h1><p class="lead">${t('w3.lead')}</p>
           <form class="h-ask" id="hAsk"><label class="sr" for="h-in">${t('w3.askLabel')}</label><textarea id="h-in" rows="2" maxlength="600" placeholder="${esc(t('w3.askPh'))}"></textarea><button class="btn" type="submit">${ic('arrow', 'flip')}<span>${t('w3.askGo')}</span></button></form>
-          <div class="row wrap h-btns"><a class="btn ghost light" href="#studio">${t('w3.cta2')}</a><a class="link light" href="#demo">${ic('play')}${t('w.demo')}</a></div></div>
+          <div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}"><a href="#studio">${S.lang === 'ar' ? 'مطبخ' : 'Kitchen'}</a><a href="#furniture">${S.lang === 'ar' ? 'خزائن وأثاث مخصص' : 'Wardrobes & custom furniture'}</a></div><div class="row wrap h-btns"><a class="btn ghost light" href="#studio">${t('w3.cta2')}</a><a class="link light" href="#demo">${ic('play')}${t('w.demo')}</a></div></div>
         <p class="h-cap" id="hCap">${esc(cap0)}</p>
       </div>
       <div class="band h-steps"><div><p class="eyebrow">${t('w3.howEy')}</p><h2>${t('w3.howT')}</h2></div>

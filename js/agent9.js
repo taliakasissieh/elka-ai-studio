@@ -23,8 +23,10 @@
   /* ---------------- the designer brief the model reads every turn ---------------- */
   AI.prompt = () => { const ar = S.lang === 'ar', demoP = !(E.isOfficial && E.isOfficial('prices'));
     return `You are the senior interior designer at ELKA, a kitchen and furniture maker in Amman, Jordan, talking with a customer in the showroom app. The app already greeted the customer: never introduce yourself again and never say you are an AI model unless asked.
+CUSTOMER GUIDANCE: Ask one concise question at a time when essential information is missing. For kitchens collect length, width, ceiling height, openings, layout, island clearance, finishes, storage and budget. For wardrobes collect wall width, height, depth, sliding or hinged doors, hanging and drawer needs, finishes and budget. For custom furniture collect intended use, dimensions, storage, finish and budget. Label approximate measurements as unverified. Never invent measurements or promise manufacturing or delivery approval. Preserve the last explicitly stated budget; a quoted price or overage is not a new budget. Do not silently change required finishes or remove an island. End with a clear next action: review the estimate, save the design, or request professional review.
 LANGUAGE: answer in the language of the customer's latest message — Arabic (Jordanian dialect is welcome when they use it) or English. Interface language now: ${ar ? 'Arabic' : 'English'}.
 HOW YOU CONSULT
+- First establish project type (kitchen, wardrobe, custom furniture). Ask one concise question at a time for missing essential dimensions, including ceiling height where relevant, openings and obstructions. Accept metres or centimetres and confirm ambiguous units. For wardrobes ask about hinged or sliding doors, hanging and drawer needs; for kitchens ask about layout, appliances, island clearance and finishes. Offer a recommendation when the customer is unsure. Never overwrite an established budget with an overage or quoted price. Preserve explicitly requested materials and island unless the customer agrees to a trade-off. Clearly distinguish approximate dimensions, preliminary estimates, manufacturing review and delivery confirmation.
 - Understand the people before the cabinets: who cooks and how (heavy Levantine cooking, frying and big family meals need strong extraction, durable easy-clean surfaces and generous worktop), household size, children, elderly relatives, accessibility (reach, bending, wheelchair: favour drawers over low doors, sensible wall-cabinet heights), storage habits (pantry, bulk buying, small appliances), cleaning tolerance (matt vs gloss fingerprints, handleless vs handles, quartz vs porous marble), materials they love or dislike, budget, existing furniture and appliances, and the room itself (doors, windows, plumbing wall).
 - Every time the customer states such a fact, call remember_customer_facts. The project summary contains the brief: never ask again for something already in it.
 - Ask at most ONE question per reply, and only the one that most changes the design next. Offer a sensible default so the customer can simply say yes.
@@ -74,10 +76,40 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
     const out = (r && typeof r === 'object') ? Object.assign({}, r) : { result: r }; if (E.Mfg && (S.project.modules || []).length) out.revision = E.Mfg.rev(S.project); return out; };
   AI.log = [];
   /* called by agent.js to build the tool list: drop retired tools, add V9 tools, wrap design-changing tools */
-  AI.tools = (list, chips) => list.filter(x => x.name !== 'design_software_status').concat(AI.extraTools(chips)).map(x => MUT.has(x.name) ? Object.assign({}, x, { execute: AI.txn(x.name, x.execute) }) : x);
+  function argumentsMatch(value, schema) {
+    if (schema.enum && !schema.enum.includes(value)) return false;
+    if (schema.type === 'object') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      const properties = schema.properties || {};
+      return (schema.required || []).every(key => Object.hasOwn(value, key))
+        && Object.entries(value).every(([key, field]) => Object.hasOwn(properties, key) && argumentsMatch(field, properties[key]));
+    }
+    if (schema.type === 'number') return Number.isFinite(value);
+    if (schema.type === 'string') return typeof value === 'string' && value.length <= 4000;
+    if (schema.type === 'boolean') return typeof value === 'boolean';
+    return false;
+  }
+  AI.tools = (list, chips) => list.filter(tool => tool.name !== 'design_software_status')
+    .concat(AI.extraTools(chips)).map(tool => {
+      const execute = MUT.has(tool.name) ? AI.txn(tool.name, tool.execute) : tool.execute;
+      return Object.assign({}, tool, { execute: input => argumentsMatch(input || {}, tool.inputSchema)
+        ? execute(input || {}) : { error: 'Invalid tool arguments.' } });
+    });
   /* the project summary the model reads now carries the brief, the cabinet codes and the approval state */
   const sum0 = A.Tools.summary.bind(A.Tools);
   A.Tools.summary = () => { const s = sum0(), p = S.project; s.customerBrief = p.brief || {};
+    s.supplierReferences = E.SupplierCatalogue?.records || [];
+    const quote = E.quoteOf(p);
+    s.requirements = {
+      targetBudgetJOD: p.budget || null,
+      currentEstimateJOD: quote.empty ? null : quote.total,
+      budgetDifferenceJOD: quote.empty || !p.budget ? null : quote.total - p.budget,
+      requiredMaterials: [p.locks?.cabMat && p.cabMat, p.locks?.counterMat && p.counterMat].filter(Boolean),
+      preferredMaterials: p.colours || [],
+      requiredLayoutFeatures: [p.locks?.island && 'island', p.locks?.layout].filter(Boolean),
+      optionalFeatures: Object.keys(p.lighting || {}).filter(key => p.lighting[key]),
+      householdRequirements: p.brief || {},
+    };
     if ((p.modules || []).length && E.Mfg) { try { const m = E.Mfg.model(p); s.revision = m.rev; s.cabinets = m.cabs.map(c => c.code + ' ' + c.type + ' ' + c.W + 'mm (' + c.run + ')').join(', '); s.approvals = E.Mfg.state(p).filter(x => x.ok).map(x => x.stage); } catch (e) { } }
     return s; };
 
@@ -100,6 +132,6 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
   /* ---------------- clear labelling of who answered ---------------- */
   AI.banner = () => { const md = A.modeOn(), st = AI.status();
     const txt = md === 'claude' ? t('ai9.st.claude') : md === 'local' ? t('ai9.st.local', { m: (E.CAP.local && E.CAP.local.model) || '' }) : st.sample ? t('ai9.st.guidedOffer') : E.ENV && E.ENV.mode === 'local' ? t('ai9.st.noLocal') : t('ai9.st.outside');
-    return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${t(md === 'guided' ? 'ai9.lbl.fb' : 'ai9.lbl.gen')}</b> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
+    return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${S.lang === 'ar' ? ({ guided: 'مساعد تصميم موجّه', local: 'مساعد ذكاء اصطناعي محلي', claude: 'مساعد تصميم بالذكاء الاصطناعي' })[md] : ({ guided: 'Guided design assistant', local: 'Local AI assistant', claude: 'AI design assistant' })[md]}</b> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
   ['ai', 'studio'].forEach(r => { const v0 = E.views[r]; if (v0) E.views[r] = () => v0().replace('<div class="log" id="chatlog"', () => AI.banner() + '<div class="log" id="chatlog"'); });
 })(window.ELKA);
