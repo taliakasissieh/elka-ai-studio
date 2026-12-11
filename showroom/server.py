@@ -38,7 +38,7 @@ class Showroom(SimpleHTTPRequestHandler):
     def send_head(self):
         path = urlsplit(self.path).path
         if path == "/js/env.js":
-            payload = b"window.ELKA = window.ELKA || {}; window.ELKA.ENV = { mode: 'local', api: '/api', streaming: false };"
+            payload = b"window.ELKA = window.ELKA || {}; window.ELKA.ENV = { mode: 'local', api: '/api', streaming: false, storage: 'browser' };"
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript; charset=utf-8")
             self.send_header("Cache-Control", "no-store")

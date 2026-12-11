@@ -76,7 +76,25 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
     const out = (r && typeof r === 'object') ? Object.assign({}, r) : { result: r }; if (E.Mfg && (S.project.modules || []).length) out.revision = E.Mfg.rev(S.project); return out; };
   AI.log = [];
   /* called by agent.js to build the tool list: drop retired tools, add V9 tools, wrap design-changing tools */
-  AI.tools = (list, chips) => list.filter(x => x.name !== 'design_software_status').concat(AI.extraTools(chips)).map(x => MUT.has(x.name) ? Object.assign({}, x, { execute: AI.txn(x.name, x.execute) }) : x);
+  function argumentsMatch(value, schema) {
+    if (schema.enum && !schema.enum.includes(value)) return false;
+    if (schema.type === 'object') {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      const properties = schema.properties || {};
+      return (schema.required || []).every(key => Object.hasOwn(value, key))
+        && Object.entries(value).every(([key, field]) => Object.hasOwn(properties, key) && argumentsMatch(field, properties[key]));
+    }
+    if (schema.type === 'number') return Number.isFinite(value);
+    if (schema.type === 'string') return typeof value === 'string' && value.length <= 4000;
+    if (schema.type === 'boolean') return typeof value === 'boolean';
+    return false;
+  }
+  AI.tools = (list, chips) => list.filter(tool => tool.name !== 'design_software_status')
+    .concat(AI.extraTools(chips)).map(tool => {
+      const execute = MUT.has(tool.name) ? AI.txn(tool.name, tool.execute) : tool.execute;
+      return Object.assign({}, tool, { execute: input => argumentsMatch(input || {}, tool.inputSchema)
+        ? execute(input || {}) : { error: 'Invalid tool arguments.' } });
+    });
   /* the project summary the model reads now carries the brief, the cabinet codes and the approval state */
   const sum0 = A.Tools.summary.bind(A.Tools);
   A.Tools.summary = () => { const s = sum0(), p = S.project; s.customerBrief = p.brief || {};

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = process.env.ELKA_URL || 'http://127.0.0.1:3000/';
 const prompts = [
@@ -106,6 +107,34 @@ const prompts = [
       else {
         assert.equal(state.furniture[0].cat, kind === 'custom' ? 'tv' : kind);
         assert.equal(state.furniture[0].doors, 'sliding');
+      }
+      if (kind === 'kitchen') {
+        await page.evaluate(() => {
+          const E = window.ELKA;
+          E.S.sel = E.S.project.modules.find(m => m.type === 'island').id;
+          E.kRefresh();
+        });
+        const width = page.locator('[data-sel=w]');
+        await width.selectOption('180');
+        const price = await page.evaluate(() => window.ELKA.total(window.ELKA.S.project));
+        assert.notEqual(price, state.estimate);
+        await page.evaluate(() => window.ELKA.ACT.ksave());
+        await page.evaluate(() => window.ELKA.go('designs'));
+        await page.locator('[data-act=recopen]').first().click();
+        assert.equal(await page.evaluate(() => window.ELKA.total(window.ELKA.S.project)), price);
+        await page.evaluate(() => window.ELKA.ACT.specjson());
+        const downloadPromise = page.waitForEvent('download');
+        await page.locator('a[download]').click();
+        const download = await downloadPromise;
+        const exported = JSON.parse(await fs.readFile(await download.path(), 'utf8'));
+        assert.match(download.suggestedFilename(), /ELKA-design-spec/);
+        assert.equal(exported.room.lengthCm, 500);
+        assert.equal(exported.room.widthCm, 400);
+        await page.keyboard.press("Escape");
+        await page.locator('[data-act=lang]').first().click();
+        assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        console.log('Cabinet width, estimate, save/reopen, JSON download and RTL: pass');
       }
       assert.deepEqual(errors, []);
       console.log(`${kind} onboarding, Back and estimate at ${viewport.width}×${viewport.height}: pass`);

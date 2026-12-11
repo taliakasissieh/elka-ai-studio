@@ -50,3 +50,4 @@
   .home7:not(.has-photo) .h4:has(#concept-hero.photo) { grid-template-columns: minmax(0, 1fr); }
   .home7:not(.has-photo) .h4:has(#concept-hero.photo) > .h-cap { order: -1; }
 }
+.sel-title { flex-basis: 100%; font-size: 1rem; margin: 0; }

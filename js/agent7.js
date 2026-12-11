@@ -143,7 +143,7 @@
       await step(msg, 'render', show3d);
       const total = E.total(p);
       const ar = S.lang === 'ar';
-      const detail = result && result.cfg ? tradeoff(result) : (ar ? 'أبقيت التشطيبات الحالية.' : 'I kept the current finishes.');
+      const detail = result && result.cfg ? (ar ? 'التغييرات لتخفيض التكلفة: ' : 'To reduce the cost, I selected ') + tradeoff(result) + '.' : (ar ? 'أبقيت التشطيبات الحالية.' : 'I kept the current finishes.');
       const reason = total > goal
         ? (ar ? `الفرق عن ميزانيتك ${money(total - goal)}. خيارات التشطيب التي جرّبتها مع الجوز والجزيرة لم تحقق الميزانية. يمكننا مراجعة توزيع الخزائن لتقليل التكلفة.` : `The estimate is ${money(total - goal)} over budget. The finish options I checked with walnut and the island did not reach your target. We can review the cabinet layout for savings.`)
         : (ar ? 'التقدير ضمن الميزانية.' : 'The estimate is within budget.');

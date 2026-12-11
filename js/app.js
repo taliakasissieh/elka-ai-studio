@@ -50,9 +50,15 @@
   /* ---------- Files out: downloads capability, else copy ---------- */
   E.saveFile = async (filename, data) => {
     if (CAP.dl) { try { await CAP.dl.save({ filename, data }); E.toast(t('dl.saved')); return; } catch (e) { const c = e && e.code; if (c === 'declined') return; if (c === 'rate_limited') { E.toast(t('dl.wait')); return; } } }
-    if (typeof Blob !== 'undefined' && data instanceof Blob) { const u = URL.createObjectURL(data); E.modal(`<h3 class="mdl-t">${esc(filename)}</h3><p class="mute">${t('dl.none')}</p><p><a class="btn" href="${u}" download="${esc(filename)}" target="_blank" rel="noopener">${t('r9.save')}</a></p>`); return; }
-    E._copyData = data;
-    E.modal(`<h3 class="mdl-t">${esc(filename)}</h3><p class="mute">${t('dl.none')}</p><textarea class="copybox" readonly rows="12">${esc(String(data).slice(0, 60000))}</textarea><div class="row end"><button class="btn" data-act="copydata">${ic('copy')}${t('copy')}</button></div>`);
+    const binary = data instanceof Blob;
+    const content = binary ? data : new Blob([String(data)], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(content);
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    E._copyData = binary ? '' : data;
+    E.modal(`<h3 class="mdl-t">${esc(filename)}</h3>
+      ${binary ? '' : `<textarea class="copybox" readonly rows="12">${esc(String(data).slice(0, 60000))}</textarea>`}
+      <div class="row wrap end"><a class="btn" href="${url}" download="${esc(filename)}">${ic('download')}${t('r9.save')}</a>
+      ${binary ? '' : `<button class="btn ghost" data-act="copydata">${ic('copy')}${t('copy')}</button>`}</div>`);
   };
   ACT.copydata = () => E.copyText(String(E._copyData || ''));
 
@@ -70,6 +76,7 @@
     api(path, opt) { return fetch((E.ENV.api || '/api') + path, Object.assign({ credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } }, opt || {})).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } return j; }); },
     async srvLoad() { try { const st = await this.api('/settings'); if (st && st.data) E.applySettings(st.data); const rs = await this.api('/records' + (S.staff.authed ? '' : '?session=' + encodeURIComponent(S.session))); S.records = rs.records || []; this.loaded = true; refreshData(); } catch (e) { E.toast(t('store.fail')); } },
     async init() {
+      if (E.ENV?.storage === 'browser') { this.loadLocal(); return; }
       if (E.ENV && E.ENV.mode === 'local') { this.mode = 'server'; await this.srvLoad(); return; }
       const c = window.claude; if (!c || !c.use) { this.loadLocal(); return; }
       let db = null, user = null;
@@ -492,7 +499,7 @@
     const p = S.project, q = E.quoteOf(p), v = E.validate(p, q.total);
     drawPlan();
     const m = p.modules.find(x => x.id === S.sel), ks = $('#kSel');
-    if (ks) ks.innerHTML = m ? `<div class="selbar"><b>${t('mod.' + m.type)} · ${m.w} cm</b>
+    if (ks) ks.innerHTML = m ? `<div class="selbar"><h3 class="sel-title">${t('k.customize')}</h3><b>${t('mod.' + m.type)} · ${m.w} cm</b>
       <label class="fld inline"><span>${t('k.width')}</span><select data-sel="w">${(m.type === 'island' ? [120, 140, 160, 180, 200, 220, 240, 260, 280, 300] : [30, 40, 45, 50, 60, 80, 90, 100, 120]).map(w => `<option${w === m.w ? ' selected' : ''}>${w}</option>`).join('')}</select></label>
       <div class="nudge">${['left', 'up', 'down', 'right'].map(d => `<button class="ib" data-act="knudge" data-v="${d}" aria-label="${t('k.move')} ${t('dir.' + d)}">${ic(d)}</button>`).join('')}</div>
       <button class="ib" data-act="krot" aria-label="${t('k.rotate')}">${ic('rotate')}</button><button class="ib" data-act="kdup" aria-label="${t('k.dup')}">${ic('dup')}</button><button class="ib danger" data-act="kdel" aria-label="${t('remove')}">${ic('trash')}</button></div>` : `<p class="hint">${t('k.selHint')}</p>`;
@@ -777,7 +784,21 @@ Rules: never estimate measurements or dimensions from photos (say an ELKA design
     if (el.dataset.op) { const o = p.room[el.dataset.op][+el.dataset.i]; if (!o) return; const f = el.dataset.f; o[f] = f === 'wall' ? el.value : Math.round(E.num(el.value, o[f])); E.fitOpenings(p); p.answered[el.dataset.op] = true; E.regen(); afterRoomChange(); return; }
     if (el.dataset.room) { const f = el.dataset.room; if (f === 'plumbing') p.room.plumbing = el.value; else { const lim = { L: [150, 1500], W: [150, 1500], H: [200, 450] }[f]; p.room[f] = E.clamp(Math.round(E.num(el.value, p.room[f])), lim[0], lim[1]); E.fitOpenings(p); p.answered[f === 'H' ? 'ceiling' : 'dims'] = true; } E.regen(); afterRoomChange(); return; }
     if (el.dataset.pf) { p[el.dataset.pf] = el.type === 'checkbox' ? el.checked : el.value; E.kRefresh(false); return; }
-    if (el.dataset.sel === 'w') { const m = p.modules.find(x => x.id === S.sel); if (m) { pushUndo(); m.w = +el.value; p.manual = true; E.kRefresh(); } return; }
+    if (el.dataset.sel === 'w') {
+      const m = p.modules.find(x => x.id === S.sel);
+      if (!m) return;
+      const width = Number(el.value);
+      const limit = m.type === 'island' ? [120, 300] : [30, 120];
+      if (!Number.isInteger(width) || width < limit[0] || width > limit[1]) return;
+      const candidate = Object.assign({}, p, { modules: p.modules.map(x => x === m ? { ...x, w: width } : x) });
+      const key = v => v.k + ':' + (v.ids || []).slice().sort().join(',');
+      const existing = new Set(E.validate(p, 0).filter(v => v.sev === 'err').map(key));
+      const newError = E.validate(candidate, 0).find(v => v.sev === 'err' && !existing.has(key(v)));
+      if (newError) { el.value = m.w; E.toast(E.vmsg(newError)); return; }
+      pushUndo(); m.w = width; p.manual = true; E.kRefresh();
+      if (E.Studio) E.Studio.refresh(true);
+      return;
+    }
     if (el.dataset.fur) { const f = el.dataset.fur, R = E.FCATS[S.fur.cat].rng, lim = { w: [R[0], R[1]], h: [R[2], R[3]], d: [R[4], R[5]] }[f]; S.fur[f] = E.clamp(Math.round(E.num(el.value, S.fur[f])), lim[0], lim[1]); E.render(); return; }
   }
   function onInput(e) { const el = e.target; if (el.dataset.fur && el.type === 'range') { S.fur[el.dataset.fur] = +el.value; const n = el.parentNode.querySelector('input[type=number]'); if (n) n.value = el.value; furRefresh(); } }
