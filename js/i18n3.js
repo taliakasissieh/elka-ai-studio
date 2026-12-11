@@ -94,7 +94,7 @@
     'w3.portEy': 'Portfolio', 'w3.portT': 'Completed ELKA projects',
     'w3.t1t': 'Transparent estimates', 'w3.t1d': 'Estimates and checks use the available catalogue and design rules. Confirm measurements and prices with ELKA.',
     'w3.t2t': 'Reviewed by people', 'w3.t2d': 'An ELKA designer checks every design and estimate before anything is made.',
-    'w3.t3t': 'Private by default', 'w3.t3d': 'Your details are optional and used only for your project.',
+    'w3.t3t': 'Share only what you need', 'w3.t3d': 'Use fictional details in this public preview. Do not enter confidential information.',
     'w3.demoNote': 'Prototype: the catalogue, materials and prices are demonstration data until ELKA confirms them.',
     'm3.title': 'Showroom imagery', 'm3.add': 'Add photographs', 'm3.note': 'Use ELKA’s own photographs. Tick “Completed ELKA project” only for real installed work; stock photographs and AI renders must never be shown as ELKA projects.',
     'm3.limit': 'Up to {n} photographs. They are reduced to 1600 px and stored with the settings.', 'm3.use': 'Show as', 'm3.kind.hero': 'Home page banner', 'm3.kind.project': 'Portfolio',
@@ -126,8 +126,8 @@
     'ws.tools': 'Design tools', 'ws.undo': 'Undo', 'ws.redo': 'Redo', 'ws.regen': 'Regenerate layout', 'ws.day': 'Daylight', 'ws.evening': 'Evening light', 'ws.shot': 'Save an image',
     'ws.max': 'Full screen', 'ws.min': 'Exit full screen', 'ws.hideChat': 'Hide conversation', 'ws.showChat': 'Show conversation', 'ws.hideSide': 'Hide details', 'ws.showSide': 'Show details',
     'ws.furnSide': 'Furniture is configured in the furniture studio, with live dimensions and price.', 'ws.applX': 'Appliances & extras', 'ws.integrated': 'Integrated look', 'ws.hideFridge': 'Hide the fridge',
-    'ws.hideHood': 'Conceal the hood', 'ws.layoutRoom': 'Layout & room', 'ws.cabinets': 'Cabinets', 'ws.runs': 'Base run {b} · wall cabinets {w} · {t} tall units · {d} drawers',
-    'ws.sugg': 'Suggested requests', 'ws.placeholder': 'Tell me about your space, or ask for a change…', 'ws.photo': 'Add room photos', 'ws.peek': 'The design changed — view it', 'ws.shotFail': 'The image could not be created on this device.'
+    'ws.hideHood': 'Conceal the hood', 'ws.layoutRoom': 'Room dimensions & layout', 'ws.cabinets': 'Cabinets', 'ws.runs': 'Base run {b} · wall cabinets {w} · {t} tall units · {d} drawers',
+    'ws.sugg': 'Try asking your design assistant', 'ws.placeholder': 'Tell me about your space, or ask for a change…', 'ws.photo': 'Add room photos', 'ws.peek': 'The design changed — view it', 'ws.shotFail': 'The image could not be created on this device.'
   };
   const ar = {
     "pg3.title": "ELKA AI v3 — التقدم حسب الأولوية",
@@ -209,10 +209,10 @@
     'nav3.designs': 'مشاريعي', 'nav3.consult': 'الاستبيان المفصّل', 'nav3.room': 'صور الغرفة', 'nav3.quote': 'عرض السعر', 'nav3.designer': 'احجز مصمماً', 'nav3.demo': 'عرض المعرض',
     'g3.menu': 'القائمة', 'g3.tabs': 'الأقسام الرئيسية', 'g3.grp.design': 'التصميم', 'g3.grp.explore': 'استكشف', 'g3.grp.project': 'مشروعي', 'g3.grp.showroom': 'المعرض', 'g3.grp.access': 'العرض',
     'g3.textSize': 'حجم الخط', 'g3.size.m': 'أ', 'g3.size.l': 'أ+', 'g3.size.xl': 'أ++', 'g3.reduceMotion': 'تقليل الحركة', 'g3.language': 'اللغة',
-    'w3.cta': 'ابدأ التصميم', 'w3.eyebrow': 'إلكا · مطابخ وأثاث · عمّان', 'w3.title': 'مساحتك المثالية، بتصميم يناسبك.',
+    'w3.cta': 'ابدأ تصميم مساحتك', 'w3.eyebrow': 'إلكا · مطابخ وأثاث · عمّان', 'w3.title': 'مساحتك المثالية، بتصميم يناسبك.',
     'w3.lead': 'أخبرنا عن مطبخك أو خزانتك أو أثاثك. استكشف تصميماً ثلاثي الأبعاد قابلاً للتعديل وتقديراً توضيحياً للسعر قبل طلب مراجعة مختص.',
     'w3.askLabel': 'صِف مساحتك', 'w3.askPh': 'مثلاً: مطبخ مودرن من خشب الجوز مع جزيرة كبيرة وسطح كريمي وأجهزة مخفية. الغرفة خمسة في أربعة أمتار، والميزانية 7,000 دينار.',
-    'w3.askGo': 'صمّمه', 'w3.cta2': 'افتح استوديو التصميم', 'w3.renderCap': 'من رسم ELKA AI على هذا الجهاز — صورة توضيحية وليست مشروعاً منفّذاً لإلكا', 'w3.completed': 'مشروع منفّذ لإلكا',
+    'w3.askGo': 'أنشئ تصميمي', 'w3.cta2': 'افتح استوديو التصميم', 'w3.renderCap': 'من رسم ELKA AI على هذا الجهاز — صورة توضيحية وليست مشروعاً منفّذاً لإلكا', 'w3.completed': 'مشروع منفّذ لإلكا',
     'w3.howEy': 'كيف يعمل', 'w3.howT': 'من حديث إلى تصميم مُسعَّر',
     'w3.s1t': 'صِف', 'w3.s1d': 'أخبر ELKA AI عن غرفتك وذوقك وميزانيتك — بالعربية أو الإنجليزية، كتابةً أو إملاءً.',
     'w3.s2t': 'شاهِد', 'w3.s2d': 'يتغيّر المخطط والعرض الثلاثي الأبعاد مع كل طلب: جزيرة، تخزين أكثر، إضاءة أدفأ، سعر أقل.',
@@ -222,7 +222,7 @@
     'w3.portEy': 'أعمالنا', 'w3.portT': 'مشاريع إلكا المنفّذة',
     'w3.t1t': 'تقديرات واضحة', 'w3.t1d': 'تستند التقديرات والفحوصات إلى الكتالوج وقواعد التصميم المتاحة. أكّد المقاسات والأسعار مع إلكا.',
     'w3.t2t': 'يراجعه مختصون', 'w3.t2d': 'يراجع مصمم من إلكا كل تصميم وكل تقدير قبل التنفيذ.',
-    'w3.t3t': 'خصوصيتك أولاً', 'w3.t3d': 'بياناتك اختيارية وتُستخدم لمشروعك فقط.',
+    'w3.t3t': 'شارك المعلومات الضرورية فقط', 'w3.t3d': 'استخدم بيانات افتراضية في هذه النسخة العامة ولا تدخل معلومات سرية.',
     'w3.demoNote': 'نموذج أولي: الكتالوج والخامات والأسعار بيانات تجريبية إلى أن تؤكدها إلكا.',
     'm3.title': 'صور المعرض', 'm3.add': 'أضف صوراً', 'm3.note': 'استخدم صور إلكا الخاصة. اختر "مشروع منفّذ لإلكا" للأعمال المركّبة فعلاً فقط؛ لا تُعرض الصور الجاهزة أو صور الذكاء الاصطناعي كمشاريع لإلكا.',
     'm3.limit': 'حتى {n} صور. تُصغَّر إلى 1600 بكسل وتُحفظ مع الإعدادات.', 'm3.use': 'تُعرض في', 'm3.kind.hero': 'واجهة الصفحة الرئيسية', 'm3.kind.project': 'معرض الأعمال',
@@ -254,7 +254,7 @@
     'ws.tools': 'أدوات التصميم', 'ws.undo': 'تراجع', 'ws.redo': 'إعادة', 'ws.regen': 'إعادة توليد التوزيع', 'ws.day': 'ضوء النهار', 'ws.evening': 'إضاءة المساء', 'ws.shot': 'حفظ صورة',
     'ws.max': 'ملء الشاشة', 'ws.min': 'إنهاء ملء الشاشة', 'ws.hideChat': 'إخفاء المحادثة', 'ws.showChat': 'إظهار المحادثة', 'ws.hideSide': 'إخفاء التفاصيل', 'ws.showSide': 'إظهار التفاصيل',
     'ws.furnSide': 'يُصمَّم الأثاث في استوديو الأثاث، مع مقاسات وسعر مباشرين.', 'ws.applX': 'الأجهزة والإضافات', 'ws.integrated': 'مظهر مدمج', 'ws.hideFridge': 'إخفاء الثلاجة',
-    'ws.hideHood': 'إخفاء الشفاط', 'ws.layoutRoom': 'التوزيع والغرفة', 'ws.cabinets': 'الخزائن', 'ws.runs': 'الخزائن السفلية {b} · العلوية {w} · {t} وحدات طويلة · {d} أدراج',
+    'ws.hideHood': 'إخفاء الشفاط', 'ws.layoutRoom': 'أبعاد الغرفة وتوزيعها', 'ws.cabinets': 'الخزائن', 'ws.runs': 'الخزائن السفلية {b} · العلوية {w} · {t} وحدات طويلة · {d} أدراج',
     'ws.sugg': 'طلبات مقترحة', 'ws.placeholder': 'حدّثني عن مساحتك، أو اطلب تعديلاً…', 'ws.photo': 'أضف صور الغرفة', 'ws.peek': 'تغيّر التصميم — شاهده', 'ws.shotFail': 'تعذّر إنشاء الصورة على هذا الجهاز.'
   };
   Object.assign(I.en, en); Object.assign(I.ar, ar);
