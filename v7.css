@@ -1,0 +1,63 @@
+/* ELKA AI V7 — quality pass: calmer neutrals instead of beige-on-beige, an editorial home, a simpler customer
+   studio with an optional professional mode, honest rendering levels, voice-turn preview, and real step progress. */
+:root{
+  --p-ivory-50:#FAFAF8;--p-ivory-100:#F1F0EC;--p-ivory-200:#E6E3DC;--p-stone-300:#DEDAD2;
+  --ds-ground:#FAFAF8;--ds-sunken:#F1F0EC;--ds-stone:#E4E1DA
+}
+body{background:var(--ds-ground)}
+
+/* ---------- customer mode: manual tools only in professional mode ---------- */
+body[data-pro="0"] .pro-only{display:none!important}
+body[data-pro="0"] .ws-lt,body[data-pro="0"] .ws-note,body[data-pro="0"] #wsNote{display:none!important}
+.sw7{display:inline-block;width:30px;height:18px;border-radius:999px;background:var(--ds-stone);margin-inline-start:auto;position:relative;transition:background-color var(--ds-mid) var(--ds-ease)}
+.sw7::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform var(--ds-mid) var(--ds-ease)}
+.sw7.on{background:var(--ds-action)}.sw7.on::after{transform:translateX(12px)}[dir=rtl] .sw7.on::after{transform:translateX(-12px)}
+
+/* ---------- honest visualisation level on the canvas ---------- */
+.ws-fig,.ws-canvas{position:relative}
+.lv7{position:absolute;inset-inline-start:12px;bottom:12px;z-index:5;border:0;border-radius:999px;padding:6px 12px;min-height:32px;font:500 13px/1.2 var(--fb);color:var(--ds-ink);background:rgba(250,250,248,.88);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);cursor:pointer}
+.lv7-list{display:grid;gap:12px;padding-inline-start:1.2em}.lv7-list li{display:grid;gap:2px}.lv7-list li.on b{color:var(--ds-action)}.lv7-list small{color:var(--ds-ink-3)}
+.ws-canvas{background:#ECEAE5}
+
+/* ---------- real step progress inside the reply ---------- */
+.steps7{margin:6px 0 2px;font-size:14px;color:var(--ds-ink-2)}
+.steps7 ol,.steps7.live{list-style:none;padding:0;margin:6px 0;display:grid;gap:4px}
+.steps7 li{display:flex;gap:8px;align-items:baseline}
+.steps7 li::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--ds-ok);transform:translateY(-1px)}
+.steps7 li.run::before{background:var(--ds-accent);animation:st7 1s var(--ds-ease-in-out) infinite alternate}
+.steps7 li.fail::before{background:var(--ds-warn)}
+.steps7 summary{cursor:pointer;color:var(--ds-ink-3);font-size:13px;min-height:32px;display:flex;align-items:center}
+@keyframes st7{to{opacity:.35}}
+
+/* ---------- voice turn: transcript preview with cancel ---------- */
+.vsend{position:fixed;inset-inline:max(12px,calc(50% - 300px));bottom:calc(var(--tab,0px) + env(safe-area-inset-bottom) + 96px);z-index:120;padding:14px 16px;border-radius:6px;background:var(--ds-inverse);color:var(--ds-ink-inverse);box-shadow:0 10px 30px rgba(28,26,24,.25);animation:ds-pop var(--ds-mid) var(--ds-ease)}
+.vsend[hidden]{display:none}
+.vs-q{margin:0 0 4px;font-size:17px;line-height:1.45}.vs-h{margin:0 0 10px;font-size:13px;opacity:.8}
+.vs-a{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:relative}
+.vs-a .btn{background:var(--ds-ink-inverse);color:var(--ds-ink);border-color:transparent}.vs-a .btn.ghost,.vs-a .btn.quiet{background:transparent;color:var(--ds-ink-inverse);border-color:rgba(250,250,248,.4)}
+.vs-bar{position:absolute;inset-inline:0;top:-8px;height:2px;background:var(--ds-accent);transform-origin:left;animation:vs7 linear forwards}
+[dir=rtl] .vs-bar{transform-origin:right}
+@keyframes vs7{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+
+/* ---------- editorial home: type first; generated material studies are not used as hero imagery ---------- */
+.home7:not(.has-photo) .h4{display:block;background:var(--ds-inverse);color:var(--ds-ink-inverse);padding:clamp(56px,10vw,128px) max(6vw,20px) clamp(48px,8vw,96px);margin:0}
+.home7:not(.has-photo) .h4-media,.home7:not(.has-photo) .h4>.h-cap{display:none}
+.home7:not(.has-photo) .h4-copy{max-width:min(980px,100%)}
+.home7:not(.has-photo) .h4 h1{font-size:clamp(44px,7.4vw,104px);line-height:.98;letter-spacing:-.025em;color:var(--ds-ink-inverse);max-width:12ch}
+.home7:not(.has-photo) .h4 .lead{font-size:clamp(18px,1.6vw,21px);color:rgba(250,250,248,.82);max-width:46ch}
+.home7:not(.has-photo) .h-ask{max-width:720px;background:var(--ds-ground);box-shadow:none}
+.home7:not(.has-photo) .h-btns .btn.ghost{color:var(--ds-ink-inverse);border-color:rgba(250,250,248,.45)}
+.home7:not(.has-photo) .h-btns .btn.quiet,.home7:not(.has-photo) .h-btns .link{color:rgba(250,250,248,.85)}
+.home7 .band:has(.mat4),.home7 .h4-chat{display:none}
+.home7 .h4-ai{grid-template-columns:1fr}
+.home7 .band{padding-block:clamp(48px,7vw,96px)}
+
+/* ---------- device check ---------- */
+.dg7{display:grid;gap:2px;max-width:720px;margin:24px 0}
+.dg7 li{display:grid;grid-template-columns:minmax(160px,1fr) auto;gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--ds-line)}
+.dg7 li small{grid-column:1/-1;color:var(--ds-ink-3)}
+.dg7 .dg7-ok span{color:var(--ds-ok)}.dg7 .dg7-no span{color:var(--ds-warn)}.dg7 .dg7-ask span{color:var(--ds-accent-ink)}
+.dg7-touch{max-width:720px;min-height:120px;display:grid;place-items:center;background:var(--ds-sunken);border-radius:4px;margin-bottom:16px;user-select:none;-webkit-user-select:none}
+body[data-pro="0"] .ws-canvas .hint,body[data-pro="0"] .cv-foot .hint{display:none!important}
+.home7:not(.has-photo) .h-btns .btn.ghost{background:transparent!important}
+.home7:not(.has-photo) .h-btns .btn.ghost:hover{background:rgba(250,250,248,.08)!important}

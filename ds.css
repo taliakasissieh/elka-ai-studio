@@ -1,0 +1,145 @@
+/* ELKA AI V6 — design system layer (loaded last).
+   Tokens mirror the Figma library "ELKA AI — Design System V6" (Primitives → Color/Spacing/Radius/Type collections).
+   Principles applied by hand (their tools could not be installed here): Taste — one ground, one ink, one accent,
+   tone steps instead of hairlines, no tiny tracked capitals; Emil Kowalski — ease-out, short durations,
+   :active press, tabular numbers, motion removed when reduced motion is requested; Impeccable checks — 13 px floor,
+   44 px targets, no nested borders, readable measure. */
+:root{
+  /* primitives */
+  --p-walnut-900:#3B2416;--p-walnut-700:#5B3A24;--p-walnut-500:#8A5A3A;
+  --p-ivory-50:#FBF8F2;--p-ivory-100:#F4EEE3;--p-ivory-200:#EAE1D1;--p-white:#FFFFFF;
+  --p-stone-300:#E1D5C1;--p-stone-500:#B8A98F;
+  --p-charcoal-900:#1C1A18;--p-charcoal-700:#3A3530;--p-charcoal-500:#5F574F;
+  --p-champagne-400:#C9A96E;--p-champagne-600:#8F6E3B;--p-green-700:#3F6B4A;--p-rust-700:#9A4B2A;
+  /* semantic (same names as the Figma variables' code syntax) */
+  --ds-ground:var(--p-ivory-50);--ds-raised:var(--p-white);--ds-sunken:var(--p-ivory-100);--ds-stone:var(--p-stone-300);--ds-inverse:var(--p-walnut-900);
+  --ds-action:var(--p-walnut-700);--ds-accent:var(--p-champagne-400);--ds-accent-ink:var(--p-champagne-600);
+  --ds-ink:var(--p-charcoal-900);--ds-ink-2:var(--p-charcoal-700);--ds-ink-3:var(--p-charcoal-500);--ds-ink-inverse:var(--p-ivory-50);
+  --ds-line:var(--p-stone-300);--ds-line-strong:var(--p-stone-500);--ds-ok:var(--p-green-700);--ds-warn:var(--p-rust-700);
+  --ds-s1:4px;--ds-s2:8px;--ds-s3:12px;--ds-s4:16px;--ds-s5:24px;--ds-s6:32px;--ds-s7:48px;--ds-s8:64px;--ds-s9:96px;--ds-s10:128px;
+  --ds-r-none:0;--ds-r-sm:2px;--ds-r-md:4px;--ds-r-pill:999px;
+  --ds-t-display:56px;--ds-t-h1:40px;--ds-t-h2:28px;--ds-t-h3:21px;--ds-t-body-lg:18px;--ds-t-body:16px;--ds-t-label:14px;--ds-t-caption:13px;
+  --ds-ease:cubic-bezier(.2,.8,.2,1);--ds-ease-in-out:cubic-bezier(.65,0,.35,1);--ds-fast:120ms;--ds-mid:200ms;--ds-slow:280ms;
+  --ds-shadow:0 1px 2px rgba(28,26,24,.06),0 8px 24px rgba(28,26,24,.06);
+  /* legacy variables re-pointed at the tokens, so every older stylesheet follows the system */
+  --bg:var(--ds-ground);--paper:var(--ds-raised);--ink:var(--ds-ink);--mute:var(--ds-ink-3);--line:var(--ds-line);--line-strong:var(--ds-line-strong);
+  --wal:var(--ds-action);--accent:var(--ds-action);--stone:var(--ds-sunken);--champ:var(--ds-accent-ink)
+}
+
+/* ---------- type: 13 px floor, sentence case, tabular numbers ---------- */
+.eyebrow{font:500 var(--ds-t-label)/1.35 var(--fb)!important;letter-spacing:0!important;text-transform:none!important;color:var(--ds-ink-2)!important;margin:0 0 var(--ds-s2)}
+.tag,.badge,.ill,.ex-badge,.cnt,.ws-lt .cnt,.mc-l,.mc-bud,.price small,.st span,.ring span,.art-note,.thumbs figcaption,.coll4-c small,.pj-stages li>span,.o4-3d figcaption,.mc-imgs figcaption,.ws-mini small,.ws-title .ref,.ws-note,.h-cap,.dr-g h3,.pg3-h,.v-priv,.vo-label,.vd-t .v-note,.logo-word .la,small,.sm{font-size:max(13px,.8125em)}
+.tag,.badge,.ex-badge,.dr-g h3,.pg3-h,.vo-label{font-size:13px!important;letter-spacing:.01em!important;text-transform:none!important}
+.ws-note,.ws-title .ref,.h-cap,.art-note,.ill,.mc-l,.mc-bud,.coll4-c small,.ws-mini small{font-size:13px!important}
+.ribbon{font-size:13px!important;letter-spacing:0!important}
+.tabbar a,.tabbar button{font-size:13px!important;letter-spacing:0!important}
+h1,h2,.h4 h1{letter-spacing:-.015em;text-wrap:balance}
+p,li,dd{text-wrap:pretty}
+.lead{max-width:60ch}
+.band p:not(.eyebrow):not(.tag),.panel p,.help,.note{max-width:72ch}
+.num,.price,.mc-price b,.ws-est b,.ws-est .tot,.opt-price b,.tbl td.num,[data-price],.pp-meta dd{font-variant-numeric:tabular-nums}
+.mute{color:var(--ds-ink-3)}
+
+/* ---------- surfaces: tone steps, fewer hairlines ---------- */
+body{background:var(--ds-ground);color:var(--ds-ink)}
+.panel{border:0!important;background:var(--ds-raised);box-shadow:none;border-radius:var(--ds-r-sm)}
+.panel .panel{background:var(--ds-sunken)}
+.cards .panel,.grid2.cards>.panel{background:var(--ds-raised)}
+.ws-right,.ws-left{border:0!important;box-shadow:none!important;background:var(--ds-raised)}
+.ws-canvas{background:var(--ds-sunken)}
+.paper{border:0;box-shadow:var(--ds-shadow)}
+.msg:not(.user) p{background:var(--ds-sunken)}
+
+/* ---------- controls: press feedback, 44 px targets on touch ---------- */
+.btn,.chip,.ib,.seg button,.tabbar a,.coll4-c,.pc4-img,.sw4{transition:transform var(--ds-fast) var(--ds-ease),background-color var(--ds-mid) var(--ds-ease),color var(--ds-mid) var(--ds-ease),box-shadow var(--ds-mid) var(--ds-ease)}
+.btn:active,.chip:active,.ib:active,.seg button:active{transform:scale(.97)}
+.btn{border-radius:var(--ds-r-sm)}
+.chip{border-color:transparent;background:var(--ds-sunken)}
+.chip.on,.chip[aria-pressed="true"]{background:var(--ds-inverse);color:var(--ds-ink-inverse)}
+:focus-visible{outline:2px solid var(--ds-action);outline-offset:2px}
+@media (hover:none),(pointer:coarse){
+  .btn,.chip,.ib,.seg button,select,input:not([type=checkbox]):not([type=radio]),.vmode button,.ws-tool .ib,.sw4,.tabs button{min-height:44px}
+  .ib,.ws-tool .ib{min-width:44px}
+  input[type=checkbox],input[type=radio]{width:24px;height:24px}
+  label.chk{min-height:44px;display:inline-flex;align-items:center;gap:8px}
+  input,select,textarea{font-size:16px} /* stops iOS zooming into fields */
+  .btn:hover,.chip:hover{transform:none}
+  a,button{-webkit-tap-highlight-color:transparent}
+}
+.vmode button{min-height:40px;min-width:44px}
+
+/* ---------- home ---------- */
+.h4 h1{font-size:clamp(40px,5.2vw,var(--ds-t-display));line-height:1.04}
+.h-ask textarea{font-size:var(--ds-t-body-lg);min-height:96px}
+.h-ask{background:var(--ds-raised);border:0;box-shadow:var(--ds-shadow)}
+.h-btns{gap:var(--ds-s3)}
+
+/* ---------- studio: the 3D canvas leads ---------- */
+.ws{--sideL:clamp(320px,26vw,400px);--sideR:clamp(300px,22vw,360px)}
+.ws-grid{grid-template-columns:var(--sideL) minmax(0,1fr) var(--sideR)}
+.ws[data-left="0"] .ws-grid{grid-template-columns:minmax(0,1fr) var(--sideR)}
+.ws[data-right="0"] .ws-grid{grid-template-columns:var(--sideL) minmax(0,1fr)}
+.ws[data-left="0"][data-right="0"] .ws-grid{grid-template-columns:minmax(0,1fr)}
+.ws-tool{gap:var(--ds-s2);flex-wrap:nowrap;align-items:center}
+.ws-tool .sep{opacity:.5}
+.ws-pt{gap:6px;padding-inline:10px}
+.ws-pt[aria-pressed="true"]{background:var(--ds-sunken);color:var(--ds-ink)}
+.ws-more{position:relative}
+.ws-more>summary{list-style:none;cursor:pointer}
+.ws-more>summary::-webkit-details-marker{display:none}
+.ws-more-m{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:30;min-width:220px;display:flex;flex-direction:column;padding:6px;background:var(--ds-raised);box-shadow:var(--ds-shadow),0 0 0 1px rgba(28,26,24,.06);border-radius:var(--ds-r-md);transform-origin:top right;animation:ds-pop var(--ds-mid) var(--ds-ease)}
+[dir=rtl] .ws-more-m{transform-origin:top left}
+.ws-more-m button,.ws-more-m .mi{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:0;background:none;font:inherit;color:var(--ds-ink);text-align:start;border-radius:var(--ds-r-sm);cursor:pointer}
+.ws-more-m button:hover{background:var(--ds-sunken)}
+.ws-more-m button:disabled{opacity:.45;cursor:default}
+.ws-more-m .mi select{margin-inline-start:auto}
+@keyframes ds-pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+@media (max-width:1023px){
+  .ws-note{display:none}
+  .ws-head{gap:4px 10px}
+}
+
+/* ---------- catalogue: image-led cards without frames ---------- */
+.pc4{border:0!important;background:transparent!important;box-shadow:none!important}
+.pc4-img{border-radius:var(--ds-r-sm);overflow:hidden;background:var(--ds-sunken)}
+.pc4 h3{font-family:var(--fd);font-weight:400;font-size:var(--ds-t-h3);letter-spacing:-.005em}
+.pc4-av{color:var(--ds-ink-2)}
+
+/* ---------- V6 modules ---------- */
+.sp6{margin-top:var(--ds-s4)}
+.fr6 fieldset{border:0;padding:0;margin:0 0 var(--ds-s4)}
+.fr6 legend{font-weight:500;margin-bottom:var(--ds-s2)}
+.fr6 .fld input{width:9em}
+.fr-all{padding:var(--ds-s3) var(--ds-s4);background:var(--ds-sunken);border-inline-start:3px solid var(--ds-ink-3)}
+.fr-all.ok{border-color:var(--ds-ok)}.fr-all.tight,.fr-all.unknown{border-color:var(--ds-accent)}.fr-all.no{border-color:var(--ds-warn)}
+.fr-rows li{padding:6px 0}.fr-rows li.no b{color:var(--ds-warn)}.fr-rows li.ok b{color:var(--ds-ok)}
+.inv6 .sm-in{width:5.5em}.inv6 input[type=date]{width:auto;margin-top:4px}.inv6 td.warn{color:var(--ds-warn)}
+.res6 li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}
+.spf6 fieldset{border:0;padding:0;margin:0 0 var(--ds-s3)}.spf6 legend{font-weight:500}
+
+/* ---------- motion: transform and opacity only; nothing moves when reduced motion is on ---------- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+  .btn:active,.chip:active,.ib:active{transform:none}
+}
+
+/* ---------- V6 audit fixes after the first screenshots ---------- */
+.mc-l,.eh-l,.dr-g h3,.pg3-h{text-transform:none!important;letter-spacing:0!important;font-size:13px!important;color:var(--ds-ink-2)}
+.ws-tool button,.ws-tool .seg button,.ws-tool label{white-space:nowrap}
+.ws-tool .seg button{padding-inline:10px}
+.ws-tool{overflow-x:auto;scrollbar-width:none}
+.ws-tool::-webkit-scrollbar{display:none}
+.ws-more{position:static}
+.ws-tool:has(.ws-more[open]){overflow:visible}
+@media (max-width:1679px){.ws-pt span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.ws-pt{padding-inline:8px;min-width:40px;justify-content:center}}
+.ws-tool{position:relative}
+.ws-tool .ws-more-m{inset-inline-end:8px;top:calc(100% + 4px)}
+.cta3{background:var(--ds-action)!important;border-color:var(--ds-action)!important;color:var(--ds-ink-inverse)!important}
+.sg4 button.on,.sg4 a.on,.sg4 [aria-current]{background:var(--ds-inverse)!important;border-color:var(--ds-inverse)!important;color:var(--ds-ink-inverse)!important}
+.sg4 button,.sg4 a{border-color:transparent!important;background:var(--ds-sunken)}
+@media (hover:none),(pointer:coarse){
+  .ws-tool .seg button,.k3views button{min-width:44px}
+  select[data-k3q],.k3q select{min-height:44px}
+  input[type=checkbox],input[type=radio]{flex:none;min-width:24px}
+}
+.pp-mark{font-size:13px!important}
