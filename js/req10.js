@@ -15,7 +15,7 @@
   /* ---------------- amounts and their roles ---------------- */
   const CUR = '(?:jod|jd|dinars?|دنانير|دينار|د\\.?\\s?أ)';
   const AMT = new RegExp('(\\d{1,3}(?:[,\\s]\\d{3})+|\\d+(?:\\.\\d+)?)\\s*(k|thousand|الف|ألف|آلاف)?\\s*(' + CUR + ')?', 'gi');
-  const OVERW = /\b(over|above|exceed\w*|more than|too much|higher than|beyond|surpass\w*)\b|أعلى|اعلى|زيادة|زياده|زايد|زاد|زادت|فوق|أكثر|اكثر|تجاوز|تجاوزت|يتجاوز|تتجاوز|متجاوز|طلع|طالع/i;
+  const OVERW = /\b(over|above|exceed\w*|more than|too much|higher than|beyond|surpass\w*)\b|أعلى|اعلى|زيادة|زياده|زايد|زدت|زِدت|زاد|زادت|فوق|أكثر|اكثر|تجاوز|تجاوزت|يتجاوز|تتجاوز|متجاوز|طلع|طالع/i;
   const RX = {
     overBy: /(?:\bby|(?:^|\s)ب)\s*$/i,                                                 /* "... over budget by", "أعلى ب" */
     overAfter: /^\s*(?:jod|jd|dinars?|دينار|دنانير)?\s*(?:over|above|more than|too much|beyond|in excess|زيادة|زياده|أكثر|اكثر|فوق|زايد)/i,
@@ -29,7 +29,7 @@
     while ((m = AMT.exec(s))) { let v = parseFloat(m[1].replace(/[,\s]/g, '')); if (m[2]) v *= 1000; if (!(v >= 100)) continue; if (!m[3] && /^\s*(?:cm|mm|m\b|metres?|meters?|centimet\w*|سم|ملم|م\b|متر|سنتي\w*|x|×|by\b|في\b)/i.test(s.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
       const left = s.slice(Math.max(0, m.index - 60), m.index), right = s.slice(m.index + m[0].length, m.index + m[0].length + 40), clause = s.slice(Math.max(0, m.index - 60), m.index + m[0].length + 40);
       let role = 'unknown';
-      if ((RX.overBy.test(left) && OVERW.test(clause)) || RX.overAfter.test(right)) role = 'over';
+      if (/(?:زدت|زادت|زاد|تجاوزت|تخطيت)\s+(?:عن\s+)?(?:ال)?ميزاني(?:تي|تنا|ة)\s*$/i.test(left) || (RX.overBy.test(left) && OVERW.test(clause)) || RX.overAfter.test(right)) role = 'over';
       else if (RX.reduce.test(left)) role = 'reduce';
       else if (RX.budgetL.test(left) || RX.budgetR.test(right)) role = 'budget';
       else if (RX.target.test(left)) role = 'target';
@@ -126,6 +126,7 @@
   /* ---------------- every turn, every engine ---------------- */
   const A = E.Agent, send0 = A.send;
   A.send = async (txt, opts) => {
+    if ((opts?.force || E.AI9.pick()) === "local") return A.liveSend(txt,{force:"local"});
     const ta = document.getElementById('ai-in'), text = String(txt != null ? txt : (ta ? ta.value : '')).trim(); if (!text) return send0(txt, opts);
     const p0 = S.project, P = R.absorb(p0, text); const before = { budget: p0.budget, cabMat: p0.cabMat, colour: p0.colour, counterMat: p0.counterMat };
     R.lastText = text; R.lastParse = P; R.lastTotal = E.quoteOf(p0).empty ? null : E.total(p0);

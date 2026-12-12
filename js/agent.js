@@ -171,7 +171,7 @@
     if (dm) { let a = E.num(dm[1].replace(',', '.')), b = E.num(dm[3].replace(',', '.')); const u = (dm[2] || dm[4] || '').toLowerCase(); const cm = /cm|سم/.test(u) || a > 30 || b > 30; if (!cm) { a *= 100; b *= 100; } if (a >= 150 && b >= 150 && a <= 1500 && b <= 1500) { p.room.L = Math.round(a); p.room.W = Math.round(b); p.answered.dims = true; regen = true; priced = true; notes.push(t('g.n.dims', { l: (a / 100).toFixed(2), w: (b / 100).toFixed(2) })); } }
     const cm = s.match(RX.ceiling); if (cm) { let h = E.num(cm[1].replace(',', '.')); if (h < 10) h *= 100; if (h >= 200 && h <= 450) { p.room.H = Math.round(h); p.answered.ceiling = true; regen = true; notes.push(t('g.n.ceiling', { h: Math.round(h) })); } }
     /* V12: the requirements engine (V10-dev) decides which amount is a budget; V11's budgetIntent is the fallback */
-    const bv = E.Req ? E.Req.pickBudget(E.Req.money(s), p) : budgetIntent(text, p.budget), bm = bv >= 300 ? Math.round(bv) : null; if (bm !== null) { p.budget = bm; p.answered.budget = true; priced = true; notes.push(t('g.n.budget', { b: money(p.budget) })); }
+    const bv = E.Req ? E.Req.pickBudget(E.Req.money(text), p) : budgetIntent(text, p.budget), bm = bv >= 300 ? Math.round(bv) : null; if (bm !== null) { p.budget = bm; p.answered.budget = true; priced = true; notes.push(t('g.n.budget', { b: money(p.budget) })); }
     WORDS.forEach(([rx, f, v]) => { if (rx.test(s)) { if (f === 'layout' && /luxur|فخم/i.test(s) && v === 'straight') return; if (v === 'island' && ((p.locks && p.locks.island) || RX.noIsland.test(s) || RX.bigIsland.test(s) || RX.smallIsland.test(s) || RX.addIsland.test(s))) return; if (p[f] !== v) { p[f] = v; if (f === 'layout') { regen = true; priced = true; } } p.answered[f === 'layout' ? 'type' : f] = true; notes.push(t(f === 'layout' ? 'g.n.layout' : 'g.n.style', { v: t((f === 'layout' ? 'lay.' : 'st.') + v) })); } });
     if (/kitchen|مطبخ/i.test(s) && p.type !== 'kitchen' && !RX.wardrobe.test(s)) { p.type = 'kitchen'; p.answered.type = true; }
     const walnut = /walnut|جوز/i.test(s) && /kitchen|cabinet|front|finish|natural|مطبخ|خزائن|واجهات|طبيعي/i.test(s)
@@ -363,26 +363,35 @@ Rules:
         }
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
-    const r = await fetch(api + '/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });
+    const r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(95000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });
     const j = await r.json(); if (!r.ok || !j.message) throw new Error(j.error || ('HTTP ' + r.status)); return j;
   }
   async function local(text, msg) {
     const chips = [], tools = claudeTools(chips), api = (E.ENV && E.ENV.api) || '/api';
+    tools.push({name:'inspect_storage',description:'Open or close doors or drawers in the active 3D editor.',inputSchema:{type:'object',properties:{kind:{type:'string',enum:['door','drawer','all']},open:{type:'boolean'}},required:['kind','open']},execute:()=>({ok:true})});
+    tools.push({name:'position_module',description:'Position a kitchen module by exact id, x and y in cm and optional rotation in degrees.',inputSchema:{type:'object',properties:{id:{type:'string'},x:{type:'number'},y:{type:'number'},rotation:{type:'number',enum:[0,90,180,270]}},required:['id','x','y']},execute:E.moveModule});
     const schema = tools.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.inputSchema } }));
-    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(Tools.summary()) }];
+    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify({...Tools.summary(),modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot})=>({id,type,x,y,w,d,rot}))}) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
     S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
     try {
-      for (let i = 0; i < 6; i++) {
-        const j = await localRound(api, msgs, schema, msg);
-        const m = j.message; msgs.push({ role: 'assistant', content: m.content || '', tool_calls: m.tool_calls });
-        if (m.tool_calls && m.tool_calls.length) {
-          m.tool_calls.forEach(c => { const fn = c.function || {}, tool = tools.find(x => x.name === fn.name); let res; try { const args = typeof fn.arguments === 'string' ? JSON.parse(fn.arguments || '{}') : (fn.arguments || {}); res = tool ? tool.execute(args) : { error: 'Unknown tool ' + fn.name }; } catch (e) { res = { error: String(e && e.message || e) }; } msgs.push({ role: 'tool', tool_name: fn.name, content: JSON.stringify(res) }); });
+      const proposal=E.beginProposal(text);
+      if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw Error();
+      for(let i=0;i<6;i++){
+        const {message:m}=await localRound(api,msgs,schema,msg);
+        if(typeof m.content!=='string'||m.content.length>16000||m.tool_calls!=null&&!Array.isArray(m.tool_calls)) throw Error();
+        if(m.tool_calls?.length){
+          msgs.push({role:'assistant',content:m.content,tool_calls:m.tool_calls},...proposal.run(m.tool_calls,tools));
           continue;
         }
-        msg.text = m.content || '…'; break;
+        if(!m.content.trim()) throw Error();
+        proposal.commit();
+        msg.text=m.content; msg.chips=dedupe(chips).slice(0,6); break;
       }
-      if (!msg.text) msg.text = t('ai.err'); msg.chips = dedupe(chips).slice(0, 6);
-    } catch (e) { fallback(text, msg, 'ai9.why.local'); }
+      if(!msg.text) throw Error();
+    } catch(e){
+      msg.src='system';msg.chips=[];
+      msg.text=S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.';
+    }
     msg.pending = false;
   }
 
@@ -442,12 +451,12 @@ Rules:
   async function send(txt, opts) {
     const ta = $('#ai-in'); const text = String(txt != null ? txt : (ta ? ta.value : '')).trim().slice(0, 800); if (!text || busy) return null;
     if (ta && txt == null) ta.value = '';
-    if (E.Hist) E.Hist.ensureBase();
+    if (E.Hist && (opts?.force||modeOn())!=='local') E.Hist.ensureBase();
     const before = snapP(S.project);
     S.chat.push({ id: E.uid('c'), role: 'user', text });
     const md = (opts && opts.force) || modeOn(); let msg;
     /* direct commands and catalogue facts are answered the same way in every mode, from ELKA data only */
-    const vc = E.VCmd && E.VCmd.handle(text, md);
+    const vc = md !== "local" && E.VCmd && E.VCmd.handle(text, md);
     if (vc) { msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: vc.text, chips: vc.chips || [] }; S.chat.push(msg); }
     else if (md === 'claude' || md === 'local') {
       msg = { id: E.uid('c'), role: 'assistant', src: md, text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;
@@ -455,10 +464,10 @@ Rules:
     } else { const r = guided(text); msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: r.text, chips: r.chips }; S.chat.push(msg); }
     if (E._card) { msg.card = E._card; E._card = null; } if (E._products) { msg.products = E._products; E._products = null; }
     if (E.Run && E.Run.beforeDiff) E.Run.beforeDiff(msg, text);
-    msg.diff = diff(before, snapP(S.project)); if (E.Run && E.Run.polish) E.Run.polish(msg); if (E.Cards) E.Cards.attach(msg, before); if (msg.diff.length && E.Hist) E.Hist.push(text); paintLog(); if (E.Studio) E.Studio.refresh(msg.diff.length > 0);
+    msg.diff = diff(before, snapP(S.project)); if (E.Run && E.Run.polish) E.Run.polish(msg); if (E.Cards) E.Cards.attach(msg, before); if (msg.diff.length && E.Hist) E.Hist.push(text); paintLog(); if (E.Studio) E.Studio.refresh(msg.diff.length > 0 || md === "local");
     if (E.VCmd) E.VCmd.note(msg); if (vc && vc.after) setTimeout(vc.after, 30); if (E.Voice) E.Voice.onReply(msg); return msg;
   }
-  E.Agent = { guided, send, Tools, diff, snap: snapP, bubble, greet, modeOn, SUGG, paint: () => paintLog(), paintMsg: m => paintMsg(m), busy: () => busy };
+  E.Agent = { guided, send, liveSend: send, Tools, diff, snap: snapP, bubble, greet, modeOn, SUGG, paint: () => paintLog(), paintMsg: m => paintMsg(m), busy: () => busy };
   ACT['ai-ex'] = el => E.Agent.send(el.dataset.v);
   ACT['ai-chip'] = el => {
     const k = el.dataset.k, v = el.dataset.v;
@@ -493,5 +502,5 @@ Rules:
     d.start().catch(e => { if (e && e.code === 'not_granted') E.toast(t('ai.micDenied')); });
   };
   /* on the showroom computer the local server reports whether Ollama and a model are ready */
-  if (E.ENV && E.ENV.mode === 'local') fetch((E.ENV.api || '/api') + '/health').then(r => r.json()).then(j => { if (j && j.ollama && j.ollama.ok) { E.CAP.local = { model: j.ollama.model }; if (S.route === 'ai') E.render(); } }).catch(() => { });
+  if (E.ENV && E.ENV.mode === 'local') fetch((E.ENV.api || '/api') + '/health').then(r => r.json()).then(j => { if (j && j.ollama && j.ollama.ok) { E.CAP.local = { model: j.ollama.model, cloud:j.provider==='groq' }; if (S.route === 'ai') E.render(); } }).catch(() => { });
 })(window.ELKA);

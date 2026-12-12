@@ -80,6 +80,8 @@
       K('books.span', 'engineering', 800, 'Book shelves carry heavy, even loads: an 18 mm chipboard shelf over about 800 mm should be stiffened or supported (CPA span tables).', 'رفوف الكتب تحمل أوزاناً كبيرة: الرف 18 مم الأطول من 800 مم يحتاج تقوية.', ['cpa', 'woodweb']),
       K('books.depth', 'typical', 250, 'About 25–30 cm of shelf depth suits most hardcovers.', 'عمق 25–30 سم يناسب معظم الكتب.', ['belleze']),
       K('tip.h', 'engineering', 686, 'Free-standing storage with drawers or doors 686 mm (27 in) or taller must be fixed to the wall against tipping; the US STURDY rule applies this to clothing storage units, and ELKA applies it as good practice.', 'وحدات التخزين القائمة بارتفاع 686 مم أو أكثر يجب تثبيتها بالجدار لمنع الانقلاب.', ['cpsc']),
+      K('k.seatPass','ergonomic',1118,'Passage behind seating (44 in).','ممر خلف الجلوس',['nkba']),
+      K('k.knee','ergonomic',381,'Knee space at a 36 inch counter.','عمق مساحة الركبة',['nkba']),
       K('k.seatW', 'ergonomic', 610, 'Island seating: about 610 mm (24") per seat; 15" (381 mm) knee space at 36" counter height.', 'جلوس الجزيرة: حوالي 610 مم لكل مقعد؛ ومساحة ركبة 381 مم عند ارتفاع 91 سم.', ['jlc', 'nkba'])
     ],
     get(id) { return this.entries.find(e => e.id === id); },

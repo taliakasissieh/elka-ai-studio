@@ -39,8 +39,9 @@
     if (e.code === 'door.wide') alts.push(t('w12.alt.door'));
     return alts.length ? ' ' + alts.join(' ') : ''; }
   function vmsg(v) { const p = Object.assign({}, v.p); Object.keys(p).forEach(k => { if (typeof p[k] === 'number' && !['n', 'th'].includes(k)) p[k] = cm(p[k]); }); if (p.use) p.use = t('w12.g.' + p.use); if (p.k) p.k = t('w12.k.' + p.k); if (p.a) p.a = t('w12.k.' + p.a); if (p.b) p.b = t('w12.k.' + p.b); return t('w12.v.' + v.code, p); }
-  ACT.w12undo = () => { const s = st(), c = S.fur; if (!s.undo.length) return; s.redo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.undo.pop()); W.syncLegacy(c, c.w12); s.msg = { text: t('w12.undone') }; paint(true); };
-  ACT.w12redo = () => { const s = st(), c = S.fur; if (!s.redo.length) return; s.undo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.redo.pop()); W.syncLegacy(c, c.w12); s.msg = { text: t('w12.redone') }; paint(true); };
+  const syncLinked = () => { const i=S.project.furniture.findIndex(f=>f.id===S.furEdit); if(i>=0) S.project.furniture[i]=E.clone(S.fur); };
+  ACT.w12undo = () => { const s = st(), c = S.fur; if (!s.undo.length) return; s.redo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.undo.pop()); W.syncLegacy(c, c.w12); syncLinked(); s.msg = { text: t('w12.undone') }; paint(true); };
+  ACT.w12redo = () => { const s = st(), c = S.fur; if (!s.redo.length) return; s.undo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.redo.pop()); W.syncLegacy(c, c.w12); syncLinked(); s.msg = { text: t('w12.redone') }; paint(true); };
 
   /* ---------------- views ---------------- */
   const sel = () => { const s = st(); if (!s.sel) return null; if (String(s.sel).startsWith('door-')) { const d = W.doorsOf(model()).find(x => x.id === s.sel); return d ? { kind: d.k === 'slide' ? 'slide' : 'door', door: d } : null; } const f = W.find(model(), baseId(s.sel)); return f ? (f.item ? { kind: f.item.k, item: f.item, sec: f.sec } : { kind: 'section', sec: f.sec }) : null; };
@@ -140,7 +141,7 @@
   }
   /* ---------------- painting ---------------- */
   let raf = 0;
-  function paint(rebuild) { if (!active()) return; const s = st(), w = model();
+  function paint(rebuild) { if (S.previewingAI || !active()) return; const s = st(), w = model();
     const ins = $('#w12insp'); if (ins) ins.innerHTML = inspector(); const ch = $('#w12chk'); if (ch) ch.innerHTML = checks();
     const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (s.msg && s.msg.bad ? ' bad' : ''); m.textContent = s.msg ? s.msg.text : ''; }
     const tb = $('.w12-tools'); if (tb) tb.outerHTML = toolbar();
@@ -168,7 +169,7 @@
   E.after.furniture0 = a0;
   E.views.furniture = () => { if (!S.fur) S.fur = E.newFurniture(['wardrobe', 'tv', 'living', 'dining', 'bedroom', 'office'].includes(S.project.type) ? S.project.type : 'wardrobe'); return isW(S.fur) ? view0(S.fur) : v0(); };
   E.after.furniture = () => { if (!isW(S.fur)) return a0 && a0(); reconcile(); paint(true);
-    const f = $('#w12cmd'); f && f.addEventListener('submit', e => { e.preventDefault(); const i = $('#w12-in'); const v = (i.value || '').trim(); if (!v) return; i.value = ''; const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
+    const f = $('#w12cmd'); f && f.addEventListener('submit', e => { e.preventDefault(); const i = $('#w12-in'); const v = (i.value || '').trim(); if (!v) return; i.value = ''; if(E.AI9.pick()==="local"){ E.Agent.send(v).then(m=>{if(m&&active()){st().msg={text:m.text};paint(true)}});return; } const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
     const host = $('#w12v'); host && host.addEventListener('pointerdown', dragStart, true); };
   /* the older configurator controls (size sliders, door chips, LED) write legacy fields: fold them into the model */
   function reconcile() { const c = S.fur, w = model(); if (!w) return; const want = { W: c.w * 10, H: c.h * 10, D: c.d * 10 };

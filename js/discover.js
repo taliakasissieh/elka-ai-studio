@@ -141,17 +141,19 @@
     let photos = (S.settings.media || []).filter(m => m.kind === 'hero' && m.data);
     if (!photos.length) photos = (S.settings.media || []).filter(m => m.kind === 'reference' && m.data && m.source && m.licence);
     if (photos.length) { const p0 = photos[0], ref = p0.kind === 'reference'; return `<div class="h4-media photo">${photos.map((m, k) => `<img class="h-slide${k === 0 ? ' on' : ''}" src="${esc(m.data)}" alt="${esc((m.caption || {})[S.lang] || '')}">`).join('')}</div><p class="h-cap">${ref ? t('m7.refCap', { s: esc(p0.source), l: esc(p0.licence) }) : esc((p0.caption || {})[S.lang] || '') + (p0.completed ? ' · ' + t('w3.completed') : '')}</p>`; }
-    return `<div class="h4-media board" id="concept-hero" aria-hidden="true"><i class="hb-wal" style="${bgTex('walnut', '380px')}"></i><i class="hb-mar" style="${bgTex('marble', '700px')}"></i><i class="hb-bra" style="${bgTex('brass', '240px')}"></i><i class="hb-fab" style="${bgTex('boucle', '260px')}"></i><i class="hb-oak" style="${bgTex('oak', '420px')}"></i><i class="hb-light"></i></div><p class="h-cap"><span id="concept-caption">${t('d4.heroCap')}</span></p>`;
+    return `<div class="h4-media photo" id="concept-hero"><img class="h-slide on" src="tex/retreat.webp" fetchpriority="high" alt="${S.lang==='ar'?'مطبخ من الجوز والحجر':'Walnut and stone kitchen'}"><small>${S.lang==='ar'?'تصوّر فني':'Concept imagery'}</small></div>`;
+
   };
   E.views.welcome = () => `<section class="home4">
-    <div class="h4"><div class="h4-copy"><h1>${t('w3.title')}</h1><p class="lead">${t('w3.lead')}</p>
+    <div class="h4"><div class="h4-copy"><p class="eyebrow">ELKA.WOODWORKS &nbsp; / &nbsp; ${S.lang==='ar'?'عمّان، الأردن':'Amman, Jordan'}</p><h1>${t('w3.title')}</h1><p class="lead">${t('w3.lead')}</p>
+      <form class="h-ask" id="hAsk"><label class="h-ask-l" for="h-in">${t('w12.homeAsk')}</label><textarea id="h-in" rows="2" maxlength="600" required placeholder="${esc(t('w12.homePh'))}"></textarea><button class="btn">${t('w12.homeGo')}</button></form>
       <div class="row wrap h-btns"><button class="btn" data-act="designStart" data-v="kitchen">${t('w3.cta')}</button><a class="btn quiet" href="#collection">${S.lang === 'ar' ? 'استكشف مجموعاتنا' : 'Explore our collections'}</a></div>
       <p class="help">${S.lang === 'ar' ? 'استكشف التصاميم · دون التزام بالشراء' : 'Explore designs · No purchase commitment'}</p>
       <div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
           `<button class="btn ghost" data-act="designStart" data-v="${id}">${S.lang === 'ar' ? ar : en}</button>`).join('')}
       </div>
-      <form class="h-ask" id="hAsk"><label class="h-ask-l" for="h-in">${t('w12.homeAsk')}</label><textarea id="h-in" rows="2" maxlength="600" required placeholder="${esc(t('w12.homePh'))}"></textarea><button class="btn">${t('w12.homeGo')}</button></form></div>${homeHero()}</div>
+</div>${homeHero()}</div>
     <div class="band h4-ai reveal"><div><p class="eyebrow">${t('d4.aiEy')}</p><h2>${t('d4.aiT')}</h2><p class="mute">${t('d4.aiD')}</p><ul class="h4-pts">${[1, 2, 3, 4].map(n => `<li>${ic('check')}<span>${t('d4.aiP' + n)}</span></li>`).join('')}</ul><a class="btn" href="#studio">${t('w3.cta')}</a></div>
       <div class="h4-chat" aria-label="${t('d4.chatEx')}"><p class="tag">${t('d4.chatEx')}</p><div class="msg user"><p>${t('d4.c1')}</p></div><div class="msg"><p>${t('d4.c2')}</p><div class="mcard3 mini"><div class="mc-price"><span class="mc-l">${t('k.estimate')}</span><b>${t('d4.c3')}</b><span class="mc-d down">${t('d4.c4')}</span></div></div></div></div></div>
     <div class="band reveal"><div class="row between wrap"><div><p class="eyebrow">${t('d4.collEy')}</p><h2>${t('d4.collT')}</h2></div><a class="link" href="#collection">${t('d4.seeAll')}</a></div>
@@ -160,27 +162,16 @@
       <div class="insp4">${SKEYS.slice(0, 4).map(k => `<a class="insp4-c" href="#inspiration">${board(k)}<b>${t('in.' + k)}</b></a>`).join('')}</div></div>
     <div class="band reveal"><p class="eyebrow">${t('d4.matEy')}</p><h2>${t('d4.matT')}</h2><div class="mat4">${MATS.map(k => `<a class="mat4-c" href="#materials"><i style="${bgTex(k, '300px')}"></i><span>${t('d4.m.' + k)}</span></a>`).join('')}</div><p class="help">${t('d4.matNote')}</p></div>
     <div class="band reveal"><p class="eyebrow">${t('d4.exEy')}</p><h2>${t('d4.exT')}</h2><div class="ex4">${EXAMPLES.map(([k]) => `<article class="ex4-c"><img data-ex="${k}" alt=""><div><span class="tag ex">${t('g4.exampleBadge')}</span><h3>${t('d4.' + k)}</h3><p class="mute sm">${t('d4.' + k + '.d')}</p><button class="btn ghost sm" data-act="exopen" data-v="${k}">${t('d4.exOpen')}</button></div></article>`).join('')}</div></div>
-    <div class="band h-trust"><div class="trust3">${['1', '2', '3'].map(n => `<div><h3>${t('w3.t' + n + 't')}</h3><p class="mute">${t('w3.t' + n + 'd')}</p></div>`).join('')}</div><p class="help center">${t('w3.demoNote')}</p></div></section>`;
+    <div class="band h-trust"><div class="trust3">${['1', '2', '3'].map(n => `<div><h3>${t('w3.t' + n + 't')}</h3><p class="mute">${t('w3.t' + n + 'd')}</p></div>`).join('')}</div><p class="help center">${t('w3.demoNote')}</p></div><footer class="atelier-end"><b>ELKA.WOODWORKS</b><a href="#studio">${t('w3.cta')} →</a><a href="#designs">${S.lang==='ar'?'تصاميمي':'My designs'}</a></footer></section>`;
   E.after.welcome = () => {
-    const f = $('#hAsk'); f && f.addEventListener('submit', e => { e.preventDefault(); const v = ($('#h-in').value || '').trim(); if (!v) { $('#h-in').focus(); return; } if (E.W12UI && E.W12UI.fromText(v)) return; E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
+    const f = $('#hAsk'); f && f.addEventListener('submit', e => { e.preventDefault(); const v = ($('#h-in').value || '').trim(); if (!v) { $('#h-in').focus(); return; } if (E.AI9?.pick() !== 'local' && E.W12UI && E.W12UI.fromText(v)) {
+      S.chat.push({id:E.uid('c'),role:'user',text:v}); return;
+    } E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
     const ta = $('#h-in'); ta && ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
     const sl = $$('.h4-media .h-slide'); if (sl.length > 1 && !E.reducedMotion()) { clearInterval(E._heroT); E._heroT = setInterval(() => { if (!document.body.contains(sl[0])) return clearInterval(E._heroT); const k = sl.findIndex(x => x.classList.contains('on')); sl[k].classList.remove('on'); sl[(k + 1) % sl.length].classList.add('on'); }, 6500); }
     reveal();
     if (!E.K3D || !E.K3D.productThumb) return;
     E.texReady().then(() => {
-      const hero = $('#concept-hero');
-      if (hero && E.K3D.thumb && E.K3D.available()) {
-        const concept = E.newProject();
-        Object.assign(concept, { layout: 'L', islandOn: true, style: 'modern', cabMat: 'm-walnut', counterMat: 'm-quartz' });
-        concept.modules = E.generateLayout(concept);
-        const image = E.K3D.thumb(concept, 900, 740, { r: 7.4, tx: 2, ty: 1, tz: 2.6, th: 0.62, ph: 1.2, fov: 0.66 }, [0.93, 0.9, 0.85]);
-        if (image) {
-          hero.classList.replace('board', 'photo');
-          hero.innerHTML = `<img class="h-slide on" src="${esc(image)}" alt="">`;
-          const caption = $('#concept-caption');
-          if (caption) caption.textContent = S.lang === 'ar' ? 'تصميم ثلاثي الأبعاد توضيحي' : 'Demonstration render';
-        }
-      }
       $$('img[data-kind]').forEach(img => { const key = 'c:' + img.dataset.kind; if (!TH[key]) TH[key] = E.K3D.productThumb(img.dataset.kind, JSON.parse(img.dataset.o || '{}'), 560, 420); if (TH[key]) img.src = TH[key]; });
       $$('img[data-ex]').forEach(img => { const ex = EXAMPLES.find(x => x[0] === img.dataset.ex), key = 'e:' + ex[0]; if (!TH[key]) TH[key] = E.K3D.thumb(exProject(ex[1]), 640, 400, { ph: 1.02 }); if (TH[key]) img.src = TH[key]; });
     });

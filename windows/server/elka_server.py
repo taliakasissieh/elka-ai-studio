@@ -220,6 +220,8 @@ def validate_scene(sc):
         if not (isinstance(c, list) and isinstance(sz, list) and len(c) == 3 and len(sz) == 3):
             raise ValueError('box geometry')
         out.append({'id': str(bx['id']), 'm': bx['m'], 'c': [num(v, -40, 40) for v in c], 's': [num(v, 0.0005, 30) for v in sz]})
+        if bx.get('hinge') in ('left','right') and bx['m']=='front':
+            out[-1]['hinge']=bx['hinge']
     tex = sc.get('tex') or {}
     col = sc.get('colours') or {}
     if not all(SCENE_TEX.match(str(tex.get(k, ''))) for k in ('front', 'top')) or not all(SCENE_HEX.match(str(col.get(k, ''))) for k in ('front', 'top')):

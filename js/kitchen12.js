@@ -30,7 +30,7 @@
     return [side(-1), side(1)]; }
 
   K.analyse = p => {
-    const out = { zones: {}, aisles: [], swings: [], issues: [], fixes: [] }; if (!isK(p) || !(p.modules || []).length) return out;
+    const out = { zones: {}, seating: [], aisles: [], swings: [], issues: [], fixes: [] }; if (!isK(p) || !(p.modules || []).length) return out;
     const M = p.modules, floor = M.filter(m => lvl(m) !== 'wall'), find = ty => M.filter(m => m.type === ty), { L, W } = p.room;
     const issue = (sev, k, v, ids, fix) => { out.issues.push({ sev, k, v: v || {}, ids: ids || [], fix: fix || null }); if (fix && !out.fixes.includes(fix)) out.fixes.push(fix); };
     /* zones */
@@ -49,7 +49,11 @@
         // Keep this advisory separate from automatic aisle fixes and price calculations.
         const seatSide = ({0:'N',90:'W',180:'S',270:'E'})[rotOf(I)];
         if (!I.pen && side === seatSide) {
-          const seatNeed = 112; // planning allowance, not an ELKA-approved rule
+          const seatNeed = kbv('k.seatPass',112); // planning allowance, not an ELKA-approved rule
+          const seats=Math.max(1,Math.floor(I.w/65)), knee=Math.round(I.d-60+3-2);
+          const minKnee=kbv('k.knee',38);
+          out.seating.push({island:I.id,side,seats,kneeCm:knee,gapCm:Math.round(gap),needCm:seatNeed});
+          if(knee<minKnee) issue('warn','k12.knee',{have:knee,need:minKnee},[I.id]);
           if (gap < seatNeed) issue('warn', 'k12.seatClear', { have: Math.round(gap), need: seatNeed }, [I.id]);
         }
         const a = { island: I.id, side, gap: Math.round(gap), need, kind: work ? 'work' : opp ? 'walk' : 'wall', opp: opp && opp.id }; out.aisles.push(a);
@@ -136,7 +140,7 @@
   const tools0 = E.AI9 && E.AI9.tools;
   if (tools0) E.AI9.tools = (list, chips) => tools0(list, chips).concat([
     { name: 'kitchen_review', description: 'Professional review of the current kitchen geometry: working zones, island circulation on every side (NKBA work aisle/walkway values), appliance and drawer door swings and what they hit, landing space by sink/hob/fridge, dishwasher distance to sink, pots drawers by the hob, and the fixes available (fix ids).', inputSchema: { type: 'object', properties: {} }, execute: () => { const a = K.analyse(S.project); return { zones: a.zones, aisles: a.aisles, issues: a.issues.map(x => ({ severity: x.sev, issue: t(x.k, x.v), cabinets: x.ids, fix: x.fix, changesPrice: x.fix ? K.priceChanging(x.fix) : false })) }; } },
-    { name: 'kitchen_fix', description: 'Apply one fix id returned by kitchen_review. The change is re-validated and undone automatically if it would make the design worse. Fixes that change price need the customer\'s approval first.', inputSchema: { type: 'object', properties: { fix: { type: 'string' } }, required: ['fix'] }, execute: inp => { const mods = JSON.stringify(S.project.modules), r = K.applyFix(S.project, inp.fix); if (r.ok) { S.undo.push(mods); S.project.manual = true; E.kRefresh && E.kRefresh(); } return r.ok ? { ok: true, total: E.total(S.project) } : { ok: false, reason: r.worse ? 'would make the design worse' : 'not applicable' }; } }
+    { name: 'kitchen_fix', description: 'Apply one fix id returned by kitchen_review. The change is re-validated and undone automatically if it would make the design worse. Fixes that change price need the customer\'s approval first.', inputSchema: { type: 'object', properties: { fix: { type: 'string' } }, required: ['fix'] }, execute: inp => { const mods = JSON.stringify(S.project.modules), r = K.applyFix(S.project, inp.fix); if (r.ok) { S.undo.push(mods); S.project.manual = true; !S.previewingAI && E.kRefresh && E.kRefresh(); } return r.ok ? { ok: true, total: E.total(S.project) } : { ok: false, reason: r.worse ? 'would make the design worse' : 'not applicable' }; } }
   ]);
   /* typed or spoken requests */
   const vc0 = E.VCmd && E.VCmd.handle;

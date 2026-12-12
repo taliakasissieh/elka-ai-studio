@@ -71,6 +71,7 @@ M = {'front': mat('front', D['colours']['front'], 0.45, D['tex'].get('front'), 1
      'carcass': mat('carcass', '#f2f0ea', 0.6), 'back': mat('back', '#eeeeea', 0.7),
      'top': mat('top', D['colours']['top'], 0.25, D['tex'].get('top'), 1.0)}
 
+bronze = mat('brushed bronze', '#ad8558', .32)
 for bx in D['boxes']:
     bpy.ops.mesh.primitive_cube_add(size=1, location=bx['c'])
     o = bpy.context.active_object
@@ -81,6 +82,14 @@ for bx in D['boxes']:
     bv = o.modifiers.new('bevel', 'BEVEL')
     bv.width = 0.0015
     bv.segments = 2
+    if bx.get('hinge') in ('left', 'right'):
+        x,y,z = bx['c']
+        x += (1 if bx['hinge']=='left' else -1)*(bx['s'][0]/2-.038)
+        for dz, size in ((.1,(.012,.012,.32)),(-.05,(.008,.02,.008)),(.25,(.008,.02,.008))):
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(x,y-(.02 if dz==.1 else .012),z+dz))
+            pull = bpy.context.active_object
+            pull.scale = size
+            pull.data.materials.append(bronze)
 
 L, W, H = D['room']
 fl = mat('floor', '#c9a27a', 0.5, 'floor', 0.5)

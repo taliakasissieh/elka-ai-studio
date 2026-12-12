@@ -44,3 +44,28 @@ body[data-pro="0"] .ws-tool .pro-only[data-act="k3open"],body[data-pro="0"] .ws-
 @media (max-width:600px){.h-ask{grid-template-columns:1fr}}
 .w12-hint{position:absolute;inset-inline:12px;top:12px;display:flex;gap:8px;align-items:center;padding:8px 10px;background:rgba(251,248,243,.94);border:1px solid var(--champ);border-radius:6px;font-size:14px;z-index:2}.w12-hint span{flex:1}
 .k12hint{inset-inline-end:auto;max-width:min(560px,calc(100% - 24px));top:auto;bottom:52px}
+
+/* Editorial cover. Management photography takes priority. */
+.home7 .h4{background:#f6f1e8!important;color:#35271e!important}
+.home7 .h4-copy{min-width:0;gap:14px;padding:clamp(32px,4vw,72px) clamp(20px,5vw,84px)}
+.home7 .h4-copy :is(h1,.lead,.help,.btn.quiet,.btn.ghost,.h-ask-l){color:#392b21!important}
+.home7 .h4-copy .eyebrow{color:#805934;letter-spacing:.14em}
+.home7 .h4-copy .lead{margin:0;line-height:1.55}
+.home7 .h4-copy .h-ask{margin:4px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.home7 .h-ask textarea{width:100%;min-height:92px;font:inherit;font-size:16px;background:#fffdf8;color:#32251e;padding:14px;border:1px solid #b69d82;border-radius:4px}
+.home7 .h-ask .btn,.atelier-end{background:#39281e;color:white}
+.home7 .h4 .btn{min-height:46px;border-radius:3px}
+.home7 .h4 .btn.ghost{border-color:#ad957c;background:transparent}
+.home7 .h4 .btn.ghost:hover{background:#e9dcc9}
+.home7 .h4 .h-btns{order:3;margin:0}
+.home7 .h4 .help{order:4;margin:0}
+.home7 .h4 .elka-start-types{margin:0;display:flex;flex-wrap:wrap;gap:8px}
+#concept-hero.photo img{transform:scale(1.68);transform-origin:50% 77%}
+#concept-hero small{position:absolute;bottom:16px;inset-inline-end:16px;color:white;background:#302012cc;padding:5px 10px}
+.atelier-end{padding:40px 6vw;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.atelier-end a{color:inherit}
+.ws .ws-tool,.w12-cmd{background:#faf7f1}
+.ws textarea,.w12-cmd input{font-size:16px}
+:where(.ws,.home7,.w12-cmd) :focus-visible{outline:3px solid #ad7340;outline-offset:3px}
+@media(pointer:coarse){.w12-cmd button,.ws-tool button,.ws .ib{min-width:44px;min-height:44px}}
+@media(max-width:1023px){#concept-hero.photo{min-height:clamp(195px,33svh,350px)}.home7 .h4-copy{max-width:none}.home7 .h4 .h4-copy h1{font-size:clamp(36px,6vw,50px)!important}}

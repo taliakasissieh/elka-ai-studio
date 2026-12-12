@@ -89,6 +89,7 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
     if (schema.type === 'boolean') return typeof value === 'boolean';
     return false;
   }
+  AI.matches = argumentsMatch;
   AI.tools = (list, chips) => list.filter(tool => tool.name !== 'design_software_status')
     .concat(AI.extraTools(chips)).map(tool => {
       const execute = MUT.has(tool.name) ? AI.txn(tool.name, tool.execute) : tool.execute;

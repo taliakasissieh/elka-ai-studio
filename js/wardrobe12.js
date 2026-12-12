@@ -217,7 +217,7 @@
     c.sort((a, b) => Math.abs(a - (near || 0)) - Math.abs(b - (near || 0))); return c.length ? c[0] : null; };
   /* apply a list of operations: copy → apply → validate → commit; errors are returned, never written into the model */
   W.apply = (w, ops, ctx) => { const before = W.errors(w, ctx).map(e => e.code + e.id), c = clone(w), res = [];
-    try { (Array.isArray(ops) ? ops : [ops]).forEach(o => { if (!OPS[o.op]) throw 'unknown:' + o.op; res.push(OPS[o.op](c, o)); }); }
+    try { (Array.isArray(ops) ? ops : [ops]).forEach(o => { if (!Object.hasOwn(OPS,o.op)) throw 'unknown:' + o.op; res.push(OPS[o.op](c, o)); }); }
     catch (e) { return { ok: false, reason: typeof e === 'string' ? e : (e && e.code) || 'error', detail: typeof e === 'object' ? e : null }; }
     const errs = W.errors(c, ctx).filter(e => !before.includes(e.code + e.id));
     if (errs.length) return { ok: false, reason: 'invalid', errors: errs, model: c };
@@ -279,6 +279,12 @@
         if (d.i === 0) { B.box(metal, ID, 0, Hm - t - 0.01, zf - 0.04, Wm - 2 * t, 0.02, 0.07); B.box(metal, ID, 0, pl + 0.006, zf - 0.04, Wm - 2 * t, 0.012, 0.07); } return; }
       const si = d.si, s = w.sections[si], x0 = -Wm / 2 + mm(W.secX(w, si)) - t / 2, dw = mm(d.w), xl = x0 + dw * d.j, left = d.hinge === 'left', z = zf + 0.0095;
       B.G = g; B.anim(left ? 1 : -1, ID, left ? xl + 0.002 : xl + dw - 0.002, zf); B.box(front, ID, xl + dw / 2, dy, z, dw - 0.004, dh, 0.019);
+      // Decorative hinge plates travel with the door, never drilling instructions.
+      const hingeX=left?xl+0.035:xl+dw-0.035;
+      for(const y of [dy-dh/2+0.105,dy+dh/2-0.105]){
+        B.box(metal,ID,hingeX,y,z-0.013,0.046,0.034,0.007);
+        B.box(metal,ID,hingeX+(left?-0.015:0.015),y,z-0.022,0.018,0.026,0.016);
+      }
       const hx = left ? xl + dw - 0.04 : xl + 0.04; B.box(M.brass, ID, hx, dy + 0.1, z + 0.02, 0.012, 0.32, 0.012); B.box(M.brass, ID, hx, dy - 0.05, z + 0.012, 0.008, 0.008, 0.02); B.box(M.brass, ID, hx, dy + 0.25, z + 0.012, 0.008, 0.008, 0.02);
       B.anim(0); B.G = 0; B.pick(d.id, ID, xl + dw / 2, dy, z, dw, dh, 0.03, { kind: 'door', g, door: true, sec: s.id, pri: 0 }); });
     /* warm LED strips light the inside (up to four point lights spread across the width) */
@@ -303,7 +309,8 @@
       const x0 = W.secX(w, d.si) - t / 2 + d.w * d.j; P('DR-' + d.id, 'front', x0 + d.w / 2, base + dh / 2, cd + 9.5, d.w - 4, dh, 19); });
     return out; };
   W.blenderScene = (w, c) => { const r3 = v => Math.round(v * 10000) / 10000, ox = 0.5, slot = id => ((E.TEXF || {})[id] || '').replace(/^tex\//, '').replace(/\.jpg$/, '');
+    const pulls=Object.fromEntries(W.doorsOf(w).filter(d=>d.k==='door').map(d=>['DR-'+d.id,d.hinge]));
     return { schema: 'elka-blender/1', ref: (c && c.id) || 'furniture', kind: 'furniture', category: w.cat, room: [r3(w.W / 1000 + 1), r3(Math.max(2.5, w.D / 1000 + 2)), r3(Math.max(2.7, w.H / 1000 + 0.6))],
-      boxes: W.panels(w).map(p => ({ id: p.id, m: p.m, c: [r3(ox + p.x / 1000), r3(-p.z / 1000), r3(p.y / 1000)], s: [r3(p.sx / 1000), r3(p.sz / 1000), r3(p.sy / 1000)] })),
+      boxes: W.panels(w).map(p => ({ id: p.id, m: p.m, hinge:pulls[p.id], c: [r3(ox + p.x / 1000), r3(-p.z / 1000), r3(p.y / 1000)], s: [r3(p.sx / 1000), r3(p.sz / 1000), r3(p.sy / 1000)] })),
       tex: { front: c && E.mat && E.mat(c.mat) && !E.mat(c.mat).paint ? slot(c.mat) : '', top: c && slot(c.mat) }, colours: { front: (c && E.mat && E.mat(c.mat) && (E.mat(c.mat).c || [])[0]) || '#6b4a32', top: (c && E.mat && E.mat(c.mat) && (E.mat(c.mat).c || [])[0]) || '#6b4a32' } }; };
 })(window.ELKA);

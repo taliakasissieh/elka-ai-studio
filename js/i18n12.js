@@ -410,6 +410,7 @@
     "k12.side.S": "south side",
     "k12.side.W": "west side",
     "k12.side.E": "east side",
+    "k12.knee": "Estimated knee space is {have} cm. Aim for about {need} cm. Verify overhang and support.",
     "k12.seatClear": "Island seating: {have} cm behind the counter; allow about {need} cm for seating and passing. Confirm on site.",
     "k12.aisle.work": "work aisle",
     "k12.aisle.walk": "walkway",
@@ -457,6 +458,7 @@
     "k12.side.S": "الجهة الجنوبية",
     "k12.side.W": "الجهة الغربية",
     "k12.side.E": "الجهة الشرقية",
+    "k12.knee": "مساحة الركبة التقريبية {have} سم. يُنصح بنحو {need} سم. تحقق من البروز والدعامات.",
     "k12.seatClear": "جلوس الجزيرة: {have} سم خلف السطح؛ يُقترح نحو {need} سم للجلوس والمرور. تحقق في الموقع.",
     "k12.aisle.work": "ممر عمل",
     "k12.aisle.walk": "ممر مرور",
@@ -500,7 +502,7 @@
     "k12.say.review": "طبّقت {n} تحسين لا يغيّر السعر. ما زال للقرار: {left}"
   });
   add('en', {
-    "w12.titleCat": "{c} designer", "w12.still": "Presentation image", "w12.blend": "Blender scene", "w12.stillFail": "The presentation image could not be rendered on this device.", "w12.stillAlt": "Presentation render of your design", "w12.stillNote": "Rendered from your editable design with soft shadows and supersampling. For a photorealistic render, the Blender scene uses the same panels.", "w12.hint": "Tap a door or drawer to open it · tap a shelf, rail or compartment to edit it · drag to turn, pinch to zoom · or type a change below", "w12.homeAsk": "Or describe your dream space in your own words", "w12.homePh": "For example: a wardrobe 3 m wide for my suits, shirts and 15 pairs of shoes · a walnut kitchen 5 by 4 metres with an island · a desk for two monitors", "w12.homeGo": "Design it for me", "w12.fromText": "I have drafted a {c} from your description. Tap any part to change it, or tell me what to adjust.",
+    "w12.titleCat": "{c} designer", "w12.still": "Presentation image", "w12.blend": "Blender scene", "w12.stillFail": "The presentation image could not be rendered on this device.", "w12.stillAlt": "Presentation render of your design", "w12.stillNote": "Rendered from your editable design with soft shadows and supersampling. For a photorealistic render, the Blender scene uses the same panels.", "w12.hint": "Tap a door or drawer to open it · tap a shelf, rail or compartment to edit it · drag to turn, pinch to zoom · or type a change below", "w12.homeAsk": "Describe your space", "w12.homePh": "For example: a wardrobe 3 m wide for my suits, shirts and 15 pairs of shoes · a walnut kitchen 5 by 4 metres with an island · a desk for two monitors", "w12.homeGo": "Design it for me", "w12.fromText": "I have drafted a {c} from your description. Tap any part to change it, or tell me what to adjust.",
     "w12.contents": "Show contents",
     "w12.cplanT": "Plan it from how I will use it",
     "w12.planGo2": "Plan this piece",
