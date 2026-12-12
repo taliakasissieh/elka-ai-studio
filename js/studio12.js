@@ -309,17 +309,29 @@
     },
     active, model, paint, select: id => { st().sel = id; paint(); },
     /* a furniture description typed on the homepage becomes a planned, editable design straight away (kitchens go to the studio) */
-    fromText(raw) { const s = AR_NUM(String(raw || '')).toLowerCase(); if (/kitchen|مطبخ|مطابخ/.test(s)) return false;
-      const CATS = [['wardrobe', /wardrobe|closet|walk-in|خزانة ملابس|خزانة|دولاب|كبت/], ['dressing', /dressing table|vanity|تسريحة/], ['tv', /tv unit|tv cabinet|television|media unit|tv wall|وحدة تلفاز|تلفزيون|تلفاز|شاشة/], ['office', /desk|study|home office|مكتب|دراسة/], ['shelving', /bookcase|bookshelf|book shelves|shelving|library|مكتبة|رفوف كتب/], ['dining', /sideboard|buffet|credenza|بوفيه|بوفيه/], ['bedroom', /bedside|nightstand|night stand|كومودينو/], ['storage', /storage unit|cupboard|pantry unit|خزانة تخزين/]];
+    fromText(raw) { const s = AR_NUM(String(raw || '')).toLowerCase()
+        .replace(/\bmillimet(?:res?|ers?)\b/g,'mm').replace(/\bcentimet(?:res?|ers?)\b/g,'cm')
+        .replace(/\bmet(?:res?|ers?)\b/g,'m').replace(/(\d)-(?=mm|cm|m\b)/g,'$1'); if (/kitchen|مطبخ|مطابخ/.test(s)) return false;
+      const CATS = [['storage',/خزانة تخزين|display cabinet|entryway cabinet|storage cabinet|خزانة عرض/], ['wardrobe', /wardrobe|closet|walk-in|خزانة ملابس|خزانة|دولاب|كبت/], ['dressing', /dressing table|vanity|تسريحة/], ['tv', /tv unit|tv cabinet|television|media unit|tv wall|وحدة تلفاز|تلفزيون|تلفاز|شاشة/], ['office', /desk|study|home office|مكتب|دراسة/], ['shelving', /bookcase|bookshelves|bookshelf|book shelves|shelving|library|مكتبة|رفوف كتب/], ['dining', /sideboard|buffet|credenza|بوفيه|بوفيه/], ['custom', /custom furniture|أثاث مخصص/], ['bedroom', /bedside|nightstand|night stand|كومودينو/], ['storage', /storage unit|cupboard|pantry unit|خزانة تخزين/]];
       const hit = CATS.find(([, rx]) => rx.test(s)); if (!hit) return false; const cat = hit[0], c = E.newFurniture(cat), cw = W.CAT[cat] || W.CAT.custom, dims = { W: cw.W, H: cw.H, D: cw.D };
-      const dm = s.match(/(\d+(?:[.,]\d+)?)\s*(cm|m|mm|سم|متر)\s*(?:wide|width|long|عرض)/) || s.match(/(?:wide|width|عرض)\D{0,10}(\d+(?:[.,]\d+)?)\s*(cm|m|mm|سم|متر)/); if (dm) { const v = toMm([0, dm[1], dm[2]]); if (v > 300 && v < 7000) dims.W = v; }
-      const hm = s.match(/(\d+(?:[.,]\d+)?)\s*(cm|m|mm|سم|متر)\s*(?:high|tall|height|ارتفاع)/) || s.match(/(?:ceiling|height|ارتفاع)\D{0,14}(\d+(?:[.,]\d+)?)\s*(cm|m|mm|سم|متر)/); if (hm) { const v = toMm([0, hm[1], hm[2]]); if (v > 300 && v < 3200) dims.H = cat === 'wardrobe' && /ceiling|سقف/.test(s) ? v - 20 : v; }
+      const amount='([0-9]+(?:[.,][0-9]+)?)\\s*(mm|cm|m|سم|مم|متر)';
+      function dimension(label){
+        const unitFirst=new RegExp(amount+'\\s*(?:'+label+')');
+        const unitLast=new RegExp('(?:'+label+')[^0-9,;]{0,12}'+amount);
+        return toMm(s.match(unitFirst)||s.match(unitLast));
+      }
+      const width=dimension('wide|width|long|عرض')||toMm(s.match(new RegExp(amount+'\\s+(?:sliding |open |hinged )?(?:wardrobe|closet|desk|bookcase|sideboard|tv unit|bookshelf)')));
+      const height=dimension('high|tall|height|ceiling|ارتفاع');
+      const depth=dimension('deep|depth|عمق');
+      if(width>300 && width<7000) dims.W=Math.round(width);
+      if(height>300 && height<3200) dims.H=Math.round(height)-(/ceiling|السقف/.test(s)?20:0);
+      if(depth>=150 && depth<=1200) dims.D=Math.round(depth);
       const count = (rx, dflt) => { const m = s.match(new RegExp('(\\d+)\\s+(?:[^\\d\\s,.;،]+\\s+){0,2}?(?:' + rx.source + ')')); return m ? +m[1] : rx.test(s) ? dflt : 0; };
       let w, why = '';
       if (cat === 'wardrobe') { const D = { shirts: 20, jackets: 8, trousers: 10, shortDresses: 8, coats: 4, longDresses: 8, abayas: 8 }, items = {}; GW.forEach(([g, rx]) => { items[g] = count(rx, D[g]); });
         if (items.longDresses && /short dress/.test(s) === false && GW.find(x => x[0] === 'shortDresses')[1].test(s) && !/short/.test(s)) items.shortDresses = 0;
         const prof = { who: /child|kid|son|daughter|طفل|أطفال|ابني|بنتي/.test(s) ? 'child' : 'adult', items, shoes: count(/pairs|shoes|أحذية|حذاء|كنادر/, 10), bags: count(/bags|handbags|حقائب|شنط/, 5), folded: /folded|jumpers|sweaters|t-shirts|مطوية/.test(s) ? 3 : 1, jewellery: /jewel|مجوهرات|اكسسوار/.test(s), accessories: /accessor|اكسسوار/.test(s) };
-        const two = /shared|for two|for us|both of us|our wardrobe|couple|مشتركة|لنا|زوجي|زوجتي/.test(s); w = W.plan(dims, two ? [prof, Object.assign({}, prof)] : [prof], {}); }
+        const two = /shared|for two|for us|both of us|our wardrobe|couple|مشتركة|لنا|زوجي|زوجتي/.test(s); w = W.plan(dims, two ? [prof, Object.assign({}, prof)] : [prof], {doors:/sliding|سحاب|جرار/.test(s)?"sliding":/open wardrobe|بدون أبواب/.test(s)?"open":"hinged"}); }
       else { const a = {}; const tv = s.match(/(\d{2,3})\s*(?:inch|in\b|"|إنش|انش)/); if (tv) a.tvIn = +tv[1]; const mon = s.match(/(\d)\s*(?:monitors?|screens?|شاشات|شاشة)/); if (mon) a.monitors = +mon[1]; const bk = s.match(/(\d+)\s*(?:books|كتاب|كتب)/); if (bk) a.books = +bk[1]; if (/art books|coffee table books|كتب فنية/.test(s)) a.bookType = 2; if (/jewel|مجوهرات/.test(s)) a.jewellery = 1; if (/printer|طابعة/.test(s)) a.printer = 1; if (/glass|display|عرض|زجاج/.test(s)) a.display = a.glass = 1;
         w = W.planCat(cat, dims, a); }
       if (W.errors(w, {}).length) { const p0 = W.preset(cat, dims); if (!W.errors(p0, {}).length) w = p0; }

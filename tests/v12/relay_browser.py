@@ -48,3 +48,7 @@ with sync_playwright() as pw:
     assert t.evaluate(send,'change budget to 4200 JOD')[0]=='system'
     assert old==t.evaluate(snapshot)
     print('PASS provider failure preserves geometry and budget')
+    for brief, expected in [('3 metre sliding wardrobe, 250 cm high, 65 cm deep', [3000,2500,650,'sliding']),('خزانة ملابس عرض ٣ متر وارتفاع ٢٤٠ سم وعمق ٦٥ سم',[3000,2400,650,'hinged'])]:
+        got=t.evaluate("s=>{ELKA.W12UI.fromText(s); const w=ELKA.S.fur.w12; return [w.W,w.H,w.D,w.doors]}",brief)
+        assert got==expected,got
+    print('PASS Arabic and English furniture dimensions')
