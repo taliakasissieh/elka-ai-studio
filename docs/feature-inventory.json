@@ -1,6 +1,6 @@
 {
- "release": "V12-dev (unified V11 + V10-dev + V12 editor, kitchen intelligence, furniture categories)",
- "generated": "2026-12-11",
+ "release": "V12 unified showroom review",
+ "generated": "2026-12-12",
  "actions": {
   "a11ymotion": "shell.js",
   "a11ysize": "shell.js",

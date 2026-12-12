@@ -1,7 +1,7 @@
 # ELKA AI Studio — feature inventory
 
 **Release:** V12-dev, which unifies live V11, the unpublished V10-dev and the new V12 editor.
-**Updated:** 2026-12-11
+**Updated:** 2026-12-12
 
 **Machine-checked list:** `docs/feature-inventory.json` records 288 action handlers, 24 routes and 32 core APIs. Run `python3 tests/v12/feature_inventory_check.py` before every release. It fails if any recorded feature has disappeared.
 
@@ -54,3 +54,7 @@
 | Manufacturing model, cut lists, approvals (V9; V11 server-only approvals) | `js/mfg9.js`, `js/mfg9ui.js` | D, W | Staff approvals require a real server login; the demo PIN cannot approve | `v9_eng.py` | — |
 | Design-start intake and supplier catalogue (V11) | `js/design-start.js`, `js/supplier-catalogue.js` | all | Explicit dimensions and categories; manufacturer data kept separate from ELKA stock and prices | `tests/v11-browser.cjs` | — |
 | Voice input and spoken replies | `js/voice*.js` | D, iP | Microphone and text-to-speech where the browser supports them | `v5_voice.py` | Not verified on a physical iPad |
+
+### December review
+
+The baseline still covers 288 handlers, 24 routes and 32 API names. This is a presence check. Runtime evidence and limits are in [Delivery](DELIVERY.md). New internal entry points include beginProposal, moveModule and Agent.liveSend. The relay exposes position_module and inspect_storage in addition to the inherited design tools. The cabinet revision now includes project furniture. Older approvals may require review after opening a furnished project.
