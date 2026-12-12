@@ -150,7 +150,7 @@
     const add = (P.length ? `<section class="band hm8"><div class="row between wrap"><h2>${t('c8.pfT')}</h2><a class="link" href="#portfolio">${t('c8.seeAll')}</a></div><div class="hm8-row">${P.slice(0, 3).map(p => `<button class="hm8-c" data-act="pf8open" data-id="${p.id}">${A.img(A.cover('project', p.id), 'd')}<span>${esc(L(p.title))}</span></button>`).join('')}</div></section>` : '')
       + (cr ? `<section class="band hm8"><div class="row between wrap"><h2>${t('c8.crT')}</h2><a class="link" href="#craft">${t('c8.seeAll')}</a></div></section>` : '')
       + `<section class="band hm8 hm8-links"><a href="#materials" class="hm8-l"><b>${t('c8.libTitle')}</b><span>${t('c8.libShort')}</span></a><a href="#inspiration" class="hm8-l"><b>${t('c8.inT')}</b><span>${t(ins ? 'c8.inShort' : 'c8.inShortConcept')}</span></a><a href="#samples" class="hm8-l"><b>${t('c8.boxT')}</b><span>${t('c8.boxShort')}</span></a></section>`;
-    const i = h.lastIndexOf('</section>'); return i > 0 ? h.slice(0, i + 10) + add + h.slice(i + 10) : h + add; };
+    return h.includes('<footer class="atelier-end"') ? h.replace('<footer class="atelier-end"', () => add + '<footer class="atelier-end"') : h + add; };
 
   /* ================= visual recommendations in the conversation ================= */
   const lum = id => { const m = E.mat(id); if (!m || !m.c) return 0.5; const hx = m.c[0].replace('#', ''), r = parseInt(hx.slice(0, 2), 16), g = parseInt(hx.slice(2, 4), 16), b = parseInt(hx.slice(4, 6), 16); return (0.3 * r + 0.59 * g + 0.11 * b) / 255; };

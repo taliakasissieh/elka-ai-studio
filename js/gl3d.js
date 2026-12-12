@@ -33,14 +33,24 @@ if(uUseN>0.5){vec3 q1=dFdx(vPos),q2=dFdy(vPos);vec2 t1=dFdx(vUv),t2=dFdy(vUv);ve
 #endif
 vec3 Vw=normalize(uCam-vPos);float NdV=max(dot(N,Vw),0.001);float sh=uRecv>0.5?shadowF():1.0;
 float ao=1.0;if(uAOmode>0.5){if(uAOmode<1.5){ao=mix(0.38,1.0,texture2D(uAOt,(vPos.xz-uAOm.xy)/uAOm.zw).r);}else{ao=0.7+0.3*smoothstep(0.0,0.32,vPos.y);}}
-float r=clamp(uRough*(uUseR>0.5?(0.55+0.9*texture2D(uRghT,vUv).g):1.0),0.05,1.0);float a2=r*r*r*r;vec3 F0=mix(vec3(0.04*uSpec*2.2),base,uMetal);vec3 dif=base*(1.0-uMetal);
+float r=clamp(uRough*(uUseR>0.5?(0.55+0.9*texture2D(uRghT,vUv).g):1.0),0.05,1.0);// Vary the satin finish with the sampled grain when no measured map is present.
+if(uUseR<0.5 && uUseTex>0.5 && r<0.72){
+ float grain=dot(tx,vec3(.2126,.7152,.0722));
+ r=clamp(r+(.5-grain)*.14,.08,.82);
+}
+float a2=r*r*r*r;vec3 F0=mix(vec3(0.04*uSpec*2.2),base,uMetal);vec3 dif=base*(1.0-uMetal);
 vec3 L=uSunDir;float NdL=max(dot(N,L),0.0);vec3 H=normalize(L+Vw);float NdH=max(dot(N,H),0.0);float dd=NdH*NdH*(a2-1.0)+1.0;float k=(r+1.0)*(r+1.0)/8.0;
 vec3 F=F0+(1.0-F0)*pow(1.0-max(dot(H,Vw),0.0),5.0);vec3 spec=min(a2/(3.14159*dd*dd)*(1.0/((NdV*(1.0-k)+k)*(NdL*(1.0-k)+k)))*0.25,30.0)*F*NdL*sh;
 vec3 hemi=mix(uGround,uSky,N.y*0.5+0.5);vec3 pl=vec3(0.0);vec3 pls=vec3(0.0);
 for(int i=0;i<4;i++){vec3 d=uPLp[i]-vPos;float dist=max(length(d),0.05);vec3 l=d/dist;float att=1.0/(1.0+dist*dist*7.0);float nl=max(dot(N,l),0.0);pl+=uPLc[i]*nl*att;vec3 h=normalize(l+Vw);float nh=max(dot(N,h),0.0);float d2=nh*nh*(a2-1.0)+1.0;pls+=uPLc[i]*att*nl*min(a2/(3.14159*d2*d2),24.0)*0.2;}
-vec3 Rf=reflect(-Vw,N);vec3 env=mix(uGround*0.9,uSky*1.55,smoothstep(-0.25,0.6,Rf.y));if(uUseEnv>0.5){vec2 eu=vec2(atan(Rf.z,Rf.x)*0.15915+0.5,acos(clamp(Rf.y,-1.0,1.0))*0.31831);env=pow(texture2D(uEnvT,eu,r*6.0).rgb,vec3(2.2))*uEnvI;}vec3 Fe=F0+(max(vec3(1.0-r),F0)-F0)*pow(1.0-NdV,5.0);
+vec3 Rf=reflect(-Vw,N);vec3 env=mix(uGround*0.9,uSky*1.55,smoothstep(-0.25,0.6,Rf.y));if(uUseEnv>0.5){vec2 eu=vec2(atan(Rf.z,Rf.x)*0.15915+0.5,acos(clamp(Rf.y,-1.0,1.0))*0.31831);env=pow(texture2D(uEnvT,eu,r*6.0).rgb,vec3(2.2))*uEnvI;}// Broad daylight source reflected in polished stone and brushed hardware.
+if(uUseEnv<0.5){
+ float aperture=pow(max(0.,dot(Rf,normalize(vec3(-.68,.28,.67)))),mix(65.,4.,r));
+ env+=vec3(2.8,2.62,2.36)*aperture*(1.-r);
+}
+vec3 Fe=F0+(max(vec3(1.0-r),F0)-F0)*pow(1.0-NdV,5.0);
 vec3 col=dif*(hemi*ao+uSunCol*NdL*sh+pl*ao)+uSunCol*spec+pls*F0*4.0+env*Fe*(1.0-r*0.85)*ao+uEmis;
-col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl_FragColor=vec4(pow(col,vec3(1.0/2.2)),uAlpha);}`;
+col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl_FragColor=vec4(pow(col,vec3(1.0/2.2)),uAlpha);}`;
   const VSD = `attribute vec3 aPos;attribute vec3 aA1;attribute vec3 aA2;uniform mat4 uLVP;uniform float uOpenD;uniform float uOpenW;uniform vec4 uGO[16];float go(float g){int i=int(g/4.0+0.01);vec4 v=uGO[0];for(int k=1;k<16;k++){if(k==i)v=uGO[k];}float c=g-float(i)*4.0;return c<0.5?v.x:c<1.5?v.y:c<2.5?v.z:v.w;}void main(){vec3 p=aPos;float md=aA1.z;float gg=aA2.z>0.5?go(aA2.z):0.0;float oD=max(uOpenD,gg);float oW=max(uOpenW,gg);if(md>4.5){p.xz+=aA2.xy*oD;}else if(md>2.5){if((md<3.5&&oD>0.01)||(md>3.5&&oW>0.01))p.y-=100.0;}else if(md>1.5){p.xz+=aA2.xy*oW;}else if(md>0.5||md<-0.5){float an=-md*oD*1.6;float c=cos(an);float s=sin(an);vec2 d=p.xz-aA1.xy;p.xz=aA1.xy+vec2(d.x*c+d.y*s,-d.x*s+d.y*c);}gl_Position=uLVP*vec4(p,1.0);}`;
   const FSD = `precision highp float;vec4 pack(float d){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*d);return e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}void main(){gl_FragColor=pack(gl_FragCoord.z);}`;
 
@@ -304,7 +314,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     const tr = { marble: 0.16, speck: 0.24, granite: 0.14, cloud: 0.3, stone: 0.55 }[top.tex] || 0.3, tu = { marble: 1.7, speck: 0.6, granite: 0.55, cloud: 1.1 }[top.tex] || 1.2;
     Object.assign(M.top, { rough: tr, spec: 0.6, uvs: E.TEXF[top.id] ? tu : M.top.uvs }); Object.assign(M.splash, { rough: tr + 0.04, uvs: M.top.uvs });
     Object.assign(M.steel, { metal: 1, rough: 0.3, tex: fileTex('steel'), color: [0.95, 0.95, 0.95], uvs: 0.45 });
-    Object.assign(M.handle, { metal: 1, rough: 0.28 }); Object.assign(M.black, { rough: 0.07, spec: 1 }); Object.assign(M.plinth, { rough: 0.75 }); Object.assign(M.gap, { rough: 0.95 });
+    Object.assign(M.handle, { metal: 1, rough: 0.24, spec: 0.85 }); Object.assign(M.black, { rough: 0.07, spec: 1 }); Object.assign(M.plinth, { rough: 0.75 }); Object.assign(M.gap, { rough: 0.95 });
     Object.assign(M.floor, { tex: fileTex('floor', () => canvasTex('floor')), color: [1, 1, 1], rough: 0.42, uvs: 1.25, ao: 1, spec: 0.5 });
     Object.assign(M.wall, { tex: fileTex('wall', () => canvasTex('plaster')), color: [1, 1, 1], rough: 0.92, uvs: 1.6, ao: 2 });
     Object.assign(M.fabric, { tex: fileTex('boucle'), color: [1, 1, 1], rough: 0.95, uvs: 0.32, spec: 0.2 });
@@ -345,8 +355,8 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         if (hd.id === 'h-knob') { B.sphere(M.handle, tf, x, y, z0 + 0.03, 0.013); B.cyl(M.handle, tf, x, y, z0 + 0.012, 0.005, 0.024, 8, 'z'); return; }
         if (hd.id === 'h-profile') return;
         len = Math.min(len || 0.22, horiz ? w * 0.5 : 0.3);
-        if (horiz) { B.box(M.handle, tf, x, y, z0 + 0.032, len, 0.011, 0.011); B.box(M.handle, tf, x - len / 2 + 0.02, y, z0 + 0.016, 0.008, 0.008, 0.022); B.box(M.handle, tf, x + len / 2 - 0.02, y, z0 + 0.016, 0.008, 0.008, 0.022); }
-        else { B.box(M.handle, tf, x, y, z0 + 0.032, 0.011, len, 0.011); B.box(M.handle, tf, x, y - len / 2 + 0.02, z0 + 0.016, 0.008, 0.008, 0.022); B.box(M.handle, tf, x, y + len / 2 - 0.02, z0 + 0.016, 0.008, 0.008, 0.022); }
+        if (horiz) { B.rbox(M.handle, tf, x, y, z0 + 0.032, len, 0.011, 0.011, 0.002, 2); B.box(M.handle, tf, x - len / 2 + 0.02, y, z0 + 0.016, 0.008, 0.008, 0.022); B.box(M.handle, tf, x + len / 2 - 0.02, y, z0 + 0.016, 0.008, 0.008, 0.022); }
+        else { B.rbox(M.handle, tf, x, y, z0 + 0.032, 0.011, len, 0.011, 0.002, 2); B.box(M.handle, tf, x, y - len / 2 + 0.02, z0 + 0.016, 0.008, 0.008, 0.022); B.box(M.handle, tf, x, y + len / 2 - 0.02, z0 + 0.016, 0.008, 0.008, 0.022); }
       };
       const panel = (cx, cy, pw, ph, mat, style) => {
         const zc = z0 - FT / 2;
@@ -436,7 +446,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     const ctr = [R.L / 2, 0, R.W / 2], dir = V.norm([0.45, 1.0, 0.65]), dist = 12, span = Math.max(R.L, R.W) * 0.8 + 1;
     const lvp = M4.mul(M4.ortho(-span, span, -span, span, 1, 30), M4.look([ctr[0] + dir[0] * dist, dir[1] * dist, ctr[2] + dir[2] * dist], ctr, [0, 1, 0]));
     const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-    const light = EVE ? { vp: lvp, dir, col: [0.18, 0.15, 0.13], sky: [0.16, 0.15, 0.17], ground: [0.1, 0.08, 0.07] } : { vp: lvp, dir, col: [1.0, 0.9, 0.76], sky: dark ? [0.3, 0.29, 0.31] : [0.46, 0.45, 0.43], ground: dark ? [0.15, 0.12, 0.1] : [0.27, 0.23, 0.19] };
+    const light = EVE ? { vp: lvp, dir, col: [0.18, 0.15, 0.13], sky: [0.16, 0.15, 0.17], ground: [0.1, 0.08, 0.07] } : { vp: lvp, dir, col: [1.28, 1.13, 0.94], sky: dark ? [0.3, 0.29, 0.31] : [0.46, 0.45, 0.43], ground: dark ? [0.15, 0.12, 0.1] : [0.27, 0.23, 0.19] };
     if (EVE) for (let i = 0; i < plc.length; i++) plc[i] *= 2.4;
     /* contact occlusion: soft dark halo around everything standing on the floor and along the walls */
     const AOS = 256, pad = 0.3, aox = -pad, aoz = -pad, asx = R.L + pad * 2, asz = R.W + pad * 2, acv = document.createElement('canvas'); acv.width = acv.height = AOS;
@@ -471,7 +481,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     }
     const B = new Builder(), T = (k, mk) => G.tex(k, mk), ft = (key, fb) => T('f:' + key, () => { const im = E.texImg(E.TEXF[key]); im.fallback = fb; return im; });
     const fin = E.mat(o.fin || 'm-walnut') || E.cfg.mats[0];
-    const wood = { key: 'pw', tex: E.TEXF[fin.id] && !fin.paint ? ft(fin.id, () => E.texCanvas(fin.id, o.colour, 512)) : T('m:' + fin.id + ':' + (o.colour || ''), () => E.texCanvas(fin.id, o.colour, 512)), color: [1, 1, 1], rough: fin.tex === 'gloss' ? 0.14 : 0.5, spec: 0.5, uvs: 1.05 };
+    const wood = { key: 'pw', tex: E.TEXF[fin.id] && !fin.paint ? ft(fin.id, () => E.texCanvas(fin.id, o.colour, 512)) : T('m:' + fin.id + ':' + (o.colour || ''), () => E.texCanvas(fin.id, o.colour, 512)), color: [1, 1, 1], rough: fin.tex === 'gloss' ? 0.14 : fin.tex==='wood'?0.39:0.5, spec: 0.52, uvs: 1.36 };
     const fabK = o.fab || 'boucle', fab = { key: 'pf', tex: ft(fabK), color: [1, 1, 1], rough: fabK === 'leather' ? 0.45 : 0.95, spec: fabK === 'leather' ? 0.6 : 0.2, uvs: fabK === 'leather' ? 0.6 : 0.3 };
     const legK = o.leg || 'brass', leg = legK === 'black' ? { key: 'pl', color: lin('#151413'), rough: 0.35, metal: 1, spec: 0.8 } : legK === 'wood' ? wood : { key: 'pl', tex: ft(legK === 'steel' ? 'steel' : 'brass'), color: [1, 1, 1], metal: 1, rough: 0.3, uvs: 0.3 };
     const stone = { key: 'ps', tex: ft(o.stone || 'marble'), color: [1, 1, 1], rough: 0.16, spec: 0.6, uvs: 1.4 };
@@ -508,12 +518,12 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     /* backdrop: floor and a wall behind */
     const fl = { key: 'pfl', tex: ft('floor', () => canvasTex('floor')), color: [1, 1, 1], rough: 0.42, uvs: 1.25, ao: 1, spec: 0.5, cast: false }, wl = { key: 'pwl', tex: ft('wall', () => canvasTex('plaster')), color: [1, 1, 1], rough: 0.92, uvs: 1.6, cast: false };
     const span = Math.max(W, D) + 3; B.box(fl, ID, 0, -0.01, 0, span * 2, 0.02, span * 2); B.box(wl, ID, 0, 2.2, -D / 2 - (kind === 'bookcase' || kind === 'w12' ? 0.01 : 0.35), span * 2, 4.4, 0.05);
-    const AOS = 256, ext = span, acv = document.createElement('canvas'); acv.width = acv.height = AOS; const x2 = acv.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, AOS, AOS); x2.fillStyle = '#000';
-    const PX = v => (v + ext) / (ext * 2) * AOS; for (let k = 8; k >= 0; k--) { x2.globalAlpha = 0.08; x2.fillRect(PX(-W / 2) - k * 1.6, PX(-D / 2) - k * 1.6, PX(W / 2) - PX(-W / 2) + k * 3.2, PX(D / 2) - PX(-D / 2) + k * 3.2); } x2.globalAlpha = 1;
+    const AOS = 512, ext = span, acv = document.createElement('canvas'); acv.width = acv.height = AOS; const x2 = acv.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, AOS, AOS); x2.fillStyle = '#000';
+    const PX = v => (v + ext) / (ext * 2) * AOS; for (let k = 8; k >= 0; k--) { x2.globalAlpha = 0.12; x2.fillRect(PX(-W / 2) - k * 1.6, PX(-D / 2) - k * 1.6, PX(W / 2) - PX(-W / 2) + k * 3.2, PX(D / 2) - PX(-D / 2) + k * 3.2); } x2.globalAlpha = 1;
     const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, 0, 0], sp = Math.max(W, D) + 1.5, lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, 1, 30), M4.look([dir[0] * 12, dir[1] * 12, dir[2] * 12], ctr, [0, 1, 0]));
     const plp = new Float32Array([0, -10, 0, 0, -10, 0, 0, -10, 0, 0, -10, 0]), plc = new Float32Array(12);
     (L12 || []).slice(0, 4).forEach((l, i) => { plp.set(l.slice(0, 3), i * 3); plc.set(l.slice(3, 6), i * 3); });
-    const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.05, 0.95, 0.82], sky: [0.5, 0.49, 0.47], ground: [0.3, 0.26, 0.22] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], hideFor: () => ({}) };
+    const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.45, 1.26, 1.02], sky: [0.43, 0.45, 0.48], ground: [0.24, 0.19, 0.15] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], hideFor: () => ({}) };
     sc.bbox = { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, y1: H }; sc.tris = sc.draws.reduce((a, d) => a + d.n / 3, 0); sc.picks = B.picks; sc.kind = kind; return sc;
   }
 
@@ -665,7 +675,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     function productThumb(kind, o, w, h) {
       try { if (!TG) { const c = document.createElement('canvas'); TG = new GLView(c); if (!TG.ok) TG = { ok: false }; } if (!TG.ok) return '';
         TG.cv.width = w; TG.cv.height = h; TG.setScene(buildProduct(TG, kind, o || {})); const b = TG.scene.bbox, rad = Math.hypot(b.x1 - b.x0, b.y1, b.z1 - b.z0) / 2;
-        TG.draw({ th: 0.62, ph: 1.2, r: rad / Math.sin(0.3) * 0.95, tx: (b.x0 + b.x1) / 2, ty: b.y1 * 0.45, tz: (b.z0 + b.z1) / 2, fov: 0.6 }, w, h, [0.95, 0.93, 0.89]);
+        TG.draw({ th: 0.44, ph: 1.32, r: rad / Math.sin(0.3) * 0.95, tx: (b.x0 + b.x1) / 2, ty: b.y1 * 0.45, tz: (b.z0 + b.z1) / 2, fov: 0.6 }, w, h, [0.95, 0.93, 0.89]);
         return TG.cv.toDataURL('image/jpeg', 0.86); } catch (e) { console.error(e); return ''; } }
 
     /* ---------- V12: individual doors and drawers, tap-to-select and furniture scenes in the interactive view ----------
@@ -699,7 +709,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       G.cv.addEventListener('pointerdown', e => { st = { x: e.clientX, y: e.clientY, t: performance.now(), n: (st && performance.now() - st.t < 50) ? 2 : 1 }; });
       G.cv.addEventListener('pointerup', e => { if (!st || view.walk) return; const moved = Math.hypot(e.clientX - st.x, e.clientY - st.y), dt = performance.now() - st.t; if (moved < 7 && dt < 450 && tapCb) { const hit = pickAt(e.clientX, e.clientY); tapCb(hit, e); } st = null; }); }
     function showProduct(kind, o) { if (!init()) return false; const fresh = curKind !== kind; curKind = kind; lastProd = [kind, o || {}]; G.setScene(buildProduct(G, kind, o || {})); room = G.scene.room;
-      if (fresh || !userView) { userView = false; const b = G.scene.bbox || {}; Object.assign(view, framed(0.42, 1.22)); view.r *= 1.22; if (b.y1) view.ty = b.y1 * 0.48; } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
+      if (fresh || !userView) { userView = false; const b = G.scene.bbox || {}; Object.assign(view, framed(0.32, 1.39)); view.r *= 1.12; if (b.y1) view.ty = b.y1 * 0.48; } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
     return { mount, build, render, preset, setGroup, groupOpen, closeAll, openAll, pickAt, pickRay, rayAt, showProduct, project, cam: () => G && G.lastCam, scene: () => G && G.scene, onTap: f => { tapCb = f; bindTap(); }, kind: () => curKind, refresh: () => { if (curKind === 'kitchen') { if (lastP && G && G.ok) build(lastP); } else if (lastProd) showProduct(lastProd[0], lastProd[1]); }, snapshot, thumb, still, productThumb, selfCheck, available: () => init(), failed: () => failed, view,
       walk: on => setWalk(on == null ? !view.walk : on), isWalk: () => !!view.walk, move: (f, sd) => move(f, sd || 0), turn: a => { view.yaw += a; req(); },
       rebuild: () => { if (lastP && G && G.ok) build(lastP); }, open, openState: () => ({ doors: !!(G && G.openD > 0.5), drawers: !!(G && G.openW > 0.5) }), quality: setQuality, getQuality: () => quality, frame: () => preset('auto') };

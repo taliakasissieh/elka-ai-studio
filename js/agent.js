@@ -371,7 +371,7 @@ Rules:
     tools.push({name:'inspect_storage',description:'Open or close doors or drawers in the active 3D editor.',inputSchema:{type:'object',properties:{kind:{type:'string',enum:['door','drawer','all']},open:{type:'boolean'}},required:['kind','open']},execute:()=>({ok:true})});
     tools.push({name:'position_module',description:'Position a kitchen module by exact id, x and y in cm and optional rotation in degrees.',inputSchema:{type:'object',properties:{id:{type:'string'},x:{type:'number'},y:{type:'number'},rotation:{type:'number',enum:[0,90,180,270]}},required:['id','x','y']},execute:E.moveModule});
     const schema = tools.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.inputSchema } }));
-    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify({...Tools.summary(),modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot})=>({id,type,x,y,w,d,rot}))}) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
+    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify({...Tools.summary(),editablePiece:S.fur?.w12?{category:S.fur.cat,material:S.fur.mat,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot})=>({id,type,x,y,w,d,rot}))}) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
     S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
     try {
       const proposal=E.beginProposal(text);
@@ -502,5 +502,20 @@ Rules:
     d.start().catch(e => { if (e && e.code === 'not_granted') E.toast(t('ai.micDenied')); });
   };
   /* on the showroom computer the local server reports whether Ollama and a model are ready */
-  if (E.ENV && E.ENV.mode === 'local') fetch((E.ENV.api || '/api') + '/health').then(r => r.json()).then(j => { if (j && j.ollama && j.ollama.ok) { E.CAP.local = { model: j.ollama.model, cloud:j.provider==='groq' }; if (S.route === 'ai') E.render(); } }).catch(() => { });
+  // Keep the first prompt on the configured provider, even on a cold start.
+  E.checkProvider = async () => {
+    if(E.ENV?.mode!=='local') return;
+    try {
+      const response=await fetch((E.ENV.api||'/api')+'/health',{cache:'no-store',signal:AbortSignal.timeout(6000)});
+      const status=await response.json();
+      if(!response.ok || status.ollama?.ok!==true || typeof status.ollama.model!=='string') throw Error();
+      E.CAP.local={model:status.ollama.model,cloud:status.provider==='groq'};
+      if(!S.aiModeChosen) S.aiMode='local';
+    } catch { E.CAP.local=null; }
+    const label=document.querySelector('#designMode');
+    if(label) label.textContent=E.CAP.local?.model || (S.lang==='ar'?'تصميم إرشادي · دون ذكاء اصطناعي':'Guided design · Offline mode');
+    if(S.route==='ai' && !busy && !document.querySelector('#ai-in')?.value) E.render();
+  };
+  E.providerReady=E.checkProvider();
+  window.addEventListener('online',()=>{E.providerReady=E.checkProvider()});
 })(window.ELKA);

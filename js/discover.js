@@ -1,6 +1,4 @@
-/* ELKA AI v4 — customer destinations: Discover (home), Collections (catalogue), Inspiration, My Projects, Assistance;
-   staff navigation grouped in seven areas. Imagery: ELKA photographs when uploaded; otherwise material studies and
-   product renders made by the app, always labelled. */
+/* Marketing concepts stay outside product geometry. Staff photography takes priority. */
 (function (E) {
   'use strict';
   const S = E.S, t = (k, v) => E.t(k, v), esc = E.esc, ic = (k, c) => E.ic(k, c), ACT = E.ACT, L = o => E.L(o), money = n => E.m(n);
@@ -59,7 +57,20 @@
   const unitTxt = u => u === 'lm' ? t('u.perLm') : u === 'pair' ? t('u.pair') : '';
   const nFilters = () => (S.cat.mat !== 'all') + !!S.cat.maxP + !!S.cat.lead;
   const pimg = (p, fin, cls) => E.A8 && E.A8.cover('product', p.id) ? E.A8.img(E.A8.cover('product', p.id), cls === 'pd4-img' ? 'd' : 't', cls, L(p.name)) : p.img ? `<img class="${cls || ''}" src="${esc(p.img)}" alt="${esc(L(p.name))}" loading="lazy">` : `<img class="${cls || ''}" data-prod="${esc(p.id)}" data-fin="${esc(fin || '')}" alt="${esc(L(p.name))}">`;
-  const card = p => `<article class="pc4 reveal"><button class="pc4-img" data-act="popen" data-id="${esc(p.id)}" aria-label="${esc(L(p.name))}">${pimg(p)}${E.A8 && E.A8.badge ? E.A8.badge(p) : p.img ? '' : `<span class="ill">${t('d4.render')}</span>`}</button>
+  const tr=(en,ar)=>S.lang==='ar'?ar:en;
+  const rooms=[
+    ['wardrobe','storage','Wardrobes','خزائن الملابس'],['living','living','Living rooms','غرف المعيشة'],
+    ['kitchen','kitchen','Kitchens','المطابخ'],['dining','dining','Dining rooms','غرف الطعام'],['bedroom','bedroom','Bedrooms','غرف النوم']
+  ];
+  const concept=()=>tr('AI concept','تصوّر بالذكاء الاصطناعي');
+  const roomFor=p=>rooms.find(([,g])=>GROUPS[g].includes(p.cat))?.[0] || (p.cat==='office'?'living':'kitchen');
+  const campaign=new Set(['DEMO-K-101', 'DEMO-K-102', 'DEMO-K-103', 'DEMO-K-104', 'DEMO-K-201', 'DEMO-K-202', 'DEMO-K-301', 'DEMO-K-302', 'DEMO-K-401', 'DEMO-K-402', 'DEMO-F-501', 'DEMO-F-502', 'DEMO-F-601', 'DEMO-F-602', 'DEMO-F-701', 'DEMO-F-801', 'DEMO-F-901', 'DEMO-F-1001', 'DEMO-F-1101', 'DEMO-F-1102', 'DEMO-F-1103', 'DEMO-F-1201', 'DEMO-F-1202', 'DEMO-F-1301', 'DEMO-A-01', 'DEMO-A-02', 'DEMO-A-03']);
+  function productCover(p){
+    if(E.A8?.cover('product',p.id)||p.img) return pimg(p)+(E.A8?.badge(p)||'');
+    const photo=campaign.has(p.id)?'collection/'+p.id:roomFor(p);
+    return `<img class="room-cover" loading="lazy" src="tex/${photo}.webp" alt=""><small class="room-note">${concept()}</small>`;
+  }
+  const card = p => `<article class="pc4 reveal"><button class="pc4-img" data-act="popen" data-id="${esc(p.id)}" aria-label="${esc(L(p.name))}">${productCover(p)}</button>
       <button class="pc4-fav ib${S.favs.includes(p.id) ? ' on' : ''}" data-act="fav" data-id="${esc(p.id)}" aria-label="${t('p.fav')}" aria-pressed="${S.favs.includes(p.id)}">${ic('heart')}</button>
       <div class="pc4-b"><h3><button class="lnk" data-act="popen" data-id="${esc(p.id)}">${esc(L(p.name))}</button></h3><p class="mute sm">${E.ltr(p.dims.w + ' × ' + p.dims.d + ' × ' + p.dims.h + ' cm')}</p>
         <div class="pc4-sw">${p.mats.slice(0, 5).map(id => E.mat(id) ? `<i title="${esc(L(E.mat(id).name))}" style="${E.swatchStyle(id)}"></i>` : '').join('')}</div>
@@ -81,7 +92,9 @@
     const so = $('#p-sort'); so && so.addEventListener('change', () => { S.cat.sort = so.value; E.render(); });
     renderImgs();
   };
-  ACT.ccat = el => { S.cat.cat = el.dataset.v; E.render(); };
+  ACT.ccat = el => { S.cat.cat = el.dataset.v;
+    if(S.route==='welcome'){ Object.assign(S.cat,{q:'',fav:false,mat:'all',maxP:0,lead:false}); E.go('collection'); }
+    else E.render(); };
   ACT.cfilters = () => {
     const c = S.cat, mats = E.cfg.mats.filter(m => m.use.includes('cab'));
     E.modal(`<h3 class="mdl-t">${t('d4.filters')}</h3><div class="filt4"><h4>${t('p.mat')}</h4><div class="sws4"><button class="chip sm${c.mat === 'all' ? ' on' : ''}" data-act="cfmat" data-v="all">${t('pc.all')}</button>${mats.map(m => `<button class="sw4${c.mat === m.id ? ' on' : ''}" data-act="cfmat" data-v="${m.id}" aria-pressed="${c.mat === m.id}"><i style="${E.swatchStyle(m.id)}"></i><span>${esc(L(m.name))}</span></button>`).join('')}</div>
@@ -135,46 +148,55 @@
     ['ex3', { L: 560, W: 480, layout: 'U', islandOn: false, cabMat: 'm-fumed', counterMat: 'm-granite', handle: 'h-bar', style: 'minimal', hidden: { fridge: true, hood: true }, coffee: true, lighting: { plinth: true } }]];
   const exProject = o => { const p = E.newProject(); Object.assign(p.room, { L: o.L, W: o.W, H: 270 }); Object.assign(p, o, { draft: false, example: true }); p.answered = { type: true, style: true, materials: true }; p.modules = E.generateLayout(p); return p; };
   ACT.exopen = el => { const ex = EXAMPLES.find(x => x[0] === el.dataset.v); if (!ex) return; S.project = exProject(ex[1]); S.chat = []; E.Agent && E.Agent.greet(); S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'guided', text: t('g4.exampleMsg') }); S.k3 = true; E.go('studio'); };
-  const COLLS = [['kitchen', 'island', { w: 240, fin: 'm-walnut' }], ['living', 'sofa', { fab: 'boucle' }], ['dining', 'table', { fin: 'm-oak' }], ['bedroom', 'bed', { fab: 'linen' }], ['storage', 'wardrobe', { fin: 'm-ash' }]];
+
   const MATS = ['walnut', 'oak', 'marble', 'quartz', 'boucle', 'brass'];
   const homeHero = () => {
     let photos = (S.settings.media || []).filter(m => m.kind === 'hero' && m.data);
     if (!photos.length) photos = (S.settings.media || []).filter(m => m.kind === 'reference' && m.data && m.source && m.licence);
     if (photos.length) { const p0 = photos[0], ref = p0.kind === 'reference'; return `<div class="h4-media photo">${photos.map((m, k) => `<img class="h-slide${k === 0 ? ' on' : ''}" src="${esc(m.data)}" alt="${esc((m.caption || {})[S.lang] || '')}">`).join('')}</div><p class="h-cap">${ref ? t('m7.refCap', { s: esc(p0.source), l: esc(p0.licence) }) : esc((p0.caption || {})[S.lang] || '') + (p0.completed ? ' · ' + t('w3.completed') : '')}</p>`; }
-    return `<div class="h4-media photo" id="concept-hero"><img class="h-slide on" src="tex/retreat.webp" fetchpriority="high" alt="${S.lang==='ar'?'مطبخ من الجوز والحجر':'Walnut and stone kitchen'}"><small>${S.lang==='ar'?'تصوّر فني':'Concept imagery'}</small></div>`;
+    return `<div class="h4-media photo" id="concept-hero"><picture><source media="(max-width:650px)" srcset="tex/portrait.webp"><img class="h-slide on" src="tex/kitchen.webp" fetchpriority="high" alt="${S.lang==='ar'?'مطبخ من الجوز والحجر':'Walnut and stone kitchen'}"></picture><small>${concept()}</small></div>`;
 
   };
+  const process=[
+    ['Describe your space','صِف مساحتك','Tell us what you need, the size of your room and your budget.','أخبرنا باحتياجاتك وأبعاد الغرفة وميزانيتك.'],
+    ['Shape the design','عدّل التصميم','Try finishes, move shelves and open drawers in your editable 3D plan.','جرّب الخامات وحرّك الرفوف وافتح الأدراج في تصميمك ثلاثي الأبعاد.'],
+    ['Review with ELKA','راجع مع إلكا','Save your estimate and bring the design to our team for measurements and a final quote.','احفظ التكلفة التقديرية وراجع القياسات والسعر النهائي مع فريقنا.']
+  ];
   E.views.welcome = () => `<section class="home4">
-    <div class="h4"><div class="h4-copy"><p class="eyebrow">ELKA.WOODWORKS &nbsp; / &nbsp; ${S.lang==='ar'?'عمّان، الأردن':'Amman, Jordan'}</p><h1>${t('w3.title')}</h1><p class="lead">${t('w3.lead')}</p>
-      <form class="h-ask" id="hAsk"><label class="h-ask-l" for="h-in">${t('w12.homeAsk')}</label><textarea id="h-in" rows="2" maxlength="600" required placeholder="${esc(t('w12.homePh'))}"></textarea><button class="btn">${t('w12.homeGo')}</button></form>
-      <div class="row wrap h-btns"><button class="btn" data-act="designStart" data-v="kitchen">${t('w3.cta')}</button><a class="btn quiet" href="#collection">${S.lang === 'ar' ? 'استكشف مجموعاتنا' : 'Explore our collections'}</a></div>
-      <p class="help">${S.lang === 'ar' ? 'استكشف التصاميم · دون التزام بالشراء' : 'Explore designs · No purchase commitment'}</p>
-      <div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
+    <div class="cover12">${homeHero()}
+      <div class="intro12"><p>ELKA.WOODWORKS &nbsp; / &nbsp; ${tr('AMMAN, JORDAN','عمّان، الأردن')}</p>
+      <h1>${t('w3.title')}</h1>
+      <form id="hAsk"><label for="h-in">${tr('Describe your space','صِف مساحتك')}</label>
+      <div><textarea dir="auto" id="h-in" rows="2" maxlength="600" required placeholder="${tr('A walnut kitchen with a stone island, within 7,000 JOD…','مطبخ جوز مع جزيرة حجرية بميزانية ٧٠٠٠ دينار…')}"></textarea>
+      <button type="submit">${tr('Start designing','ابدأ التصميم')} <span aria-hidden="true"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></span></button></div>
+      </form><small id="designMode">${E.AI9?.pick()==='local'?esc(E.CAP.local.model):tr('Guided design · Offline mode','تصميم إرشادي · دون ذكاء اصطناعي')}</small></div>
+    </div>
+    <div class="quick12"><span>${tr('Start with measurements','ابدأ بالقياسات')}</span><div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
           `<button class="btn ghost" data-act="designStart" data-v="${id}">${S.lang === 'ar' ? ar : en}</button>`).join('')}
-      </div>
-</div>${homeHero()}</div>
-    <div class="band h4-ai reveal"><div><p class="eyebrow">${t('d4.aiEy')}</p><h2>${t('d4.aiT')}</h2><p class="mute">${t('d4.aiD')}</p><ul class="h4-pts">${[1, 2, 3, 4].map(n => `<li>${ic('check')}<span>${t('d4.aiP' + n)}</span></li>`).join('')}</ul><a class="btn" href="#studio">${t('w3.cta')}</a></div>
-      <div class="h4-chat" aria-label="${t('d4.chatEx')}"><p class="tag">${t('d4.chatEx')}</p><div class="msg user"><p>${t('d4.c1')}</p></div><div class="msg"><p>${t('d4.c2')}</p><div class="mcard3 mini"><div class="mc-price"><span class="mc-l">${t('k.estimate')}</span><b>${t('d4.c3')}</b><span class="mc-d down">${t('d4.c4')}</span></div></div></div></div></div>
-    <div class="band reveal"><div class="row between wrap"><div><p class="eyebrow">${t('d4.collEy')}</p><h2>${t('d4.collT')}</h2></div><a class="link" href="#collection">${t('d4.seeAll')}</a></div>
-      <div class="coll4">${COLLS.map(([g, k, o]) => `<a class="coll4-c" href="#collection" data-act="ccat" data-v="${g}"><img data-kind="${k}" data-o='${esc(JSON.stringify(o))}' alt=""><span><b>${t('d4.g.' + g)}</b><small>${t('d4.render')}</small></span></a>`).join('')}</div></div>
-    <div class="band reveal"><div class="row between wrap"><div><p class="eyebrow">${t('in.ey')}</p><h2>${t('d4.inspT')}</h2></div><a class="link" href="#inspiration">${t('d4.seeAll')}</a></div>
-      <div class="insp4">${SKEYS.slice(0, 4).map(k => `<a class="insp4-c" href="#inspiration">${board(k)}<b>${t('in.' + k)}</b></a>`).join('')}</div></div>
-    <div class="band reveal"><p class="eyebrow">${t('d4.matEy')}</p><h2>${t('d4.matT')}</h2><div class="mat4">${MATS.map(k => `<a class="mat4-c" href="#materials"><i style="${bgTex(k, '300px')}"></i><span>${t('d4.m.' + k)}</span></a>`).join('')}</div><p class="help">${t('d4.matNote')}</p></div>
-    <div class="band reveal"><p class="eyebrow">${t('d4.exEy')}</p><h2>${t('d4.exT')}</h2><div class="ex4">${EXAMPLES.map(([k]) => `<article class="ex4-c"><img data-ex="${k}" alt=""><div><span class="tag ex">${t('g4.exampleBadge')}</span><h3>${t('d4.' + k)}</h3><p class="mute sm">${t('d4.' + k + '.d')}</p><button class="btn ghost sm" data-act="exopen" data-v="${k}">${t('d4.exOpen')}</button></div></article>`).join('')}</div></div>
-    <div class="band h-trust"><div class="trust3">${['1', '2', '3'].map(n => `<div><h3>${t('w3.t' + n + 't')}</h3><p class="mute">${t('w3.t' + n + 'd')}</p></div>`).join('')}</div><p class="help center">${t('w3.demoNote')}</p></div><footer class="atelier-end"><b>ELKA.WOODWORKS</b><a href="#studio">${t('w3.cta')} →</a><a href="#designs">${S.lang==='ar'?'تصاميمي':'My designs'}</a></footer></section>`;
+      </div></div>
+    <section class="gallery12"><div class="ed-head"><div><p>01 &nbsp; / &nbsp; ${tr('COLLECTIONS','المجموعات')}</p><h2>${tr('Room by room','غرفة تلو الأخرى')}</h2></div>
+      <a href="#collection">${tr('All collections','كل المجموعات')} <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></a></div>
+      <div class="rooms12">${rooms.map(([file,group,en,ar])=>`<a href="#collection" data-act="ccat" data-v="${group}"><img loading="lazy" src="tex/${file}.webp" alt=""><span>${tr(en,ar)} <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></span></a>`).join('')}</div>
+      <small>${tr('AI-generated interiors for inspiration. Open a piece to inspect its 3D model.','صور إلهامية مولّدة بالذكاء الاصطناعي. افتح القطعة لمعاينة نموذجها ثلاثي الأبعاد.')}</small>
+    </section>
+    <section class="finishes12"><div class="ed-head"><div><p>02 &nbsp; / &nbsp; ${tr('MATERIAL LIBRARY','مكتبة الخامات')}</p><h2>${tr('Grain, stone & texture','الخشب والحجر والملمس')}</h2></div>
+      <a href="#materials">${tr('Explore finishes','استكشف الخامات')} <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></a></div>
+      <div class="swatches12">${MATS.map(k=>`<a href="#materials"><img loading="lazy" src="tex/${k}.jpg" alt="">${t('d4.m.'+k)}</a>`).join('')}</div>
+      <small>${t('d4.matNote')}</small></section>
+    <section class="process12"><div class="ed-head"><div><p>03 &nbsp; / &nbsp; ${tr('THE DESIGN PROCESS','خطوات التصميم')}</p><h2>${tr('From idea to workshop','من الفكرة إلى الورشة')}</h2></div><a href="#studio">${tr('Open studio','افتح الاستوديو')} <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></a></div>
+      <ol>${process.map(([en,ar,d,da],i)=>`<li>0${i+1}<h3>${tr(en,ar)}</h3><p>${tr(d,da)}</p></li>`).join('')}</ol>
+      <details><summary>${tr('Explore example kitchen plans','استكشف مخططات مطابخ تجريبية')}</summary><div><div class="ex4">${EXAMPLES.map(([k]) => `<article class="ex4-c"><div><span class="tag ex">${t('g4.exampleBadge')}</span><h3>${t('d4.' + k)}</h3><p class="mute sm">${t('d4.' + k + '.d')}</p><button class="btn ghost sm" data-act="exopen" data-v="${k}">${t('d4.exOpen')}</button></div></article>`).join('')}</div></div>
+    </details>
+      <p class="help">${t('w3.demoNote')}</p></section>
+      <footer class="atelier-end"><b>ELKA.WOODWORKS</b><a href="#inspiration">${tr('Inspiration','إلهام')}</a><a href="#designs">${tr('My designs','تصاميمي')}</a></footer></section>`;
   E.after.welcome = () => {
-    const f = $('#hAsk'); f && f.addEventListener('submit', e => { e.preventDefault(); const v = ($('#h-in').value || '').trim(); if (!v) { $('#h-in').focus(); return; } if (E.AI9?.pick() !== 'local' && E.W12UI && E.W12UI.fromText(v)) {
+    const f = $('#hAsk'); f && f.addEventListener('submit', async e => { e.preventDefault(); const v = ($('#h-in').value || '').trim(); if (!v) { $('#h-in').focus(); return; } await E.providerReady; if(!f.isConnected)return; if (E.AI9?.pick() !== 'local' && E.W12UI && E.W12UI.fromText(v)) {
       S.chat.push({id:E.uid('c'),role:'user',text:v}); return;
     } E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
     const ta = $('#h-in'); ta && ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
     const sl = $$('.h4-media .h-slide'); if (sl.length > 1 && !E.reducedMotion()) { clearInterval(E._heroT); E._heroT = setInterval(() => { if (!document.body.contains(sl[0])) return clearInterval(E._heroT); const k = sl.findIndex(x => x.classList.contains('on')); sl[k].classList.remove('on'); sl[(k + 1) % sl.length].classList.add('on'); }, 6500); }
-    reveal();
-    if (!E.K3D || !E.K3D.productThumb) return;
-    E.texReady().then(() => {
-      $$('img[data-kind]').forEach(img => { const key = 'c:' + img.dataset.kind; if (!TH[key]) TH[key] = E.K3D.productThumb(img.dataset.kind, JSON.parse(img.dataset.o || '{}'), 560, 420); if (TH[key]) img.src = TH[key]; });
-      $$('img[data-ex]').forEach(img => { const ex = EXAMPLES.find(x => x[0] === img.dataset.ex), key = 'e:' + ex[0]; if (!TH[key]) TH[key] = E.K3D.thumb(exProject(ex[1]), 640, 400, { ph: 1.02 }); if (TH[key]) img.src = TH[key]; });
-    });
+    E.providerReady?.then(()=>{const label=$('#designMode'); if(label && E.AI9.pick()==='local')label.textContent=E.CAP.local.model;});
   };
   function reveal() { const els = $$('.reveal:not(.in)'); if (E.reducedMotion() || !('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('in')); return; } const o = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); o.unobserve(en.target); } }), { threshold: 0.08 }); els.forEach(e => o.observe(e)); }
   E.after.inspiration = reveal;

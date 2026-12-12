@@ -285,7 +285,7 @@
         B.box(metal,ID,hingeX,y,z-0.013,0.046,0.034,0.007);
         B.box(metal,ID,hingeX+(left?-0.015:0.015),y,z-0.022,0.018,0.026,0.016);
       }
-      const hx = left ? xl + dw - 0.04 : xl + 0.04; B.box(M.brass, ID, hx, dy + 0.1, z + 0.02, 0.012, 0.32, 0.012); B.box(M.brass, ID, hx, dy - 0.05, z + 0.012, 0.008, 0.008, 0.02); B.box(M.brass, ID, hx, dy + 0.25, z + 0.012, 0.008, 0.008, 0.02);
+      const hx = left ? xl + dw - 0.04 : xl + 0.04; B.rbox(M.brass, ID, hx, dy + 0.1, z + 0.02, 0.012, 0.32, 0.012, 0.002, 2); B.box(M.brass, ID, hx, dy - 0.05, z + 0.012, 0.008, 0.008, 0.02); B.box(M.brass, ID, hx, dy + 0.25, z + 0.012, 0.008, 0.008, 0.02);
       B.anim(0); B.G = 0; B.pick(d.id, ID, xl + dw / 2, dy, z, dw, dh, 0.03, { kind: 'door', g, door: true, sec: s.id, pri: 0 }); });
     /* warm LED strips light the inside (up to four point lights spread across the width) */
     const nL = Math.min(4, w.sections.length), lights = w.light ? Array.from({ length: nL }, (_, i) => [-Wm / 2 + Wm * (i + 0.5) / nL, Hm - tt - 0.06, zf - 0.1, 0.9, 0.72, 0.45]) : [];
