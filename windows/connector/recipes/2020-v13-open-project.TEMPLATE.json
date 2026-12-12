@@ -1,0 +1,17 @@
+{
+  "name": "2020 Design V13: open the program and wait for its main window (TEMPLATE, untested)",
+  "target": "2020-design",
+  "design_version": "13",
+  "template": true,
+  "notes": [
+    "Record each window title and control on ELKA's own computer first (py -m connector investigate, and Accessibility Insights).",
+    "Fill in the real values, run it as a dry run, then live under supervision. Remove \"template\" only after a supervised run.",
+    "Never type customer data into 2020 Design automatically. Never save over an existing project: save_as_new only."
+  ],
+  "steps": [
+    { "do": "launch", "path": "FILL IN: full path of the 2020 Design V13 program", "approve": true },
+    { "do": "wait_window", "title_re": "FILL IN: main window title as seen on ELKA's computer", "timeout": 120 },
+    { "do": "verify_window", "title_re": "FILL IN: same title" },
+    { "do": "pause", "seconds": 2 }
+  ]
+}

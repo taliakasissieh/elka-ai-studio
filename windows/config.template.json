@@ -1,0 +1,8 @@
+{
+  "_note": "Copy to config.json and adjust. No secrets belong here. If a cloud model is ever added, read its key from an environment variable or secrets.local.json (never committed, never sent to the browser).",
+  "host": "127.0.0.1", "port": 8787, "data_dir": "data", "web_dir": "web", "session_hours": 8, "max_body_mb": 4,
+  "ollama": { "url": "http://127.0.0.1:11434", "model": "qwen3:8b", "temperature": 0.3, "num_ctx": 8192, "timeout_s": 120, "think": null },
+  "connector": { "enabled": true, "design_exe": "", "verified": false, "design_major": "13", "design_version": "", "design_build": "", "licence_checked": false },
+  "voice": { "stt": "", "whisper_model": "small", "whisper_device": "cpu", "whisper_compute": "int8", "whisper_cpp_exe": "", "whisper_cpp_model": "", "piper_exe": "", "piper_voices": {}, "max_audio_mb": 8 },
+  "blender": { "exe": "", "samples": 128, "timeout_s": 900 }
+}

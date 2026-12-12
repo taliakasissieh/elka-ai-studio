@@ -1,0 +1,10 @@
+{
+  "name": "Notepad self-test (safe framework check, not 2020 Design)",
+  "target": "notepad",
+  "steps": [
+    { "do": "launch", "path": "notepad.exe" },
+    { "do": "wait_window", "title_re": ".*Notepad.*", "timeout": 15 },
+    { "do": "type", "text": "ELKA AI automation self-test. Press Esc during a run to stop it.", "approve": true },
+    { "do": "save_as_new", "path": "C:\\Users\\Public\\Documents\\elka-selftest-RENAME-EACH-RUN.txt", "approve": true }
+  ]
+}

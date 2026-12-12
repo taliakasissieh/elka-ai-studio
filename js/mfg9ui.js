@@ -63,7 +63,7 @@
 
   /* ---------------- technical & manufacturing workspace ---------------- */
   if (E.ROUTES && !E.ROUTES.includes('mfg')) E.ROUTES.push('mfg');
-  const TABS9 = ['overview', 'cabinets', 'drawings', 'parts', 'cutting', 'workorder'];
+  const TABS9 = ['overview', 'cabinets', 'drawings', 'parts', 'cutting', 'workorder', 'package', 'cv'];
   E.views.mfg = () => { const p = S.project; if (!E.hasDesign(p) || !(p.modules || []).length) return `<section class="band"><div class="page-h"><h1>${t('m9.title')}</h1></div><div class="empty-big"><p>${t('m9.empty')}</p><a class="btn" href="#studio">${t('opt.kitchen')}</a></div></section>`;
     const mdl = M9.model(p), tab = S.m9tab || 'overview', st = M9.state(p), mm = M9.mismatch(p);
     return `<section class="band m9"><div class="page-h row between wrap"><div><h1>${t('m9.title')}</h1><p class="mute">${esc(p.ref)} · ${t('m9.rev')} <b class="mono">${mdl.rev.slice(0, 8)}</b> · ${t('m9.counts', { c: mdl.cabs.length, p: mdl.parts.reduce((a, x) => a + x.qty, 0) })}</p></div><a class="btn ghost" href="#studio">${t('c8.backDesign')}</a></div>
@@ -72,6 +72,8 @@
       <div class="m9body">${VIEWS[tab](p, mdl, st)}</div></section>`; };
   const stageRow = s => `<li class="st9 ${s.ok ? 'ok' : s.outdated ? 'old' : s.blocked ? 'wait' : 'todo'}"><b>${t('m9.st.' + s.stage)}</b><span>${s.ok ? t('m9.stOk', { by: esc(s.rec.by || ''), d: new Date(s.rec.at).toLocaleDateString() }) : s.outdated ? t('m9.stOld') : s.blocked ? t('m9.stWait') : t('m9.stTodo')}</span>${!s.ok && !s.blocked && s.stage !== 'prelim' ? `<button class="btn sm${s.stage === 'customer' ? '' : ' ghost'}" data-act="m9approve" data-v="${s.stage}">${t('m9.approve.' + s.stage)}</button>` : ''}</li>`;
   const VIEWS = {
+    package: (p, mdl) => M9.viewPackage ? M9.viewPackage(p, mdl) : '',
+    cv: (p, mdl) => M9.viewCV ? M9.viewCV(p, mdl) : '',
     overview: (p, mdl, st) => { const errs = mdl.valid.filter(v => v.sev === 'err'), q = E.quoteOf(p); return `<div class="m9g"><div><h2 class="sub">${t('m9.stages')}</h2><ol class="plain st9s">${st.map(stageRow).join('')}</ol><p class="help">${t('m9.stagesHelp')}</p></div>
       <div><h2 class="sub">${t('m9.summary')}</h2><dl class="pd8-facts"><dt>${t('m9.cabsN')}</dt><dd>${mdl.cabs.length}</dd><dt>${t('m9.partsN')}</dt><dd>${mdl.parts.reduce((a, x) => a + x.qty, 0)}</dd><dt>${t('m9.estimate')}</dt><dd>${money(q.total)}</dd><dt>${t('m9.checks')}</dt><dd>${errs.length ? `<span class="warn">${t('m9.errN', { n: errs.length })}</span>` : t('m9.checksOk')}</dd></dl>
       ${errs.length ? `<ul class="plain">${errs.slice(0, 6).map(v => `<li class="warn">${esc(v.cab)} ${t('m9.v.' + v.k, { v: v.v })}</li>`).join('')}</ul>` : ''}<div class="m9prev">${plan(p, mdl)}</div></div></div>`; },
@@ -129,7 +131,8 @@
       ${page(t('m9.installT'), `<ul>${[t('m9.inst1'), t('m9.inst2'), t('m9.inst3'), t('m9.inst4')].map(x => `<li>${x}</li>`).join('')}</ul><p>${t('m9.noCnc')}</p>`)}</article>`; };
   M9.CSS = `body{max-width:none!important;margin:12px!important}@page{size:A3 landscape;margin:12mm}.wo9{font:13px Jost,Arial,sans-serif;color:#1c1a18}.wo9 .td9{width:100%;height:auto;max-height:250mm}.wp9.cont{page-break-before:auto;break-before:auto}.wo9 .cover{display:grid;grid-template-columns:1fr 1.4fr;gap:24px;align-items:start}.wo9 h1{font-size:26px}.wp9{page-break-before:always;break-before:page;padding-top:10px}.tbl{border-collapse:collapse;width:100%;margin:8px 0}.tbl th,.tbl td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:start;font-size:12px}.warnbig{color:#9a4b2a;font-weight:600;border:1px solid #9a4b2a;padding:6px 10px}.sh9{display:inline-block;width:48%;margin:0 1% 12px 0}.sh9 figcaption{font-size:11px}.small{font-size:11px;color:#5f574f}`;
   ACT.m9pkg = () => { const p = S.project, rel = M9.state(p).find(s => s.stage === 'released').ok; E.saveFile(fname(p, rel ? 'work-order' : 'production-package', 'html'), E.standalone(t(rel ? 'm9.pkgT' : 'm9.pkgTPre') + ' ' + p.ref, `<style>${M9.CSS}</style>` + M9.packageHTML(p))); };
-  ACT.m9pdf = () => { const p = S.project, mdl = M9.model(p); E.saveFile(fname(p, 'drawings', 'html'), E.standalone(t('m9.tab.drawings') + ' ' + p.ref, `<style>${M9.CSS}</style><article class="wo9">${[plan(p, mdl)].concat(['N', 'E', 'S', 'W'].map(w => elevation(p, mdl, w)).filter(Boolean), [tops(p, mdl)], mdl.cabs.map(c => cabinet(mdl, c))).map(s => `<section class="wp9">${s}</section>`).join('')}</article>`)); };
+  M9.drawingsHTML = p => { const mdl = M9.model(p); return E.standalone(t('m9.tab.drawings') + ' ' + p.ref, `<style>${M9.CSS}</style><article class="wo9">${[plan(p, mdl)].concat(['N', 'E', 'S', 'W'].map(w => elevation(p, mdl, w)).filter(Boolean), [tops(p, mdl)], mdl.cabs.map(c => cabinet(mdl, c))).map(s => `<section class="wp9">${s}</section>`).join('')}</article>`); };
+  ACT.m9pdf = () => { const p = S.project; E.saveFile(fname(p, 'drawings', 'html'), M9.drawingsHTML(p)); };
 
   /* ---------------- Blender scene from the same model (rendered on the showroom PC) ---------------- */
   M9.world = (p, c) => { const f = E.fp(c.m), fx = f.x * 10, fy = f.y * 10, r = ((c.m.rot || 0) % 360 + 360) % 360, Dm = c.m.d * 10, MW = c.mW || c.W, o = c.ox || 0;

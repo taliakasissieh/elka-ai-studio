@@ -1,0 +1,8 @@
+{
+  "_note": "Export one real CSV report from ELKA's 2020 Design, then replace these column names with the exact headers it uses.",
+  "code": "Item Code",
+  "description": "Description",
+  "quantity": "Qty",
+  "price": "Price",
+  "delimiter": ","
+}
