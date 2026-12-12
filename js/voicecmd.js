@@ -67,8 +67,22 @@
     return { text: t('vc.cmpMat', { a: L(a.name), ta: money(ta), b: L(b.name), tb: money(tb), c: L((ta <= tb ? a : b).name), d: money(d) }), chips: [[key === 'cabMat' ? 'cab' : 'top', a.id, L(a.name)], [key === 'cabMat' ? 'cab' : 'top', b.id, L(b.name)]] };
   }
 
-  C.handle = raw => {
+  /* V10: with genuine AI on, only pure view commands are handled here; questions go to the AI, which answers through ELKA's tools */
+  C.handle = (raw, md) => {
     const s = String(raw || '').trim(); if (!s) return null; const p = S.project;
+    const viewCmd = () => {
+    const view = (k, after) => hasDesign() ? { text: t(k), after: showDesign(after) } : { text: t('vc.noDesign') };
+    if (R.evening.test(s) && !R.price.test(s)) return view(p.lighting && (p.lighting.plinth || p.lighting.inside) ? 'vc.eveningLit' : 'vc.evening', () => { S.k3light = 'evening'; if (E.Studio) E.Studio.refresh(true); });
+    if (R.day.test(s)) return view('vc.day', () => { S.k3light = 'day'; if (E.Studio) E.Studio.refresh(true); });
+    if (R.open.test(s)) { const m = s.match(R.open), k = /drawer|أدراج|ادراج/i.test(m[0]) ? 'drawers' : 'doors'; return view('vc.open.' + k, () => { if (E.K3D && E.K3D.open) E.K3D.open(k, true); }); }
+    if (R.close.test(s)) { const k = /drawer|أدراج|ادراج/i.test(s) ? 'drawers' : 'doors'; return view('vc.close', () => { if (E.K3D && E.K3D.open) E.K3D.open(k, false); }); }
+    if (R.walk.test(s)) return view('vc.walk', () => { if (ACT.k3walk) ACT.k3walk(); });
+    if (R.top.test(s)) return view('vc.top', () => { if (E.K3D) E.K3D.preset('top'); });
+    if (R.front.test(s)) return view('vc.front', () => { if (E.K3D) E.K3D.preset('front'); });
+    if (R.eye.test(s)) return view('vc.eye', () => { if (E.K3D) E.K3D.preset('eye'); });
+    if (R.plan2d.test(s) && /show|see|view|اعرض|وريني|أرني/i.test(s)) return hasDesign() ? { text: t('vc.plan'), after: () => { S.k3 = false; if (E.Voice && E.Voice.mode === 'voice') E.Voice.setMode('live'); if (E.inStudio()) { E.Studio.show('design'); E.Studio.refresh(true); } else E.go('studio'); } } : { text: t('vc.noDesign') };
+      return null; };
+    if (md && md !== 'guided') return viewCmd();
     /* an answer to the doorway question asked a moment ago */
     if (C.pend && C.pend.kind === 'door' && Date.now() - C.pend.at < 5 * 60e3) { const n = nums(s); if (n.length) { const pr = E.prod(C.pend.pid); C.pend = null; if (pr) { const w = n[0], h = n[1] || 200; return { text: fit(pr, w, h, !n[1]) }; } } }
     if (R.delivery.test(s)) { const h = kb('delivery charge cost توصيل'); return h ? { text: kbAns(h) } : { text: t('vc.delivNone', { v: money(E.cfg.rules.delivery) }), chips: human() }; }
@@ -80,17 +94,7 @@
     const cm = (R.compare.test(s) || R.price.test(s)) ? cmpMaterials(s) : null; if (cm) return cm;
     if (R.compare.test(s) && hasDesign() && E.designOptions) { const O = E._opt4 = E.designOptions(p); const f = id => { const o = O.find(x => x.id === id); return o ? t('o4.name.' + id) + ' ' + money(o.total) : ''; };
       E._card = { type: 'opts' }; return { text: t('vc.compare', { a: f('A'), b: f('B'), c: f('C'), now: money(E.total(p)) }) }; }
-    /* the live 3D view */
-    const view = (k, after) => hasDesign() ? { text: t(k), after: showDesign(after) } : { text: t('vc.noDesign') };
-    if (R.evening.test(s) && !R.price.test(s)) return view(p.lighting && (p.lighting.plinth || p.lighting.inside) ? 'vc.eveningLit' : 'vc.evening', () => { S.k3light = 'evening'; if (E.Studio) E.Studio.refresh(true); });
-    if (R.day.test(s)) return view('vc.day', () => { S.k3light = 'day'; if (E.Studio) E.Studio.refresh(true); });
-    if (R.open.test(s)) { const m = s.match(R.open), k = /drawer|أدراج|ادراج/i.test(m[0]) ? 'drawers' : 'doors'; return view('vc.open.' + k, () => { if (E.K3D && E.K3D.open) E.K3D.open(k, true); }); }
-    if (R.close.test(s)) { const k = /drawer|أدراج|ادراج/i.test(s) ? 'drawers' : 'doors'; return view('vc.close', () => { if (E.K3D && E.K3D.open) E.K3D.open(k, false); }); }
-    if (R.walk.test(s)) return view('vc.walk', () => { if (ACT.k3walk) ACT.k3walk(); });
-    if (R.top.test(s)) return view('vc.top', () => { if (E.K3D) E.K3D.preset('top'); });
-    if (R.front.test(s)) return view('vc.front', () => { if (E.K3D) E.K3D.preset('front'); });
-    if (R.eye.test(s)) return view('vc.eye', () => { if (E.K3D) E.K3D.preset('eye'); });
-    if (R.plan2d.test(s) && /show|see|view|اعرض|وريني|أرني/i.test(s)) return hasDesign() ? { text: t('vc.plan'), after: () => { S.k3 = false; if (E.Voice && E.Voice.mode === 'voice') E.Voice.setMode('live'); if (E.inStudio()) { E.Studio.show('design'); E.Studio.refresh(true); } else E.go('studio'); } } : { text: t('vc.noDesign') };
+    { const v = viewCmd(); if (v) return v; }
     /* products: only what the catalogue states */
     const pr = findProd(s);
     if (pr) {

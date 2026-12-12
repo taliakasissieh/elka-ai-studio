@@ -150,7 +150,8 @@
       <div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
           `<button class="btn ghost" data-act="designStart" data-v="${id}">${S.lang === 'ar' ? ar : en}</button>`).join('')}
-      </div></div>${homeHero()}</div>
+      </div>
+      <form class="h-ask" id="hAsk"><label class="h-ask-l" for="h-in">${t('w12.homeAsk')}</label><textarea id="h-in" rows="2" maxlength="600" required placeholder="${esc(t('w12.homePh'))}"></textarea><button class="btn">${t('w12.homeGo')}</button></form></div>${homeHero()}</div>
     <div class="band h4-ai reveal"><div><p class="eyebrow">${t('d4.aiEy')}</p><h2>${t('d4.aiT')}</h2><p class="mute">${t('d4.aiD')}</p><ul class="h4-pts">${[1, 2, 3, 4].map(n => `<li>${ic('check')}<span>${t('d4.aiP' + n)}</span></li>`).join('')}</ul><a class="btn" href="#studio">${t('w3.cta')}</a></div>
       <div class="h4-chat" aria-label="${t('d4.chatEx')}"><p class="tag">${t('d4.chatEx')}</p><div class="msg user"><p>${t('d4.c1')}</p></div><div class="msg"><p>${t('d4.c2')}</p><div class="mcard3 mini"><div class="mc-price"><span class="mc-l">${t('k.estimate')}</span><b>${t('d4.c3')}</b><span class="mc-d down">${t('d4.c4')}</span></div></div></div></div></div>
     <div class="band reveal"><div class="row between wrap"><div><p class="eyebrow">${t('d4.collEy')}</p><h2>${t('d4.collT')}</h2></div><a class="link" href="#collection">${t('d4.seeAll')}</a></div>
@@ -161,7 +162,7 @@
     <div class="band reveal"><p class="eyebrow">${t('d4.exEy')}</p><h2>${t('d4.exT')}</h2><div class="ex4">${EXAMPLES.map(([k]) => `<article class="ex4-c"><img data-ex="${k}" alt=""><div><span class="tag ex">${t('g4.exampleBadge')}</span><h3>${t('d4.' + k)}</h3><p class="mute sm">${t('d4.' + k + '.d')}</p><button class="btn ghost sm" data-act="exopen" data-v="${k}">${t('d4.exOpen')}</button></div></article>`).join('')}</div></div>
     <div class="band h-trust"><div class="trust3">${['1', '2', '3'].map(n => `<div><h3>${t('w3.t' + n + 't')}</h3><p class="mute">${t('w3.t' + n + 'd')}</p></div>`).join('')}</div><p class="help center">${t('w3.demoNote')}</p></div></section>`;
   E.after.welcome = () => {
-    const f = $('#hAsk'); f && f.addEventListener('submit', e => { e.preventDefault(); const v = ($('#h-in').value || '').trim(); E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
+    const f = $('#hAsk'); f && f.addEventListener('submit', e => { e.preventDefault(); const v = ($('#h-in').value || '').trim(); if (!v) { $('#h-in').focus(); return; } if (E.W12UI && E.W12UI.fromText(v)) return; E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
     const ta = $('#h-in'); ta && ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
     const sl = $$('.h4-media .h-slide'); if (sl.length > 1 && !E.reducedMotion()) { clearInterval(E._heroT); E._heroT = setInterval(() => { if (!document.body.contains(sl[0])) return clearInterval(E._heroT); const k = sl.findIndex(x => x.classList.contains('on')); sl[k].classList.remove('on'); sl[(k + 1) % sl.length].classList.add('on'); }, 6500); }
     reveal();

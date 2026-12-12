@@ -170,7 +170,8 @@
     const dm = s.match(RX.dims);
     if (dm) { let a = E.num(dm[1].replace(',', '.')), b = E.num(dm[3].replace(',', '.')); const u = (dm[2] || dm[4] || '').toLowerCase(); const cm = /cm|سم/.test(u) || a > 30 || b > 30; if (!cm) { a *= 100; b *= 100; } if (a >= 150 && b >= 150 && a <= 1500 && b <= 1500) { p.room.L = Math.round(a); p.room.W = Math.round(b); p.answered.dims = true; regen = true; priced = true; notes.push(t('g.n.dims', { l: (a / 100).toFixed(2), w: (b / 100).toFixed(2) })); } }
     const cm = s.match(RX.ceiling); if (cm) { let h = E.num(cm[1].replace(',', '.')); if (h < 10) h *= 100; if (h >= 200 && h <= 450) { p.room.H = Math.round(h); p.answered.ceiling = true; regen = true; notes.push(t('g.n.ceiling', { h: Math.round(h) })); } }
-    const bm = budgetIntent(text, p.budget); if (bm !== null) { p.budget = bm; p.answered.budget = true; priced = true; notes.push(t('g.n.budget', { b: money(p.budget) })); }
+    /* V12: the requirements engine (V10-dev) decides which amount is a budget; V11's budgetIntent is the fallback */
+    const bv = E.Req ? E.Req.pickBudget(E.Req.money(s), p) : budgetIntent(text, p.budget), bm = bv >= 300 ? Math.round(bv) : null; if (bm !== null) { p.budget = bm; p.answered.budget = true; priced = true; notes.push(t('g.n.budget', { b: money(p.budget) })); }
     WORDS.forEach(([rx, f, v]) => { if (rx.test(s)) { if (f === 'layout' && /luxur|فخم/i.test(s) && v === 'straight') return; if (v === 'island' && ((p.locks && p.locks.island) || RX.noIsland.test(s) || RX.bigIsland.test(s) || RX.smallIsland.test(s) || RX.addIsland.test(s))) return; if (p[f] !== v) { p[f] = v; if (f === 'layout') { regen = true; priced = true; } } p.answered[f === 'layout' ? 'type' : f] = true; notes.push(t(f === 'layout' ? 'g.n.layout' : 'g.n.style', { v: t((f === 'layout' ? 'lay.' : 'st.') + v) })); } });
     if (/kitchen|مطبخ/i.test(s) && p.type !== 'kitchen' && !RX.wardrobe.test(s)) { p.type = 'kitchen'; p.answered.type = true; }
     const walnut = /walnut|جوز/i.test(s) && /kitchen|cabinet|front|finish|natural|مطبخ|خزائن|واجهات|طبيعي/i.test(s)
@@ -208,7 +209,7 @@
     else if (RX.addIsland.test(s) || (p.layout === 'island' && regen)) { const r = Tools.island({ action: 'add' }); if (r.added === 'island' && r.already && !RX.addIsland.test(s)) { /* already there: nothing to report */ } else if (r.added === 'island') { let w = r.islandWidthCm; if (E.NLU && E.NLU.RX.largeIsland.test(s)) { const rr = Tools.island({ action: 'resize', widthCm: 300 }); if (rr.islandWidthCm) w = rr.islandWidthCm; } notes.push(t('g.n.island', { w })); if (r.layoutChangedFrom) notes.push(t('g.n.islandSwap')); } else if (r.added === 'peninsula') reply.push(t('g.peninsula')); else reply.push(t('g.islandNoRoom')); priced = true; }
     if (RX.bigIsland.test(s) || RX.smallIsland.test(s)) { const m = p.modules.find(x => x.type === 'island'); if (!m) { const r = Tools.island({ action: 'add' }); if (r.added) notes.push(t('g.n.island', { w: r.islandWidthCm || '' })); } else { const w0 = m.w, r = Tools.island({ action: 'resize', widthCm: m.w + (RX.bigIsland.test(s) ? 40 : -40) }); if (r.islandWidthCm === w0) reply.push(t(RX.bigIsland.test(s) ? 'g.islandMax' : 'g.islandMin', { w: w0 })); else notes.push(t('g.n.islandW', { w: r.islandWidthCm })); } priced = true; }
     if (notes.length) reply.push(t('g.noted') + ' ' + [...new Set(notes)].join(' · ') + '.');
-    let fitMiss = false; const tg = s.match(RX.target); let target = null; if (tg) { target = E.num(tg[1].replace(/,/g, '')); if (tg[2]) target *= 1000; if (!(target >= 300)) target = null; }
+    let fitMiss = false; let target = null; if (E.Req) { const tv = E.Req.money(s).find(x => x.role === 'target'); target = tv && tv.value >= 300 ? tv.value : null; } else { const tg = s.match(RX.target); if (tg) { target = E.num(tg[1].replace(/,/g, '')); if (tg[2]) target *= 1000; if (!(target >= 300)) target = null; } }
     if (bm !== null) target = bm;
     let luxDone = false;
     if (!deferBudgetFit && E.Opt && RX.luxury.test(s) && (target || bm) && !E.quoteOf(p).empty) {
@@ -446,7 +447,7 @@ Rules:
     S.chat.push({ id: E.uid('c'), role: 'user', text });
     const md = (opts && opts.force) || modeOn(); let msg;
     /* direct commands and catalogue facts are answered the same way in every mode, from ELKA data only */
-    const vc = E.VCmd && E.VCmd.handle(text);
+    const vc = E.VCmd && E.VCmd.handle(text, md);
     if (vc) { msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: vc.text, chips: vc.chips || [] }; S.chat.push(msg); }
     else if (md === 'claude' || md === 'local') {
       msg = { id: E.uid('c'), role: 'assistant', src: md, text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;

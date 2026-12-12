@@ -4,7 +4,7 @@
   const S = E.S, t = E.t, L = E.L, esc = E.esc, ACT = E.ACT, $ = E.$, $$ = E.$$, ic = E.ic;
   const money = n => E.m(n);
   const DEMO_PIN = '1234';
-  const TABS = ['setup', 'overview', 'customers', 'quotes', 'catalogue', 'inventory', 'materials', 'pricing', 'company', 'media', 'photos', 'portfolio', 'voice', 'mfgrules', 'd2020', 'data', 'kiosk', 'progress'];
+  const TABS = ['setup', 'overview', 'customers', 'quotes', 'catalogue', 'inventory', 'materials', 'pricing', 'company', 'media', 'photos', 'portfolio', 'voice', 'mfgrules', 'cvmap', 'd2020', 'data', 'kiosk', 'progress'];
   const all = () => S.records.concat(E.DEMO_RECORDS);
   const date = ms => new Date(ms || Date.now()).toLocaleDateString(S.lang === 'ar' ? 'ar-JO' : 'en-GB');
   const bars = (rows) => { const mx = Math.max(1, ...rows.map(r => r[1])); return `<div class="hbars">${rows.map(([k, v]) => `<div class="hb"><span class="hb-l">${k}</span><span class="hb-t"><i style="width:${v / mx * 100}%"></i></span><b>${v}</b></div>`).join('') || `<p class="mute">${t('none')}</p>`}</div>`; };

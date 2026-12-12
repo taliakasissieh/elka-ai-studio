@@ -13,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OLLAMA = "http://127.0.0.1:11434"
 MODEL = os.environ.get("ELKA_OLLAMA_MODEL", "qwen3:8b")
 MAX_BODY = 512 * 1024
+PROVIDER = os.environ.get("ELKA_AI_PROVIDER", "ollama")
+try:
+    from .providers import groq_chat
+except ImportError:
+    from providers import groq_chat
 
 
 def ollama(path, data=None):
@@ -58,6 +63,9 @@ class Showroom(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/api/health":
             return super().do_GET()
+        if PROVIDER == "groq":
+            configured = bool(os.environ.get("ELKA_GROQ_API_KEY") and os.environ.get("ELKA_GROQ_MODEL"))
+            return self.send_json(200, {"ollama": {"ok": configured, "model": "Groq cloud / " + os.environ.get("ELKA_GROQ_MODEL", "unconfigured")}, "provider": "groq", "configured_only": True})
         try:
             installed = any(model.get("name") == MODEL for model in ollama("/api/tags").get("models", []))
         except (URLError, ValueError, TimeoutError):
@@ -93,9 +101,9 @@ class Showroom(SimpleHTTPRequestHandler):
             return self.send_json(400, {"error": "Invalid assistant request"})
 
         try:
-            output = ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
-        except (URLError, ValueError, TimeoutError):
-            return self.send_json(502, {"error": "The configured Ollama model is unavailable"})
+            output = groq_chat(messages, tools) if PROVIDER == "groq" else ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
+        except (URLError, ValueError, TimeoutError, KeyError, IndexError, TypeError):
+            return self.send_json(502, {"error": "The configured AI provider is unavailable"})
         self.send_json(200, output)
 
 

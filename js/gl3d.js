@@ -18,8 +18,8 @@
 
   /* ---------- shaders ---------- */
   /* vertex animation: aA1 = (pivot x, pivot z, mode); mode ±1 = door hinged left/right, 2 = drawer (aA2 = travel), 3/4 = hidden while doors/drawers are open */
-  const VS = `attribute vec3 aPos;attribute vec3 aNor;attribute vec2 aUv;attribute vec3 aA1;attribute vec2 aA2;uniform mat4 uVP;uniform mat4 uLVP;uniform float uOpenD;uniform float uOpenW;varying vec3 vPos;varying vec3 vNor;varying vec2 vUv;varying vec4 vL;
-void main(){vec3 p=aPos;vec3 n=aNor;float md=aA1.z;if(md>2.5){if((md<3.5&&uOpenD>0.01)||(md>3.5&&uOpenW>0.01))p.y-=100.0;}else if(md>1.5){p.xz+=aA2*uOpenW;}else if(md>0.5||md<-0.5){float an=-md*uOpenD*1.6;float c=cos(an);float s=sin(an);vec2 d=p.xz-aA1.xy;p.xz=aA1.xy+vec2(d.x*c+d.y*s,-d.x*s+d.y*c);n.xz=vec2(n.x*c+n.z*s,-n.x*s+n.z*c);}vPos=p;vNor=n;vUv=aUv;vL=uLVP*vec4(p,1.0);gl_Position=uVP*vec4(p,1.0);}`;
+  const VS = `attribute vec3 aPos;attribute vec3 aNor;attribute vec2 aUv;attribute vec3 aA1;attribute vec3 aA2;uniform mat4 uVP;uniform mat4 uLVP;uniform float uOpenD;uniform float uOpenW;uniform vec4 uGO[16];varying vec3 vPos;varying vec3 vNor;varying vec2 vUv;varying vec4 vL;
+float go(float g){int i=int(g/4.0+0.01);vec4 v=uGO[0];for(int k=1;k<16;k++){if(k==i)v=uGO[k];}float c=g-float(i)*4.0;return c<0.5?v.x:c<1.5?v.y:c<2.5?v.z:v.w;}void main(){vec3 p=aPos;vec3 n=aNor;float md=aA1.z;float gg=aA2.z>0.5?go(aA2.z):0.0;float oD=max(uOpenD,gg);float oW=max(uOpenW,gg);if(md>4.5){p.xz+=aA2.xy*oD;}else if(md>2.5){if((md<3.5&&oD>0.01)||(md>3.5&&oW>0.01))p.y-=100.0;}else if(md>1.5){p.xz+=aA2.xy*oW;}else if(md>0.5||md<-0.5){float an=-md*oD*1.6;float c=cos(an);float s=sin(an);vec2 d=p.xz-aA1.xy;p.xz=aA1.xy+vec2(d.x*c+d.y*s,-d.x*s+d.y*c);n.xz=vec2(n.x*c+n.z*s,-n.x*s+n.z*c);}vPos=p;vNor=n;vUv=aUv;vL=uLVP*vec4(p,1.0);gl_Position=uVP*vec4(p,1.0);}`;
   /* physically based shading (GGX specular, Schlick Fresnel, Smith visibility) with a sky/ground environment term,
      PCF sun shadows, up to four local lights and a contact-occlusion map for the floor */
   const FS = `precision highp float;uniform sampler2D uTex;uniform sampler2D uNrmT;uniform sampler2D uRghT;uniform sampler2D uEnvT;uniform float uUseN;uniform float uUseR;uniform float uUseEnv;uniform float uEnvI;uniform sampler2D uShadow;uniform sampler2D uAOt;uniform float uUseTex;uniform vec3 uColor;uniform vec3 uEmis;uniform vec3 uSunDir;uniform vec3 uSunCol;uniform vec3 uSky;uniform vec3 uGround;uniform vec3 uCam;
@@ -41,7 +41,7 @@ for(int i=0;i<4;i++){vec3 d=uPLp[i]-vPos;float dist=max(length(d),0.05);vec3 l=d
 vec3 Rf=reflect(-Vw,N);vec3 env=mix(uGround*0.9,uSky*1.55,smoothstep(-0.25,0.6,Rf.y));if(uUseEnv>0.5){vec2 eu=vec2(atan(Rf.z,Rf.x)*0.15915+0.5,acos(clamp(Rf.y,-1.0,1.0))*0.31831);env=pow(texture2D(uEnvT,eu,r*6.0).rgb,vec3(2.2))*uEnvI;}vec3 Fe=F0+(max(vec3(1.0-r),F0)-F0)*pow(1.0-NdV,5.0);
 vec3 col=dif*(hemi*ao+uSunCol*NdL*sh+pl*ao)+uSunCol*spec+pls*F0*4.0+env*Fe*(1.0-r*0.85)*ao+uEmis;
 col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl_FragColor=vec4(pow(col,vec3(1.0/2.2)),uAlpha);}`;
-  const VSD = `attribute vec3 aPos;attribute vec3 aA1;attribute vec2 aA2;uniform mat4 uLVP;uniform float uOpenD;uniform float uOpenW;void main(){vec3 p=aPos;float md=aA1.z;if(md>2.5){if((md<3.5&&uOpenD>0.01)||(md>3.5&&uOpenW>0.01))p.y-=100.0;}else if(md>1.5){p.xz+=aA2*uOpenW;}else if(md>0.5||md<-0.5){float an=-md*uOpenD*1.6;float c=cos(an);float s=sin(an);vec2 d=p.xz-aA1.xy;p.xz=aA1.xy+vec2(d.x*c+d.y*s,-d.x*s+d.y*c);}gl_Position=uLVP*vec4(p,1.0);}`;
+  const VSD = `attribute vec3 aPos;attribute vec3 aA1;attribute vec3 aA2;uniform mat4 uLVP;uniform float uOpenD;uniform float uOpenW;uniform vec4 uGO[16];float go(float g){int i=int(g/4.0+0.01);vec4 v=uGO[0];for(int k=1;k<16;k++){if(k==i)v=uGO[k];}float c=g-float(i)*4.0;return c<0.5?v.x:c<1.5?v.y:c<2.5?v.z:v.w;}void main(){vec3 p=aPos;float md=aA1.z;float gg=aA2.z>0.5?go(aA2.z):0.0;float oD=max(uOpenD,gg);float oW=max(uOpenW,gg);if(md>4.5){p.xz+=aA2.xy*oD;}else if(md>2.5){if((md<3.5&&oD>0.01)||(md>3.5&&oW>0.01))p.y-=100.0;}else if(md>1.5){p.xz+=aA2.xy*oW;}else if(md>0.5||md<-0.5){float an=-md*oD*1.6;float c=cos(an);float s=sin(an);vec2 d=p.xz-aA1.xy;p.xz=aA1.xy+vec2(d.x*c+d.y*s,-d.x*s+d.y*c);}gl_Position=uLVP*vec4(p,1.0);}`;
   const FSD = `precision highp float;vec4 pack(float d){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*d);return e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}void main(){gl_FragColor=pack(gl_FragCoord.z);}`;
 
   /* ---------- extra procedural textures for the scene ---------- */
@@ -83,12 +83,15 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
   if (E.ENV && E.ENV.mode === 'local') fetch('tex/maps.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(j => { if (j && typeof j === 'object') { E.TEXMAPS = j; if (E.K3D && E.K3D.rebuild) E.K3D.rebuild(); } }).catch(() => { });
   E.texReady = keys => Promise.all((keys || Object.keys(E.TEXF)).map(k => E.TEXF[k] || E.TEXF['m-' + k] || (/^(tex\/|data:|blob:)/.test(k || '') ? k : '')).filter(Boolean).map(u => { const im = E.texImg(u); return im.complete ? Promise.resolve() : new Promise(r => { im.addEventListener('load', r, { once: true }); im.addEventListener('error', r, { once: true }); setTimeout(r, 6000); }); }));
 
+  const GO0 = new Float32Array(64);
   /* ---------- geometry builder ---------- */
-  function Builder() { this.b = new Map(); this.A1 = [0, 0, 0]; this.A2 = [0, 0]; }
+  function Builder() { this.b = new Map(); this.A1 = [0, 0, 0]; this.A2 = [0, 0, 0]; this.G = 0; this.picks = []; }
+  /* V12: pickable parts (oriented boxes in a group frame) for tap-to-select */
+  Builder.prototype.pick = function (id, tf, cx, cy, cz, w, h, d, extra) { this.picks.push(Object.assign({ id, x: tf.x + cx * tf.c + cz * tf.s, y: cy, z: tf.z - cx * tf.s + cz * tf.c, c: tf.c, s: tf.s, hw: w / 2, hh: h / 2, hd: d / 2 }, extra || {})); };
   Builder.prototype.batch = function (mat) { const k = mat.key + '|' + (mat.group || ''); let x = this.b.get(k); if (!x) { x = { mat, pos: [], nor: [], uv: [], idx: [], a1: [], a2: [] }; this.b.set(k, x); } return x; };
-  Builder.prototype.va = function (B) { B.a1.push(this.A1[0], this.A1[1], this.A1[2]); B.a2.push(this.A2[0], this.A2[1]); };
+  Builder.prototype.va = function (B) { B.a1.push(this.A1[0], this.A1[1], this.A1[2]); B.a2.push(this.A2[0], this.A2[1], this.A2[2] || 0); };
   /* animation state for following geometry: mode 1/-1 door hinged at local (lx,lz), 2 drawer travelling dist along the front normal, 3/4 hide when open */
-  Builder.prototype.anim = function (mode, tf, lx, lz, dist) { if (!mode) { this.A1 = [0, 0, 0]; this.A2 = [0, 0]; return; } this.A1 = [tf.x + (lx || 0) * tf.c + (lz || 0) * tf.s, tf.z - (lx || 0) * tf.s + (lz || 0) * tf.c, mode]; this.A2 = mode === 2 ? [tf.s * dist, tf.c * dist] : [0, 0]; };
+  Builder.prototype.anim = function (mode, tf, lx, lz, dist) { if (!mode) { this.A1 = [0, 0, 0]; this.A2 = [0, 0, 0]; return; } this.A1 = [tf.x + (lx || 0) * tf.c + (lz || 0) * tf.s, tf.z - (lx || 0) * tf.s + (lz || 0) * tf.c, mode]; this.A2 = mode === 2 ? [tf.s * dist, tf.c * dist, this.G || 0] : mode === 5 ? [tf.c * dist, -tf.s * dist, this.G || 0] : [0, 0, this.G || 0]; };
   /* box centred at local (cx,cy,cz) in a group frame tf = {x,z,c,s}; sizes in metres */
   Builder.prototype.box = function (mat, tf, cx, cy, cz, w, h, d, skip) {
     if (!(w > 0 && h > 0 && d > 0)) return;
@@ -112,15 +115,15 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
   };
   Builder.prototype.cyl = function (mat, tf, cx, cy, cz, r, h, seg, axis) {
     const B = this.batch(mat); seg = seg || 14;
-    const P = (a, y) => { const ca = Math.cos(a) * r, sa = Math.sin(a) * r; return axis === 'z' ? [cx + ca, cy + sa, cz + y] : [cx + ca, cy + y, cz + sa]; };
-    const Nn = a => axis === 'z' ? [Math.cos(a), Math.sin(a), 0] : [Math.cos(a), 0, Math.sin(a)];
+    const P = (a, y) => { const ca = Math.cos(a) * r, sa = Math.sin(a) * r; return axis === 'z' ? [cx + ca, cy + sa, cz + y] : axis === 'x' ? [cx + y, cy + ca, cz + sa] : [cx + ca, cy + y, cz + sa]; };
+    const Nn = a => axis === 'z' ? [Math.cos(a), Math.sin(a), 0] : axis === 'x' ? [0, Math.cos(a), Math.sin(a)] : [Math.cos(a), 0, Math.sin(a)];
     const push = (p, n, u, v) => { B.pos.push(tf.x + p[0] * tf.c + p[2] * tf.s, p[1], tf.z - p[0] * tf.s + p[2] * tf.c); B.nor.push(n[0] * tf.c + n[2] * tf.s, n[1], -n[0] * tf.s + n[2] * tf.c); B.uv.push(u, v); this.va(B); };
     for (let i = 0; i < seg; i++) {
       const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2, base = B.pos.length / 3;
       push(P(a0, -h / 2), Nn(a0), i / seg, 0); push(P(a1, -h / 2), Nn(a1), (i + 1) / seg, 0); push(P(a1, h / 2), Nn(a1), (i + 1) / seg, 1); push(P(a0, h / 2), Nn(a0), i / seg, 1);
       B.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
-      const cap = B.pos.length / 3, top = axis === 'z' ? [0, 0, 1] : [0, 1, 0];
-      push(axis === 'z' ? [cx, cy, cz + h / 2] : [cx, cy + h / 2, cz], top, 0.5, 0.5); push(P(a0, h / 2), top, 0, 0); push(P(a1, h / 2), top, 1, 0);
+      const cap = B.pos.length / 3, top = axis === 'z' ? [0, 0, 1] : axis === 'x' ? [1, 0, 0] : [0, 1, 0];
+      push(axis === 'z' ? [cx, cy, cz + h / 2] : axis === 'x' ? [cx + h / 2, cy, cz] : [cx, cy + h / 2, cz], top, 0.5, 0.5); push(P(a0, h / 2), top, 0, 0); push(P(a1, h / 2), top, 1, 0);
       B.idx.push(cap, cap + 1, cap + 2);
     }
   };
@@ -199,7 +202,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       while (start < tri.length) {
         const map = new Map(), pos = [], nor = [], uv = [], idx = []; let i = start;
         const a1 = [], a2 = [];
-        for (; i < tri.length && map.size < 64000; i += 3) for (let k = 0; k < 3; k++) { const v = tri[i + k]; let m = map.get(v); if (m === undefined) { m = map.size; map.set(v, m); a1.push(B.a1[v * 3] || 0, B.a1[v * 3 + 1] || 0, B.a1[v * 3 + 2] || 0); a2.push(B.a2[v * 2] || 0, B.a2[v * 2 + 1] || 0); pos.push(B.pos[v * 3], B.pos[v * 3 + 1], B.pos[v * 3 + 2]); nor.push(B.nor[v * 3], B.nor[v * 3 + 1], B.nor[v * 3 + 2]); uv.push(B.uv[v * 2], B.uv[v * 2 + 1]); } idx.push(m); }
+        for (; i < tri.length && map.size < 64000; i += 3) for (let k = 0; k < 3; k++) { const v = tri[i + k]; let m = map.get(v); if (m === undefined) { m = map.size; map.set(v, m); a1.push(B.a1[v * 3] || 0, B.a1[v * 3 + 1] || 0, B.a1[v * 3 + 2] || 0); a2.push(B.a2[v * 3] || 0, B.a2[v * 3 + 1] || 0, B.a2[v * 3 + 2] || 0); pos.push(B.pos[v * 3], B.pos[v * 3 + 1], B.pos[v * 3 + 2]); nor.push(B.nor[v * 3], B.nor[v * 3 + 1], B.nor[v * 3 + 2]); uv.push(B.uv[v * 2], B.uv[v * 2 + 1]); } idx.push(m); }
         const mk = (data, T) => { const b = gl.createBuffer(); gl.bindBuffer(T, b); gl.bufferData(T, data, gl.STATIC_DRAW); return b; };
         const anim = a1.some((x, q) => q % 3 === 2 && x !== 0);
         out.push({ mat: B.mat, n: idx.length, pb: mk(new Float32Array(pos), gl.ARRAY_BUFFER), nb: mk(new Float32Array(nor), gl.ARRAY_BUFFER), ub: mk(new Float32Array(uv), gl.ARRAY_BUFFER), ib: mk(new Uint16Array(idx), gl.ELEMENT_ARRAY_BUFFER), a1b: anim ? mk(new Float32Array(a1), gl.ARRAY_BUFFER) : null, a2b: anim ? mk(new Float32Array(a2), gl.ARRAY_BUFFER) : null });
@@ -216,7 +219,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     gl.bindBuffer(gl.ARRAY_BUFFER, d.pb); gl.enableVertexAttribArray(prog.a.pos); gl.vertexAttribPointer(prog.a.pos, 3, gl.FLOAT, false, 0, 0);
     if (prog.a.nor >= 0) { gl.bindBuffer(gl.ARRAY_BUFFER, d.nb); gl.enableVertexAttribArray(prog.a.nor); gl.vertexAttribPointer(prog.a.nor, 3, gl.FLOAT, false, 0, 0); }
     if (prog.a.uv >= 0) { gl.bindBuffer(gl.ARRAY_BUFFER, d.ub); gl.enableVertexAttribArray(prog.a.uv); gl.vertexAttribPointer(prog.a.uv, 2, gl.FLOAT, false, 0, 0); }
-    [['a1', 'a1b', 3], ['a2', 'a2b', 2]].forEach(([k, bk, n]) => { const loc = prog.a[k]; if (loc < 0) return; if (d[bk]) { gl.bindBuffer(gl.ARRAY_BUFFER, d[bk]); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); } else { gl.disableVertexAttribArray(loc); if (n === 3) gl.vertexAttrib3f(loc, 0, 0, 0); else gl.vertexAttrib2f(loc, 0, 0); } });
+    [['a1', 'a1b', 3], ['a2', 'a2b', 3]].forEach(([k, bk, n]) => { const loc = prog.a[k]; if (loc < 0) return; if (d[bk]) { gl.bindBuffer(gl.ARRAY_BUFFER, d[bk]); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); } else { gl.disableVertexAttribArray(loc); gl.vertexAttrib3f(loc, 0, 0, 0); } });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, d.ib);
   };
   GLView.prototype.draw = function (view, W, H, bg) {
@@ -224,7 +227,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     const L = sc.light;
     if (this.dirtyShadow && this.shadowOK && !this.noShadow) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.sFB); gl.viewport(0, 0, this.SS, this.SS); gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-      gl.useProgram(this.PD.p); gl.uniformMatrix4fv(this.PD.u.uLVP, false, L.vp); gl.uniform1f(this.PD.u.uOpenD, this.openD || 0); gl.uniform1f(this.PD.u.uOpenW, this.openW || 0);
+      gl.useProgram(this.PD.p); gl.uniformMatrix4fv(this.PD.u.uLVP, false, L.vp); gl.uniform1f(this.PD.u.uOpenD, this.openD || 0); gl.uniform1f(this.PD.u.uOpenW, this.openW || 0); if (this.PD.u.uGO) gl.uniform4fv(this.PD.u.uGO, this.GO || GO0);
       for (let i = 0; i < 6; i++) gl.disableVertexAttribArray(i);
       sc.draws.forEach(d => { if (d.mat.cast === false || d.mat.alpha < 1) return; this.bindGeo(this.PD, d); gl.drawElements(gl.TRIANGLES, d.n, gl.UNSIGNED_SHORT, 0); });
       if (this.PD.a.nor >= 0) gl.disableVertexAttribArray(this.PD.a.nor);
@@ -237,7 +240,8 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     this.lastEye = eye;
     const vp = M4.mul(M4.persp(view.fov || 0.72, W / H, 0.05, 60), M4.look(eye, tgt, [0, 1, 0]));
     const P = this.P, u = P.u; gl.useProgram(P.p); for (let i = 0; i < 6; i++) gl.disableVertexAttribArray(i);
-    gl.uniform1f(u.uOpenD, this.openD || 0); gl.uniform1f(u.uOpenW, this.openW || 0);
+    gl.uniform1f(u.uOpenD, this.openD || 0); gl.uniform1f(u.uOpenW, this.openW || 0); if (u.uGO) gl.uniform4fv(u.uGO, this.GO || GO0);
+    this.lastCam = { eye, tgt, fov: view.fov || 0.72, asp: W / H };
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sc.aoTex || this.white); gl.uniform1i(u.uAOt, 2); gl.uniform4fv(u.uAOm, sc.aoM || [0, 0, 1, 1]);
     gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniformMatrix4fv(u.uLVP, false, L.vp); gl.uniform3fv(u.uSunDir, L.dir); gl.uniform3fv(u.uSunCol, L.col); gl.uniform3fv(u.uSky, L.sky); gl.uniform3fv(u.uGround, L.ground); gl.uniform3fv(u.uCam, eye); gl.uniform1f(u.uSS, this.SS);
     gl.uniform3fv(u.uPLp, sc.plp); gl.uniform3fv(u.uPLc, sc.plc);
@@ -331,8 +335,10 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     const HID = p.hidden || {}, LT = p.lighting || {}, EVE = E.S && E.S.k3light === 'evening';
     const wallTop = Math.min(2.17, R.H - 0.04), wallH = Math.max(0.4, wallTop - 1.45);
     (p.modules || []).forEach(m => {
+      if (E.S && E.S.hide3d && E.S.hide3d.includes(m.id)) return;
       const f = E.fp(m), a = (m.rot || 0) * Math.PI / 180, tf = { x: cm(f.x + f.w / 2), z: cm(f.y + f.h / 2), c: Math.cos(a), s: Math.sin(a) };
       const w = cm(m.w), d = cm(m.d), z0 = d / 2, lv = E.MOD[m.type].level, t = m.type;
+      { const gi = ((p.modules.indexOf(m)) % 63) + 1, y0 = lv === 'wall' ? 1.45 : 0, y1 = lv === 'wall' ? 2.2 : lv === 'tall' ? 2.2 : 0.92; B.G = gi; B.pick(m.id, tf, 0, (y0 + y1) / 2, 0, w, y1 - y0, d, { gi, kind: 'module' }); }
       const gapM = 0.0035, FT = 0.019;
       const handle = (x, y, horiz, len) => {
         if (hd.id === 'h-push') return;
@@ -436,6 +442,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     const AOS = 256, pad = 0.3, aox = -pad, aoz = -pad, asx = R.L + pad * 2, asz = R.W + pad * 2, acv = document.createElement('canvas'); acv.width = acv.height = AOS;
     const ax2 = acv.getContext('2d'); ax2.fillStyle = '#fff'; ax2.fillRect(0, 0, AOS, AOS); ax2.fillStyle = '#000';
     const PX = (x, z) => [(x - aox) / asx * AOS, (z - aoz) / asz * AOS], soft = (draw, n, a) => { for (let k = n; k >= 0; k--) { ax2.globalAlpha = a; draw(k); } };
+    B.G = 0;
     (p.modules || []).filter(m => E.MOD[m.type].level !== 'wall').forEach(m => { const f = E.fp(m), [x0, z0p] = PX(cm(f.x), cm(f.y)), [x1, z1] = PX(cm(f.x + f.w), cm(f.y + f.h)); soft(k => ax2.fillRect(x0 - k * 1.3, z0p - k * 1.3, x1 - x0 + k * 2.6, z1 - z0p + k * 2.6), 7, 0.09); });
     stools.forEach(([x, z]) => { const [px, pz] = PX(x, z); soft(k => { ax2.beginPath(); ax2.arc(px, pz, 4 + k * 1.2, 0, 7); ax2.fill(); }, 5, 0.08); });
     const [w0x, w0z] = PX(0, 0), [w1x, w1z] = PX(R.L, R.W); ax2.fillRect(0, 0, AOS, w0z); ax2.fillRect(0, w1z, AOS, AOS - w1z); ax2.fillRect(0, 0, w0x, AOS); ax2.fillRect(w1x, 0, AOS - w1x, AOS);
@@ -447,6 +454,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     sc.foot = mods.map(m => { const f = E.fp(m); return [cm(f.x), cm(f.y), cm(f.x + f.w), cm(f.y + f.h)]; }).concat(stools.map(([x, z]) => [x - 0.2, z - 0.2, x + 0.2, z + 0.2]));
     sc.runs = (p.modules || []).filter(m => m.run && m.run !== 'I').map(m => [m.run, m.w]);
     sc.islands = (p.modules || []).filter(m => m.type === 'island').map(m => { const f = E.fp(m); return [cm(f.x), cm(f.y), cm(f.x + f.w), cm(f.y + f.h)]; });
+    sc.picks = B.picks; sc.kind = 'kitchen';
     sc.layout = p.layout; sc.bbox = fp.length ? { x0: Math.min(...fp.map(f => f[0])) - 0.2, z0: Math.min(...fp.map(f => f[1])) - 0.2, x1: Math.max(...fp.map(f => f[2])) + 0.2, z1: Math.max(...fp.map(f => f[3])) + 0.2, y1: Math.min(R.H, 2.3) } : { x0: 0, z0: 0, x1: R.L, z1: R.W, y1: 2.2 };
     return sc;
   }
@@ -469,7 +477,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     const stone = { key: 'ps', tex: ft(o.stone || 'marble'), color: [1, 1, 1], rough: 0.16, spec: 0.6, uvs: 1.4 };
     const linen = { key: 'pn', tex: ft('linen'), color: [1.05, 1.05, 1.05], rough: 0.95, uvs: 0.3 }, gap = { key: 'pg', color: lin('#17120e'), rough: 0.95 }, brass = { key: 'pb', tex: ft('brass'), color: [1, 1, 1], metal: 1, rough: 0.3, uvs: 0.3 };
     const ID = { x: 0, z: 0, c: 1, s: 0 }, legs = (w, d, h, inset, r) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => B.cyl(leg, ID, sx * (w / 2 - inset), h / 2, sz * (d / 2 - inset), r || 0.018, h, 12));
-    let W = 1, D = 0.6, H = 0.8;
+    let W = 1, D = 0.6, H = 0.8, L12 = null;
     const upholstered = (w, d, n, arm) => { const lh = 0.12, bh = 0.2, y0 = lh; legs(w - 0.06, d - 0.06, lh, 0.06, 0.016); B.rbox(fab, ID, 0, y0 + bh / 2, 0.02, w, bh, d - 0.04, 0.04, 3);
       const sw = (w - 2 * arm) / n; for (let i = 0; i < n; i++) { const cx = -w / 2 + arm + sw * (i + 0.5); B.rbox(fab, ID, cx, y0 + bh + 0.08, 0.08, sw - 0.012, 0.17, d - 0.27, 0.06, 4); B.rbox(fab, ID, cx, y0 + bh + 0.3, -d / 2 + 0.16, sw - 0.02, 0.46, 0.22, 0.08, 4); }
       [-1, 1].forEach(sx => B.rbox(fab, ID, sx * (w / 2 - arm / 2), y0 + 0.3, 0.02, arm, 0.6 - 0.02, d - 0.04, 0.06, 4)); B.rbox(fab, ID, 0, y0 + 0.42, -d / 2 + 0.06, w, 0.64, 0.12, 0.05, 3); };
@@ -494,17 +502,19 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       case 'desk': W = o.w ? o.w / 100 : 1.6; D = 0.7; H = 0.76; B.rbox(wood, ID, 0, 0.745, 0, W, 0.03, D, 0.01, 2); caseGood(0.45, 0.7, D - 0.04, 0.02, 1, 3); B.anim(0); legs(0.06, D - 0.08, 0.73, 0.0, 0.016); [0, 1].forEach(() => 0); B.cyl(leg, ID, W / 2 - 0.05, 0.365, -D / 2 + 0.06, 0.016, 0.73, 10); B.cyl(leg, ID, W / 2 - 0.05, 0.365, D / 2 - 0.06, 0.016, 0.73, 10); break;
       case 'bedside': W = 1.4; D = 0.42; H = 0.55; [-0.42, 0.42].forEach(x => { const tf = { x, z: 0, c: 1, s: 0 }; B.cyl(leg, tf, -0.2, 0.06, -0.15, 0.012, 0.12, 8); B.cyl(leg, tf, 0.2, 0.06, -0.15, 0.012, 0.12, 8); B.cyl(leg, tf, -0.2, 0.06, 0.15, 0.012, 0.12, 8); B.cyl(leg, tf, 0.2, 0.06, 0.15, 0.012, 0.12, 8); B.box(wood, tf, 0, 0.33, 0, 0.5, 0.42, 0.4); B.box(gap, tf, 0, 0.33, 0.201, 0.49, 0.004, 0.002); B.box(brass, tf, 0, 0.42, 0.215, 0.14, 0.01, 0.012); B.box(brass, tf, 0, 0.24, 0.215, 0.14, 0.01, 0.012); }); break;
       case 'cutlery': W = 0.6; D = 0.5; H = 0.08; B.box(wood, ID, 0, 0.02, 0, 0.6, 0.012, 0.5); [-0.2, -0.06, 0.08].forEach(x => B.box(wood, ID, x, 0.05, 0.03, 0.012, 0.06, 0.44)); B.box(wood, ID, 0, 0.05, -0.19, 0.58, 0.06, 0.012); [-0.29, 0.29].forEach(x => B.box(wood, ID, x, 0.05, 0, 0.012, 0.06, 0.5)); [0.19, -0.19].forEach(z => B.box(wood, ID, 0, 0.05, z + 0.05 * Math.sign(z), 0.58, 0.06, 0.012)); break;
+      case 'w12': { const r = E.W12G ? E.W12G(B, { wood, gap, brass, linen, fab, stone, leg, ID, ft, T, lin, fin }, o) : null; W = r ? r.W : 1; D = r ? r.D : 0.6; H = r ? r.H : 2; L12 = r && r.lights; break; }
       default: W = 0.6; D = 0.5; H = 0.4; B.box(wood, ID, 0, 0.2, 0, 0.6, 0.4, 0.5);
     }
     /* backdrop: floor and a wall behind */
     const fl = { key: 'pfl', tex: ft('floor', () => canvasTex('floor')), color: [1, 1, 1], rough: 0.42, uvs: 1.25, ao: 1, spec: 0.5, cast: false }, wl = { key: 'pwl', tex: ft('wall', () => canvasTex('plaster')), color: [1, 1, 1], rough: 0.92, uvs: 1.6, cast: false };
-    const span = Math.max(W, D) + 3; B.box(fl, ID, 0, -0.01, 0, span * 2, 0.02, span * 2); B.box(wl, ID, 0, 2.2, -D / 2 - (kind === 'bookcase' ? 0.01 : 0.35), span * 2, 4.4, 0.05);
+    const span = Math.max(W, D) + 3; B.box(fl, ID, 0, -0.01, 0, span * 2, 0.02, span * 2); B.box(wl, ID, 0, 2.2, -D / 2 - (kind === 'bookcase' || kind === 'w12' ? 0.01 : 0.35), span * 2, 4.4, 0.05);
     const AOS = 256, ext = span, acv = document.createElement('canvas'); acv.width = acv.height = AOS; const x2 = acv.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, AOS, AOS); x2.fillStyle = '#000';
     const PX = v => (v + ext) / (ext * 2) * AOS; for (let k = 8; k >= 0; k--) { x2.globalAlpha = 0.08; x2.fillRect(PX(-W / 2) - k * 1.6, PX(-D / 2) - k * 1.6, PX(W / 2) - PX(-W / 2) + k * 3.2, PX(D / 2) - PX(-D / 2) + k * 3.2); } x2.globalAlpha = 1;
     const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, 0, 0], sp = Math.max(W, D) + 1.5, lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, 1, 30), M4.look([dir[0] * 12, dir[1] * 12, dir[2] * 12], ctr, [0, 1, 0]));
     const plp = new Float32Array([0, -10, 0, 0, -10, 0, 0, -10, 0, 0, -10, 0]), plc = new Float32Array(12);
+    (L12 || []).slice(0, 4).forEach((l, i) => { plp.set(l.slice(0, 3), i * 3); plc.set(l.slice(3, 6), i * 3); });
     const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.05, 0.95, 0.82], sky: [0.5, 0.49, 0.47], ground: [0.3, 0.26, 0.22] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], hideFor: () => ({}) };
-    sc.bbox = { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, y1: H }; sc.tris = sc.draws.reduce((a, d) => a + d.n / 3, 0); return sc;
+    sc.bbox = { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, y1: H }; sc.tris = sc.draws.reduce((a, d) => a + d.n / 3, 0); sc.picks = B.picks; sc.kind = kind; return sc;
   }
 
   /* ---------- public API: E.K3D ---------- */
@@ -595,7 +605,7 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     function mount(el) { if (!init()) return false; host = el; if (G.cv.parentNode !== el) el.appendChild(G.cv); if (ro) ro.disconnect(); ro = new ResizeObserver(size); ro.observe(el); size(); return true; }
     function build(p) {
       if (!init()) return;
-      const t0 = performance.now(); lastP = p; G.setScene(buildKitchen(G, p)); room = G.scene.room;
+      const t0 = performance.now(); lastP = p; if (curKind !== 'kitchen') userView = false; curKind = 'kitchen'; G.setScene(buildKitchen(G, p)); room = G.scene.room;
       G.openD = G.openD || 0; G.openW = G.openW || 0;
       if (view.walk) { if (blocked(view.ex, view.ez)) { const sp = standPoint(); view.ex = sp.ex; view.ez = sp.ez; } }
       else if (!userView) Object.assign(view, framed(...autoAng())); else { view.tx = room.L / 2; view.tz = room.W / 2; view.ty = 0.95; }
@@ -621,6 +631,8 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       const ms = 520;
       if (k === 'top') tween(Object.assign(framed(0, 0.14), { th: 0, ph: 0.14 }), ms);
       else if (k === 'front') tween(framed(0, 1.32), ms);
+      else if (k === 'side') tween(framed(Math.PI / 2, 1.32), ms);
+      else if (k === 'persp') tween(framed(Math.PI / 5, 1.12), ms);
       else if (k === 'corner') tween(framed(Math.PI / 4, 1.08), ms);
       else if (k === 'auto') tween(framed(...autoAng()), ms);
       else if (k === 'arch') { const a = autoAng(), f = framed(a[0], 1.36); tween(Object.assign(f, { ph: 1.36, r: f.r * 0.86, ty: 1.15 }), ms); }
@@ -631,9 +643,9 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     /* presentation still: the customer's current camera, rebuilt from the same project in a separate renderer with a 5x5
        shadow filter, 2048 px textures where available and 2x2 supersampling (on top of the GPU's multisampling), then filtered down */
     let HG = null, lastP = null;
-    function still(w, h, o) { o = o || {}; try { if (!lastP) return null; if (!HG) { const c = document.createElement('canvas'); HG = new GLView(c, { hq: true }); if (!HG.ok) HG = { ok: false }; } if (!HG.ok) return null;
+    function still(w, h, o) { o = o || {}; try { const prod = curKind !== 'kitchen' && lastProd; if (!lastP && !prod) return null; if (!HG) { const c = document.createElement('canvas'); HG = new GLView(c, { hq: true }); if (!HG.ok) HG = { ok: false }; } if (!HG.ok) return null;
         const gl = HG.gl, vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS), ss = Math.max(1, Math.min(o.ss || 2, Math.floor(Math.min(vp[0] / w, vp[1] / h, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) / Math.max(w, h)))));
-        const W = w * ss, H = h * ss, t0 = performance.now(); HG.cv.width = W; HG.cv.height = H; HG.texMax = HG.maxTex >= 8192 ? 2048 : 1024; HG.openD = G ? G.openD : 0; HG.openW = G ? G.openW : 0; HG.setScene(buildKitchen(HG, o.project || lastP));
+        const W = w * ss, H = h * ss, t0 = performance.now(); HG.cv.width = W; HG.cv.height = H; HG.texMax = HG.maxTex >= 8192 ? 2048 : 1024; HG.openD = G ? G.openD : 0; HG.openW = G ? G.openW : 0; HG.GO = G && G.GO ? new Float32Array(G.GO) : null; HG.setScene(prod && !o.project ? buildProduct(HG, prod[0], prod[1]) : buildKitchen(HG, o.project || lastP));
         HG.draw(o.view || view, W, H, o.bg || bg()); let src = HG.cv, cw = W, ch = H;
         while (cw / 2 >= w) { const c = document.createElement('canvas'); c.width = Math.round(cw / 2); c.height = Math.round(ch / 2); const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); src = c; cw = c.width; ch = c.height; }
         let out = src; if (cw !== w) { out = document.createElement('canvas'); out.width = w; out.height = h; const x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h); }
@@ -655,7 +667,40 @@ col*=1.08;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         TG.cv.width = w; TG.cv.height = h; TG.setScene(buildProduct(TG, kind, o || {})); const b = TG.scene.bbox, rad = Math.hypot(b.x1 - b.x0, b.y1, b.z1 - b.z0) / 2;
         TG.draw({ th: 0.62, ph: 1.2, r: rad / Math.sin(0.3) * 0.95, tx: (b.x0 + b.x1) / 2, ty: b.y1 * 0.45, tz: (b.z0 + b.z1) / 2, fov: 0.6 }, w, h, [0.95, 0.93, 0.89]);
         return TG.cv.toDataURL('image/jpeg', 0.86); } catch (e) { console.error(e); return ''; } }
-    return { mount, build, render, preset, snapshot, thumb, still, productThumb, selfCheck, available: () => init(), failed: () => failed, view,
+
+    /* ---------- V12: individual doors and drawers, tap-to-select and furniture scenes in the interactive view ----------
+       Opening is an inspection state of the view only: it never changes the design or its manufacturing data. */
+    let tapCb = null, curKind = 'kitchen', lastProd = null, tapBound = null;
+    const gAnim = {};
+    /* one animation loop for every door and drawer: one render per frame however many parts move */
+    const anims = new Map(); let animRaf = 0, animTo = 0;
+    function animStep() { const now = performance.now(); let busy = false; anims.forEach((a, g) => { const k = a.ms ? Math.min(1, (now - a.t0) / a.ms) : 1; G.GO[g] = a.from + (a.to - a.from) * (1 - Math.pow(1 - k, 3)); if (k < 1) busy = true; else anims.delete(g); });
+      G.dirtyShadow = true; render(); animRaf = busy ? requestAnimationFrame(animStep) : 0; }
+    function setGroups(list, on, inst) { if (!G || !G.ok) return; G.GO = G.GO || new Float32Array(64); const ms = inst || (E.reducedMotion && E.reducedMotion()) ? 0 : 620, t0 = performance.now();
+      list.filter(g => g >= 1 && g < 64).forEach(g => anims.set(g, { from: G.GO[g], to: on ? 1 : 0, t0, ms }));
+      cancelAnimationFrame(animRaf); clearTimeout(animTo); animStep();
+      /* frames can be throttled (background tab, busy device): the final state is always reached */
+      animTo = setTimeout(() => { if (!anims.size) return; anims.forEach((a, g) => { G.GO[g] = a.to; }); anims.clear(); cancelAnimationFrame(animRaf); G.dirtyShadow = true; render(); }, ms + 200); }
+    const setGroup = (g, on, inst) => setGroups([g], on, inst);
+    const groupOpen = g => !!(G && G.GO && G.GO[g] > 0.5);
+    function closeAll(inst) { if (G && G.GO) setGroups(Array.from(G.GO.keys()).filter(g => g > 0 && G.GO[g] > 0), false, inst); if (G) { if (G.openD) open('doors', false); if (G.openW) open('drawers', false); } }
+    function openAll(kind) { setGroups((G && G.scene && G.scene.picks || []).filter(b => b.g && (!kind || b.kind === kind || (kind === 'door' && b.kind === 'slide'))).map(b => b.g), true); }
+    function rayAt(cx, cy) { if (!G || !G.lastCam) return null; const r = G.cv.getBoundingClientRect(); if (!r.width) return null; const nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, c = G.lastCam, z = V.norm(V.sub(c.eye, c.tgt)), x = V.norm(V.cross([0, 1, 0], z)), y = V.cross(z, x), tn = Math.tan(c.fov / 2);
+      return { o: c.eye, d: V.norm([0, 1, 2].map(i => -z[i] + x[i] * nx * tn * c.asp + y[i] * ny * tn)) }; }
+    function pickRay(ray) { if (!ray || !G || !G.scene) return null; let best = null;
+      (G.scene.picks || []).forEach(b => { if (b.door && b.g && groupOpen(b.g)) return; const dx = ray.o[0] - b.x, dz = ray.o[2] - b.z, o = [dx * b.c - dz * b.s, ray.o[1] - b.y, dx * b.s + dz * b.c], d = [ray.d[0] * b.c - ray.d[2] * b.s, ray.d[1], ray.d[0] * b.s + ray.d[2] * b.c], h = [b.hw, b.hh, b.hd];
+        let t0 = -1e9, t1 = 1e9; for (let i = 0; i < 3; i++) { if (Math.abs(d[i]) < 1e-9) { if (Math.abs(o[i]) > h[i]) return; continue; } let a = (-h[i] - o[i]) / d[i], c2 = (h[i] - o[i]) / d[i]; if (a > c2) [a, c2] = [c2, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c2); if (t0 > t1) return; }
+        if (t1 < 0) return; const sc = Math.max(t0, 0) + (b.pri || 0); if (!best || sc < best.sc) best = Object.assign({}, b, { sc, t: Math.max(t0, 0) }); });
+      return best; }
+    const pickAt = (cx, cy) => pickRay(rayAt(cx, cy));
+    function project(p) { if (!G || !G.lastCam || !G.cv) return null; const c = G.lastCam, z = V.norm(V.sub(c.eye, c.tgt)), x = V.norm(V.cross([0, 1, 0], z)), y = V.cross(z, x), v = V.sub(p, c.eye), zc = -V.dot(v, z); if (zc <= 0.01) return null;
+      const tn = Math.tan(c.fov / 2), r = G.cv.getBoundingClientRect(); return { x: (V.dot(v, x) / (zc * tn * c.asp) + 1) / 2 * r.width, y: (1 - V.dot(v, y) / (zc * tn)) / 2 * r.height }; }
+    function bindTap() { if (!G || tapBound === G.cv) return; tapBound = G.cv; let st = null;
+      G.cv.addEventListener('pointerdown', e => { st = { x: e.clientX, y: e.clientY, t: performance.now(), n: (st && performance.now() - st.t < 50) ? 2 : 1 }; });
+      G.cv.addEventListener('pointerup', e => { if (!st || view.walk) return; const moved = Math.hypot(e.clientX - st.x, e.clientY - st.y), dt = performance.now() - st.t; if (moved < 7 && dt < 450 && tapCb) { const hit = pickAt(e.clientX, e.clientY); tapCb(hit, e); } st = null; }); }
+    function showProduct(kind, o) { if (!init()) return false; const fresh = curKind !== kind; curKind = kind; lastProd = [kind, o || {}]; G.setScene(buildProduct(G, kind, o || {})); room = G.scene.room;
+      if (fresh || !userView) { userView = false; const b = G.scene.bbox || {}; Object.assign(view, framed(0.42, 1.22)); view.r *= 1.22; if (b.y1) view.ty = b.y1 * 0.48; } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
+    return { mount, build, render, preset, setGroup, groupOpen, closeAll, openAll, pickAt, pickRay, rayAt, showProduct, project, cam: () => G && G.lastCam, scene: () => G && G.scene, onTap: f => { tapCb = f; bindTap(); }, kind: () => curKind, refresh: () => { if (curKind === 'kitchen') { if (lastP && G && G.ok) build(lastP); } else if (lastProd) showProduct(lastProd[0], lastProd[1]); }, snapshot, thumb, still, productThumb, selfCheck, available: () => init(), failed: () => failed, view,
       walk: on => setWalk(on == null ? !view.walk : on), isWalk: () => !!view.walk, move: (f, sd) => move(f, sd || 0), turn: a => { view.yaw += a; req(); },
       rebuild: () => { if (lastP && G && G.ok) build(lastP); }, open, openState: () => ({ doors: !!(G && G.openD > 0.5), drawers: !!(G && G.openW > 0.5) }), quality: setQuality, getQuality: () => quality, frame: () => preset('auto') };
   })();
