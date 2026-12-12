@@ -34,3 +34,16 @@ def groq_chat(messages, tools):
     with urlopen(req, timeout=90) as response:
         result = json.load(response)['choices'][0]['message']
     return {'message': {'role': 'assistant', 'content': result.get('content') or '', 'tool_calls': result.get('tool_calls') or []}}
+
+
+def groq_ready():
+    key = os.environ.get('ELKA_GROQ_API_KEY')
+    model = os.environ.get('ELKA_GROQ_MODEL')
+    if not key or not model:
+        return False
+    req = Request('https://api.groq.com/openai/v1/models', headers={'Authorization': 'Bearer ' + key})
+    try:
+        with urlopen(req, timeout=5) as response:
+            return any(row['id'] == model for row in json.load(response)['data'])
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
