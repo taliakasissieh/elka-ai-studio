@@ -1,5 +1,7 @@
 # ELKA AI Studio V12 review
 
+[Latest visual review and updated preview](SHOWROOM.md)
+
 **Draft for owner review, 12 December 2026.** Additional software spend USD 0. No production merge, cloud billing, native factory acceptance, or live model claim.
 
 [Interactive preview](https://raw.githack.com/taliakasissieh/elka-ai-studio/a3bf9bb82de5b4436de0964f1dcd965f379e5cc3/index.html#welcome) · [Private setup and AI comparison](AI-PROVIDER-DEVELOPMENT.md) · [Inventory](FEATURE_INVENTORY.md)
