@@ -348,8 +348,10 @@ Rules:
   }
   /* Local AI on the showroom computer: the local server relays to Ollama; tools still run here in the page. */
   /* one round with the local model; with voice on, the reply streams so finished sentences can be spoken while the rest arrives */
+  const aiErr = (code, status, message) => Object.assign(new Error(message || code), { code, status });
+  const httpCode = s => s === 429 ? 'quota' : s === 451 ? 'region' : s === 401 ? 'access' : s === 403 ? 'origin' : s === 504 ? 'timeout' : s === 502 ? 'invalid_response' : s === 400 ? 'invalid_request' : 'provider_unavailable';
   async function localRound(api, msgs, schema, msg) {
-    const st = (S.settings && S.settings.voice) || {}, canStream = E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
+    const st = (S.settings && S.settings.voice) || {}, relay = E.CAP.local && (E.CAP.local.relay || E.CAP.local.provider === 'gemini'), canStream = !relay && E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
     if (canStream) {
       try {
         const r = await fetch(api + '/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });
@@ -363,34 +365,56 @@ Rules:
         }
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
-    const r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(95000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });
-    const j = await r.json(); if (!r.ok || !j.message) throw new Error(j.error || ('HTTP ' + r.status)); return j;
+    let r;
+    try { r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(relay ? 60000 : 95000), method: 'POST', credentials: 'omit', headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}), body: JSON.stringify({ messages: msgs, tools: schema }) }); }
+    catch (e) { throw aiErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
+    let j; try { j = await r.json(); } catch (e) { throw aiErr(r.ok ? 'invalid_response' : httpCode(r.status), r.status); }
+    if (!r.ok || !j || !j.message) throw aiErr((j && typeof j.code === 'string' && j.code) || (r.ok ? 'invalid_response' : httpCode(r.status)), r.status, j && j.error);
+    if (E.AIP && j.model) E.AIP.lastModel = String(j.model).slice(0, 60);
+    return j;
   }
   async function local(text, msg) {
-    const chips = [], tools = claudeTools(chips), api = (E.ENV && E.ENV.api) || '/api';
+    const chips = [], tools = claudeTools(chips), api = (E.CAP.local && E.CAP.local.api) || (E.ENV && E.ENV.api) || '/api';
     tools.push({name:'inspect_storage',description:'Open or close doors or drawers in the active 3D editor.',inputSchema:{type:'object',properties:{kind:{type:'string',enum:['door','drawer','all']},open:{type:'boolean'}},required:['kind','open']},execute:()=>({ok:true})});
-    tools.push({name:'position_module',description:'Position a kitchen module by exact id, x and y in cm and optional rotation in degrees.',inputSchema:{type:'object',properties:{id:{type:'string'},x:{type:'number'},y:{type:'number'},rotation:{type:'number',enum:[0,90,180,270]}},required:['id','x','y']},execute:E.moveModule});
+    tools.push({name:'position_module',description:'Position a kitchen module by exact id, x and y in cm and optional rotation in degrees. Validated: a position that collides or breaks a design rule is refused.',inputSchema:{type:'object',properties:{id:{type:'string'},x:{type:'number'},y:{type:'number'},rotation:{type:'number',enum:[0,90,180,270]}},required:['id','x','y']},execute:E.AI13 ? E.AI13.guard(E.moveModule) : E.moveModule});
+    if (E.AI13) E.AI13.addTools(tools, chips);
     const schema = tools.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.inputSchema } }));
-    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify({...Tools.summary(),editablePiece:S.fur?.w12?{category:S.fur.cat,material:S.fur.mat,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot})=>({id,type,x,y,w,d,rot}))}) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
+    const context = {...Tools.summary(),editablePiece:S.fur?.w12?{id:S.fur.id,category:S.fur.cat,material:S.fur.mat,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot,run})=>({id,type,x,y,w,d,rot,wall:run})),roomCm:{length:S.project.room.L,width:S.project.room.W,height:S.project.room.H}};
+    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(context) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Use kitchen_edit for kitchen cabinets by their id. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
     S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
+    let proposal = null;
     try {
-      const proposal=E.beginProposal(text);
-      if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw Error();
+      proposal=E.beginProposal(text);
+      if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw aiErr('declined');
       for(let i=0;i<6;i++){
-        const {message:m}=await localRound(api,msgs,schema,msg);
-        if(typeof m.content!=='string'||m.content.length>16000||m.tool_calls!=null&&!Array.isArray(m.tool_calls)) throw Error();
+        const red=E.AIP&&E.CAP.local&&E.CAP.local.provider!=='ollama'?E.AIP.redact:(x=>x);
+        const {message:m}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg);
+        if(!m||typeof m.content!=='string'||m.content.length>16000||m.tool_calls!=null&&!Array.isArray(m.tool_calls)) throw aiErr('invalid_response');
         if(m.tool_calls?.length){
+          if(m.tool_calls.some(c=>!c||typeof c!=='object'||!c.function||typeof c.function.name!=='string')) throw aiErr('invalid_response');
           msgs.push({role:'assistant',content:m.content,tool_calls:m.tool_calls},...proposal.run(m.tool_calls,tools));
           continue;
         }
-        if(!m.content.trim()) throw Error();
-        proposal.commit();
-        msg.text=m.content; msg.chips=dedupe(chips).slice(0,6); break;
+        if(!m.content.trim()) throw aiErr('invalid_response');
+        const res=proposal.commit()||{};
+        msg.text=m.content; msg.chips=dedupe(chips).slice(0,6);
+        if(proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
+        if(res.stale) { msg.note='stale'; }
+        else if(res.refused) { msg.note='refused'; msg.problems=(res.problems||[]).slice(0,3); }
+        else if(res.needsConfirm) { msg.confirm={reasons:res.reasons,before:res.before,after:res.after}; S.aiPending={msgId:msg.id,proposal,text,at:Date.now()}; }
+        else if(res.undoId) msg.aiUndo=res.undoId;
+        break;
       }
-      if(!msg.text) throw Error();
+      if(!msg.text) throw aiErr('too_many_steps');
+      if(E.AIP) E.AIP.ok();
     } catch(e){
-      msg.src='system';msg.chips=[];
-      msg.text=S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.';
+      const code=(e&&e.code)||'error';
+      if(E.AIP && E.AIP.fallbackFor(code)) { E.AIP.fail(code); fallback(text,msg,'ai13.why.'+code); }
+      else {
+        msg.src='system';msg.chips=[];msg.why='';msg.provider=null;
+        msg.text=E.AIP?E.AIP.notApplied(code):(S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.');
+        if(proposal&&proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
+      }
     }
     msg.pending = false;
   }
@@ -414,7 +438,7 @@ Rules:
   const LABEL = { claude: 'ai.claudeLabel', local: 'ai.localLabel', system: 'ai.sysLabel', guided: 'ai.guidedLabel', fallback: 'ai9.fbLabel' };
   const bubble = m => {
     if (m.role === 'user') return `<div class="msg me" data-mid="${m.id}"><p class="pre">${esc(m.text)}</p></div>`;
-    const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${t(LABEL[m.src] || 'ai.guidedLabel')}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
+    const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${m.src === 'local' && m.provider === 'gemini' ? t('ai13.label', { m: esc(m.model || '') }) : t(LABEL[m.src] || 'ai.guidedLabel')}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
     return `<div class="msg bot" data-mid="${m.id}"><div class="msg-h">${lab}${(E.Voice ? E.Voice.canSpeak() : E.CAP.tts) && m.text && !m.pending ? `<button class="ib sm" data-act="ai-speak" data-mid="${m.id}" aria-label="${t('ai.speak')}">${E.ic('speaker')}</button>` : ''}</div><p class="pre">${m.pending ? `<span class="dots" aria-label="${t('ai.thinking')}"><i></i><i></i><i></i></span>` : esc(m.text)}</p>
       ${(m.diff || []).length ? `<div class="diff"><b>${t('ai.changes')}</b><ul>${m.diff.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${E.msgCards ? E.msgCards(m) : ''}
@@ -459,7 +483,7 @@ Rules:
     const vc = md !== "local" && E.VCmd && E.VCmd.handle(text, md);
     if (vc) { msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: vc.text, chips: vc.chips || [] }; S.chat.push(msg); }
     else if (md === 'claude' || md === 'local') {
-      msg = { id: E.uid('c'), role: 'assistant', src: md, text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;
+      msg = { id: E.uid('c'), role: 'assistant', src: md, provider: md === 'local' && E.CAP.local ? E.CAP.local.provider : md === 'claude' ? 'claude' : null, model: md === 'local' && E.CAP.local ? E.CAP.local.model : '', text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;
       activeBudgetText = text; try { if (md === 'claude') await claude(text, msg); else await local(text, msg); } finally { activeBudgetText = null; busy = false; }
     } else { const r = guided(text); msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: r.text, chips: r.chips }; S.chat.push(msg); }
     if (E._card) { msg.card = E._card; E._card = null; } if (E._products) { msg.products = E._products; E._products = null; }

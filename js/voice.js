@@ -278,7 +278,9 @@
   /* ---------- markup ---------- */
   V.modeSwitchHTML = cls => `<div class="vmode ${cls || ''}" role="radiogroup" aria-label="${t('vo.modes')}">${['text', 'voice', 'live'].map(m => `<button type="button" role="radio" aria-checked="${V.mode === m}" class="${V.mode === m ? 'on' : ''}" data-act="vmode" data-v="${m}">${ic(m === 'text' ? 'chat' : m === 'voice' ? 'mic' : 'cube')}<span>${t('vo.m.' + m)}</span></button>`).join('')}</div>`;
   V.micHTML = () => `<button type="button" class="ib v-mic" id="ai-mic" data-act="vmic" aria-label="${t('vo.micL')}" aria-pressed="${V.state === 'listening'}">${ic('mic')}</button>`;
-  const ctrlHTML = big => { const sp = V.state === 'speaking' || V.state === 'paused';
+  /* V13: the voice conversation (voice13.js) supplies its own state-driven controls with the same classes */
+  const ctrlHTML = big => E.Talk && E.Talk.ctrlHTML ? E.Talk.ctrlHTML(big) : ctrlHTML0(big);
+  const ctrlHTML0 = big => { const sp = V.state === 'speaking' || V.state === 'paused';
     return `<button type="button" class="vbtn" data-act="vkeys" aria-label="${t('vo.type')}" title="${t('vo.type')}">${ic('keyboard')}</button>
       <button type="button" class="vbtn mic${V.state === 'listening' ? ' rec' : ''}${big ? ' big' : ''}" data-act="vmic" aria-pressed="${V.state === 'listening'}" aria-label="${t(V.state === 'listening' ? 'vo.stopL' : 'vo.micL')}">${ic(V.state === 'listening' ? 'stop' : 'mic')}${big ? `<span>${t(V.state === 'listening' ? 'vo.tapSend' : V.sttKind() === 'keyboard' ? 'vo.tapType' : 'vo.tapTalk')}</span>` : ''}</button>
       ${sp && V.canPause() ? `<button type="button" class="vbtn" data-act="vpause" aria-label="${t(V.paused ? 'vo.resume' : 'vo.pause')}">${ic(V.paused ? 'play' : 'pause')}</button>` : ''}
@@ -288,14 +290,14 @@
 
   function overlayHTML() { const m = lastBot();
     return `<div class="vo-in"><header class="vo-h">${E.logoHTML ? E.logoHTML(true) : '<b>ELKA</b>'}${V.modeSwitchHTML('dark')}
-        <div class="vo-ht"><button type="button" class="vbtn sm" data-act="vlang">${S.lang === 'ar' ? 'English' : 'العربية'}</button><button type="button" class="vbtn sm" data-act="vprefs" aria-label="${t('vo.prefs')}">${ic('sliders')}</button><button type="button" class="vbtn sm" data-act="vclose" aria-label="${t('vo.close')}">${ic('x')}</button></div></header>
-      <div class="vo-main"><div class="vo-stage"><canvas class="v-orb" aria-hidden="true"></canvas><p class="v-state" role="status" aria-live="polite">${t('vo.st.' + V.state)}</p><p class="v-note" hidden></p></div>
+        ${E.Talk ? E.Talk.headExtra() : ''}<div class="vo-ht"><button type="button" class="vbtn sm" data-act="vlang">${S.lang === 'ar' ? 'English' : 'العربية'}</button><button type="button" class="vbtn sm" data-act="vprefs" aria-label="${t('vo.prefs')}">${ic('sliders')}</button><button type="button" class="vbtn sm" data-act="vclose" aria-label="${t('vo.close')}">${ic('x')}</button></div></header>
+      <div class="vo-main"><div class="vo-stage"><canvas class="v-orb" aria-hidden="true"></canvas><p class="v-state" role="status" aria-live="polite">${t('vo.st.' + V.state)}</p><p class="v-note" hidden></p>${E.Talk ? E.Talk.stageExtra() : ''}</div>
         <div class="vo-cap" aria-live="polite"><p class="vo-you"></p><p class="vo-ai"></p></div>
         <div class="vo-card">${m ? cardsFor(m) : `<p class="vo-hello">${t('vo.hello')}</p><div class="chips">${['vo.ex1', 'vo.ex2', 'vo.ex3'].map(k => `<button class="chip" data-act="vsay" data-v="${esc(t(k))}">${esc(t(k))}</button>`).join('')}</div>`}</div>
         <details class="vo-tr"><summary>${t('vo.transcript')}</summary><div class="vo-log"></div></details></div>
       <footer class="vo-f"><div class="vo-ctl">${ctrlHTML(true)}</div>
         <form class="vo-type" data-vtype hidden><label class="sr" for="vo-in">${t('vo.typeL')}</label><input id="vo-in" autocomplete="off" placeholder="${t('vo.typeL')}" enterkeyhint="send"><button class="btn" type="submit" aria-label="${t('ai.send')}">${ic('send')}</button></form>
-        ${privHTML()}<p class="vo-label">${t(E.Agent.modeOn() === 'guided' ? 'vo.labelGuided' : 'vo.labelAI')}</p></footer></div>`; }
+        ${E.Talk ? E.Talk.footExtra() : ''}${privHTML()}<p class="vo-label">${t(E.Agent.modeOn() === 'guided' ? 'vo.labelGuided' : 'vo.labelAI')}</p></footer></div>`; }
   const cardsFor = m => `${E.msgCards ? E.msgCards(m) : ''}${(m.chips || []).length && E.chipsHTML ? E.chipsHTML(m) : ''}`;
   function dockHTML() { return `<canvas class="v-orb sm" aria-hidden="true"></canvas><div class="vd-t"><b class="v-state" role="status" aria-live="polite">${t('vo.st.' + V.state)}</b><span class="vd-cap"></span><span class="v-note" hidden></span></div><div class="vd-ctl">${ctrlHTML(false)}<button type="button" class="vbtn" data-act="vmode" data-v="voice" aria-label="${t('vo.m.voice')}">${ic('expand')}</button><button type="button" class="vbtn" data-act="vmode" data-v="text" aria-label="${t('vo.close')}">${ic('x')}</button></div>`; }
 
@@ -308,6 +310,7 @@
     const d = $('#vdock .vd-cap'); if (d) d.textContent = V.state === 'listening' ? you : ai ? ai.slice(0, 140) : ''; }
   function paintCards(m) { const c = $('.vo-card'); if (c && m) c.innerHTML = cardsFor(m); }
   function paintTranscript() { const l = $('.vo-log'); if (!l) return; l.innerHTML = S.chat.filter(m => m.text && !m.pending).slice(-16).map(m => `<p class="${m.role === 'user' ? 'me' : 'bot'}" dir="auto">${esc(m.text)}</p>`).join(''); }
+  V.paintControls = () => paintControls(); V.paintCaption = () => paintCaption(); V.drawOrbs = () => drawOrbs();
   V.rerender = () => { if (V.mode === 'voice') { const o = $('#vo'); if (o) { o.innerHTML = overlayHTML(); drawOrbs(); paintTranscript(); } } if (V.mode === 'live') { const d = $('#vdock'); if (d) d.innerHTML = dockHTML(); drawOrbs(); } };
 
   V.setMode = m => {

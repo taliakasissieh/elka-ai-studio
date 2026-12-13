@@ -1,6 +1,6 @@
 {
- "release": "V12 unified showroom review",
- "generated": "2026-12-12",
+ "release": "V13 Gemini and voice conversation",
+ "generated": "2026-12-13",
  "actions": {
   "a11ymotion": "shell.js",
   "a11ysize": "shell.js",
@@ -10,6 +10,19 @@
   "a8prev": "assets8.js",
   "a8reg": "assets8.js",
   "a8shot": "assets8.js",
+  "ai13apply": "gemini13.js",
+  "ai13chip": "gemini13.js",
+  "ai13copy": "gemini13.js",
+  "ai13keep": "gemini13.js",
+  "ai13mode": "gemini13.js",
+  "ai13no": "gemini13.js",
+  "ai13ping": "gemini13.js",
+  "ai13redo": "gemini13.js",
+  "ai13retry": "gemini13.js",
+  "ai13selftest": "gemini13.js",
+  "ai13undo": "gemini13.js",
+  "ai13undogo": "gemini13.js",
+  "ai13yes": "gemini13.js",
   "ai9no": "agent9.js",
   "ai9yes": "agent9.js",
   "analyse": "app.js",
@@ -225,6 +238,11 @@
   "specjson": "app.js",
   "styleapply": "discover.js",
   "stylesee": "discover.js",
+  "tkdesign": "voice13.js",
+  "tkhf": "voice13.js",
+  "tkmic": "voice13.js",
+  "tkmute": "voice13.js",
+  "tkstop": "voice13.js",
   "vatest": "voiceadmin.js",
   "vclose": "voice.js",
   "vconsentno": "voice.js",
@@ -315,7 +333,8 @@
   "samples",
   "staff",
   "studio",
-  "welcome"
+  "welcome",
+  "aisetup"
  ],
  "apis": [
   "E.Agent.send",
@@ -349,6 +368,15 @@
   "E.W12.preset",
   "E.W12.panels",
   "E.W12.blenderScene",
-  "E.W12UI.fromText"
+  "E.W12UI.fromText",
+  "E.checkProvider",
+  "E.AIP.ensureConsent",
+  "E.AIP.redact",
+  "E.AIUndo.undo",
+  "E.AI13.kitchenEdit",
+  "E.AI13.selfTest",
+  "E.Talk.listen",
+  "E.Talk.stop",
+  "E.beginProposal"
  ]
 }

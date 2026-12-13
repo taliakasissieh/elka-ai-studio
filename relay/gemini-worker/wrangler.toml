@@ -1,0 +1,20 @@
+# Cloudflare Workers configuration for the ELKA Gemini relay. No secrets here: add GEMINI_API_KEY as a Secret
+# in the dashboard (Worker → Settings → Variables and Secrets). Deployed from GitHub with root directory relay/gemini-worker.
+name = "elka-gemini"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = "gemini-3.1-flash-lite"
+ALLOWED_ORIGINS = "https://taliakasissieh.github.io"
+RATE_PER_MINUTE = "10"
+RATE_PER_DAY = "150"
+
+# Optional, free on Workers: a rate limit shared by every Worker instance.
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 10
+#   period = 60

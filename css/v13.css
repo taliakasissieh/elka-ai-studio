@@ -1,0 +1,84 @@
+/* ELKA AI Studio V13 — compact honest status, safe AI change cards and the voice conversation.
+   Walnut, cream and bronze, on the existing design tokens. */
+
+/* ---------- one status row above the conversation ---------- */
+.ai13bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;padding:6px 12px 4px;margin:0;min-width:0}
+.ai13bar>.vmode{flex:none}
+.ai13bar .vmode.ws-vmode{margin:0;align-self:center}
+.ai13bar .vmode button{min-height:34px;padding:0 10px;font-size:13px}
+@media (max-width:600px){.ai13bar .vmode button span{display:none}.ai13bar .vmode button{min-width:40px;justify-content:center}}
+p.ai13chip,#ai9-state.ai13chip{display:block;margin:0;padding:0;border:0;background:none;min-width:0;flex:1 1 auto;max-width:100%}
+.ai13c{display:inline-flex;align-items:center;gap:7px;max-width:100%;min-height:34px;padding:4px 12px 4px 10px;border:1px solid var(--ds-line,#e3dccf);border-radius:999px;background:var(--paper,#fbf8f3);color:var(--ds-ink,#2b1d12);font:500 13px/1.2 var(--fb,inherit);cursor:pointer;text-align:start}
+.ai13c b{font-weight:600;white-space:nowrap}
+.ai13c .ai9k{margin-inline-start:2px;color:var(--mute,#7a6e62);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;border:0;background:none;padding:0;border-radius:0;font-size:inherit}
+.ai13c:focus-visible{outline:2px solid var(--champ,#c9a96e);outline-offset:2px}
+.ai13chip .dot,.ai13mini .dot{width:8px;height:8px;border-radius:50%;flex:none;background:#9b9184}
+.st-on .dot{background:#4f7a43;box-shadow:0 0 0 3px rgba(79,122,67,.16)}
+.st-wait .dot{background:#c9a96e;animation:ai13pulse 1.2s ease-in-out infinite}
+.st-quota .dot{background:#a2552f}
+.st-off .dot{background:#9b9184}
+@keyframes ai13pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.st-wait .dot{animation:none}}
+.ai13chip.big .ai13c{cursor:default;font-size:15px;min-height:42px}
+.ai13mini{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--ds-line,#e3dccf);border-radius:999px;background:var(--paper,#fbf8f3);color:var(--ds-ink,#2b1d12);font:500 12.5px/1 var(--fb,inherit);cursor:pointer;white-space:nowrap;margin-inline-start:auto}
+.ai13mini:empty{display:none}
+.vo-h .ai13mini{background:rgba(246,241,231,.08);color:#f6f1e7;border-color:rgba(246,241,231,.25)}
+.ai13seg{display:flex;margin:12px 0}.ai13seg button{flex:1}
+.ai13-list{margin:8px 0 14px;padding-inline-start:20px;display:grid;gap:6px}
+
+/* ---------- the conversation screen: less chrome, more conversation ---------- */
+.ws-head .ai13mini{order:3}
+.ws[data-tab=chat] .ws-head .ai13mini{display:none}
+@media (min-width:1180px){.ws-head .ai13mini{display:none}}
+.ws-lp[data-p=chat] .ws-note{display:none}
+.ws-lp[data-p=chat] #chatlog{scroll-padding-bottom:16px;overscroll-behavior:contain}
+.ws .composer textarea{font-size:16px}
+@media (max-width:760px){
+  .ws-head{gap:6px}
+  .ws-head .ws-title h1{display:none}
+  .ws-head .ai13mini{min-height:30px;padding:0 10px;font-size:12px}
+  .ai13bar{padding:4px 8px 2px}
+  .ai13c{min-height:30px;padding:3px 10px 3px 8px;font-size:12.5px}
+}
+
+/* ---------- AI change cards ---------- */
+.ai13confirm{margin-top:10px;padding:12px 14px;border:1px solid var(--champ,#c9a96e);border-radius:8px;background:#fbf6ec;display:grid;gap:8px}
+.ai13confirm b{font-weight:600}.ai13confirm p{margin:0}.ai13confirm small{color:var(--mute,#7a6e62)}
+.ai13confirm:not(.live){background:transparent;border-style:dashed;padding:8px 12px}
+.ai13rej{margin-top:10px;padding:10px 12px;border-inline-start:3px solid #a2552f;background:#f8efe9;border-radius:4px;font-size:14px}
+.ai13rej ul{margin:6px 0;padding-inline-start:18px}.ai13rej small{color:var(--mute,#7a6e62)}
+.ai13note{margin:8px 0 0;padding:8px 12px;border-inline-start:3px solid #a2552f;background:#f8efe9;font-size:14px}
+.ai13undo{margin-top:6px}.ai13undo .btn .ic{width:16px;height:16px;margin-inline-end:6px}
+.vo-card .ai13confirm{background:rgba(246,241,231,.94)}
+
+/* ---------- staff setup and self-test ---------- */
+.ai13setup .panel{display:grid;gap:14px;margin-bottom:16px}
+.ai13dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.ai13dl dt{color:var(--mute,#7a6e62)}.ai13dl dd{margin:0;overflow-wrap:anywhere}
+.ai13form{display:grid;gap:10px;max-width:640px}
+.ai13out{min-height:1.4em;margin:0}
+.ai13res{display:grid;gap:8px;padding-inline-start:22px}.ai13res li.ok b{color:#4f7a43}.ai13res li.bad b{color:#a2552f}.ai13res li.skip b{color:var(--mute,#7a6e62)}
+
+/* ---------- voice conversation ---------- */
+canvas.tk-wave{display:block;width:min(320px,78vw);height:44px;margin:6px auto 0}
+.tk-meter{margin:0;max-width:44ch;color:rgba(246,241,231,.55);font-size:12.5px;text-align:center}
+.tk-hf{display:inline-flex;align-items:center;gap:8px;min-height:40px;color:rgba(246,241,231,.82);font-size:14px;cursor:pointer}
+.tk-hf input{width:20px;height:20px;accent-color:#c9a96e}
+.vo .vbtn.mic.int{background:#f6f1e7;color:#2b1d12}
+.vo .vbtn.tk-mute.on,.vdock .vbtn.tk-mute.on{background:#a2552f;color:#f6f1e7;border-color:#a2552f}
+.vbtn[disabled]{opacity:.38;cursor:default}
+body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,141,.22)}
+@media (max-width:1000px){
+  .vo-main{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .vo-cap{justify-items:center;min-height:0;width:min(640px,100%)}
+  .vo-card{width:min(640px,100%)}
+  .vo-tr{width:min(640px,100%);text-align:start}
+  canvas.v-orb{width:min(34vh,280px);height:min(34vh,280px)}
+}
+@media (max-width:600px){.vo-ctl{gap:8px}.vo-ctl .vbtn:not(.big){width:44px;height:44px}.vo-ctl [data-act=tkdesign]{order:9}}
+.vsend{z-index:130}
+
+/* the customer's own messages were drawn cream on cream (ds.css styled every non-".user" paragraph): keep them legible */
+.msg.me p,.msg.me .pre{background:none;color:inherit}
+/* narrow screens: the status title stays whole; the detail is in the status sheet */
+.ai13c{overflow:hidden}
+@media (max-width:600px){.ai13bar .ai13c .ai9k{display:none}}

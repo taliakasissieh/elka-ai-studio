@@ -1,3 +1,21 @@
+# Genuine AI providers
+
+## V13: Google Gemini is the primary provider (owner's decision, 13 December 2026)
+
+- **Public site.** The site talks to a free Cloudflare Worker relay (`relay/gemini-worker`). The relay holds `GEMINI_API_KEY` as a secret and checks every request and reply.
+- **Showroom PC.** The same Gemini adapter runs in the Windows server and in `showroom/server.py` with `ELKA_AI_PROVIDER=gemini`.
+- **Ollama.** Stays available as a local alternative.
+- **Fallback.** The scripted guided assistant is a labelled emergency fallback only.
+- **Activation.** See [GEMINI-ACTIVATION.md](GEMINI-ACTIVATION.md).
+
+**Free-tier data terms.** Google may use content sent to unpaid services to improve its products, and human reviewers may read it. Google asks users not to submit sensitive, confidential or personal information. So V13 does the following:
+- shows a notice and asks for consent before the first Gemini message;
+- removes e-mail addresses and phone numbers in the page and again in the relay;
+- never sends customer contact details;
+- refuses EEA, Swiss and UK traffic, where Google requires paid services.
+
+Treat this as demonstration and design use until a paid or contractual option is approved.
+
 # Private showroom inference
 
 Use Ollama on an existing showroom computer for the first trial. The static site has no private credentials or live inference endpoint. Do not place secrets in Git, a customer file, a browser, a screenshot or a support message.
@@ -49,7 +67,7 @@ The server queries the provider's model list. Model listing does not verify quot
 | --- | --- | --- |
 | [Ollama Qwen3 8B](https://ollama.com/library/qwen3:8b) | [Apache 2.0 model](https://huggingface.co/Qwen/Qwen3-8B), multilingual text, tool use, reasoning. Native 32K context class, runtime allocation can be lower. No image analysis in this path. | Default. Runs locally with no metered cloud quota. CPU speed, Arabic dialect quality and structured output fidelity unmeasured. Preserve licence notices if redistributing weights. |
 | [Groq free plan](https://console.groq.com/docs/rate-limits) | Published example for gpt-oss-20b was 30 requests/min, 1,000/day, 8,000 tokens/min, 200,000/day. [Text and tools](https://console.groq.com/docs/model/openai/gpt-oss-20b). Large context does not override rate limits. | Optional adapter. A single long tool prompt may exhaust the minute allowance. No speed guarantee. Check [data policy](https://console.groq.com/docs/your-data) and account conditions. |
-| [Gemini API](https://ai.google.dev/gemini-api/docs/pricing/) | Selected models have free allowances. Quotas, context, multimodal inputs, function calls and schema options depend on model and account. | No adapter enabled. [Unpaid service terms](https://ai.google.dev/gemini-api/terms) caution against personal or confidential content. Unsuitable for this default. |
+| [Gemini API](https://aistudio.google.com/docs/pricing) | Free models in December 2026: `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-4-hydrogen` (Pro/Argon/Carbon/Neon are paid only). Function calling is supported. Published third-party readings of AI Studio: Flash-Lite about 15 requests/min and 500/day; Flash about 5/min and 20/day. Limits apply per project and reset at midnight Pacific time. | **V13 primary**, through the relay. Default `gemini-3.5-flash-lite`, fallback `gemini-3.1-flash-lite`. [Unpaid service terms](https://ai.google.dev/gemini-api/terms): demonstration use, consent, no personal data. Check the exact limits in AI Studio after activation. |
 | [Hugging Face Inference Providers](https://huggingface.co/docs/inference-providers/en/pricing) | Free account allocation listed as USD 0.10 monthly, subject to change. Model licence, language, tools, vision, data processing and context vary by provider. | Insufficient predictable capacity for repeated showroom conversations. No integration or purchase. |
 
 Cloud options reduce local hardware needs. No cloud model has been benchmarked here for English, Jordanian Arabic, reliability or latency. No unlimited free commercial service is assumed. Review provider contracts and model licensing before use.

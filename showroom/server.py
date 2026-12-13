@@ -17,9 +17,9 @@ MODEL = os.environ.get("ELKA_OLLAMA_MODEL", "qwen3:8b")
 MAX_BODY = 512 * 1024
 PROVIDER = os.environ.get("ELKA_AI_PROVIDER", "ollama")
 try:
-    from .providers import groq_chat, groq_ready
+    from .providers import groq_chat, groq_ready, gemini_chat, gemini_ready, GeminiError
 except ImportError:
-    from providers import groq_chat, groq_ready
+    from providers import groq_chat, groq_ready, gemini_chat, gemini_ready, GeminiError
 
 
 def ollama(path, data=None):
@@ -73,6 +73,9 @@ class Showroom(SimpleHTTPRequestHandler):
             return self.send_json(200, {"stt": False, "tts": {}})
         if self.path != "/api/health":
             return super().do_GET()
+        if PROVIDER == "gemini":
+            ready, model = gemini_ready()
+            return self.send_json(200, {"ok": ready, "verified": ready, "provider": "gemini", "model": model, "freeTier": True, "ollama": {"ok": ready, "model": "Gemini · " + model}})
         if PROVIDER == "groq":
             return self.send_json(200, {"ollama": {"ok": groq_ready(), "model": "Groq cloud / " + os.environ.get("ELKA_GROQ_MODEL", "unconfigured")}, "provider": "groq"})
         try:
@@ -112,6 +115,13 @@ class Showroom(SimpleHTTPRequestHandler):
         if not self.slots.acquire(blocking=False):
             return self.send_json(429, {"error": "Showroom busy. Retry shortly."})
         try:
+            if PROVIDER == "gemini":
+                try:
+                    result = gemini_chat(messages, tools)
+                except GeminiError as err:
+                    status = {"quota": 429, "timeout": 504, "not_configured": 503, "key_rejected": 503, "model_unavailable": 503}.get(err.code, 502)
+                    return self.send_json(status, {"error": "Gemini is unavailable right now.", "code": err.code})
+                return self.send_json(200, result)
             output = groq_chat(messages, tools) if PROVIDER == "groq" else ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
             msg = output['message']
             if not isinstance(msg, dict) or not isinstance(msg.get('content'), str) or len(msg['content']) > 16000:

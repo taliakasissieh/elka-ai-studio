@@ -1,4 +1,5 @@
-"""Server-only optional Groq adapter. Ollama remains the default."""
+"""Server-only AI providers for the showroom relay: Ollama (default, in server.py), Groq and Google Gemini.
+Keys are read from environment variables only and never sent to the browser."""
 import json
 import os
 from urllib.request import Request, urlopen
@@ -47,3 +48,10 @@ def groq_ready():
             return any(row['id'] == model for row in json.load(response)['data'])
     except (OSError, KeyError, TypeError, ValueError):
         return False
+
+
+# Google Gemini lives with the Windows showroom server so both relays share one implementation.
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "windows" / "server"))
+from gemini_provider import GeminiError, gemini_chat, gemini_ready, redact, to_gemini, from_gemini  # noqa: E402,F401
