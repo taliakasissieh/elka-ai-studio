@@ -59,7 +59,10 @@
         <button class="lang3" data-act="lang" lang="${other}" aria-label="${other === 'ar' ? 'العربية' : 'English'}">${other === 'ar' ? 'العربية' : 'English'}</button>
         ${kiosk ? `<button class="btn sm" data-act="assist">${t('k.assist')}</button>` : `<a class="staff3${S.route === 'staff' ? ' on' : ''}" href="#staff" aria-label="${t('nav.staff')}">${ic('lock')}<span>${t('nav.staff')}</span></a><claude-share></claude-share>`}
         <button class="menu3" data-act="drawer" aria-haspopup="dialog" aria-expanded="false" aria-controls="drawer">${ic('menu')}<span>${t('g3.menu')}</span></button></div></div>`;
-    const rb = $('#ribbon'); if (rb) rb.innerHTML = `<span>${t(E.isOfficial && E.isOfficial('prices') && E.isOfficial('catalogue') ? 'ribbon.official' : 'ribbon')}</span><span class="rb-st">${t('ribbon.2020')}</span>`;
+    const rb = $('#ribbon'); if (rb && E.ENV?.mode !== 'local') rb.textContent = S.lang === 'ar'
+      ? 'نسخة تجريبية · أسعار توضيحية · التصنيع غير معتمد'
+      : 'Demonstration version · Illustrative pricing · Manufacturing unverified';
+    else if (rb) rb.innerHTML = `<span>${t(E.isOfficial && E.isOfficial('prices') && E.isOfficial('catalogue') ? 'ribbon.official' : 'ribbon')}</span><span class="rb-st">${t('ribbon.2020')}</span>`;
     let tb = $('#tabbar'); if (!tb) { tb = document.createElement('nav'); tb.id = 'tabbar'; tb.className = 'tabbar'; document.body.appendChild(tb); }
     tb.setAttribute('aria-label', t('g3.tabs')); tb.hidden = !!kiosk;
     tb.innerHTML = nav5().map(([r, i, k]) => `<a href="#${r}"${active(r) ? ' class="on" aria-current="page"' : ''}>${ic(i)}<span>${t(k)}</span></a>`).join('');

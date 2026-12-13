@@ -16,7 +16,7 @@
     {
       id: 'emilgroup-level-marmi-calacatta', manufacturer: 'Emilgroup', collection: 'Level Marmi', product: 'Calacatta',
       code: null, category: 'porcelain-surface', colour: null, finishes: null, texture: null,
-      dimensionsMm: null, thicknessMm: null, applications: ['surface-reference'], limitations: null, maintenance: null,
+      dimensionsMm: [[1620, 3240], [1600, 3200]], thicknessMm: [12, 6.5], formatsNote: '12 mm in 1620 x 3240 mm; 6.5 mm in 1600 x 3200 mm (manufacturer page, rechecked 2026-12-11). Finish not stated for this collection.', applications: ['surface-reference'], limitations: null, maintenance: null,
       source: 'https://www.emilgroup.com/collections/brand/level/level-marmi/',
       technicalSource: null, conceptMaterial: 'm-porcelain',
     },

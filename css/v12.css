@@ -1,0 +1,71 @@
+/* ELKA AI V12 — interactive furniture editor, kitchen 3D cabinet panel, dimension overlay. Walnut, cream, stone and bronze tokens from elka.css. */
+.w12-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+@media (max-width:1100px) and (orientation:landscape){.w12-grid{grid-template-columns:minmax(0,1fr) 320px}}
+@media (max-width:900px),(orientation:portrait) and (max-width:1100px){.w12-grid{grid-template-columns:minmax(0,1fr)}}
+.w12-stage{display:grid;gap:10px;min-width:0}
+.w12-view{position:relative;height:clamp(380px,62vh,720px);background:var(--paper);border:1px solid var(--line);border-radius:4px;overflow:hidden;touch-action:none}
+@media (orientation:portrait) and (max-width:1100px){.w12-view{height:clamp(340px,52vh,640px)}}
+.w12-view canvas.gl3d{width:100%;height:100%;display:block}
+.w12-dim{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.w12-dim line{stroke:var(--accent,#8a5a2b);stroke-width:1.4;stroke-dasharray:4 3}
+.w12-dim text{fill:var(--wal-d,#3d2a1c);font:600 12px/1 var(--fb,system-ui);text-anchor:middle;paint-order:stroke;stroke:#fffaf2;stroke-width:3px}
+.w12-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.w12-tools .btn.on2,.ws-tool .on2{background:var(--champ-soft);border-color:var(--champ)}
+.w12-msg{min-height:1.4em;font-size:15px;color:var(--wal-d,#3d2a1c)}.w12-msg.bad{color:var(--err,#9b2c2c)}
+.w12-cmd{display:flex;gap:8px}.w12-cmd input{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line-strong);border-radius:4px;font-size:16px;background:#fff}
+.w12-side{display:grid;gap:12px;min-width:0}
+.w12-insp h3,#w12chk h3{margin:0 0 8px;font-size:17px}
+.w12-num{display:flex;align-items:center;gap:8px;margin:6px 0}.w12-num span{flex:1;font-size:14px}.w12-num input{width:84px;min-height:40px;padding:0 8px;border:1px solid var(--line-strong);border-radius:4px;font-size:16px;text-align:end}.w12-num em{font-style:normal;color:var(--mute);font-size:13px;width:22px}
+.w12-num.sm input{width:64px;min-height:36px}
+.w12-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.w12-grid3 .w12-num{flex-direction:column;align-items:stretch}.w12-grid3 .w12-num input{width:100%}
+.w12-nudge{display:inline-flex;gap:4px;margin:6px 0}.w12-nudge .ib{min-width:44px;min-height:44px;font-size:13px}
+.w12-chk{list-style:none;margin:0;padding:0;display:grid;gap:6px}.w12-chk li{padding:8px 10px;border-inline-start:3px solid var(--line-strong);background:var(--bg);font-size:14px}
+.w12-chk li.w-err{border-color:var(--err,#9b2c2c)}.w12-chk li.w-warn{border-color:var(--warn,#b7791f)}.w12-chk li.w-info{border-color:var(--ok,#2f6f4f)}.w12-chk li[role=button]{cursor:pointer}
+.kbref{display:inline-block;margin-inline-start:6px;font-size:11px;padding:1px 6px;border:1px solid var(--champ);border-radius:10px;color:var(--accent)}
+.w12-plan .w12-pcol{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.w12-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:600px){.w12-plan .w12-pcol,.w12-two{grid-template-columns:1fr}}
+.w12-elev{width:100%;height:100%;display:block;background:#fbf8f3}
+.w12-elev .e-car{fill:#e8dccb;stroke:#6b4a32;stroke-width:1.2}.w12-elev .e-sec{fill:#f6f0e6;stroke:#b9a68d;cursor:pointer}.w12-elev .e-sec.on{fill:#efe2cc}
+.w12-elev .e-shelf,.w12-elev .e-bag{fill:#c9b597;cursor:pointer}.w12-elev .e-drawers{fill:#a07a55;cursor:pointer}.w12-elev .e-shoe{fill:#b8a17f;cursor:pointer}.w12-elev .e-trouser{fill:#9da3a8;cursor:pointer}
+.w12-elev .e-rail{stroke:#7d7f82;stroke-width:3;cursor:pointer}.w12-elev .e-hang{fill:rgba(83,98,122,.14)}.w12-elev .e-line{stroke:#6b4a32;stroke-width:.6}.w12-elev .on{fill:#c79a5b!important;stroke:#8a5a2b!important}
+.w12-elev .e-dim{font:600 11px var(--fb,system-ui);fill:#3d2a1c;text-anchor:middle}
+.k12sel{position:absolute;inset-inline-start:12px;top:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100% - 24px);padding:8px 10px;background:rgba(251,248,243,.96);border:1px solid var(--champ);border-radius:6px;box-shadow:0 6px 24px rgba(40,26,14,.18);z-index:3}
+.k12sel b{font-size:14px;margin-inline-end:4px}.k12sel .ib{min-width:44px;min-height:44px}
+/* door and drawer opening is for everyone, not only the professional mode */
+body[data-pro="0"] .ws-tool .pro-only[data-act="k3open"],body[data-pro="0"] .ws-tool .pro-only[data-act="k3walk"]{display:inline-flex!important}
+/* restore V9's honest assistant labels under V11's names */
+.ai9k{font-size:12px;padding:1px 7px;border:1px solid var(--line-strong);border-radius:10px;margin-inline-end:4px}
+
+/* kitchen professional check */
+.k12pro{margin-top:14px;display:grid;gap:8px}.k12pro h3{margin:0;font-size:17px}.k12zl{display:flex;flex-wrap:wrap;gap:10px;font-size:13px}.k12z{display:inline-flex;align-items:center;gap:6px}.k12z i{width:14px;height:14px;border-radius:3px;opacity:.7}
+.k12rec{padding:10px;border:1px solid var(--champ);background:var(--champ-soft);border-radius:4px}.k12pro .w12-chk li .btn{margin-inline-start:6px;margin-top:4px}
+.ws-tool{flex-wrap:wrap;row-gap:6px}.ws-tool .seg{flex:0 0 auto}.ws-tool .seg button{white-space:nowrap;text-overflow:clip;overflow:visible;max-width:none}
+.h-ask{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:16px;max-width:640px}.h-ask-l{grid-column:1/-1;font-weight:600;font-size:15px}.h-ask textarea{min-height:64px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:4px;font:inherit;font-size:16px;resize:vertical;background:#fff}.h-ask .btn{align-self:end}
+@media (max-width:600px){.h-ask{grid-template-columns:1fr}}
+.w12-hint{position:absolute;inset-inline:12px;top:12px;display:flex;gap:8px;align-items:center;padding:8px 10px;background:rgba(251,248,243,.94);border:1px solid var(--champ);border-radius:6px;font-size:14px;z-index:2}.w12-hint span{flex:1}
+.k12hint{inset-inline-end:auto;max-width:min(560px,calc(100% - 24px));top:auto;bottom:52px}
+
+/* Editorial cover. Management photography takes priority. */
+.home7 .h4{background:#f6f1e8!important;color:#35271e!important}
+.home7 .h4-copy{min-width:0;gap:14px;padding:clamp(32px,4vw,72px) clamp(20px,5vw,84px)}
+.home7 .h4-copy :is(h1,.lead,.help,.btn.quiet,.btn.ghost,.h-ask-l){color:#392b21!important}
+.home7 .h4-copy .eyebrow{color:#805934;letter-spacing:.14em}
+.home7 .h4-copy .lead{margin:0;line-height:1.55}
+.home7 .h4-copy .h-ask{margin:4px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.home7 .h-ask textarea{width:100%;min-height:92px;font:inherit;font-size:16px;background:#fffdf8;color:#32251e;padding:14px;border:1px solid #b69d82;border-radius:4px}
+.home7 .h-ask .btn,.atelier-end{background:#39281e;color:white}
+.home7 .h4 .btn{min-height:46px;border-radius:3px}
+.home7 .h4 .btn.ghost{border-color:#ad957c;background:transparent}
+.home7 .h4 .btn.ghost:hover{background:#e9dcc9}
+.home7 .h4 .h-btns{order:3;margin:0}
+.home7 .h4 .help{order:4;margin:0}
+.home7 .h4 .elka-start-types{margin:0;display:flex;flex-wrap:wrap;gap:8px}
+#concept-hero.photo img{transform:scale(1.68);transform-origin:50% 77%}
+#concept-hero small{position:absolute;bottom:16px;inset-inline-end:16px;color:white;background:#302012cc;padding:5px 10px}
+.atelier-end{padding:40px 6vw;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.atelier-end a{color:inherit}
+.ws .ws-tool,.w12-cmd{background:#faf7f1}
+.ws textarea,.w12-cmd input{font-size:16px}
+:where(.ws,.home7,.w12-cmd) :focus-visible{outline:3px solid #ad7340;outline-offset:3px}
+@media(pointer:coarse){.w12-cmd button,.ws-tool button,.ws .ib{min-width:44px;min-height:44px}}
+@media(max-width:1023px){#concept-hero.photo{min-height:clamp(195px,33svh,350px)}.home7 .h4-copy{max-width:none}.home7 .h4 .h4-copy h1{font-size:clamp(36px,6vw,50px)!important}}

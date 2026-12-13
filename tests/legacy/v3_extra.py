@@ -1,0 +1,70 @@
+import json
+from playwright.sync_api import sync_playwright
+BASE = 'http://127.0.0.1:8765/index.html'
+errs = []
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    pg = b.new_page(viewport={'width': 1440, 'height': 900})
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errs.append(m.text))
+    pg.goto(BASE + '#studio'); pg.wait_for_timeout(800); pg.evaluate('ELKA.S._k3default=true')
+    for s in ['I want a modern walnut kitchen with a large island, cream countertops, hidden appliances and plenty of storage. My room is five by four metres, and my budget is 7,000 JOD.', 'Add a coffee station', 'Add lighting']:
+        pg.fill('#ai-in', s); pg.keyboard.press('Enter'); pg.wait_for_timeout(600)
+    print('details open:', pg.evaluate("[...document.querySelectorAll('#wsSide details')].map(d=>d.open)"))
+    pg.click('[data-act=k3d]'); pg.wait_for_timeout(1800)
+    print('3d check', json.dumps(pg.evaluate('ELKA.K3D.lastCheck')))
+    print('light', pg.evaluate('ELKA.S.k3light'))
+    pg.screenshot(path='/home/claude/shots/v3/studio-3d-evening.png')
+    pg.evaluate("()=>{ELKA.S.pro=true;document.body.dataset.pro='1'}"); pg.click('[data-act=wslight]'); pg.wait_for_timeout(900); print('light after toggle', pg.evaluate('ELKA.S.k3light'))
+    pg.click('[data-act=k3p][data-v=front]'); pg.wait_for_timeout(500)
+    pg.screenshot(path='/home/claude/shots/v3/studio-3d-day.png')
+    pg.click('[data-act=wsmax]'); pg.wait_for_timeout(700); print('max rect', pg.evaluate("(r=>[r.width,r.height])(document.querySelector('.ws-canvas').getBoundingClientRect())"))
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(400); print('max after esc', pg.evaluate('!!ELKA.S.wsMax'))
+    # history
+    pg.click('[data-act=wsleft][data-v=hist]'); pg.wait_for_timeout(300)
+    n = pg.evaluate("document.querySelectorAll('.hist3 li').length"); print('history items', n)
+    pg.click('.hist3 li:last-child [data-act=hcompare]'); pg.wait_for_timeout(500)
+    print('compare modal diff:', pg.evaluate("[...document.querySelectorAll('#modal .diff li')].map(x=>x.textContent).slice(0,6)"))
+    pg.screenshot(path='/home/claude/shots/v3/history-compare.png')
+    t0 = pg.evaluate('ELKA.total(ELKA.S.project)')
+    pg.click('#modal [data-act=hrestore]'); pg.wait_for_timeout(600)
+    print('restored total', t0, '->', pg.evaluate('ELKA.total(ELKA.S.project)'), 'coffee', pg.evaluate("ELKA.S.project.modules.some(m=>m.type==='coffee')"))
+    # undo / redo on the plan
+    pg.click('[data-act=k2d]'); pg.wait_for_timeout(500)
+    pg.click('[data-act=kadd][data-v=base]') if pg.locator('[data-act=kadd][data-v=base]').is_visible() else pg.evaluate("ELKA.ACT.kadd({dataset:{v:'base'}})")
+    pg.wait_for_timeout(300); n1 = pg.evaluate('ELKA.S.project.modules.length')
+    pg.click('[data-act=kundo]'); pg.wait_for_timeout(300); n2 = pg.evaluate('ELKA.S.project.modules.length')
+    pg.click('details.ws-more summary'); pg.wait_for_timeout(150); pg.click('[data-act=kredo]'); pg.wait_for_timeout(300); n3 = pg.evaluate('ELKA.S.project.modules.length')
+    print('add/undo/redo modules', n1, n2, n3)
+    # brief
+    pg.click('[data-act=wsleft][data-v=brief]'); pg.wait_for_timeout(300)
+    print('brief rows', pg.evaluate("[...document.querySelectorAll('.brief3 dt')].map(x=>x.textContent).join('|')"))
+    # drawer on phone
+    ph = b.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+    ph.on('pageerror', lambda e: errs.append('phone: ' + str(e)))
+    ph.goto(BASE + '#collection'); ph.wait_for_timeout(700)
+    ph.locator('header [data-act=drawer]').first.click(); ph.wait_for_timeout(500)
+    print('drawer open', ph.evaluate("!document.querySelector('#drawer').hidden"), 'focus in drawer', ph.evaluate("!!document.activeElement.closest('#drawer')"))
+    ph.screenshot(path='/home/claude/shots/v3/phone-drawer.png')
+    ph.click('[data-act=a11ysize][data-v=xl]'); ph.wait_for_timeout(300); print('size', ph.evaluate('document.documentElement.dataset.size'))
+    ph.keyboard.press('Escape'); ph.wait_for_timeout(300); print('drawer closed', ph.evaluate("document.querySelector('#drawer').hidden"))
+    ph.evaluate("ELKA.a11y.size='m'; document.documentElement.dataset.size='m'")
+    # phone studio: change from chat shows the peek button, then the design tab
+    ph.goto(BASE + '#studio'); ph.wait_for_timeout(700)
+    ph.fill('#ai-in', 'My kitchen is 4 by 5 metres'); ph.keyboard.press('Enter'); ph.wait_for_timeout(900); ph.fill('#ai-in', 'Add an island'); ph.keyboard.press('Enter'); ph.wait_for_timeout(700)
+    print('peek visible', ph.evaluate("!document.querySelector('#wsPeek').hidden"))
+    ph.click('#wsPeek'); ph.wait_for_timeout(700); print('tab', ph.evaluate('ELKA.S.wsTab'), 'plan svg', ph.evaluate("!!document.querySelector('#plan2d svg')"))
+    ph.screenshot(path='/home/claude/shots/v3/phone-design.png')
+    # imagery upload as staff, then the home page uses it
+    pg.goto(BASE + '#staff'); pg.wait_for_timeout(500); pg.evaluate('ELKA.S._k3default=true')
+    pg.fill('input[type=password], #pin', '1234') if pg.locator('#pin').count() else None
+    if pg.locator('#pin').count(): pg.keyboard.press('Enter')
+    pg.wait_for_timeout(500)
+    pg.evaluate("ELKA.S.staff.authed=true; ELKA.S.staff.tab='media'; ELKA.render()"); pg.wait_for_timeout(300)
+    pg.set_input_files('[data-a8up]', '/tmp/test-photo.jpg'); pg.wait_for_timeout(2500)
+    print('library items', pg.evaluate('(ELKA.S.settings.assets||[]).length'), 'approved', pg.evaluate('(ELKA.S.settings.assets||[]).filter(a=>a.approved).length'), 'unused', pg.evaluate('Math.round(0/1024)'))
+    pg.screenshot(path='/home/claude/shots/v3/staff-media.png')
+    pg.goto(BASE + '#welcome'); pg.wait_for_timeout(800); pg.evaluate('ELKA.S._k3default=true')
+    print('home editorial (no unapproved photo shown)', pg.evaluate("!!document.querySelector('.home7:not(.has-photo)')"))
+    b.close()
+print('ERRORS', errs)

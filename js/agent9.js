@@ -89,6 +89,7 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
     if (schema.type === 'boolean') return typeof value === 'boolean';
     return false;
   }
+  AI.matches = argumentsMatch;
   AI.tools = (list, chips) => list.filter(tool => tool.name !== 'design_software_status')
     .concat(AI.extraTools(chips)).map(tool => {
       const execute = MUT.has(tool.name) ? AI.txn(tool.name, tool.execute) : tool.execute;
@@ -132,6 +133,6 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
   /* ---------------- clear labelling of who answered ---------------- */
   AI.banner = () => { const md = A.modeOn(), st = AI.status();
     const txt = md === 'claude' ? t('ai9.st.claude') : md === 'local' ? t('ai9.st.local', { m: (E.CAP.local && E.CAP.local.model) || '' }) : st.sample ? t('ai9.st.guidedOffer') : E.ENV && E.ENV.mode === 'local' ? t('ai9.st.noLocal') : t('ai9.st.outside');
-    return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${S.lang === 'ar' ? ({ guided: 'مساعد تصميم موجّه', local: 'مساعد ذكاء اصطناعي محلي', claude: 'مساعد تصميم بالذكاء الاصطناعي' })[md] : ({ guided: 'Guided design assistant', local: 'Local AI assistant', claude: 'AI design assistant' })[md]}</b> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
+    return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${S.lang === 'ar' ? ({ guided: 'مساعد تصميم موجّه', local: 'مساعد ذكاء اصطناعي للمعرض', claude: 'مساعد تصميم بالذكاء الاصطناعي' })[md] : ({ guided: 'Guided design assistant', local: 'Showroom AI assistant', claude: 'AI design assistant' })[md]}</b> <span class="ai9k">${t(md === 'guided' ? 'ai9.lbl.fb' : 'ai9.lbl.gen')}</span> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
   ['ai', 'studio'].forEach(r => { const v0 = E.views[r]; if (v0) E.views[r] = () => v0().replace('<div class="log" id="chatlog"', () => AI.banner() + '<div class="log" id="chatlog"'); });
 })(window.ELKA);

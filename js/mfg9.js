@@ -28,7 +28,7 @@
   const hash = s => { let h1 = 0x811c9dc5, h2 = 0; for (let i = 0; i < s.length; i++) { h1 ^= s.charCodeAt(i); h1 = Math.imul(h1, 16777619) >>> 0; h2 = (h2 * 31 + s.charCodeAt(i)) >>> 0; } return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 12); };
   /* the revision covers rule VALUES; who confirmed them is a record, not a design change */
   const ruleValues = () => { const r = Object.assign({}, M9.rules()); delete r.confirmedBy; delete r.confirmedAt; delete r.demo; return r; };
-  M9.rev = p => hash(JSON.stringify({ r: p.room, m: (p.modules || []).map(m => [m.id, m.type, m.w, m.d, m.x, m.y, m.rot, m.run, m.pen || 0]), c: [p.cabMat, p.colour, p.counterMat, p.handle], l: p.lighting || {}, rules: ruleValues() }));
+  M9.rev = p => hash(JSON.stringify({ r: p.room, m: (p.modules || []).map(m => [m.id, m.type, m.w, m.d, m.x, m.y, m.rot, m.run, m.pen || 0]), c: [p.cabMat, p.colour, p.counterMat, p.handle], l: p.lighting || {}, rules: ruleValues(), furniture: p.furniture?.length ? p.furniture : undefined }));
 
   /* ---------------- cabinet order and codes ---------------- */
   const along = m => { const f = E.fp(m); return m.run === 'N' || m.run === 'S' ? f.x : f.y; };

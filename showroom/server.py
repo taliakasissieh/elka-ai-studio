@@ -1,5 +1,7 @@
 """Serve ELKA and relay its local AI calls to a loopback Ollama installation."""
 import argparse
+import threading
+from urllib.error import HTTPError
 import io
 import json
 import os
@@ -13,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OLLAMA = "http://127.0.0.1:11434"
 MODEL = os.environ.get("ELKA_OLLAMA_MODEL", "qwen3:8b")
 MAX_BODY = 512 * 1024
+PROVIDER = os.environ.get("ELKA_AI_PROVIDER", "ollama")
+try:
+    from .providers import groq_chat, groq_ready
+except ImportError:
+    from providers import groq_chat, groq_ready
 
 
 def ollama(path, data=None):
@@ -23,6 +30,12 @@ def ollama(path, data=None):
 
 
 class Showroom(SimpleHTTPRequestHandler):
+    slots = threading.BoundedSemaphore(2)
+
+    def log_request(self, code='-', size='-'):
+        # Never record query strings, prompts, or provider error bodies.
+        self.log_message("%s %s", self.command, code)
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
@@ -56,11 +69,15 @@ class Showroom(SimpleHTTPRequestHandler):
         return super().send_head()
 
     def do_GET(self):
+        if self.path == "/api/voice/status":
+            return self.send_json(200, {"stt": False, "tts": {}})
         if self.path != "/api/health":
             return super().do_GET()
+        if PROVIDER == "groq":
+            return self.send_json(200, {"ollama": {"ok": groq_ready(), "model": "Groq cloud / " + os.environ.get("ELKA_GROQ_MODEL", "unconfigured")}, "provider": "groq"})
         try:
             installed = any(model.get("name") == MODEL for model in ollama("/api/tags").get("models", []))
-        except (URLError, ValueError, TimeoutError):
+        except (OSError, ValueError, TypeError, AttributeError):
             installed = False
         self.send_json(200, {"ollama": {"ok": installed, "model": MODEL}})
 
@@ -92,10 +109,27 @@ class Showroom(SimpleHTTPRequestHandler):
         except (ValueError, TypeError):
             return self.send_json(400, {"error": "Invalid assistant request"})
 
+        if not self.slots.acquire(blocking=False):
+            return self.send_json(429, {"error": "Showroom busy. Retry shortly."})
         try:
-            output = ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
-        except (URLError, ValueError, TimeoutError):
-            return self.send_json(502, {"error": "The configured Ollama model is unavailable"})
+            output = groq_chat(messages, tools) if PROVIDER == "groq" else ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
+            msg = output['message']
+            if not isinstance(msg, dict) or not isinstance(msg.get('content'), str) or len(msg['content']) > 16000:
+                raise ValueError
+            calls = msg.get('tool_calls') or []
+            if not isinstance(calls, list) or len(calls)>12 or not (calls or msg['content'].strip()):
+                raise ValueError
+            for call in calls:
+                fn = call['function']
+                if not isinstance(fn['name'], str) or not isinstance(fn['arguments'], (str, dict)):
+                    raise ValueError
+            output = {"message": {"role":"assistant", "content":msg['content'], "tool_calls": calls}}
+        except HTTPError as err:
+            return self.send_json(429 if err.code == 429 else 502, {"error": "Provider unavailable. Retry shortly."})
+        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            return self.send_json(502, {"error": "The configured AI provider is unavailable"})
+        finally:
+            self.slots.release()
         self.send_json(200, output)
 
 

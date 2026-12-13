@@ -27,7 +27,7 @@
     another: /(?:another|different|other|alternative|new) (?:kitchen )?(?:layout|arrangement|plan)|show me (?:another|a different|other) (?:design|option|kitchen)|try (?:a )?different layout|مخطط (?:ثاني|آخر|تاني|مختلف)|توزيع (?:ثاني|آخر|مختلف)|تصميم (?:ثاني|آخر|تاني)/i,
     inside: /from (?:the )?inside|inside view|look(?:s)? like (?:from|inside)|eye[- ]level|standing in (?:it|the kitchen)|as if i(?:'m| am) (?:standing|inside)|من (?:ال)?داخل|كأني (?:واقف|جوا)|على مستوى النظر/i,
     storageCap: /(?:more|extra|additional|add(?:ing)?) storage.{0,40}(?:without|not|no|but not) (?:increas|rais|go(?:ing)? over|chang|add)[a-z]* (?:the |my )?(?:budget|price|cost|total|estimate)|(?:زيد|زوّد|زود|أضف|ضيف|ضيّف|بدي) (?:ال)?(?:تخزين|خزائن).{0,30}(?:بدون|بلا|من غير|دون)|(?:تخزين|خزائن) (?:أكثر|اكثر|زيادة).{0,30}(?:بدون|بلا|من غير|دون) (?:ما )?(?:ي?زيد|زيادة|نزيد|تزيد) (?:ال)?(?:سعر|ميزانية|تكلفة)/i,
-    islandTalk: /island|جزيرة/i, explicitIsland: /(?:remove|delete|bigger|larger|smaller|resize|move|change|no|without) (?:the |an |my )?island|island (?:bigger|larger|smaller)|(?:شيل|كبر|صغر|غير|بدون|بلا) (?:ال)?جزيرة/i,
+    islandTalk: /island|جزيرة/i, sameIsland: /(?:same|current|this|exact)\s+(?:size|width|island)|island\s+(?:as it is|the same|unchanged)|(?:don'?t|do not|never)\s+(?:change|touch|resize|shrink)\s+(?:the |my )?island|نفس (?:حجم|مقاس) (?:ال)?جزيرة|(?:ال)?جزيرة (?:كما هي|بنفس)|لا (?:تغير|تغيّر|تصغر|تصغّر) (?:ال)?جزيرة/i, explicitIsland: /(?:remove|delete|bigger|larger|smaller|resize|move|change|no|without) (?:the |an |my )?island|island (?:bigger|larger|smaller)|(?:شيل|كبر|صغر|غير|بدون|بلا) (?:ال)?جزيرة/i,
     dims: /(\d+(?:[.,]\d+)?)\s*(m|cm|metres?|meters?|متر|م|سم)?\s*(?:x|×|by|\*|في|ب)\s*(\d+(?:[.,]\d+)?)/i,
     kitchenish: /kitchen|مطبخ|island|جزيرة|cabinet|خزائن|countertop|سطح/i
   };
@@ -128,6 +128,10 @@
       const goal = p.budget;
       const result = await step(msg, 'budget', st => {
         let fit = fitWithin(p, goal, { cab: true });
+        /* V12: keep the island but let its size come down (never below the customer's minimum) before touching finishes */
+        if (fit && !fit.fits && hasIsl(p) && !locks(p).island && E.Opt) { const w0 = islW(p), mn = Math.max(180, locks(p).islandMin || 0), snap = E.clone(p);
+          for (const w of [240, 210, 180].filter(v => v < w0 && v >= mn)) { Tools.island({ action: 'resize', widthCm: w }); const f = E.Opt.luxuryUnder(p, goal); if (f && f.fits) { if (f.cfg) E.Opt.apply(f); fit = Object.assign(f, { islandFrom: w0, islandTo: w }); break; } }
+          if (!(fit && fit.fits)) { Object.keys(p).forEach(k => delete p[k]); Object.assign(p, snap); } }
         if (fit && !fit.fits) {
           const options = E.optionCandidates(p).sort((a, b) => a.total - b.total);
           const lowest = options[0];
@@ -143,7 +147,8 @@
       await step(msg, 'render', show3d);
       const total = E.total(p);
       const ar = S.lang === 'ar';
-      const detail = result && result.cfg ? (ar ? 'التغييرات لتخفيض التكلفة: ' : 'To reduce the cost, I selected ') + tradeoff(result) + '.' : (ar ? 'أبقيت التشطيبات الحالية.' : 'I kept the current finishes.');
+      const islTxt = result && result.islandTo ? (ar ? `صغّرت الجزيرة من ${result.islandFrom} إلى ${result.islandTo} سم لتبقى الجزيرة ضمن الميزانية. ` : `I reduced the island from ${result.islandFrom} cm to ${result.islandTo} cm so you keep an island within budget. `) : '';
+      const detail = islTxt + (result && result.cfg ? (ar ? 'التغييرات لتخفيض التكلفة: ' : 'To reduce the cost, I selected ') + tradeoff(result) + '.' : (ar ? 'أبقيت التشطيبات الحالية.' : 'I kept the current finishes.'));
       const reason = total > goal
         ? (ar ? `الفرق عن ميزانيتك ${money(total - goal)}. خيارات التشطيب التي جرّبتها مع الجوز والجزيرة لم تحقق الميزانية. يمكننا مراجعة توزيع الخزائن لتقليل التكلفة.` : `The estimate is ${money(total - goal)} over budget. The finish options I checked with walnut and the island did not reach your target. We can review the cabinet layout for savings.`)
         : (ar ? 'التقدير ضمن الميزانية.' : 'The estimate is within budget.');
@@ -158,7 +163,8 @@
       const p = S.project; let g, stated, assum = [], best, fit = null, before = 0;
       await step(msg, 'understand', () => { const a0 = Object.assign({}, p.answered); g = A.guided(text, true); E._card = null;
         stated = { cab: /walnut|oak|ash|lacquer|melamine|acrylic|veneer|جوز|سنديان|لاكر/i.test(text) && !!p.answered.materials, top: /counter|worktop|quartz|marble|granite|porcelain|cream (?:stone|top)|سطح|رخام|كوارتز|جرانيت/i.test(text) };
-        if (RX.islandTalk.test(text) && !RX.explicitIsland.test(text) && hasIsl(p)) locks(p).island = islW(p);
+        /* V12: "keep the island" keeps an island; only "same size / as it is" fixes its width (V11 fixed the width on any mention) */
+        if (RX.islandTalk.test(text) && !RX.explicitIsland.test(text) && hasIsl(p)) { if (RX.sameIsland.test(text)) locks(p).island = islW(p); else locks(p).islandWanted = true; }
         return a0; });
       await step(msg, 'room', st => { if (!p.answered.dims) assum.push(t('r7.a.dims', { l: p.room.L / 100, w: p.room.W / 100 })); if (!p.answered.ceiling) assum.push(t('r7.a.ceiling', { h: p.room.H }));
         if (!(p.room.doors || []).length && !(p.room.windows || []).length) assum.push(t('r7.a.open')); st.note = E.ltr((p.room.L / 100) + ' × ' + (p.room.W / 100) + ' m'); });
@@ -172,11 +178,11 @@
       if (p.budget) await step(msg, 'budget', st => { if (before <= p.budget) { st.note = t('r7.within', { d: money(p.budget - before) }); return; }
         if ((stated.cab || stated.top) && hasIsl(p)) { const lk = locks(p), k0 = { c: lk.cabMat, t: lk.counterMat }, w0 = islW(p);
           for (const [lc, lt] of [[stated.cab, stated.top], [stated.cab, false]].filter(([a, b]) => a || b)) { lk.cabMat = !!lc || k0.c; lk.counterMat = !!lt || k0.t;
-            for (const w of [w0, 240, 210, 180].filter((v, i, a) => a.indexOf(v) === i && v <= w0)) { if (lk.island && w !== lk.island) continue; if (w !== islW(p)) Tools.island({ action: 'resize', widthCm: w }); const f = E.Opt ? E.Opt.luxuryUnder(p, p.budget) : null; if (f && f.fits) { if (f.cfg) E.Opt.apply(f); fit = Object.assign(f, { islandTo: w !== w0 ? w : 0 }); break; } }
+            for (const w of [w0, 240, 210, 180].filter((v, i, a) => a.indexOf(v) === i && v <= w0 && v >= (locks(p).islandMin || 0))) { if (lk.island && w !== lk.island) continue; if (w !== islW(p)) Tools.island({ action: 'resize', widthCm: w }); const f = E.Opt ? E.Opt.luxuryUnder(p, p.budget) : null; if (f && f.fits) { if (f.cfg) E.Opt.apply(f); fit = Object.assign(f, { islandTo: w !== w0 ? w : 0 }); break; } }
             if (fit && fit.fits) break; if (islW(p) !== w0) Tools.island({ action: 'resize', widthCm: w0 }); }
           lk.cabMat = k0.c; lk.counterMat = k0.t; if (!k0.c) delete lk.cabMat; if (!k0.t) delete lk.counterMat; if (!(fit && fit.fits) && islW(p) !== w0) Tools.island({ action: 'resize', widthCm: w0 }); }
         if (!(fit && fit.fits)) fit = fitWithin(p, p.budget, stated);
-        for (const c of C.slice(1, 5)) { if (fit && fit.fits) break; if (c.minTotal > p.budget) continue; const keep = E.clone(p); applyQ(p, c); keepIsland(p); if (bigIsl && hasIsl(p)) Tools.island({ action: 'resize', widthCm: Math.max(islW(p), 220) }); const f = fitWithin(p, p.budget, stated); if (f && f.fits) { fit = f; swapped = c.layout; } else Object.assign(p, keep); }
+        for (const c of C.slice(1, 5)) { if (fit && fit.fits) break; if (locks(p).layout) break; if (c.minTotal > p.budget) continue; const keep = E.clone(p); applyQ(p, c); keepIsland(p); if (bigIsl && hasIsl(p)) Tools.island({ action: 'resize', widthCm: Math.max(islW(p), 220) }); const f = fitWithin(p, p.budget, stated); if (f && f.fits) { fit = f; swapped = c.layout; } else Object.assign(p, keep); }
         st.note = fit && fit.fits ? money(E.total(p)) : t('r7.over'); });
       await step(msg, 'render', show3d);
       const total = E.total(p), isl = hasIsl(p), parts = [];
@@ -296,7 +302,7 @@
     if (norm(text) === R.last.n && Date.now() - R.last.at < 2500) return null; R.last = { n: norm(text), at: Date.now() };
     if (E.Voice && E.Voice.control && E.Voice.control(text)) { if (ta && txt == null) ta.value = ''; return null; }
     const p = S.project, lk = setLocks(p, text), md = (opts && opts.force) || A.modeOn();
-    if (lk.length && text.split(/\s+/).length <= 10 && !RX.changeTop.test(text) && !RX.another.test(text) && !RX.storageCap.test(text) && !/cheaper|أرخص|ارخص/i.test(text)) {
+    if (lk.length && md === 'guided' && text.split(/\s+/).length <= 10 && !RX.changeTop.test(text) && !RX.another.test(text) && !RX.storageCap.test(text) && !/cheaper|أرخص|ارخص/i.test(text)) {
       if (ta && txt == null) ta.value = ''; S.chat.push({ id: E.uid('c'), role: 'user', text });
       const real = lk.filter(k => k !== 'noIsland'), m = { id: E.uid('c'), role: 'assistant', src: 'guided', text: lk[0] === 'unlock' ? t('r7.unlocked') : real.length ? t('r7.locked', { v: real.map(k => t('r7.lk.' + k)).join(t('r7.and')) }) + (lk.includes('noIsland') ? ' ' + t('r7.noIslandNow') : '') : t('r7.noIslandNow') }; S.chat.push(m); A.paint(); if (E.Voice) E.Voice.onReply(m); return m; }
     if (locks(p).island && RX.explicitIsland.test(text)) { delete locks(p).island; }

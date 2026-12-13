@@ -35,7 +35,7 @@
     const roles = ['main', 'angle', 'detail', 'material', 'lifestyle', 'finish'];
     const thumbs = photos.sort((a, b) => roles.indexOf(a.role) - roles.indexOf(b.role)).map(a => `<button class="pd8-t" data-act="pd8show" data-id="${a.id}" aria-label="${esc(t('a8.r.' + a.role))}">${A.img(a, 't')}</button>`).join('');
     const hero = main ? `<button class="pd8-main" data-act="lb8" data-id="${main.id}" aria-label="${t('c8.enlarge')}">${A.img(main, 'd', 'pd8-img', L(p.name))}</button><p class="pd8-cap">${A.tag(main)} ${esc(L(main.desc || {}))}</p>`
-      : `<div class="pd8-main concept"><img class="pd4-img pd8-img" data-prod="${esc(p.id)}" data-fin="${esc(fin)}" alt="${esc(L(p.name))}"></div><p class="pd8-cap"><span class="a8-tag a8-concept">${t('c8.concept')}</span> ${t('c8.conceptNote')}</p>`;
+      : `<div class="pd8-main concept">${E.productConceptImage(p, fin, 'pd4-img pd8-img')}</div><p class="pd8-cap"><span class="a8-tag a8-concept">${t('c8.concept')}</span> ${t('c8.conceptNote')}</p>`;
     const avail = E.Inv ? E.Inv.text(p) : t('av.' + p.avail);
     const care = [...new Set(p.mats.map(id => E.mat(id)).filter(m => m && m.maint).map(m => L(m.maint)))].slice(0, 2);
     E.modal(`<div class="pd8"><div class="pd8-gal" id="pd8gal">${hero}<div class="pd8-ts">${thumbs}<button class="pd8-t dr" data-act="pd8draw" data-id="${esc(p.id)}" aria-label="${t('c8.drawing')}">${drawing(p)}</button></div></div>
@@ -150,7 +150,7 @@
     const add = (P.length ? `<section class="band hm8"><div class="row between wrap"><h2>${t('c8.pfT')}</h2><a class="link" href="#portfolio">${t('c8.seeAll')}</a></div><div class="hm8-row">${P.slice(0, 3).map(p => `<button class="hm8-c" data-act="pf8open" data-id="${p.id}">${A.img(A.cover('project', p.id), 'd')}<span>${esc(L(p.title))}</span></button>`).join('')}</div></section>` : '')
       + (cr ? `<section class="band hm8"><div class="row between wrap"><h2>${t('c8.crT')}</h2><a class="link" href="#craft">${t('c8.seeAll')}</a></div></section>` : '')
       + `<section class="band hm8 hm8-links"><a href="#materials" class="hm8-l"><b>${t('c8.libTitle')}</b><span>${t('c8.libShort')}</span></a><a href="#inspiration" class="hm8-l"><b>${t('c8.inT')}</b><span>${t(ins ? 'c8.inShort' : 'c8.inShortConcept')}</span></a><a href="#samples" class="hm8-l"><b>${t('c8.boxT')}</b><span>${t('c8.boxShort')}</span></a></section>`;
-    const i = h.lastIndexOf('</section>'); return i > 0 ? h.slice(0, i + 10) + add + h.slice(i + 10) : h + add; };
+    return h.includes('<footer class="atelier-end"') ? h.replace('<footer class="atelier-end"', () => add + '<footer class="atelier-end"') : h + add; };
 
   /* ================= visual recommendations in the conversation ================= */
   const lum = id => { const m = E.mat(id); if (!m || !m.c) return 0.5; const hx = m.c[0].replace('#', ''), r = parseInt(hx.slice(0, 2), 16), g = parseInt(hx.slice(2, 4), 16), b = parseInt(hx.slice(4, 6), 16); return (0.3 * r + 0.59 * g + 0.11 * b) / 255; };
@@ -163,7 +163,7 @@
   const PCAT = { 'dining table': 'dining', table: 'dining', chair: 'dining', chairs: 'dining', sideboard: 'dining', sofa: 'living', armchair: 'living', bed: 'bedroom', nightstand: 'bedroom', wardrobe: 'wardrobe', 'tv unit': 'tv', desk: 'office', shelving: 'shelving', bookshelf: 'shelving', console: 'living', 'طاولة': 'dining', 'كراسي': 'dining', 'كنبة': 'living', 'بوفيه': 'dining', 'سرير': 'bedroom', 'خزانة': 'wardrobe', 'مكتب': 'office', 'رفوف': 'shelving' };
   E.msgCards8 = m => { const c = m.card8; if (!c) return '';
     if (c.type === 'mats') return `<div class="rc8">${c.ids.map(id => { const mp = matPic(id, 'rc8-img', 't'); return `<button class="rc8-c" data-act="m8open" data-id="${id}">${mp.html}<span><b>${esc(L(E.mat(id).name))}</b>${matLabel(id)}</span></button>`; }).join('')}</div>`;
-    if (c.type === 'prods') return `<div class="rc8">${c.ids.map(id => { const p = E.prod(id); if (!p) return ''; const ph = A.cover('product', id); return `<button class="rc8-c" data-act="popen" data-id="${id}">${ph ? A.img(ph, 't', 'rc8-img') : `<img class="rc8-img" data-prod="${esc(id)}" data-fin="${esc(c.fin || '')}" alt="">`}<span><b>${esc(L(p.name))}</b>${E.ltr(p.dims.w + ' × ' + p.dims.d + ' × ' + p.dims.h + ' cm')} · ${p.price ? money(p.price) : t('c8.onQuote')}${ph ? A.tag(ph) : `<span class="a8-tag a8-concept">${t('c8.concept')}</span>`}</span></button>`; }).join('')}</div><p class="sm mute">${t('c8.priceDemoLong')}</p>`;
+    if (c.type === 'prods') return `<div class="rc8">${c.ids.map(id => { const p = E.prod(id); if (!p) return ''; const ph = A.cover('product', id); return `<button class="rc8-c" data-act="popen" data-id="${id}">${ph ? A.img(ph, 't', 'rc8-img') : E.productConceptImage(p, c.fin, 'rc8-img')}<span><b>${esc(L(p.name))}</b>${E.ltr(p.dims.w + ' × ' + p.dims.d + ' × ' + p.dims.h + ' cm')} · ${p.price ? money(p.price) : t('c8.onQuote')}${ph ? A.tag(ph) : `<span class="a8-tag a8-concept">${t('c8.concept')}</span>`}</span></button>`; }).join('')}</div><p class="sm mute">${t('c8.priceDemoLong')}</p>`;
     if (c.type === 'mood') return M8.html(S.project, true);
     return ''; };
   const mc0 = E.msgCards; E.msgCards = m => (mc0 ? mc0(m) : '') + E.msgCards8(m);
