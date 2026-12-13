@@ -4,7 +4,7 @@
 
 **Draft for owner review, 12 December 2026.** Additional software spend USD 0. No production merge, cloud billing, native factory acceptance, or live model claim.
 
-[Interactive preview](https://raw.githack.com/taliakasissieh/elka-ai-studio/a3bf9bb82de5b4436de0964f1dcd965f379e5cc3/index.html#welcome) · [Private setup and AI comparison](AI-PROVIDER-DEVELOPMENT.md) · [Inventory](FEATURE_INVENTORY.md)
+[Permanent ELKA demonstration](https://taliakasissieh.github.io/elka-ai-studio/#welcome) · [Private setup and AI comparison](AI-PROVIDER-DEVELOPMENT.md) · [Inventory](FEATURE_INVENTORY.md)
 
 Choose **Open the page** on the preview host. Use fictional information. This third-party mirror is a static review link, has no availability guarantee and runs the labelled guided mode. Chromium opened the hosted revision and created an editable 3,000 mm wardrobe from “I want a 3 metre wardrobe for long dresses”. The permanent Pages site remains on main.
 

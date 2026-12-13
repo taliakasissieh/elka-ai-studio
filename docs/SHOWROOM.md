@@ -1,8 +1,8 @@
 # ELKA Studio · Visual review
 
-[Interactive preview](https://raw.githack.com/taliakasissieh/elka-ai-studio/c1bd6133a3594edcb385745de1c2dddee97eb309/index.html#welcome) · [Provider activation](AI-PROVIDER-DEVELOPMENT.md)
+[Permanent ELKA demonstration](https://taliakasissieh.github.io/elka-ai-studio/#welcome) · [Provider activation](AI-PROVIDER-DEVELOPMENT.md)
 
-Select **Open the page** on the external preview host. Use fictional information. This mirror serves static files with offline guidance. The private showroom server runs separately.
+Use fictional information on the public demonstration. GitHub Pages serves the static design tools. Live inference requires a separately configured private showroom server.
 
 ## Before and after
 

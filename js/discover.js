@@ -56,7 +56,7 @@
   }
   const unitTxt = u => u === 'lm' ? t('u.perLm') : u === 'pair' ? t('u.pair') : '';
   const nFilters = () => (S.cat.mat !== 'all') + !!S.cat.maxP + !!S.cat.lead;
-  const pimg = (p, fin, cls) => E.A8 && E.A8.cover('product', p.id) ? E.A8.img(E.A8.cover('product', p.id), cls === 'pd4-img' ? 'd' : 't', cls, L(p.name)) : p.img ? `<img class="${cls || ''}" src="${esc(p.img)}" alt="${esc(L(p.name))}" loading="lazy">` : `<img class="${cls || ''}" data-prod="${esc(p.id)}" data-fin="${esc(fin || '')}" alt="${esc(L(p.name))}">`;
+  const pimg = (p, fin, cls) => E.A8 && E.A8.cover('product', p.id) ? E.A8.img(E.A8.cover('product', p.id), cls === 'pd4-img' ? 'd' : 't', cls, L(p.name)) : p.img ? `<img class="${cls || ''}" src="${esc(p.img)}" alt="${esc(L(p.name))}" loading="lazy">` : E.productConceptImage(p, fin, cls);
   const tr=(en,ar)=>S.lang==='ar'?ar:en;
   const rooms=[
     ['wardrobe','storage','Wardrobes','خزائن الملابس'],['living','living','Living rooms','غرف المعيشة'],
@@ -65,10 +65,30 @@
   const concept=()=>tr('AI concept','تصوّر بالذكاء الاصطناعي');
   const roomFor=p=>rooms.find(([,g])=>GROUPS[g].includes(p.cat))?.[0] || (p.cat==='office'?'living':'kitchen');
   const campaign=new Set(['DEMO-K-101', 'DEMO-K-102', 'DEMO-K-103', 'DEMO-K-104', 'DEMO-K-201', 'DEMO-K-202', 'DEMO-K-301', 'DEMO-K-302', 'DEMO-K-401', 'DEMO-K-402', 'DEMO-F-501', 'DEMO-F-502', 'DEMO-F-601', 'DEMO-F-602', 'DEMO-F-701', 'DEMO-F-801', 'DEMO-F-901', 'DEMO-F-1001', 'DEMO-F-1101', 'DEMO-F-1102', 'DEMO-F-1103', 'DEMO-F-1201', 'DEMO-F-1202', 'DEMO-F-1301', 'DEMO-A-01', 'DEMO-A-02', 'DEMO-A-03']);
-  function productCover(p){
-    if(E.A8?.cover('product',p.id)||p.img) return pimg(p)+(E.A8?.badge(p)||'');
-    const photo=campaign.has(p.id)?'collection/'+p.id:roomFor(p);
-    return `<img class="room-cover" loading="lazy" src="tex/${photo}.webp" alt=""><small class="room-note">${concept()}</small>`;
+  function conceptImage(file, cls, alt = '', fallback = '', attributes = '') {
+    return `<img class="${esc(cls)}" loading="lazy" decoding="async" src="tex/${esc(file)}.webp"
+      alt="${esc(alt)}"${fallback ? ` data-concept-fallback="tex/${esc(fallback)}.webp"` : ''}${attributes}>`;
+  }
+  function productPhoto(p) {
+    const room = roomFor(p);
+    return campaign.has(p.id) ? { file: 'collection/' + p.id, fallback: room } : { file: room };
+  }
+  E.productConceptImage = (p, fin, cls = '') => {
+    const { file, fallback } = productPhoto(p);
+    const label = tr('Illustrative concept', 'تصوّر توضيحي');
+    return conceptImage(file, cls, L(p.name) + ' — ' + label, fallback,
+      ` data-prod="${esc(p.id)}" data-fin="${esc(fin || '')}"`);
+  };
+  document.addEventListener('error', event => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || !img.dataset.conceptFallback) return;
+    img.src = img.dataset.conceptFallback;
+    delete img.dataset.conceptFallback;
+  }, true);
+  function productCover(p) {
+    if (E.A8?.cover('product', p.id) || p.img) return pimg(p) + (E.A8?.badge(p) || '');
+    const { file, fallback } = productPhoto(p);
+    return conceptImage(file, 'room-cover', '', fallback) + `<small class="room-note">${concept()}</small>`;
   }
   const card = p => `<article class="pc4 reveal"><button class="pc4-img" data-act="popen" data-id="${esc(p.id)}" aria-label="${esc(L(p.name))}">${productCover(p)}</button>
       <button class="pc4-fav ib${S.favs.includes(p.id) ? ' on' : ''}" data-act="fav" data-id="${esc(p.id)}" aria-label="${t('p.fav')}" aria-pressed="${S.favs.includes(p.id)}">${ic('heart')}</button>
@@ -135,10 +155,20 @@
   function renderImgs() {
     if (!E.K3D || !E.K3D.productThumb) return;
     const draw = img => { const pr = E.prod(img.dataset.prod), k = E.prodKind(pr); if (!k) return; const o = Object.assign({}, k.o); if (img.dataset.fin) o.fin = img.dataset.fin; const key = 'p:' + pr.id + ':' + (o.fin || ''); const big = img.classList.contains('pd4-img');
-      const go = () => { const kk = key + (big ? ':L' : ''); if (!TH[kk]) TH[kk] = E.K3D.productThumb(k.k, o, big ? 900 : 480, big ? 680 : 360); if (TH[kk]) img.src = TH[kk]; };
-      E.texReady([o.fin, 'floor', 'wall', 'boucle', 'brass', 'linen', 'velvet', 'leather', 'marble'].filter(Boolean)).then(go); };
+      const go = () => {
+        if (!img.isConnected) return;
+        const kk = key + (big ? ':L' : '');
+        if (!TH[kk]) TH[kk] = E.K3D.productThumb(k.k, o, big ? 900 : 480, big ? 680 : 360);
+        if (TH[kk]) {
+          img.src = TH[kk];
+          img.alt = L(pr.name);
+        }
+      };
+      E.texReady([o.fin, 'floor', 'wall', 'boucle', 'brass', 'linen', 'velvet', 'leather', 'marble'].filter(Boolean)).then(go).catch(() => { /* Keep the static concept if rendering fails. */ }); };
     if (io) io.disconnect(); io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { io.unobserve(en.target); draw(en.target); } }), { rootMargin: '200px' }) : null;
-    $$('img[data-prod]:not([src])').forEach(img => io ? io.observe(img) : draw(img));
+    $$('img[data-prod]').forEach(img => {
+      if (!img.getAttribute('src')?.startsWith('data:')) io ? io.observe(img) : draw(img);
+    });
   }
   E.renderProdImgs = renderImgs;
 
@@ -169,7 +199,7 @@
       <form id="hAsk"><label for="h-in">${tr('Describe your space','صِف مساحتك')}</label>
       <div><textarea dir="auto" id="h-in" rows="2" maxlength="600" required placeholder="${tr('A walnut kitchen with a stone island, within 7,000 JOD…','مطبخ جوز مع جزيرة حجرية بميزانية ٧٠٠٠ دينار…')}"></textarea>
       <button type="submit">${tr('Start designing','ابدأ التصميم')} <span aria-hidden="true"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></span></button></div>
-      </form><small id="designMode">${E.AI9?.pick()==='local'?esc(E.CAP.local.model):tr('Guided design · Offline mode','تصميم إرشادي · دون ذكاء اصطناعي')}</small></div>
+      </form><small id="designMode">${E.AI9?.pick()==='local'?esc(E.CAP.local.model):tr('Guided design · Live AI inactive','تصميم إرشادي · الذكاء الاصطناعي المباشر غير مفعّل')}</small></div>
     </div>
     <div class="quick12"><span>${tr('Start with measurements','ابدأ بالقياسات')}</span><div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
