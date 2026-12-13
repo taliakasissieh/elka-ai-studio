@@ -603,4 +603,8 @@
     "w12.v.books.depth": "العمق {d} قليل للكتب الكبيرة.",
     "w12.v.tip": "يجب تثبيت هذه القطعة بالجدار كي لا تنقلب (قطعة منع الانقلاب)."
   });
+  if(window.ELKA.ENV?.conversation){
+    add('en',{'ai.local':'ELKA AI','ai.localLabel':'ELKA AI · Cloud','ai.localNote':'Cloudflare processes this conversation and project after you agree.', 'ai.switchedLocal':'ELKA AI selected.'});
+    add('ar',{'ai.local':'ELKA AI','ai.localLabel':'إلكا · ذكاء سحابي','ai.localNote':'تتم معالجة المحادثة والتصميم عبر كلاودفلير بعد موافقتك.', 'ai.switchedLocal':'تم اختيار ذكاء إلكا.'});
+  }
 })(window.ELKA.I18N);

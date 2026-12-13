@@ -333,7 +333,7 @@ Rules:
   /* genuine AI unavailable for this message: the scripted assistant answers, clearly labelled, with the reason */
   function fallback(text, msg, why) { let r; try { r = guided(text); } catch (e) { r = { text: t('ai.err'), chips: [] }; } msg.pending = false; msg.src = 'fallback'; msg.why = why; msg.text = r.text; msg.chips = r.chips || []; }
   async function claude(text, msg) {
-    const chips = [], hist = S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.pending && m.src !== 'system').slice(-16);
+    const chips = [], hist = S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.greet && !m.pending && m.src !== 'system').slice(-16);
     const msgs = [{ role: 'user', content: sysPrompt() + '\n\nCurrent project (from the app): ' + JSON.stringify(Tools.summary()) }, { role: 'assistant', content: 'Understood. I will follow these rules and use the tools.' }];
     hist.forEach(m => { const last = msgs[msgs.length - 1]; if (last.role === m.role) last.content += '\n\n' + m.text; else msgs.push({ role: m.role, content: m.text }); });
     if (msgs[msgs.length - 1].role !== 'user') msgs.push({ role: 'user', content: text });
@@ -352,7 +352,7 @@ Rules:
     const st = (S.settings && S.settings.voice) || {}, canStream = E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
     if (canStream) {
       try {
-        const r = await fetch(api + '/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });
+        const r = await fetch(api + '/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: E.ENV.conversation ? undefined : schema }) });
         if (r.ok && r.body) {
           const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', calls = [], speaking = false;
           for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
@@ -363,18 +363,29 @@ Rules:
         }
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
-    const r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(95000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: schema }) });
+    const r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(95000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: E.ENV.conversation ? undefined : schema }) });
     const j = await r.json(); if (!r.ok || !j.message) throw new Error(j.error || ('HTTP ' + r.status)); return j;
   }
   async function local(text, msg) {
-    const chips = [], tools = claudeTools(chips), api = (E.ENV && E.ENV.api) || '/api';
+    const chips = [], tools = claudeTools(chips), api = E.ENV?.conversation || (E.ENV && E.ENV.api) || '/api';
     tools.push({name:'inspect_storage',description:'Open or close doors or drawers in the active 3D editor.',inputSchema:{type:'object',properties:{kind:{type:'string',enum:['door','drawer','all']},open:{type:'boolean'}},required:['kind','open']},execute:()=>({ok:true})});
+    tools.push({
+      name:'set_piece_finish',description:'Change the finish on the current editable furniture without replacing its storage or dimensions.',
+      inputSchema:{type:'object',properties:{material:{type:'string',enum:enumIds('cab')}},required:['material']},
+      execute:({material})=>{
+        if(!S.fur?.w12 || !enumIds('cab').includes(material)) throw Error();
+        S.fur.mat=material;
+        if(E.mat(material).paint && !S.fur.colour) S.fur.colour='ivory';
+        return {material};
+      }
+    });
     tools.push({name:'position_module',description:'Position a kitchen module by exact id, x and y in cm and optional rotation in degrees.',inputSchema:{type:'object',properties:{id:{type:'string'},x:{type:'number'},y:{type:'number'},rotation:{type:'number',enum:[0,90,180,270]}},required:['id','x','y']},execute:E.moveModule});
     const schema = tools.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.inputSchema } }));
-    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify({...Tools.summary(),editablePiece:S.fur?.w12?{category:S.fur.cat,material:S.fur.mat,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot})=>({id,type,x,y,w,d,rot}))}) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
-    S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
+    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify({...Tools.summary(),editablePiece:S.fur?.w12?{category:S.fur.cat,material:S.fur.mat,widthMm:S.fur.w12.W,heightMm:S.fur.w12.H,depthMm:S.fur.w12.D,doors:S.fur.w12.doors,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot})=>({id,type,x,y,w,d,rot}))}) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
+    S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.greet && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
     try {
       const proposal=E.beginProposal(text);
+      if(E.ENV.conversation && !E.cloudConsent()) throw Error();
       if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw Error();
       for(let i=0;i<6;i++){
         const {message:m}=await localRound(api,msgs,schema,msg);
@@ -414,7 +425,7 @@ Rules:
   const LABEL = { claude: 'ai.claudeLabel', local: 'ai.localLabel', system: 'ai.sysLabel', guided: 'ai.guidedLabel', fallback: 'ai9.fbLabel' };
   const bubble = m => {
     if (m.role === 'user') return `<div class="msg me" data-mid="${m.id}"><p class="pre">${esc(m.text)}</p></div>`;
-    const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${t(LABEL[m.src] || 'ai.guidedLabel')}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
+    const lab = m.greet ? '' : `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${t(LABEL[m.src] || 'ai.guidedLabel')}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
     return `<div class="msg bot" data-mid="${m.id}"><div class="msg-h">${lab}${(E.Voice ? E.Voice.canSpeak() : E.CAP.tts) && m.text && !m.pending ? `<button class="ib sm" data-act="ai-speak" data-mid="${m.id}" aria-label="${t('ai.speak')}">${E.ic('speaker')}</button>` : ''}</div><p class="pre">${m.pending ? `<span class="dots" aria-label="${t('ai.thinking')}"><i></i><i></i><i></i></span>` : esc(m.text)}</p>
       ${(m.diff || []).length ? `<div class="diff"><b>${t('ai.changes')}</b><ul>${m.diff.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${E.msgCards ? E.msgCards(m) : ''}
@@ -431,13 +442,13 @@ Rules:
       ${!q.empty ? `<div class="sum-est"><span>${t('s.estimate')}</span><b>${money(q.total)}</b>${E.estimateTag()}</div>${p.budget ? `<p class="sm ${q.total > p.budget ? 'nofit' : 'fit'}">${q.total > p.budget ? t('k.over', { d: money(q.total - p.budget), b: money(p.budget) }) : t('k.within', { b: money(p.budget) })}</p>` : ''}` : ''}
       <div class="row wrap"><a class="btn sm" href="#kitchen">${t('g.c.plan')}</a><button class="btn ghost sm" data-act="ai-chip" data-k="k3" data-v="">${t('g.c.3d')}</button><a class="btn ghost sm" href="#options">${t('g.c.options')}</a><a class="btn quiet sm" href="#quote">${t('g.c.quote')}</a></div></div>
       <details class="ctl"><summary>${t('s.title')}</summary>${E.summaryHTML(p, true)}</details>`; };
-  function greet() { if (S.chat.length === 1 && S.chat[0].greet && S.chat[0].lang !== S.lang) S.chat = []; if (!S.chat.length) S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'guided', greet: true, lang: S.lang, text: t('g.welcome'), chips: [['say', t('g.ex10'), t('g.c.dream')], ['say', t('g.s.kitchen'), t('pt.kitchen')], ['say', t('g.s.wardrobe'), t('pt.wardrobe')]] }); }
+  function greet() { if (S.chat.length === 1 && S.chat[0].greet && S.chat[0].lang !== S.lang) S.chat = []; if (!S.chat.length) S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'guided', greet: true, lang: S.lang, text: S.lang==='ar'?'أهلاً بك في إلكا. شو حاب نصمّم اليوم؟':'Welcome to ELKA. What would you like to design today?', chips: [['say', t('g.ex10'), t('g.c.dream')], ['say', t('g.s.kitchen'), t('pt.kitchen')], ['say', t('g.s.wardrobe'), t('pt.wardrobe')]] }); }
   const modeOn = () => S.aiMode === 'claude' && E.CAP.sample ? 'claude' : S.aiMode === 'local' && E.CAP.local ? 'local' : 'guided';
   E.views.ai = () => {
     greet(); const md = modeOn();
     const btn = (v, lab, dis) => `<button role="radio" aria-checked="${md === v}" class="${md === v ? 'on' : ''}" data-act="ai-mode" data-v="${v}" ${dis ? 'disabled' : ''}>${t(lab)}</button>`;
     return `<section class="band ai"><div class="page-h row between wrap"><div><h1>${t('ai.title')}</h1><p class="mute">${t('ai.sub')}</p></div>
-      <div class="seg" role="radiogroup" aria-label="${t('ai.mode')}">${btn('guided', 'ai.guided')}${E.ENV && E.ENV.mode === 'local' ? btn('local', 'ai.local', !E.CAP.local) : btn('claude', 'ai.claude', !E.CAP.sample)}</div></div>
+      <div class="seg" role="radiogroup" aria-label="${t('ai.mode')}">${btn('guided', 'ai.guided')}${(E.ENV?.conversation || E.ENV?.mode === 'local') ? btn('local', 'ai.local', !E.CAP.local) : btn('claude', 'ai.claude', !E.CAP.sample)}</div></div>
       <p class="note">${md === 'claude' ? t('ai.claudeNote') : md === 'local' ? t('ai.localNote', { m: esc(E.CAP.local.model || '') }) : (E.CAP.sample || E.CAP.local ? t('ai.guidedNote') : t('ai.guidedOnly'))}</p>
       <div class="split chat-split"><div class="panel chat"><div class="log" id="chatlog" aria-live="polite"></div>
         <div class="sugg scroll">${SUGG.map(k => `<button class="chip sm" data-act="ai-ex" data-v="${esc(t(k))}">${esc(t(k))}</button>`).join('')}</div>
@@ -459,7 +470,7 @@ Rules:
     const vc = md !== "local" && E.VCmd && E.VCmd.handle(text, md);
     if (vc) { msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: vc.text, chips: vc.chips || [] }; S.chat.push(msg); }
     else if (md === 'claude' || md === 'local') {
-      msg = { id: E.uid('c'), role: 'assistant', src: md, text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;
+      msg = { id: E.uid('c'), role: 'assistant', src: md, text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true; if(E.Voice?.mode!=='text') E.Voice?.set('processing');
       activeBudgetText = text; try { if (md === 'claude') await claude(text, msg); else await local(text, msg); } finally { activeBudgetText = null; busy = false; }
     } else { const r = guided(text); msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: r.text, chips: r.chips }; S.chat.push(msg); }
     if (E._card) { msg.card = E._card; E._card = null; } if (E._products) { msg.products = E._products; E._products = null; }
@@ -504,14 +515,17 @@ Rules:
   /* on the showroom computer the local server reports whether Ollama and a model are ready */
   // Keep the first prompt on the configured provider, even on a cold start.
   E.checkProvider = async () => {
-    if(E.ENV?.mode!=='local') return;
+    if(!E.ENV?.conversation && E.ENV?.mode!=='local') return;
     try {
-      const response=await fetch((E.ENV.api||'/api')+'/health',{cache:'no-store',signal:AbortSignal.timeout(6000)});
+      const response=await fetch((E.ENV.conversation||E.ENV.api||'/api')+'/health',{cache:'no-store',signal:AbortSignal.timeout(6000)});
       const status=await response.json();
       if(!response.ok || status.ollama?.ok!==true || typeof status.ollama.model!=='string') throw Error();
       E.CAP.local={model:status.ollama.model,cloud:status.provider==='groq'};
       if(!S.aiModeChosen) S.aiMode='local';
     } catch { E.CAP.local=null; }
+    const banner=document.querySelector('#ai9-state');
+    if(banner && E.AI9) banner.outerHTML=E.AI9.banner();
+    document.querySelectorAll('[data-act="ai-mode"][data-v="local"]').forEach(b=>b.disabled=!E.CAP.local);
     const label=document.querySelector('#designMode');
     if(label) label.textContent=E.CAP.local?.model || (S.lang==='ar'?'تصميم إرشادي · دون ذكاء اصطناعي':'Guided design · Offline mode');
     if(S.route==='ai' && !busy && !document.querySelector('#ai-in')?.value) E.render();

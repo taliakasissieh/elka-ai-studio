@@ -1,0 +1,35 @@
+.ai-strip{display:flex;justify-content:space-between;align-items:center;font-size:12px;line-height:1.4;color:#725337;margin:5px 13px;padding-block:3px;border-bottom:1px solid #b996692f}
+.ai-strip button,.loop12{color:inherit;font:inherit;background:transparent;border:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#chatlog{min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;scroll-padding-block:14px}
+#chatlog .msg-h:empty{display:none}
+#vo{background:radial-gradient(ellipse at 38% 20%,#583c2b,#291b14 58%,#18110d);top:var(--voice-top,0px);height:var(--voice-height,100dvh);bottom:auto}
+#vo .vo-in{height:100%;grid-template-rows:auto minmax(0,1fr) auto}
+#vo .vo-main{overflow-y:auto;overscroll-behavior:contain}
+#vo .vo-ctl .mic,#vdock .mic{background:#dfbb86;color:#29190d}
+#vo .v-state{color:#faead6;letter-spacing:.03em}
+.loop12{font-size:13px;min-height:36px;padding:3px 12px;border:1px solid #c8a67b85;border-radius:22px;text-decoration:none;color:#ffecd7}
+.loop12[aria-pressed=true]{background:#f3dfbd;color:#402615}
+#vdock .loop12{float:inline-end;font-size:12px;padding-inline:8px}
+#vdock .vd-t{min-width:0;flex:1}
+#vdock{border:1px solid #c7a47975}
+@media(max-width:1023px){
+ body:not(.kb-open) .ws:not([data-max="1"]){height:var(--space,75dvh);min-height:0}
+ .ws .ws-grid{grid-template-rows:minmax(0,1fr)}
+ .ws #aiform{padding:6px 10px;align-items:center;flex-shrink:0}
+ #aiform #ai-in,#vo-in{font-size:16px;line-height:1.35}
+ #aiform #ai-in{padding:7px 9px}
+ .ws #wsSugg{padding:4px 10px}
+ .ws #chatlog{padding:7px 11px}
+ .ws .vmode.ws-vmode{margin:3px auto 0}
+ .ws .ws-mini{max-height:48px}
+ body.kb-open :is(#ai9-state,.ws-vmode,#vdock){display:none}
+ body[data-vmode=live] .ws:is([data-tab=chat],[data-tab=details]) .ws-grid{padding-bottom:132px}
+ body[data-vmode=live] .ws-canvas{padding-bottom:132px}
+ #vdock{bottom:calc(var(--tab,60px) + 5px)}
+}
+@media(max-height:705px){
+ .ws #wsSugg,.ws .ws-mini,#vo .vo-label{display:none}
+ #vo .v-orb{width:100px;height:100px}
+}
+#w12-in{min-width:0}
+body[data-vmode=live] .w12{padding-bottom:210px}

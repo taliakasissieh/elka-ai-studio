@@ -126,6 +126,7 @@
   /* ---------------- every turn, every engine ---------------- */
   const A = E.Agent, send0 = A.send;
   A.send = async (txt, opts) => {
+    if(E.ENV.conversation) await E.providerReady;
     if ((opts?.force || E.AI9.pick()) === "local") return A.liveSend(txt,{force:"local"});
     const ta = document.getElementById('ai-in'), text = String(txt != null ? txt : (ta ? ta.value : '')).trim(); if (!text) return send0(txt, opts);
     const p0 = S.project, P = R.absorb(p0, text); const before = { budget: p0.budget, cabMat: p0.cabMat, colour: p0.colour, counterMat: p0.counterMat };

@@ -90,7 +90,7 @@
               if(!S.project.modules.length) S.project.type=S.fur.cat;
               E.W12UI.model();
             }
-            if(S.fur?.w12 && /^(wardrobe_edit|wardrobe_plan|configure_furniture)$/.test(f.name)){
+            if(S.fur?.w12 && /^(wardrobe_edit|wardrobe_plan|configure_furniture|set_piece_finish)$/.test(f.name)){
               check(!W.errors(S.fur.w12,{ceiling:S.project.room.H*10}).length);
               const i=S.project.furniture.findIndex(x=>x.id===S.furEdit);
               if(i>=0) S.project.furniture[i]=structuredClone(S.fur);
