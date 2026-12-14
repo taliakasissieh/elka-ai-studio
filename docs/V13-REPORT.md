@@ -2,6 +2,8 @@
 
 **Date:** 13 December 2026 · **Branch:** `v13-gemini-voice`, based on `main` @ `748875e` (ChatGPT's published V12) · **Live site:** unchanged.
 
+This is the archived report shipped with the patch. For the current recovery, security settings and acceptance status, see [V13 recovery and activation review](V13-RECOVERY.md).
+
 **Status labels:**
 - **Completed** — done and checked.
 - **Implemented, awaiting activation** — needs the owner's Gemini key and relay.
