@@ -158,12 +158,12 @@
   /* auto-speak only after the visitor has touched the page (Safari and Chrome block sound before that) */
   const autoOn = () => !S.vx.muted && (S.vx.auto != null ? S.vx.auto : (V.mode !== 'text' && VS().autoSpeak));
   V.spokenIds = new Set();
-  V.onReply = async (m, o = {}) => {
+  V.onReply = (m, o = {}) => {
     if (!m || m.role !== 'assistant' || m.pending || !m.id || V.spokenIds.has(m.id)) { V.log('dup-reply', m && m.id); return; } V.spokenIds.add(m.id); if (V.spokenIds.size > 300) V.spokenIds = new Set([...V.spokenIds].slice(-100));
     if (V.fs && V.fs.id === m.id) { V.feed(m, m.text, true); paintCards(m); return; }
-    if (m.diff && m.diff.length) { V.set('updating'); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }
+    if (m.diff && m.diff.length) V.set('updating');
     paintCards(m); paintTranscript();
-    if (autoOn() && S.vx.activated && V.canSpeak()) V.speakMsg(m.id); else V.set(needsConfirm(m) ? 'confirm' : 'ready');
+    if (!document.hidden && autoOn() && S.vx.activated && V.canSpeak()) V.speakMsg(m.id); else V.set(needsConfirm(m) ? 'confirm' : 'ready');
   };
   /* iOS needs one utterance started inside a tap before later replies can be spoken */
   document.addEventListener('pointerdown', () => { if (S.vx.activated) return; S.vx.activated = true;
