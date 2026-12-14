@@ -14,7 +14,10 @@ async def main():
               "Make the island bigger", "Remove the island", "Add an island", "Can you make the cabinets olive green?", "I need additional storage",
               "Can you fit it within my budget?", "Bring it under 6000 JOD", "Show me three options", "What is your warranty?", "Show me a more luxurious alternative"]
         for m in msgs:
-            await pg.fill('#ai-in', m); await pg.press('#ai-in','Enter'); await pg.wait_for_timeout(120)
+            count = await pg.evaluate("ELKA.S.chat.length")
+            await pg.fill('#ai-in', m)
+            await pg.press('#ai-in', 'Enter')
+            await pg.wait_for_function("n => ELKA.S.chat.length > n && ELKA.S.chat.at(-1)?.role === 'assistant' && !ELKA.S.chat.at(-1).pending && !!ELKA.S.chat.at(-1).text && !ELKA.Agent.busy() && !ELKA.Run?.running", arg=count)
         out = await pg.evaluate("ELKA.S.chat.filter(m=>m.role==='assistant').slice(-11).map(m=>m.text+'\\n   CHANGES: '+(m.diff||[]).join(' | '))")
         for o in out: print('<', o)
         await S('ai')
