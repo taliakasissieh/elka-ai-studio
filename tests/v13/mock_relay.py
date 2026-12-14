@@ -14,7 +14,7 @@ localStorage.setItem('elka.ai13.relay', '%s');
 
 
 def init_script(consent=True):
-    return INIT % ("sessionStorage.setItem('elka.ai13.consent','yes');" if consent else '')
+    return "sessionStorage.setItem('elka.ai13.session-access', " + json.dumps(json.dumps({"relay": RELAY, "code": "fixture-code"})) + ");\n" + INIT % ("sessionStorage.setItem('elka.ai13.consent','yes');" if consent else '')
 
 
 def context(body):

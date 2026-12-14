@@ -54,6 +54,11 @@
   E.checkProvider = async () => {
     const relay = P.relay(), legacy = !relay && E.ENV?.conversation, local = E.ENV?.mode === 'local';
     if (!relay && !legacy && !local) { E.CAP.local = null; P.set('unconfigured', { provider: null, model: '', reason: 'not_configured' }); return after(); }
+    if (relay && CFG.relay && !P.headers()['X-ELKA-Access']) {
+      E.CAP.local = null;
+      P.set('offline', { provider: 'gemini', model: '', reason: 'access', checkedAt: Date.now() });
+      return after();
+    }
     const base = relay ? relay + '/api' : (legacy || E.ENV?.api || '/api');
     P.set('connecting', { provider: relay ? 'gemini' : (P.provider || null) });
     try {
