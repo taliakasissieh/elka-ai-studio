@@ -63,7 +63,7 @@
   };
   ACT.vsnow = () => { if (pend) V.submit(pend.txt); };
   ACT.vscancel = () => { V.log('cancel', pend && pend.txt); V.cancelPending(); V.heard = ''; V.set('ready'); };
-  ACT.vsedit = () => { const txt = pend ? pend.txt : ''; V.cancelPending(); const ta = document.getElementById('ai-in'); if (ta) { ta.value = txt; ta.focus(); } else if (V.openKeyboard) V.openKeyboard(true, txt); V.set('ready'); };
+  ACT.vsedit = () => { const txt = pend ? pend.txt : ''; V.cancelPending(); V.openKeyboard(false); const ta = document.querySelector('#vo:not([hidden]) #vo-in') || document.getElementById('w12-in') || document.getElementById('ai-in'); if (ta) { ta.value = txt; ta.focus(); } else if (V.openKeyboard) V.openKeyboard(true, txt); V.set('ready'); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && pend) ACT.vscancel(); });
   document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.vpref; if (k === 'autoSend') S.vx.autoSend = e.target.checked; if (k === 'silence') S.vx.silenceMs = E.clamp(+e.target.value || 1500, 600, 4000); });
 

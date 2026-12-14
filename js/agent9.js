@@ -13,7 +13,7 @@
   const decide = v => { try { localStorage.setItem(KEY, v); } catch (e) { } };
   /* which intelligence answers: genuine AI whenever it is available and allowed; otherwise the labelled scripted assistant */
   AI.pick = () => { if (S.aiModeChosen) return S.aiMode;
-    if (E.ENV && E.ENV.mode === 'local' && E.CAP.local) return 'local';
+    if ((E.ENV?.conversation || E.ENV?.mode === 'local') && E.CAP.local) return 'local';
     if (E.CAP.sample && AI.decision() === 'claude') return 'claude';
     return 'guided'; };
   AI.status = () => ({ sample: !!E.CAP.sample, local: !!E.CAP.local, decision: AI.decision(), mode: A.modeOn(), inClaude: !!(window.claude && window.claude.use) });
@@ -117,7 +117,7 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
   /* ---------------- consent before the first message goes to Claude; then Claude answers by default ---------------- */
   const send0 = A.send;
   A.send = async (txt, opts) => {
-    if (!(opts && opts.force) && !S.aiModeChosen && E.CAP.sample && !AI.decision() && !(E.ENV && E.ENV.mode === 'local' && E.CAP.local)) {
+    if (!(opts && opts.force) && !S.aiModeChosen && E.CAP.sample && !AI.decision() && !((E.ENV?.conversation || E.ENV?.mode === 'local') && E.CAP.local)) {
       const ta = $('#ai-in'), text = String(txt != null ? txt : (ta ? ta.value : '')).trim(); if (!text) return null; if (ta && txt == null) ta.value = '';
       return new Promise(res => { AI.ask(ok => { decide(ok ? 'claude' : 'guided'); S.aiMode = ok ? 'claude' : 'guided'; const n = $('#ai9-state'); if (n) n.outerHTML = AI.banner(); res(send0(text, opts)); }); }); }
     sync(); return send0(txt, opts); };
@@ -132,6 +132,12 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
 
   /* ---------------- clear labelling of who answered ---------------- */
   AI.banner = () => { const md = A.modeOn(), st = AI.status();
+    if (E.ENV?.conversation || (md==='guided' && !st.sample && E.ENV?.mode!=='local')) {
+      const active=md==='local';
+      const label=active ? 'ELKA AI · Qwen 3' : S.lang==='ar'?'مساعد مبرمج · دون ذكاء اصطناعي':'Scripted assistant · not AI';
+      const toggle=E.ENV?.conversation && st.local ? `<button data-act="ai-mode" data-v="${active?'guided':'local'}">${active?t('ai.guided'):'ELKA AI'}</button>`:'';
+      return `<div id="ai9-state" class="ai-strip" role="status"><span>${label}</span>${toggle}</div>`;
+    }
     const txt = md === 'claude' ? t('ai9.st.claude') : md === 'local' ? t('ai9.st.local', { m: (E.CAP.local && E.CAP.local.model) || '' }) : st.sample ? t('ai9.st.guidedOffer') : E.ENV && E.ENV.mode === 'local' ? t('ai9.st.noLocal') : t('ai9.st.outside');
     return `<p id="ai9-state" class="ai9s ${md === 'guided' ? 'fb' : 'gen'}"><b>${S.lang === 'ar' ? ({ guided: 'مساعد تصميم موجّه', local: 'مساعد ذكاء اصطناعي للمعرض', claude: 'مساعد تصميم بالذكاء الاصطناعي' })[md] : ({ guided: 'Guided design assistant', local: 'Showroom AI assistant', claude: 'AI design assistant' })[md]}</b> <span class="ai9k">${t(md === 'guided' ? 'ai9.lbl.fb' : 'ai9.lbl.gen')}</span> ${txt}${md === 'guided' && st.sample ? ` <button class="btn sm" data-act="ai-mode" data-v="claude">${t('ai.use')}</button>` : ''}</p>`; };
   ['ai', 'studio'].forEach(r => { const v0 = E.views[r]; if (v0) E.views[r] = () => v0().replace('<div class="log" id="chatlog"', () => AI.banner() + '<div class="log" id="chatlog"'); });

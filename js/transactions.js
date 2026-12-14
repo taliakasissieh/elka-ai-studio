@@ -113,7 +113,7 @@
                 if(!S.project.modules.length) S.project.type=S.fur.cat;
                 E.W12UI.model();
               }
-              if(S.fur?.w12 && /^(wardrobe_edit|wardrobe_plan|configure_furniture)$/.test(f.name)){
+              if(S.fur?.w12 && /^(wardrobe_edit|wardrobe_plan|configure_furniture|set_piece_finish)$/.test(f.name)){
                 const errs=W.errors(S.fur.w12,{ceiling:S.project.room.H*10});
                 if(errs.length) return refuse('The furniture would break engineering rules: '+errs.map(v=>v.code).join(', '));
                 const i=S.project.furniture.findIndex(x=>x.id===S.furEdit);

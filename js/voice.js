@@ -3,7 +3,7 @@
    or the showroom computer's local voice service. Listening: Claude dictation, the browser's recogniser
    (only after the visitor agrees, because Apple or Google process that audio), the showroom computer's
    local recogniser, or the iPad keyboard's own dictation as the fallback.
-   Push-to-talk only: the microphone is never open unless the visitor pressed it, and no audio is kept.
+   Hands-free is opt-in. Public transcription uses Whisper only with separate consent.
    Every animation follows a real state or a real audio signal. */
 (function (E) {
   'use strict';
@@ -18,6 +18,14 @@
   S.vx = S.vx || freshVisitor();
   const V = E.Voice = { state: 'ready', mode: 'text', level: 0, token: 0, speakingId: null, paused: false, lastSpoken: null, srv: null };
 
+  // Consent and hands-free playback belong to the current visitor only.
+  E.cloudConsent = () => {
+    if (!S.vx.cloud) S.vx.cloud=confirm(S.lang==='ar'
+      ? 'هل تسمح بإرسال المحادثة والتصميم إلى كلاودفلير خلال هذه الجلسة؟ لا تُدخل معلومات شخصية.'
+      : 'Share this conversation and design with Cloudflare for this session? Please leave out personal information.');
+    return S.vx.cloud;
+  };
+  const cloudMic=()=>E.ENV.conversation && E.CAP.local && E.AI9.pick()==='local' && navigator.mediaDevices?.getUserMedia && (window.AudioContext||window.webkitAudioContext);
   const ua = navigator.userAgent;
   V.device = () => /iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1 ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : 'Other';
   V.browser = () => /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'Browser';
@@ -65,7 +73,7 @@
   /* ================= speaking ================= */
   const hasDev = () => 'speechSynthesis' in window && !!window.SpeechSynthesisUtterance;
   const claudeTTS = () => !local() && E.CAP.tts && typeof E.CAP.tts.onState === 'function' ? E.CAP.tts : null;
-  V.devVoices = () => { if (!hasDev()) return []; try { return speechSynthesis.getVoices().filter(v => VS().online || v.localService !== false); } catch (e) { return []; } };
+  V.devVoices = () => { if (!hasDev()) return []; try { return speechSynthesis.getVoices().filter(v => VS().online || S.vx.remoteVoices || v.localService !== false); } catch (e) { return []; } };
   const voiceFor = lang => { const vs = V.devVoices(), want = (lang === 'ar' ? S.vx.voiceAr || VS().voiceAr : S.vx.voiceEn || VS().voiceEn);
     const named = want && vs.find(v => v.name === want); if (named) return named;
     const L = vs.filter(v => v.lang && v.lang.toLowerCase().startsWith(lang)); if (!L.length) return null;
@@ -116,7 +124,15 @@
     V.stopSpeaking(true); const tok = ++V.token; V.speakAt = Date.now(); V.log('speak', (o.id || '') + ' ' + String(text).slice(0, 40)); V.speakingId = o.id || null; V.paused = false; V.lastSpoken = { text, lang, id: o.id };
     V.parts = eng === 'device' ? chunks(text) : [text]; V.engine = eng; V.set('speaking'); paintCaption();
     const p = eng === 'device' ? devSpeak(V.parts, lang, tok) : eng === 'local' ? localSpeak(text, lang, tok) : claudeSpeak(text, lang, tok);
-    return p.then(r => { if (V.token === tok) { V.speakingId = null; V.afterSpeak(); } return r; }).catch(e => { if (V.token !== tok) return 'stopped'; V.speakingId = null;
+    return p.then(r => { if (V.token === tok) { V.speakingId = null; V.afterSpeak();
+      if(r==='done' && o.id && V.state==='ready' && S.vx.loop && !E.Talk) {
+        const session=V.sess;
+        setTimeout(()=>{
+          if(session===V.sess && tok===V.token && S.vx.loop && !S.vx.muted && !document.hidden &&
+             V.mode!=='text' && V.state==='ready' && !E.Agent.busy()) V.listen();
+        },480);
+      }
+    } return r; }).catch(e => { if (V.token !== tok) return 'stopped'; V.speakingId = null;
       const code = (e && (e.code || e.error)) || 'error';
       if (code === 'not-allowed' || code === 'not_granted') { V.set('ready'); V.note(t(code === 'not_granted' ? 'vo.err.granted' : 'vo.err.autoplay')); V.blocked = true; }
       else if (code === 'busy') V.note(t('vo.err.busy')); else if (code === 'rate_limited') V.note(t('vo.err.rate')); else { V.set('ready'); V.note(t('vo.err.speak')); }
@@ -146,7 +162,7 @@
     if (!m || m.role !== 'assistant' || m.pending || !m.id || V.spokenIds.has(m.id)) { V.log('dup-reply', m && m.id); return; } V.spokenIds.add(m.id); if (V.spokenIds.size > 300) V.spokenIds = new Set([...V.spokenIds].slice(-100));
     if (V.fs && V.fs.id === m.id) { V.feed(m, m.text, true); paintCards(m); return; }
     if (m.diff && m.diff.length) { V.set('updating'); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }
-    paintCards(m);
+    paintCards(m); paintTranscript();
     if (autoOn() && S.vx.activated && V.canSpeak()) V.speakMsg(m.id); else V.set(needsConfirm(m) ? 'confirm' : 'ready');
   };
   /* iOS needs one utterance started inside a tap before later replies can be spoken */
@@ -160,13 +176,18 @@
     if (st === 'keyboard') return 'keyboard';
     if (local()) return (st === 'auto' || st === 'local') && V.srv && V.srv.stt ? 'local' : (st === 'browser' && SR ? 'browser' : 'keyboard');
     if ((st === 'auto' || st === 'dictation') && E.CAP.dict && E.CAP.dict.start) return 'dictation';
-    if ((st === 'auto' || st === 'browser') && SR && VS().browserSTT !== 'never') return 'browser';
+    if ((st === 'auto' || st === 'browser') && SR && !S.vx.failedSR && VS().browserSTT !== 'never') return 'browser';
+    if(st==='auto' && cloudMic()) return 'cloud';
     return 'keyboard'; };
   let rec = null, dWired = false, silenceT = null, maxT = null, cap = null;
   const partial = txt => { V.heard = txt; V.pulse(0.6); paintCaption(); armSilence(); };
   const armSilence = () => { clearTimeout(silenceT); silenceT = setTimeout(() => { if (V.state === 'listening') V.stopListening(); }, S.vx.silenceMs || VS().silenceMs); };
   V.listen = () => {
-    V.stopSpeaking(true); V.cancelPending(); const k = V.sttKind(); V.heard = ''; V.sttUsed = k; const sess = ++V.sess; V.delivered = 0; V.listenAt = Date.now();
+    V.stopSpeaking(true); V.cancelPending(); const k = V.sttKind(); V.heard = ''; V.sttUsed = k; const sess = ++V.sess; V.delivered = 0; V.finalText=''; V.listenAt = Date.now();
+    if(k==='cloud' && !S.vx.audioCloud){
+      S.vx.audioCloud=confirm(S.lang==='ar'?'إرسال كل مقطع صوتي إلى كلاودفلير لتحويله إلى نص خلال هذه الجلسة؟':'Send voice clips to Cloudflare for transcription during this session?');
+      if(!S.vx.audioCloud){ V.openKeyboard(true); return; }
+    }
     if (k === 'keyboard') { V.set('nomic'); V.openKeyboard(true); return; }
     if (k === 'browser' && VS().browserSTT === 'ask' && !S.vx.consent) { consentModal(); return; }
     clearTimeout(maxT); maxT = setTimeout(() => { if (V.state === 'listening') V.stopListening(); }, VS().maxListenS * 1000);
@@ -180,16 +201,21 @@
       rec.lang = S.lang === 'ar' ? VS().recLangAr : VS().recLangEn; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1; V.finalText = '';
       rec.onstart = () => { if (sess === V.sess) V.set('listening'); };
       rec.onresult = e => { if (sess !== V.sess) return; const fins = [], parts = []; for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; (r.isFinal ? fins : parts).push(String(r[0].transcript || '').trim()); } V.finalText = V.merge(fins); partial((V.finalText + ' ' + parts.join(' ')).trim()); };
-      rec.onerror = e => { const c = e.error; V.note(t(c === 'not-allowed' || c === 'service-not-allowed' ? 'vo.err.micDenied' : c === 'no-speech' ? 'vo.err.noSpeech' : c === 'network' ? 'vo.err.network' : c === 'language-not-supported' ? 'vo.err.lang' : 'vo.err.mic')); if (c === 'not-allowed' || c === 'service-not-allowed') V.set('nomic'); };
+      rec.onerror = e => { if(sess!==V.sess)return; const c = e.error;
+        if(cloudMic() && ['language-not-supported','network','service-not-allowed'].includes(c)){
+          S.vx.failedSR=true;
+          V.note(S.lang==='ar'?'اضغط الميكروفون لتجربة التفريغ السحابي':'Tap the mic again to try cloud transcription.'); return;
+        } V.note(t(c === 'not-allowed' || c === 'service-not-allowed' ? 'vo.err.micDenied' : c === 'no-speech' ? 'vo.err.noSpeech' : c === 'network' ? 'vo.err.network' : c === 'language-not-supported' ? 'vo.err.lang' : 'vo.err.mic')); if (c === 'not-allowed' || c === 'service-not-allowed') V.set('nomic'); };
       rec.onend = () => { if (sess !== V.sess) return; rec = null; if (V.state === 'listening') V.set('ready'); deliver(sess); };
       try { rec.start(); V.set('listening'); } catch (e) { V.set('ready'); V.note(t('vo.err.mic')); }
       return; }
-    if (k === 'local') capStart();
+    if (k === 'local' || k==='cloud') capStart(sess);
   };
-  V.stopListening = cancel => { clearTimeout(silenceT); clearTimeout(maxT); if (cancel) V.finalText = '';
+  V.stopListening = cancel => { clearTimeout(silenceT); clearTimeout(maxT); if (cancel) { ++V.sess; V.finalText = ''; V.cancelPending(); }
     if (V.sttUsed === 'dictation' && E.CAP.dict) { if (cancel) { V.finalText = ''; V.heard = ''; } E.CAP.dict.stop().catch(() => { }); }
-    else if (rec) { try { cancel ? rec.abort() : rec.stop(); } catch (e) { } }
+    else if (rec) { try { cancel ? rec.abort() : rec.stop(); } catch (e) { } if(cancel)rec=null; }
     else if (cap) capStop(cancel);
+    else if(V.state==='listening'){ ++V.sess; V.set('ready'); }
     if (cancel) { V.set('ready'); V.heard = ''; paintCaption(); } };
   function deliver(sess) {
     if (sess != null && sess !== V.sess) return; if (V.delivered === V.sess) return; V.delivered = V.sess;
@@ -200,25 +226,26 @@
   }
 
   /* showroom computer: audio is captured here, sent only to the local server, transcribed on that computer and discarded */
-  async function capStart() {
+  async function capStart(sess) {
     let ac; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { V.set('nomic'); return; }
-    V.set('listening'); let stream;
+    V.set('listening'); let stream; ac.resume().catch(()=>{});
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
     catch (e) { ac.close(); V.set('nomic'); V.note(t('vo.err.micDenied')); return; }
+    if(sess!==V.sess || V.state!=='listening'){stream.getTracks().forEach(t=>t.stop()); ac.close(); return;}
     const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), bufs = []; let noise = 0.01, n = 0, voiced = 0, quietMs = 0;
     proc.onaudioprocess = e => { const d = e.inputBuffer.getChannelData(0); bufs.push(new Float32Array(d)); let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; const rms = Math.sqrt(s / d.length);
       n++; if (n < 4) noise = Math.max(noise, rms); const thr = Math.max(0.015, noise * 2.2); V.level = Math.max(V.level * 0.8, Math.min(1, rms * 8));
       const ms = d.length / ac.sampleRate * 1000; if (rms > thr) { voiced += ms; quietMs = 0; } else quietMs += ms;
       if (voiced > 250 && quietMs > VS().silenceMs) V.stopListening(); };
-    src.connect(proc); proc.connect(ac.destination); cap = { ac, stream, src, proc, bufs };
+    src.connect(proc); proc.connect(ac.destination); cap = { ac, stream, src, proc, bufs, sess, cloud:V.sttUsed==='cloud' };
   }
   async function capStop(cancel) { const c = cap; cap = null; if (!c) return; try { c.proc.disconnect(); c.src.disconnect(); c.stream.getTracks().forEach(tr => tr.stop()); } catch (e) { }
     const rate0 = c.ac.sampleRate; c.ac.close(); if (cancel) { V.set('ready'); return; }
     const wav = toWav(c.bufs, rate0); c.bufs.length = 0; V.set('processing');
-    try { const r = await fetch(api() + '/voice/stt?lang=' + (VS().autoLang ? 'auto' : S.lang), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav });
-      const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); if (j.lang && VS().autoLang && j.lang !== S.lang && ['en', 'ar'].includes(j.lang)) E.setLang(j.lang);
+    try { const r = await fetch((c.cloud?E.ENV.conversation:api()) + '/voice/stt?lang=' + (VS().autoLang ? 'auto' : S.lang), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, signal:AbortSignal.timeout(30000), body: wav });
+      const j = await r.json(); if(c.sess!==V.sess)return; if (!r.ok) throw new Error(j.error || r.status); if (j.lang && VS().autoLang && j.lang !== S.lang && ['en', 'ar'].includes(j.lang)) E.setLang(j.lang);
       V.finalText = (j.text || '').trim(); V.set('ready'); if (!V.finalText) V.note(t('vo.err.noSpeech')); deliver(); }
-    catch (e) { V.set('ready'); V.note(t('vo.err.localStt')); } }
+    catch (e) { if(c.sess!==V.sess)return; V.set('ready'); V.note(c.cloud?(S.lang==='ar'?'تعذّر التفريغ. اكتب رسالتك.':'Transcription unavailable. Please type instead.'):t('vo.err.localStt')); } }
   function toWav(bufs, sr) { const len = bufs.reduce((a, b) => a + b.length, 0), ratio = sr / 16000, out = new Int16Array(Math.floor(len / ratio)); let pos = 0, acc = [];
     const all = new Float32Array(len); bufs.forEach(b => { all.set(b, pos); pos += b.length; });
     for (let i = 0; i < out.length; i++) { const a = Math.floor(i * ratio), b = Math.min(len, Math.floor((i + 1) * ratio)); let s = 0; for (let j = a; j < b; j++) s += all[j]; const v = s / Math.max(1, b - a); out[i] = Math.max(-1, Math.min(1, v)) * 32767; }
@@ -236,7 +263,7 @@
     const c = VCTL.find(([rx]) => rx.test(txt.trim())); if (c) { c[1](); return; }
     if (VS().autoLang && isAr(txt) && S.lang !== 'ar') { E.setLang('ar'); V.note(t('vo.switchedAr')); }
     else if (VS().autoLang && !/[؀-ۿ]/.test(txt) && /[a-z]{3,}/i.test(txt) && S.lang === 'ar' && txt.split(/\s+/).length > 2) { E.setLang('en'); V.note(t('vo.switchedEn')); }
-    if (V.mode === 'text' && !V.sendNow) { const ta = $('#ai-in'); if (ta) { ta.value = (ta.value ? ta.value + ' ' : '') + txt; ta.focus(); } V.set('ready'); return; }
+    if (V.mode === 'text' && !V.sendNow) { const ta = $('#w12-in') || $('#ai-in'); if (ta) { ta.value = (ta.value ? ta.value + ' ' : '') + txt; ta.focus(); } V.set('ready'); return; }
     V.set('processing'); const n0 = S.chat.length;
     try { const m = await E.Agent.send(txt); if (!m) { V.set('ready'); return; } if (V.mode === 'voice') paintTranscript(); }
     catch (e) { V.set('ready'); V.note(t('vo.err.reply')); }
@@ -272,6 +299,16 @@
     if (st === 'listening') { g.strokeStyle = '#c9a96e'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, R * 1.22, 0, 7); g.stroke(); }
     if (st === 'processing' || st === 'updating') { g.strokeStyle = '#f6ead4'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); const a0 = still ? 0 : ph * 3; g.arc(cx, cy, R * 1.2, a0, a0 + 1.3); g.stroke(); }
     if (st === 'confirm') { g.strokeStyle = '#c9a96e'; g.setLineDash([4, 6]); g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R * 1.2, 0, 7); g.stroke(); g.setLineDash([]); }
+    if(!dim){
+      const moving=!still && ['listening','speaking','processing'].includes(st);
+      g.strokeStyle='#fff3db'; g.lineCap='round'; g.lineWidth=R*.046;
+      for(let i=-9;i<=9;i++){
+        const x=cx+i*R*.083;
+        const amp=moving ? .16+lv*.24 : .08;
+        const h=R*(.035+amp*Math.cos(i*.15)*Math.abs(Math.cos(i*.86+(moving?ph*6:0))));
+        g.beginPath();g.moveTo(x,cy-h);g.lineTo(x,cy+h);g.stroke();
+      }
+    }
     if (dim) { g.strokeStyle = '#8a7f72'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx - R * 0.5, cy + R * 0.5); g.lineTo(cx + R * 0.5, cy - R * 0.5); g.stroke(); }
   }
 
@@ -286,7 +323,15 @@
       ${sp && V.canPause() ? `<button type="button" class="vbtn" data-act="vpause" aria-label="${t(V.paused ? 'vo.resume' : 'vo.pause')}">${ic(V.paused ? 'play' : 'pause')}</button>` : ''}
       ${sp ? `<button type="button" class="vbtn" data-act="vstop" aria-label="${t('vo.stop')}">${ic('stop')}</button>` : `<button type="button" class="vbtn" data-act="vreplay" aria-label="${t('vo.replay')}"${lastBot() && V.canSpeak() ? '' : ' disabled'}>${ic('replay')}</button>`}
       <button type="button" class="vbtn" data-act="vmute" aria-pressed="${S.vx.muted}" aria-label="${t(S.vx.muted ? 'vo.unmute' : 'vo.mute')}">${ic(S.vx.muted ? 'muted' : 'speaker')}</button>`; };
-  const privHTML = () => `<p class="v-priv">${ic('lock')}<span>${t(V.sttKind() === 'local' ? 'vo.privLocal' : V.sttKind() === 'browser' ? 'vo.privBrowser' : V.sttKind() === 'dictation' ? 'vo.privDict' : 'vo.privKeys')}</span></p>`;
+  const loopHTML = () => `<button type="button" class="loop12" data-loop aria-pressed="${!!S.vx.loop}">${S.lang==='ar'?'متابعة تلقائية':'Hands-free'} <span>${S.vx.loop?'●':'○'}</span></button>`;
+  document.addEventListener('click',e=>{
+    if(!e.target.closest('[data-loop]')) return;
+    S.vx.loop=!S.vx.loop;
+    if(S.vx.loop && ['ready','novoice','confirm'].includes(V.state)) ACT.vmic();
+    else if(!S.vx.loop && V.state==='listening') V.stopListening(true);
+    paintControls();
+  });
+  const privHTML = () => V.sttKind()==='cloud' ? `<p class="v-priv">Cloudflare · Whisper</p>` : `<p class="v-priv">${ic('lock')}<span>${t(V.sttKind() === 'local' ? 'vo.privLocal' : V.sttKind() === 'browser' ? 'vo.privBrowser' : V.sttKind() === 'dictation' ? 'vo.privDict' : 'vo.privKeys')}</span></p>`;
 
   function overlayHTML() { const m = lastBot();
     return `<div class="vo-in"><header class="vo-h">${E.logoHTML ? E.logoHTML(true) : '<b>ELKA</b>'}${V.modeSwitchHTML('dark')}
@@ -299,9 +344,9 @@
         <form class="vo-type" data-vtype hidden><label class="sr" for="vo-in">${t('vo.typeL')}</label><input id="vo-in" autocomplete="off" placeholder="${t('vo.typeL')}" enterkeyhint="send"><button class="btn" type="submit" aria-label="${t('ai.send')}">${ic('send')}</button></form>
         ${E.Talk ? E.Talk.footExtra() : ''}${privHTML()}<p class="vo-label">${t(E.Agent.modeOn() === 'guided' ? 'vo.labelGuided' : 'vo.labelAI')}</p></footer></div>`; }
   const cardsFor = m => `${E.msgCards ? E.msgCards(m) : ''}${(m.chips || []).length && E.chipsHTML ? E.chipsHTML(m) : ''}`;
-  function dockHTML() { return `<canvas class="v-orb sm" aria-hidden="true"></canvas><div class="vd-t"><b class="v-state" role="status" aria-live="polite">${t('vo.st.' + V.state)}</b><span class="vd-cap"></span><span class="v-note" hidden></span></div><div class="vd-ctl">${ctrlHTML(false)}<button type="button" class="vbtn" data-act="vmode" data-v="voice" aria-label="${t('vo.m.voice')}">${ic('expand')}</button><button type="button" class="vbtn" data-act="vmode" data-v="text" aria-label="${t('vo.close')}">${ic('x')}</button></div>`; }
+  function dockHTML() { return `<canvas class="v-orb sm" aria-hidden="true"></canvas><div class="vd-t">${E.Talk ? E.Talk.footExtra() : loopHTML()}<b class="v-state" role="status" aria-live="polite">${t('vo.st.' + V.state)}</b><span class="vd-cap"></span><span class="v-note" hidden></span></div><div class="vd-ctl">${ctrlHTML(false)}<button type="button" class="vbtn" data-act="vmode" data-v="voice" aria-label="${t('vo.m.voice')}">${ic('expand')}</button><button type="button" class="vbtn" data-act="vmode" data-v="text" aria-label="${t('vo.close')}">${ic('x')}</button></div>`; }
 
-  function paintControls() { const fa = document.activeElement && document.activeElement.closest && document.activeElement.closest('.vo-ctl, .vd-ctl') ? document.activeElement.dataset.act : null;
+  function paintControls() { document.querySelectorAll('[data-loop]').forEach(el=>el.outerHTML=loopHTML()); const fa = document.activeElement && document.activeElement.closest && document.activeElement.closest('.vo-ctl, .vd-ctl') ? document.activeElement.dataset.act : null;
     document.querySelectorAll('.vo-ctl').forEach(el => { el.innerHTML = ctrlHTML(true); }); const d = $('#vdock .vd-ctl'); if (d) d.innerHTML = ctrlHTML(false) + `<button type="button" class="vbtn" data-act="vmode" data-v="voice" aria-label="${t('vo.m.voice')}">${ic('expand')}</button><button type="button" class="vbtn" data-act="vmode" data-v="text" aria-label="${t('vo.close')}">${ic('x')}</button>`;
     document.querySelectorAll('.v-mic').forEach(b => { b.classList.toggle('rec', V.state === 'listening'); b.setAttribute('aria-pressed', V.state === 'listening'); });
     if (fa) { const b = document.querySelector(`.vo-ctl [data-act="${fa}"], .vd-ctl [data-act="${fa}"]`); if (b) b.focus(); } }
@@ -317,11 +362,11 @@
     if (!['text', 'voice', 'live'].includes(m)) m = 'text'; const prev = V.mode; V.mode = m; document.body.dataset.vmode = m;
     let o = $('#vo'); if (m === 'voice') { if (!o) { o = document.createElement('div'); o.id = 'vo'; o.className = 'vo'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', t('vo.title')); document.body.appendChild(o); } o.innerHTML = overlayHTML(); o.hidden = false; document.body.classList.add('vo-open'); paintTranscript(); setTimeout(() => { const b = o.querySelector('.vbtn.mic'); if (b) b.focus(); }, 60); }
     else if (o) { o.hidden = true; document.body.classList.remove('vo-open'); }
-    let d = $('#vdock'); if (m === 'live') { if (!E.inStudio()) E.go('studio'); if (!d) { d = document.createElement('div'); d.id = 'vdock'; d.className = 'vdock'; d.setAttribute('role', 'region'); d.setAttribute('aria-label', t('vo.m.live')); document.body.appendChild(d); } d.innerHTML = dockHTML(); d.hidden = false;
-      if (window.innerWidth < 1024 && E.Studio) setTimeout(() => E.Studio.show('design'), 50); setTimeout(placeDock, 80); }
+    let d = $('#vdock'); if (m === 'live') { if (!E.inStudio() && !E.W12UI?.active()) E.go('studio'); if (!d) { d = document.createElement('div'); d.id = 'vdock'; d.className = 'vdock'; d.setAttribute('role', 'region'); d.setAttribute('aria-label', t('vo.m.live')); document.body.appendChild(d); } d.innerHTML = dockHTML(); d.hidden = false;
+      if (!E.W12UI?.active() && window.innerWidth < 1024 && E.Studio) setTimeout(() => E.Studio.show('design'), 50); setTimeout(placeDock, 80); }
     else if (d) d.hidden = true;
     document.querySelectorAll('.vmode button').forEach(b => { const on = b.dataset.v === m; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-    if (m === 'text' && prev !== 'text') { V.stopListening(true); }
+    if (m === 'text' && prev !== 'text') { S.vx.loop=false; V.stopSpeaking(); V.stopListening(true); }
     if (V.sttKind() === 'keyboard' && m !== 'text') V.set('nomic', true); else if (!V.canSpeak() && m !== 'text') V.set('novoice', true); else drawOrbs();
     if (m !== 'text' && !V.canSpeak()) V.note(t('vo.noVoice'));
   };
@@ -329,9 +374,9 @@
   function placeDock() { const d = $('#vdock'); if (!d || d.hidden) return; const c = $('.ws-canvas'), r = c && c.getBoundingClientRect();
     if (r && r.width > 0 && window.innerWidth >= 1024) { d.style.left = (r.left + r.width / 2) + 'px'; d.style.width = Math.min(720, r.width - 24) + 'px'; d.style.bottom = Math.max(12, window.innerHeight - r.bottom + 12) + 'px'; }
     else { d.style.left = ''; d.style.width = ''; d.style.bottom = ''; } }
-  window.addEventListener('resize', () => placeDock()); window.addEventListener('hashchange', () => { if (V.state === 'speaking' && Date.now() - (V.speakAt || 0) > 1500) V.stopSpeaking(); V.cancelPending(); }); window.addEventListener('hashchange', () => setTimeout(() => { if (V.mode === 'live' && !E.inStudio()) V.setMode('text'); else placeDock(); }, 120));
+  window.addEventListener('resize', () => placeDock()); window.addEventListener('hashchange', () => { if (V.state === 'speaking' && Date.now() - (V.speakAt || 0) > 1500) V.stopSpeaking(); V.cancelPending(); }); window.addEventListener('hashchange', () => setTimeout(() => { if (V.mode === 'live' && !E.inStudio() && !E.W12UI?.active()) V.setMode('text'); else placeDock(); }, 120));
   V.openKeyboard = fromMic => { if (V.mode === 'voice') { const f = $('[data-vtype]'); if (f) { f.hidden = false; const i = f.querySelector('input'); i.focus(); } if (fromMic) V.note(t('vo.keysHint')); return; }
-    const ta = $('#ai-in'); if (ta) { ta.focus(); if (fromMic) V.note(t('vo.keysHint')); if (!$('.v-note:not([hidden])') && fromMic) E.toast(t('vo.keysHint')); } };
+    const ta = $('#w12-in') || $('#ai-in'); if (ta) { ta.focus(); if (fromMic) V.note(t('vo.keysHint')); if (!$('.v-note:not([hidden])') && fromMic) E.toast(t('vo.keysHint')); } };
 
   /* ---------- consent for the browser's speech service ---------- */
   function consentModal() { E.modal(`<h3 class="mdl-t">${t('vo.consentT')}</h3><p>${t('vo.consent', { b: V.browser() })}</p><p class="help">${t('vo.consentNote')}</p>
@@ -343,6 +388,7 @@
   function prefsHTML() { const vs = V.devVoices(), en = vs.filter(v => /^en/i.test(v.lang)), ar = vs.filter(v => /^ar/i.test(v.lang)), eng = V.engineFor(S.lang);
     const sel = (lang, list) => `<label class="fld"><span>${t('vo.voice.' + lang)}</span><select data-vpref="voice${lang === 'ar' ? 'Ar' : 'En'}"><option value="">${t('vo.voiceAuto')}</option>${list.map(v => `<option value="${esc(v.name)}"${(lang === 'ar' ? S.vx.voiceAr : S.vx.voiceEn) === v.name ? ' selected' : ''}>${esc(v.name)} · ${esc(v.lang)}</option>`).join('')}</select></label>`;
     return `<h3 class="mdl-t">${t('vo.prefs')}</h3><p class="mute sm">${t('vo.engine.' + (eng || 'none'))}</p>
+      ${!local() && hasDev() && !VS().online && speechSynthesis.getVoices().some(v=>v.localService===false) ? `<label class="check"><input type="checkbox" data-vpref="remoteVoices" ${S.vx.remoteVoices?'checked':''}> ${S.lang==='ar'?'السماح بأصوات الإنترنت خلال هذه الجلسة. قد يستلم مزوّد الصوت نص الرد.':'Allow online voices this session. Your voice provider may receive reply text.'}</label>`:''}
       ${hasDev() && (en.length || ar.length) ? sel('en', en) + sel('ar', ar) : `<p class="help">${t(eng === 'claude' ? 'vo.claudeVoices' : 'vo.noDevVoices')}</p>`}
       <label class="fld"><span>${t('vo.rate')} <b data-vrate>${rate().toFixed(2)}×</b></span><input type="range" min="0.7" max="1.5" step="0.05" value="${rate()}" data-vpref="rate"></label>
       ${eng !== 'claude' ? `<label class="fld"><span>${t('vo.volume')}</span><input type="range" min="0" max="1" step="0.05" value="${vol()}" data-vpref="vol"></label>` : `<p class="help">${t('vo.noVolume')}</p>`}
@@ -354,7 +400,7 @@
   document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.vpref; if (!k) return; const el = e.target;
     if (k === 'rate') { S.vx.rate = +el.value; const b = $('[data-vrate]'); if (b) b.textContent = (+el.value).toFixed(2) + '×'; } else if (k === 'vol') { S.vx.vol = +el.value; if (audio) audio.volume = +el.value; }
     else if (k === 'auto') S.vx.auto = el.checked; else if (k === 'voiceEn' || k === 'voiceAr') S.vx[k] = el.value; });
-  document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.vpref; if (k === 'auto') S.vx.auto = e.target.checked; if (k === 'voiceEn' || k === 'voiceAr') S.vx[k] = e.target.value; });
+  document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.vpref; if(k==='remoteVoices'){ S.vx.remoteVoices=e.target.checked; ACT.vprefs(); } if (k === 'auto') S.vx.auto = e.target.checked; if (k === 'voiceEn' || k === 'voiceAr') S.vx[k] = e.target.value; });
 
   /* a real device test: the visitor or a staff member confirms what they actually heard */
   ACT.vtest = () => { S.vx.activated = true; const lang = S.lang; V.speak(V.prep(t('vo.testLine'), lang), { lang }).then(r => {
@@ -367,12 +413,12 @@
 
   /* ---------- actions ---------- */
   ACT.vmode = el => V.setMode(el.dataset.v);
-  ACT.vmic = () => { S.vx.activated = true; if (V.state === 'listening') V.stopListening(); else V.listen(); };
-  ACT.vstop = () => { V.stopSpeaking(); V.stopListening(true); };
+  ACT.vmic = () => { if(V.state==='processing'||E.Agent.busy())return; S.vx.activated = true; if (V.state === 'listening') V.stopListening(); else V.listen(); };
+  ACT.vstop = () => { S.vx.loop=false; V.stopSpeaking(); V.stopListening(true); };
   ACT.vpause = () => V.paused ? V.resume() : V.pause();
   ACT.vreplay = () => { S.vx.activated = true; V.replay(); };
   ACT.vmute = () => { S.vx.muted = !S.vx.muted; if (S.vx.muted) V.stopSpeaking(); paintControls(); };
-  ACT.vkeys = () => V.openKeyboard(false);
+  ACT.vkeys = () => { S.vx.loop=false; V.stopSpeaking(); V.stopListening(true); if(V.mode==='live'){V.setMode('text');if(!E.W12UI?.active())E.Studio.show('chat');} V.openKeyboard(false); };
   ACT.vclose = () => V.setMode('text');
   ACT.vlang = () => { E.setLang(S.lang === 'ar' ? 'en' : 'ar'); V.rerender(); };
   ACT.vsay = el => { S.vx.activated = true; V.heard = el.dataset.v; paintCaption(); V.final(el.dataset.v); };
@@ -382,7 +428,7 @@
   /* typing interrupts speech, Escape stops everything */
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && (V.state === 'speaking' || V.state === 'listening' || V.state === 'paused')) { V.stopSpeaking(); V.stopListening(true); }
     else if (e.target && (e.target.id === 'ai-in' || e.target.id === 'vo-in') && V.state === 'speaking' && e.key.length === 1) V.stopSpeaking(); }, true);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { V.stopListening(true); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { S.vx.loop=false; V.stopListening(true); } });
 
   /* replies created by buttons (chips, keep or undo, options) are spoken the same way */
   ['ai-chip', 'cardundo', 'cardkeep', 'propapply', 'propkeep', 'o4apply', 'styleapply', 'vgo'].forEach(k => { const f = ACT[k]; if (!f) return; ACT[k] = (el, ev) => { const n0 = S.chat.length; const r = f(el, ev); const done = () => { if (S.chat.length > n0) { const m = S.chat[S.chat.length - 1]; if (m.role === 'assistant') V.onReply(m); } };

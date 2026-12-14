@@ -52,3 +52,47 @@ with sync_playwright() as pw:
         got=t.evaluate("s=>{ELKA.W12UI.fromText(s); const w=ELKA.S.fur.w12; return [w.W,w.H,w.D,w.doors]}",brief)
         assert got==expected,got
     print('PASS Arabic and English furniture dimensions')
+    t.wait_for_function("ELKA.S.route==='furniture'")
+    t.unroute('**/api/agent/chat')
+    t.route('**/api/agent/chat',reply)
+    t.on('dialog',lambda d:d.accept())
+    t.evaluate("ELKA.Voice.setMode('live')")
+    t.wait_for_timeout(250)
+    assert t.evaluate("ELKA.S.route==='furniture' && !document.getElementById('vdock').hidden")
+    actions=[('set_piece_finish',{'material':'m-oak'})]
+    assert (res:=t.evaluate(send,'Change to oak'))[0]=='local',res
+    assert t.evaluate("ELKA.S.fur.mat==='m-oak'")
+    import json
+    section=t.evaluate('ELKA.S.fur.w12.sections[0].id')
+    actions=[('wardrobe_edit',{'ops':json.dumps([{'op':'makeLong','sec':section,'use':'longDresses'}])})]
+    assert (res:=t.evaluate(send,'بدي مساحة للفساتين الطويلة'))[0]=='local',res
+    assert t.evaluate("ELKA.S.fur.w12.sections[0].items.some(i=>i.k==='rail' && i.use==='longDresses')")
+    actions=[('wardrobe_edit',{'ops':json.dumps([{'op':'addDrawers','sec':section,'n':1}])})]
+    old=t.evaluate(snapshot)
+    assert t.evaluate(send,'Add a drawer under the long rail')[0]=='system'
+    assert t.evaluate(snapshot)==old
+    section=t.evaluate('ELKA.S.fur.w12.sections[1].id')
+    count="ELKA.S.fur.w12.sections[1].items.filter(i=>i.k==='drawers').reduce((n,i)=>n+i.n,0)"
+    before=t.evaluate(count)
+    actions=[('wardrobe_edit',{'ops':json.dumps([{'op':'addDrawers','sec':section,'n':1}])})]
+    assert (res:=t.evaluate(send,'Add a drawer in section two'))[0]=='local',res
+    assert t.evaluate(count)==before+1
+    assert t.evaluate("ELKA.S.fur.w12.sections[0].items.some(i=>i.k==='drawers')")
+    assert not errors,errors
+    print('PASS wardrobe live dock, oak, long hanging and drawer edits')
+    t.evaluate("ELKA.Voice.setMode('text'); ELKA.go('studio')")
+    t.wait_for_function("ELKA.S.route==='studio'")
+    base,filler=t.evaluate("""()=>{
+      const E=ELKA,p=E.S.project=E.newProject(); E.S.fur=null;
+      p.modules=E.generateLayout(p);
+      return [p.modules.find(m=>m.type==='base'&&m.x===100),p.modules.find(m=>m.type==='filler'&&m.x===150)];
+    }""")
+    actions=[('position_module',{'id':base['id'],'x':105,'y':0}),
+             ('position_module',{'id':filler['id'],'x':100,'y':0})]
+    assert (res:=t.evaluate(send,'Move the cabinet 5 cm right and shift its filler'))[0]=='local',res
+    assert t.evaluate("id=>ELKA.S.project.modules.find(m=>m.id===id).x",base['id'])==105
+    old=t.evaluate(snapshot)
+    actions=[('position_module',{'id':base['id'],'x':155,'y':0})]
+    assert t.evaluate(send,'Move it onto the sink')[0]=='system'
+    assert t.evaluate(snapshot)==old
+    print('PASS kitchen cabinet move and collision rollback')

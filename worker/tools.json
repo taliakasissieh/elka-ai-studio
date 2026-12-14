@@ -1,0 +1,980 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "get_project_summary",
+      "description": "Current customer requirements, room, finishes, appliances, budget and the engine estimate. Call before answering questions about the current design.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_requirements",
+      "description": "Record requirements the customer states. Dimensions in centimetres. Only include fields the customer actually gave. budgetJOD: ONLY when the customer states a budget in their own words (\"my budget is…\", \"increase my budget to…\"). Never pass an over-budget amount, a difference or a price as budgetJOD. Locked materials change only when the customer asks for a different material.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "projectType": {
+            "type": "string",
+            "enum": [
+              "kitchen",
+              "wardrobe",
+              "tv",
+              "living",
+              "dining",
+              "bedroom",
+              "office",
+              "full"
+            ]
+          },
+          "roomLengthCm": {
+            "type": "number"
+          },
+          "roomWidthCm": {
+            "type": "number"
+          },
+          "ceilingHeightCm": {
+            "type": "number"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "straight",
+              "L",
+              "U",
+              "galley",
+              "island",
+              "peninsula"
+            ]
+          },
+          "style": {
+            "type": "string",
+            "enum": {
+              "luxury": {
+                "cab": "m-walnut",
+                "top": "m-marble",
+                "acc": "#b3925a",
+                "handle": "h-bar",
+                "colour": "",
+                "style": "luxury",
+                "fab": "velvet",
+                "tones": [
+                  "#2e1a10",
+                  "#f3efe8",
+                  "#b3925a",
+                  "#1d1c1b"
+                ]
+              },
+              "warm": {
+                "cab": "m-oak",
+                "top": "m-quartz",
+                "acc": "#c9a679",
+                "handle": "h-profile",
+                "colour": "",
+                "style": "contemporary",
+                "fab": "boucle",
+                "tones": [
+                  "#ab8050",
+                  "#e9e0cf",
+                  "#ece5d8",
+                  "#7a4a2a"
+                ]
+              },
+              "japandi": {
+                "cab": "m-ash",
+                "top": "m-porcelain",
+                "acc": "#2f2a25",
+                "handle": "h-push",
+                "colour": "",
+                "style": "minimal",
+                "fab": "linen",
+                "tones": [
+                  "#dcc8a6",
+                  "#dedad3",
+                  "#2f2a25",
+                  "#cfc4b2"
+                ]
+              },
+              "scandi": {
+                "cab": "m-mdf",
+                "top": "m-quartz",
+                "acc": "#c19661",
+                "handle": "h-knob",
+                "colour": "white",
+                "style": "modern",
+                "fab": "boucle",
+                "tones": [
+                  "#f6f4ef",
+                  "#e9e0cf",
+                  "#c19661",
+                  "#9aa39a"
+                ]
+              },
+              "classic": {
+                "cab": "m-lacquer",
+                "top": "m-marble",
+                "acc": "#b3925a",
+                "handle": "h-knob",
+                "colour": "ivory",
+                "style": "classic",
+                "fab": "linen",
+                "tones": [
+                  "#efe6d6",
+                  "#f3efe8",
+                  "#b3925a",
+                  "#5a3823"
+                ]
+              },
+              "mediterranean": {
+                "cab": "m-lacquer",
+                "top": "m-porcelain",
+                "acc": "#c46b4a",
+                "handle": "h-knob",
+                "colour": "sage",
+                "style": "classic",
+                "fab": "linen",
+                "tones": [
+                  "#a9b49a",
+                  "#dedad3",
+                  "#c46b4a",
+                  "#d8c7a8"
+                ]
+              },
+              "minimal": {
+                "cab": "m-lacquer",
+                "top": "m-quartz",
+                "acc": "#1d1a17",
+                "handle": "h-push",
+                "colour": "ivory",
+                "style": "minimal",
+                "fab": "boucle",
+                "tones": [
+                  "#f2ede3",
+                  "#e9e0cf",
+                  "#1d1a17",
+                  "#c9c3b9"
+                ]
+              },
+              "transitional": {
+                "cab": "m-fumed",
+                "top": "m-quartz",
+                "acc": "#b9bcbd",
+                "handle": "h-bar",
+                "colour": "",
+                "style": "contemporary",
+                "fab": "linen",
+                "tones": [
+                  "#41332a",
+                  "#e9e0cf",
+                  "#b9bcbd",
+                  "#cfc4b2"
+                ]
+              }
+            }
+          },
+          "cabinetMaterial": {
+            "type": "string",
+            "enum": [
+              "m-walnut",
+              "m-oak",
+              "m-ash",
+              "m-fumed",
+              "m-mdf",
+              "m-melamine",
+              "m-hpl",
+              "m-acrylic",
+              "m-lacquer",
+              "m-glass",
+              "m-metal"
+            ]
+          },
+          "cabinetColour": {
+            "type": "string",
+            "enum": [
+              "ivory",
+              "cream",
+              "taupe",
+              "olive",
+              "charcoal",
+              "white"
+            ]
+          },
+          "countertopMaterial": {
+            "type": "string",
+            "enum": [
+              "m-hpl",
+              "m-quartz",
+              "m-granite",
+              "m-marble",
+              "m-porcelain"
+            ]
+          },
+          "handle": {
+            "type": "string",
+            "enum": [
+              "h-profile",
+              "h-champ",
+              "h-black",
+              "h-knob",
+              "h-push"
+            ]
+          },
+          "budgetJOD": {
+            "type": "number"
+          },
+          "timeline": {
+            "type": "string",
+            "enum": [
+              "asap",
+              "m1",
+              "m3",
+              "m6",
+              "exploring"
+            ]
+          },
+          "storage": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "appliances": {
+            "type": "object",
+            "properties": {
+              "fridge": {
+                "type": "boolean"
+              },
+              "hob": {
+                "type": "boolean"
+              },
+              "oven": {
+                "type": "boolean"
+              },
+              "hood": {
+                "type": "boolean"
+              },
+              "dw": {
+                "type": "boolean"
+              },
+              "micro": {
+                "type": "boolean"
+              },
+              "wine": {
+                "type": "boolean"
+              }
+            }
+          },
+          "hiddenAppliances": {
+            "type": "object",
+            "description": "Integrated look: fridge behind cabinet doors, hood concealed in a cabinet.",
+            "properties": {
+              "fridge": {
+                "type": "boolean"
+              },
+              "hood": {
+                "type": "boolean"
+              }
+            }
+          },
+          "coffeeStation": {
+            "type": "boolean",
+            "description": "Tall coffee station with a niche for a coffee machine."
+          },
+          "lighting": {
+            "type": "object",
+            "description": "Lighting package.",
+            "properties": {
+              "plinth": {
+                "type": "boolean"
+              },
+              "inCabinet": {
+                "type": "boolean"
+              },
+              "pendants": {
+                "type": "boolean"
+              }
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "luxury_within_budget",
+      "description": "Make the current design as luxurious as possible while keeping the estimate at or under a limit. Deterministic search over fronts, countertop, handles and lighting with the ELKA pricing engine; layout and storage are unchanged. Applies the result and returns the before/after totals and the changes. Use for requests like \"more luxurious but under 7,000 JOD\".",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "maxTotalJOD": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "maxTotalJOD"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_products",
+      "description": "Search the (demonstration) ELKA catalogue.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "base",
+              "wall",
+              "tall",
+              "island",
+              "wardrobe",
+              "tv",
+              "shelving",
+              "living",
+              "dining",
+              "office",
+              "bedroom",
+              "accessory"
+            ]
+          },
+          "maxPriceJOD": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "recommend_materials",
+      "description": "Materials suitable for cabinet fronts or countertops at a price level.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "use": {
+            "type": "string",
+            "enum": [
+              "cabinet",
+              "countertop"
+            ]
+          },
+          "priceLevel": {
+            "type": "string",
+            "enum": [
+              "budget",
+              "mid",
+              "premium"
+            ]
+          }
+        },
+        "required": [
+          "use"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "plan_kitchen_layout",
+      "description": "Generate the kitchen layout with the deterministic layout engine (optionally for a layout type). Returns modules and design checks.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "layout": {
+            "type": "string",
+            "enum": [
+              "straight",
+              "L",
+              "U",
+              "galley",
+              "island",
+              "peninsula"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "validate_design",
+      "description": "Run clearance, collision, work-triangle and budget checks on the current design.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "calculate_estimate",
+      "description": "Price the current design with the ELKA pricing engine. The only allowed source of prices.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "compare_price_options",
+      "description": "Engine totals for the current design, a budget version and a premium version.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "adjust_price_level",
+      "description": "Move all finishes one step cheaper (direction -1) or more premium (+1). Returns before and after totals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "number",
+            "enum": [
+              -1,
+              1
+            ]
+          }
+        },
+        "required": [
+          "direction"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "configure_furniture",
+      "description": "Add a furniture piece (wardrobe, TV unit, etc.) to the project with the configurator and price it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "wardrobe",
+              "tv",
+              "bedroom",
+              "living",
+              "dining",
+              "shelving",
+              "storage",
+              "custom",
+              "office",
+              "dressing"
+            ]
+          },
+          "widthCm": {
+            "type": "number"
+          },
+          "heightCm": {
+            "type": "number"
+          },
+          "depthCm": {
+            "type": "number"
+          },
+          "material": {
+            "type": "string",
+            "enum": [
+              "m-walnut",
+              "m-oak",
+              "m-ash",
+              "m-fumed",
+              "m-mdf",
+              "m-melamine",
+              "m-hpl",
+              "m-acrylic",
+              "m-lacquer",
+              "m-glass",
+              "m-metal"
+            ]
+          },
+          "doors": {
+            "type": "string",
+            "enum": [
+              "hinged",
+              "sliding",
+              "glass",
+              "open"
+            ]
+          },
+          "drawers": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "category"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "prepare_quotation",
+      "description": "Prepare the preliminary quotation page for the customer to review (not binding; staff approval required).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "request_consultation",
+      "description": "Offer the customer the form to book an ELKA designer (showroom, home measurement or video call). Never collect contact details in chat.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "change_island",
+      "description": "Add an island, remove it, or resize it. Falls back to a peninsula when the room is too narrow for 100 cm walkways.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "resize"
+            ]
+          },
+          "widthCm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "alternative_layout",
+      "description": "Show the customer a different valid layout for the same room (L-shaped, U-shaped, galley, island, peninsula, straight). The previous design stays in the design history.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "fit_to_budget",
+      "description": "Fit the design to the customer budget (or a lower target the customer gave) while keeping every locked requirement. If impossible, returns engine-priced options to explain.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "targetJOD": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "generate_design_options",
+      "description": "Three priced options for the current design: budget-friendly, recommended and premium, with reasons.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "apply_design_option",
+      "description": "Apply one of the three options to the design.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "option": {
+            "type": "string",
+            "enum": [
+              "budget",
+              "recommended",
+              "premium"
+            ]
+          }
+        },
+        "required": [
+          "option"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_company_info",
+      "description": "Search ELKA company information entered by staff (warranty, delivery, installation, payment, FAQs). The only allowed source for policies.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "remember_customer_facts",
+      "description": "Store facts the customer has stated about their household, cooking, storage, accessibility, cleaning, materials, budget, existing furniture, room constraints or anything else. Merge-only; facts already stored stay unless replaced. Call whenever the customer states such a fact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "household": {
+            "type": "string"
+          },
+          "cooking": {
+            "type": "string"
+          },
+          "storage": {
+            "type": "string"
+          },
+          "accessibility": {
+            "type": "string"
+          },
+          "cleaning": {
+            "type": "string"
+          },
+          "materialsLiked": {
+            "type": "string"
+          },
+          "materialsDisliked": {
+            "type": "string"
+          },
+          "existingFurniture": {
+            "type": "string"
+          },
+          "roomConstraints": {
+            "type": "string"
+          },
+          "budgetNotes": {
+            "type": "string"
+          },
+          "other": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_engineering_summary",
+      "description": "The engineering model of the current revision: cabinet codes with type, wall and size in millimetres, panel counts, sheets and material utilisation, engineering checks and approval status.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_cabinet_width",
+      "description": "Change the width of one cabinet (by code, e.g. C03). Validated and reversible: if the change creates a collision or breaks a rule, it is rolled back and the problems are returned.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cabinet": {
+            "type": "string"
+          },
+          "widthMm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cabinet",
+          "widthMm"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_view",
+      "description": "Show the customer a view of the design: 3D eye-level, overview, top, front, architectural, walk-through, doors open or closed, or the technical drawings page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "eye",
+              "auto",
+              "top",
+              "front",
+              "arch",
+              "walk",
+              "open",
+              "closed",
+              "technical",
+              "plan"
+            ]
+          }
+        },
+        "required": [
+          "view"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_requirements",
+      "description": "The customer requirements as stated (budget, locked and flexible choices, island, layout, lifestyle, unresolved questions), separate from calculated values.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "explain_budget_conflict",
+      "description": "Engine-priced options when the locked requirements cannot meet the budget: the lowest price keeping everything, and what each relaxation would cost.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "wardrobe_get",
+      "description": "The wardrobe being designed, in millimetres: overall size, inner height and depth, doors, sections with their items (shelf, rail with garment use, drawers, shoe, trouser, bag; y = mm above the interior floor), the deterministic engineering checks, and which item the customer has selected.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "wardrobe_edit",
+      "description": "Change the wardrobe. ops is a JSON array of operations, applied together and validated before anything is changed; impossible geometry is refused with reasons. Operations: moveItem{id,dy}, setItemY{id,y}, setGap{id,gap,dir:\"above\"|\"below\"}, spaceShelves{sec,gap}, addItem{sec,k:\"shelf\"|\"rail\"|\"drawers\"|\"shoe\"|\"trouser\"|\"bag\",n?,use?,y?}, removeItem{id}, duplicateItem{id}, setRailUse{id,use:\"shirts\"|\"jackets\"|\"trousers\"|\"shortDresses\"|\"coats\"|\"longDresses\"|\"abayas\"|\"child\"}, makeLong{sec or id,use}, addDrawers{id(rail) or sec,n}, setDrawers{id,n?,h?}, moveSection{sec,dir:-1|1}, setSectionW{sec,w}, addSection{kind?}, removeSection{sec}, duplicateSection{sec}, presetSection{sec,kind:\"long\"|\"double\"|\"short\"|\"shelves\"|\"shoes\"|\"bags\"}, setSize{W?,H?,D?}, set{doors?,light?,mirror?}. All sizes in mm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ops": {
+            "type": "string",
+            "description": "JSON array of operations"
+          }
+        },
+        "required": [
+          "ops"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "wardrobe_plan",
+      "description": "Plan the whole wardrobe interior from the customer's storage needs. profiles is a JSON array with one object per person: {who:\"adult\"|\"child\", items:{shirts,jackets,trousers,shortDresses,coats,longDresses,abayas (counts)}, folded (stacks), shoes (pairs), bags, accessories, jewellery, seasonal}. Ask about real storage needs first; never assume them from gender.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "profiles": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "profiles"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "design_knowledge",
+      "description": "ELKA's source-referenced design knowledge base (garment hanging lengths, depths, shelf spans, hinge and drawer hardware, kitchen clearances). Each entry says whether it is typical guidance, ergonomic, hardware-specific, engineering, ELKA-approved or an assumption needing review.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "kitchen_review",
+      "description": "Professional review of the current kitchen geometry: working zones, island circulation on every side (NKBA work aisle/walkway values), appliance and drawer door swings and what they hit, landing space by sink/hob/fridge, dishwasher distance to sink, pots drawers by the hob, and the fixes available (fix ids).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "kitchen_fix",
+      "description": "Apply one fix id returned by kitchen_review. The change is re-validated and undone automatically if it would make the design worse. Fixes that change price need the customer's approval first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fix"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "inspect_storage",
+      "description": "Open or close doors or drawers in the active 3D editor.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "door",
+              "drawer",
+              "all"
+            ]
+          },
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "open"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_piece_finish",
+      "description": "Change the finish on the current editable furniture without replacing its storage or dimensions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "material": {
+            "type": "string",
+            "enum": [
+              "m-walnut",
+              "m-oak",
+              "m-ash",
+              "m-fumed",
+              "m-mdf",
+              "m-melamine",
+              "m-hpl",
+              "m-acrylic",
+              "m-lacquer",
+              "m-glass",
+              "m-metal"
+            ]
+          }
+        },
+        "required": [
+          "material"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "position_module",
+      "description": "Position a kitchen module by exact id, x and y in cm and optional rotation in degrees.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "x",
+          "y"
+        ]
+      }
+    }
+  }
+]
