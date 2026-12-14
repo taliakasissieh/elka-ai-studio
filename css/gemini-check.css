@@ -1,0 +1,9 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5efe5; color: #302016; font: 1rem/1.55 system-ui, sans-serif; }
+main { width: min(100% - 2rem, 34rem); margin: 8vh auto; }
+a { color: #684227; }
+h1 { font: 2.4rem/1.12 Georgia, serif; }
+form { display: grid; gap: .65rem; }
+input, button { min-block-size: 48px; border-radius: .35rem; border: 1px solid #72533d; padding: .65rem .8rem; font: inherit; }
+button { background: #50331f; color: #fff; }
+:focus-visible { outline: 3px solid #795022; outline-offset: 3px; }
