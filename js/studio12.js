@@ -157,8 +157,10 @@
     if (hit.kind === 'trouser' && hit.g) E.K3D.setGroup(hit.g, !E.K3D.groupOpen(hit.g));
     s.sel = hit.id; paint(); }
   /* dimension overlay: overall sizes and the gaps around the selected part, projected from the 3D model */
-  function dims() { const svg = $('#w12dim'), s = st(); if (!svg) return; if (!s.dims || !s.mode3d || !E.K3D.project) { svg.innerHTML = ''; return; }
-    const w = model(), mm = v => v / 1000, Wm = mm(w.W), Hm = mm(w.H), Dm = mm(w.D), P = p => E.K3D.project(p); const L = []; const lab = (a, b, txt) => { const A = P(a), B = P(b); if (!A || !B) return; L.push(`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/><text x="${(A.x + B.x) / 2}" y="${(A.y + B.y) / 2 - 4}">${txt}</text>`); };
+  function dims() { const svg = $('#w12dim'); if (!svg) return;
+    const w = active() ? model() : null;
+    if (!w || !st().dims || !st().mode3d || !E.K3D.project) { svg.innerHTML = ''; return; }
+    const mm = v => v / 1000, Wm = mm(w.W), Hm = mm(w.H), Dm = mm(w.D), P = p => E.K3D.project(p); const L = []; const lab = (a, b, txt) => { const A = P(a), B = P(b); if (!A || !B) return; L.push(`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/><text x="${(A.x + B.x) / 2}" y="${(A.y + B.y) / 2 - 4}">${txt}</text>`); };
     const zf = Dm / 2 + 0.03; lab([-Wm / 2, Hm + 0.05, zf], [Wm / 2, Hm + 0.05, zf], cm(w.W)); lab([-Wm / 2 - 0.06, 0, zf], [-Wm / 2 - 0.06, Hm, zf], cm(w.H)); lab([Wm / 2 + 0.05, Hm + 0.05, -Dm / 2], [Wm / 2 + 0.05, Hm + 0.05, Dm / 2], cm(w.D));
     const x = sel(); if (x && x.item) { const i = w.sections.indexOf(x.sec), cx = -Wm / 2 + mm(W.secX(w, i) + x.sec.w / 2), y0 = mm(W.base(w) + w.t), its = W.sorted(x.sec), k = its.indexOf(x.item), b = its[k - 1], a = its[k + 1], z = Dm / 2 - 0.05, it = x.item;
       const bt = b ? b.y + W.ITEM_H(b) : 0; lab([cx, y0 + mm(bt), z], [cx, y0 + mm(it.y), z], cm(it.y - bt)); if (a) lab([cx + 0.06, y0 + mm(it.y + W.ITEM_H(it)), z], [cx + 0.06, y0 + mm(a.y), z], cm(a.y - it.y - W.ITEM_H(it))); else lab([cx + 0.06, y0 + mm(it.y + W.ITEM_H(it)), z], [cx + 0.06, y0 + mm(W.innerH(w)), z], cm(W.innerH(w) - it.y - W.ITEM_H(it))); }
