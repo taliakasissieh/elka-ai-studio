@@ -1,0 +1,10 @@
+{
+  "name": "elka-conversation",
+  "main": "index.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "12801", "simple": { "limit": 24, "period": 60 } }
+  ]
+}

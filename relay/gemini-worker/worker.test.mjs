@@ -1,0 +1,202 @@
+// Unit tests for the Gemini relay. Google is never called: fetch is replaced by a recorder.
+// Run: node --test relay/gemini-worker/worker.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { redact, schema, toGemini, fromGemini, resetBuckets, resetHealth } from './worker.js';
+
+const KEY = 'test-key-never-leaves-the-relay';
+const ORIGIN = 'https://taliakasissieh.github.io';
+const env = (extra = {}) => ({ GEMINI_API_KEY: KEY, ...extra });
+let calls = [];
+function mockFetch(responder) {
+  calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init, body: init.body ? JSON.parse(init.body) : null });
+    return responder(String(url), init, calls.length);
+  };
+}
+const ok = data => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const status = (code, data = { error: { message: 'provider detail ' + KEY } }) => new Response(JSON.stringify(data), { status: code });
+const reply = parts => ok({ candidates: [{ content: { role: 'model', parts } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
+const tools = [
+  { type: 'function', function: { name: 'get_project_summary', description: 'summary', parameters: { type: 'object', properties: {} } } },
+  { type: 'function', function: { name: 'adjust_price_level', description: 'step', parameters: { type: 'object', properties: { direction: { type: 'number', enum: [-1, 1] } }, required: ['direction'] } } },
+  { type: 'function', function: { name: 'update_requirements', description: 'req', parameters: { type: 'object', properties: { layout: { type: 'string', enum: ['L', 'U'] }, appliances: { type: 'object', properties: { hob: { type: 'boolean' } } } } } } },
+];
+function post(body, { origin = ORIGIN, ip = '203.0.113.7', country = 'JO', headers = {} } = {}) {
+  const r = new Request('https://elka-gemini.example.workers.dev/api/agent/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}), 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) });
+  Object.defineProperty(r, 'cf', { value: { country } });
+  return r;
+}
+const health = (origin = ORIGIN) => { const r = new Request('https://elka-gemini.example.workers.dev/api/health', { headers: origin ? { Origin: origin } : {} }); Object.defineProperty(r, 'cf', { value: { country: 'JO' } }); return r; };
+const convo = [
+  { role: 'system', content: 'You are the ELKA designer.' },
+  { role: 'assistant', content: 'Welcome to ELKA.' },
+  { role: 'user', content: 'An L-shaped kitchen please, call me on +962 79 123 4567 or sara@example.com' },
+];
+test.beforeEach(() => { resetBuckets(); resetHealth(); });
+
+test('health reports not configured without a key and never calls Google', async () => {
+  mockFetch(() => { throw new Error('must not call'); });
+  const r = await worker.fetch(health(), {});
+  const j = await r.json();
+  assert.equal(j.ok, false); assert.equal(j.reason, 'not_configured'); assert.equal(calls.length, 0);
+});
+
+test('health verifies the key with models.get (no generate quota) and hides the key', async () => {
+  mockFetch(() => ok({ name: 'models/gemini-3.5-flash-lite' }));
+  const r = await worker.fetch(health(), env());
+  const text = await r.text(), j = JSON.parse(text);
+  assert.equal(j.ok, true); assert.equal(j.verified, true); assert.equal(j.provider, 'gemini'); assert.equal(j.model, 'gemini-3.5-flash-lite');
+  assert.match(calls[0].url, /models\/gemini-3\.5-flash-lite$/); assert.equal(calls[0].init.method, 'GET');
+  assert.equal(calls[0].init.headers['x-goog-api-key'], KEY); assert.ok(!calls[0].url.includes(KEY));
+  assert.ok(!text.includes(KEY)); assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+});
+
+test('health reports a rejected key honestly', async () => {
+  mockFetch(() => status(403));
+  const j = await (await worker.fetch(health(), env())).json();
+  assert.equal(j.ok, false); assert.equal(j.verified, false); assert.equal(j.reason, 'key_rejected');
+});
+
+test('other origins, missing origins, paid-only regions and missing access codes are refused', async () => {
+  mockFetch(() => reply([{ text: 'hi' }]));
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { origin: 'https://evil.example' }), env())).status, 403);
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { origin: null }), env())).status, 403);
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { country: 'DE' }), env())).status, 451);
+  assert.equal((await worker.fetch(post({ messages: convo, tools }), env({ ACCESS_CODE: 'atelier' }))).status, 401);
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { headers: { 'X-ELKA-Access': 'atelier' } }), env({ ACCESS_CODE: 'atelier' }))).status, 200);
+  assert.equal(calls.length, 1);
+});
+
+test('preflight answers only the allowed origin', async () => {
+  const pre = o => worker.fetch(new Request('https://x.workers.dev/api/agent/chat', { method: 'OPTIONS', headers: { Origin: o } }), env());
+  assert.equal((await pre(ORIGIN)).status, 204);
+  assert.equal((await pre('https://evil.example')).status, 403);
+});
+
+test('malformed requests are refused before Google is called', async () => {
+  mockFetch(() => reply([{ text: 'x' }]));
+  for (const bad of [{}, { messages: [], tools }, { messages: [{ role: 'hacker', content: 'x' }], tools }, { messages: convo, tools: [{ function: { name: 'bad name!' } }] }, { messages: [{ role: 'user', content: 5 }], tools }]) {
+    const r = await worker.fetch(post(bad), env());
+    assert.equal(r.status, 400, JSON.stringify(bad));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('conversation, tools, signatures and tool results are converted for generateContent', async () => {
+  mockFetch(() => reply([{ text: 'Done: L-shaped.' }]));
+  const messages = [...convo,
+    { role: 'assistant', content: '', tool_calls: [{ id: 'fc_1', function: { name: 'update_requirements', arguments: { layout: 'L' } }, thought_signature: 'SIG123' }, { id: 'fc_2', function: { name: 'get_project_summary', arguments: '{}' } }] },
+    { role: 'tool', tool_name: 'update_requirements', content: '{"ok":true,"at":1797175990885,"note":"email sara@example.com"}' },
+    { role: 'tool', tool_name: 'get_project_summary', content: 'plain text result' }];
+  const r = await worker.fetch(post({ messages, tools }), env());
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.message.content, 'Done: L-shaped.'); assert.deepEqual(j.message.tool_calls, []);
+  const body = calls[0].body;
+  assert.match(calls[0].url, /gemini-3\.5-flash-lite:generateContent$/);
+  assert.match(body.systemInstruction.parts[0].text, /ELKA designer/);
+  assert.match(body.systemInstruction.parts[0].text, /Welcome to ELKA/);
+  assert.equal(body.contents[0].role, 'user');
+  assert.ok(!JSON.stringify(body).includes('sara@example.com'), 'e-mail removed');
+  assert.ok(!JSON.stringify(body).includes('123 4567'), 'phone removed');
+  const model = body.contents[1];
+  assert.equal(model.role, 'model'); assert.equal(model.parts[0].thoughtSignature, 'SIG123'); assert.equal(model.parts[0].functionCall.id, 'fc_1');
+  assert.deepEqual(model.parts[1].functionCall.args, {});
+  const results = body.contents[2];
+  assert.equal(results.role, 'user'); assert.equal(results.parts.length, 2);
+  assert.equal(results.parts[0].functionResponse.id, 'fc_1'); assert.equal(results.parts[0].functionResponse.response.ok, true);
+  assert.equal(results.parts[0].functionResponse.response.at, 1797175990885, 'numbers inside JSON survive');
+  assert.deepEqual(results.parts[1].functionResponse.response, { result: 'plain text result' });
+  const decl = body.tools[0].functionDeclarations;
+  assert.equal(decl[0].parameters, undefined, 'no empty object schema');
+  assert.equal(decl[1].parameters.properties.direction.enum, undefined); assert.match(decl[1].parameters.properties.direction.description, /-1, 1/);
+  assert.deepEqual(decl[2].parameters.properties.layout.enum, ['L', 'U']);
+  assert.equal(body.toolConfig.functionCallingConfig.mode, 'AUTO');
+});
+
+test('function calls come back in the ELKA contract with their signature', async () => {
+  mockFetch(() => reply([{ functionCall: { id: 'c9', name: 'adjust_price_level', args: { direction: -1 } }, thoughtSignature: 'S2' }, { text: 'Trimming finishes.' }]));
+  const j = await (await worker.fetch(post({ messages: convo, tools }), env())).json();
+  assert.equal(j.message.tool_calls.length, 1);
+  assert.deepEqual(j.message.tool_calls[0], { id: 'c9', type: 'function', function: { name: 'adjust_price_level', arguments: { direction: -1 } }, thought_signature: 'S2' });
+  assert.equal(j.model, 'gemini-3.5-flash-lite');
+});
+
+test('unknown tools and malformed replies are rejected, never relayed', async () => {
+  for (const parts of [[{ functionCall: { name: 'run_javascript', args: { code: 'alert(1)' } } }], [{ functionCall: { name: 'adjust_price_level', args: 'oops' } }], [], [{ text: '   ' }]]) {
+    mockFetch(() => reply(parts));
+    const r = await worker.fetch(post({ messages: convo, tools }), env());
+    const j = await r.json();
+    assert.equal(r.status, 502, JSON.stringify(parts)); assert.equal(j.code, 'invalid_response');
+  }
+  mockFetch(() => ok({ promptFeedback: { blockReason: 'SAFETY' } }));
+  assert.equal((await (await worker.fetch(post({ messages: convo, tools }), env())).json()).code, 'blocked');
+});
+
+test('quota on the first model falls back to the next free model', async () => {
+  mockFetch((url, init, n) => n === 1 ? status(429) : reply([{ text: 'From the fallback model.' }]));
+  const j = await (await worker.fetch(post({ messages: convo, tools }), env())).json();
+  assert.equal(j.model, 'gemini-3.1-flash-lite'); assert.equal(calls.length, 2);
+});
+
+test('quota on every model is reported as quota, without the provider body or the key', async () => {
+  mockFetch(() => status(429));
+  const r = await worker.fetch(post({ messages: convo, tools }), env({ GEMINI_FALLBACK_MODELS: 'gemini-3.1-flash-lite,gemini-3.6-flash' }));
+  const text = await r.text();
+  assert.equal(r.status, 429); assert.equal(JSON.parse(text).code, 'quota'); assert.equal(calls.length, 3);
+  assert.ok(!text.includes(KEY)); assert.ok(!text.includes('provider detail'));
+});
+
+test('a rejected request is not retried on other models', async () => {
+  mockFetch(() => status(400));
+  const r = await worker.fetch(post({ messages: convo, tools }), env());
+  assert.equal(r.status, 502); assert.equal((await r.json()).code, 'provider_rejected'); assert.equal(calls.length, 1);
+});
+
+test('timeouts and network failures are reported as such', async () => {
+  mockFetch(() => { const e = new Error('t'); e.name = 'TimeoutError'; throw e; });
+  const r = await worker.fetch(post({ messages: convo, tools }), env({ GEMINI_FALLBACK_MODELS: 'none-model' }));
+  assert.equal(r.status, 504); assert.equal((await r.json()).code, 'timeout');
+});
+
+test('a device that sends too many requests is slowed down', async () => {
+  mockFetch(() => reply([{ text: 'ok' }]));
+  const e = env({ RATE_PER_MINUTE: '3' });
+  for (let i = 0; i < 3; i++) assert.equal((await worker.fetch(post({ messages: convo, tools }), e)).status, 200);
+  const r = await worker.fetch(post({ messages: convo, tools }), e);
+  assert.equal(r.status, 429); assert.equal((await r.json()).code, 'rate');
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { ip: '198.51.100.2' }), e)).status, 200, 'another device is not affected');
+});
+
+test('missing key on chat is reported, not hidden', async () => {
+  mockFetch(() => { throw new Error('must not call'); });
+  const r = await worker.fetch(post({ messages: convo, tools }), {});
+  assert.equal(r.status, 503); assert.equal((await r.json()).code, 'not_configured');
+});
+
+test('helpers: redaction keeps measurements and prices, schema drops empty objects', () => {
+  assert.equal(redact('Room 5600 x 2420 mm, budget 6,973 JOD, 2026-12-13'), 'Room 5600 x 2420 mm, budget 6,973 JOD, 2026-12-13');
+  assert.equal(redact('call 0791234567'), 'call [number removed]');
+  assert.equal(schema({ type: 'object', properties: {} }), null);
+  assert.throws(() => toGemini([{ role: 'assistant', content: 'hello' }]));
+  assert.throws(() => toGemini([{ role: 'user', content: 'x' }, { role: 'tool', tool_name: 'a', content: '{}' }]));
+  assert.throws(() => fromGemini({ candidates: [{ content: { parts: [{ functionCall: { name: 'nope', args: {} } }] } }] }, new Set(['yes'])));
+});
+
+test('configured restricted deployment stays closed until the access secret exists', async () => {
+  mockFetch(() => { throw new Error('must not call Gemini'); });
+  const config = env({ REQUIRE_ACCESS_CODE: 'true' });
+  const result = await worker.fetch(health(), config);
+  assert.equal(result.status, 503);
+  assert.equal((await result.json()).code, 'not_configured');
+  assert.equal(calls.length, 0);
+});
+
+test('body size is bounded even without a Content-Length header', async () => {
+  mockFetch(() => { throw new Error('must not call Gemini'); });
+  const result = await worker.fetch(post({ messages: convo, tools, padding: 'é'.repeat(140_000) }), env());
+  assert.equal(result.status, 413);
+  assert.equal(calls.length, 0);
+});

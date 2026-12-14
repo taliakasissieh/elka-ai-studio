@@ -30,7 +30,7 @@
   /* ---------- pieces ---------- */
   const modeSeg = () => {
     const A = E.Agent, md = A ? A.modeOn() : 'guided', btn = (v, lab, dis) => `<button role="radio" aria-checked="${md === v}" class="${md === v ? 'on' : ''}" data-act="ai-mode" data-v="${v}" ${dis ? 'disabled' : ''}>${t(lab)}</button>`;
-    return `<div class="seg sm" role="radiogroup" aria-label="${t('ai.mode')}">${btn('guided', 'ai.guided')}${E.ENV && E.ENV.mode === 'local' ? btn('local', 'ai.local', !E.CAP.local) : btn('claude', 'ai.claude', !E.CAP.sample)}</div>`;
+    return `<div class="seg sm" role="radiogroup" aria-label="${t('ai.mode')}">${btn('guided', 'ai.guided')}${(E.ENV?.conversation || E.ENV?.mode === 'local') ? btn('local', 'ai.local', !E.CAP.local) : btn('claude', 'ai.claude', !E.CAP.sample)}</div>`;
   };
   const modeLabel = () => { const md = E.Agent ? E.Agent.modeOn() : 'guided'; return md === 'claude' ? 'ai.claudeLabel' : md === 'local' ? 'ai.localLabel' : 'ai.guidedLabel'; };
   const modeNote = () => { const md = E.Agent ? E.Agent.modeOn() : 'guided'; return md === 'claude' ? t('ai.claudeNote') : md === 'local' ? t('ai.localNote', { m: esc((E.CAP.local && E.CAP.local.model) || '') }) : (E.CAP.sample || E.CAP.local ? t('ai.guidedNote') : t('ai.guidedOnly')); };
@@ -188,11 +188,22 @@
     </section>`;
   };
   const afterChat = E.after.ai, afterKitchen = E.after.kitchen;
-  E.after.studio = () => { if (afterChat) afterChat(); if (isK(S.project) && !E.isDraft(S.project) && afterKitchen) afterKitchen(); else if (!isK(S.project)) { const ke = $('#kEst'); if (ke) ke.innerHTML = estCardFurn(); } paintMini(); };
+  E.after.studio = () => { requestAnimationFrame(kb); if (afterChat) afterChat(); if (isK(S.project) && !E.isDraft(S.project) && afterKitchen) afterKitchen(); else if (!isK(S.project)) { const ke = $('#kEst'); if (ke) ke.innerHTML = estCardFurn(); } paintMini(); };
   /* phones: when the keyboard opens, the conversation takes the visible area so the input is never covered */
   const vv = window.visualViewport;
-  function kb() { if (!vv) return; const ta = document.activeElement, open = ta && ta.id === 'ai-in' && E.inStudio() && vv.height < window.innerHeight * 0.82 && window.innerWidth < 1024;
+  function kb() { if (!vv) return;
+    const root=document.documentElement.style;
+    root.setProperty('--voice-height',vv.height+'px');
+    root.setProperty('--voice-top',vv.offsetTop+'px');
+    const ws=$('.ws'), nav=$('.tabbar');
+    if(ws && !document.body.classList.contains('kb-open')){
+      const bottom=nav?.getBoundingClientRect();
+      const end=bottom?.height ? Math.min(innerHeight,bottom.top) : innerHeight;
+      ws.style.setProperty('--space',Math.max(320,end-ws.getBoundingClientRect().top)+'px');
+    } const ta = document.activeElement, open = ta && ta.id === 'ai-in' && E.inStudio() && vv.height < window.innerHeight * 0.82 && window.innerWidth < 1024;
     document.body.classList.toggle('kb-open', !!open); if (open) { document.documentElement.style.setProperty('--vvh', vv.height + 'px'); document.documentElement.style.setProperty('--vvt', vv.offsetTop + 'px'); const lg = $('#chatlog'); if (lg) lg.scrollTop = lg.scrollHeight; } }
+  document.fonts?.ready.then(kb);
+  window.addEventListener('load',kb);
   if (vv) { vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb); } document.addEventListener('focusin', () => setTimeout(kb, 250)); document.addEventListener('focusout', () => setTimeout(kb, 250));
   const estCardFurn = () => { const q = E.quoteOf(S.project); return `<div class="est-top"><span>${t('k.estimate')}</span>${E.estimateTag()}</div><div class="est-big">${q.empty ? '—' : money(q.total)}</div>`; };
   E.views.ai = E.views.studio; E.views.kitchen = E.views.studio; E.after.ai = E.after.studio; E.after.kitchen = E.after.studio;

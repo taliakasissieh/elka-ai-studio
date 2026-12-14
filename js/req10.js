@@ -126,6 +126,7 @@
   /* ---------------- every turn, every engine ---------------- */
   const A = E.Agent, send0 = A.send;
   A.send = async (txt, opts) => {
+    if(E.ENV.conversation) await E.providerReady;
     if ((opts?.force || E.AI9.pick()) === "local") return A.liveSend(txt,{force:"local"});
     const ta = document.getElementById('ai-in'), text = String(txt != null ? txt : (ta ? ta.value : '')).trim(); if (!text) return send0(txt, opts);
     const p0 = S.project, P = R.absorb(p0, text); const before = { budget: p0.budget, cabMat: p0.cabMat, colour: p0.colour, counterMat: p0.counterMat };
@@ -156,12 +157,18 @@
     return msg; };
   R.keptLine = p => { const q = R.ensure(p), k = []; if (q.materials.cabMat && q.materials.cabMat.locked) k.push(L(E.mat(p.cabMat).name)); if (q.island && q.island.want && isl(p)) k.push(t('rq.theIsland')); return k.length ? ' ' + t('rq.kept', { v: k.join(t('rq.and')) }) : ''; };
 
+  const CHANGE13 = /(dark|light|chang|differ|instead|swap|replace|warm|cool|another|other|less|more|brighter|richer|غمق|أغمق|اغمق|غامق|فاتح|افتح|أفتح|غير|غيّر|بدل|بدّل|ثاني|تاني|بدلاً|مختلف)/i;
+  const PART13 = { cab: /(cabinet|front|door|unit|cupboard|wood|كاب|خزائن|خزاين|خزانة|واجه|دواليب|أبواب|ابواب|خشب)/i, top: /(worktop|countertop|counter|top|surface|stone|سطح|رخام|كونتر|حجر)/i };
+  R.asksChange = (k, text) => !!text && PART13[k].test(text) && CHANGE13.test(text);
   /* ---------------- guards on the AI's tool calls ---------------- */
   const tools0 = E.AI9 && E.AI9.tools;
   if (tools0) E.AI9.tools = (list, chips) => tools0(list, chips).map(x => {
     if (x.name === 'update_requirements') return Object.assign({}, x, { description: x.description + ' budgetJOD: ONLY when the customer states a budget in their own words ("my budget is…", "increase my budget to…"). Never pass an over-budget amount, a difference or a price as budgetJOD. Locked materials change only when the customer asks for a different material.', execute: inp => { inp = Object.assign({}, inp || {}); const notes = [], P = R.lastParse || { money: [] };
       if (inp.budgetJOD != null) { const ok = P.money.some(m => m.role === 'budget' && Math.abs(m.value - inp.budgetJOD) <= 1); if (!ok) { notes.push('budgetJOD ignored: the customer did not state ' + inp.budgetJOD + ' as their budget in this message. Budget stays ' + (S.project.budget || 'unset') + '.'); delete inp.budgetJOD; } }
-      const q = R.ensure(S.project); [['cabinetMaterial', 'cabMat', 'cab'], ['countertopMaterial', 'counterMat', 'top']].forEach(([a, f, k]) => { const m = q.materials[f]; if (inp[a] && m && m.locked && inp[a] !== m.id && !(P[k] && P[k].id === inp[a])) { notes.push(a + ' not changed: the customer asked for ' + m.id + ' and has not asked to change it.'); delete inp[a]; } });
+      const q = R.ensure(S.project); [['cabinetMaterial', 'cabMat', 'cab'], ['countertopMaterial', 'counterMat', 'top']].forEach(([a, f, k]) => { const m = q.materials[f]; if (inp[a] && m && m.locked && inp[a] !== m.id && !(P[k] && P[k].id === inp[a])) {
+        /* V13: an explicit request to change that element ("make the cabinets darker", "غيّر السطح") also unlocks it; the new choice becomes the requirement */
+        if (R.asksChange(k, R.lastText)) { q.materials[f] = { id: inp[a], locked: true, at: Date.now() }; return; }
+        notes.push(a + ' not changed: the customer asked for ' + m.id + ' and has not asked to change it.'); delete inp[a]; } });
       const r = x.execute(inp); return notes.length ? Object.assign({}, r, { refused: notes }) : r; } });
     if (x.name === 'fit_to_budget') return Object.assign({}, x, { description: 'Fit the design to the customer budget (or a lower target the customer gave) while keeping every locked requirement. If impossible, returns engine-priced options to explain.', execute: E.AI9.txn('fit_to_budget', inp => { const goal = Math.min((inp && inp.targetJOD) || S.project.budget || Infinity, S.project.budget || Infinity); if (!isFinite(goal)) return { error: 'No budget given by the customer yet.' }; const f = R.fitLocked(S.project, goal); return f.fits ? { fits: true, totalJOD: E.total(S.project), budgetJOD: S.project.budget, keptRequirements: Object.keys(S.project.locks || {}) } : { fits: false, conflict: f.conflict, instruction: 'Explain this conflict to the customer with these numbers and ask which option they prefer.' }; }) });
     return x; }).concat([

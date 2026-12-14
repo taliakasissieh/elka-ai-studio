@@ -1,0 +1,335 @@
+/*
+ * ELKA AI Studio — Gemini relay (Cloudflare Workers, Free plan).
+ *
+ * The static site on GitHub Pages cannot keep a secret, so this small Worker holds the Google AI Studio key
+ * (secret GEMINI_API_KEY) and speaks the same contract as the showroom PC relay (showroom/server.py):
+ *
+ *   GET  /api/health      -> { ok, provider: 'gemini', model, verified, ollama: { ok, model } }
+ *   POST /api/agent/chat  -> body { messages: [...], tools: [...] } (Ollama / OpenAI style)
+ *                            reply { message: { role: 'assistant', content, tool_calls: [...] }, model }
+ *
+ * The page validates and applies every tool call itself (js/transactions.js). This relay never edits a design.
+ * It never logs prompts, replies, keys or IP addresses, and it never returns provider error bodies.
+ *
+ * Configuration (Cloudflare dashboard → Worker → Settings → Variables and Secrets):
+ *   GEMINI_API_KEY          secret, required. Never put it in this file, in GitHub or in the browser.
+ *   GEMINI_MODEL            optional, default gemini-3.5-flash-lite
+ *   GEMINI_FALLBACK_MODELS  optional, comma list tried when the first model is out of quota or unavailable
+ *   ALLOWED_ORIGINS         optional, comma list, default https://taliakasissieh.github.io
+ *   ACCESS_CODE             optional secret. When set, browsers must send it in the X-ELKA-Access header.
+ *   RATE_PER_MINUTE         optional, default 10 requests per minute per visitor (best effort, per Worker instance)
+ *   RATE_PER_DAY            optional, default 150 requests per day per visitor (best effort, per Worker instance)
+ *   RATE_LIMITER            optional Workers rate-limiting binding (see wrangler.toml.example)
+ */
+
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_FALLBACKS = 'gemini-3.1-flash-lite';
+const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const MAX_BODY = 256 * 1024;
+const MAX_MESSAGES = 60;
+const MAX_TOOLS = 80;
+const MAX_TEXT = 24000;
+const MAX_REPLY = 16000;
+const MAX_CALLS = 12;
+const TIMEOUT_MS = 45000;
+// Google's terms do not allow the unpaid Gemini API for users in the EEA, Switzerland or the United Kingdom.
+const PAID_ONLY = new Set(('AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE CH GB').split(' '));
+const NAME = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+
+/* ---------------- small helpers ---------------- */
+const list = (value, fallback) => String(value || fallback || '').split(',').map(s => s.trim()).filter(Boolean);
+const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function corsHeaders(origin, env) {
+  const allowed = list(env.ALLOWED_ORIGINS, 'https://taliakasissieh.github.io');
+  const h = { 'Vary': 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
+  if (origin && allowed.includes(origin)) {
+    h['Access-Control-Allow-Origin'] = origin;
+    h['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    h['Access-Control-Allow-Headers'] = 'Content-Type, X-ELKA-Access';
+    h['Access-Control-Max-Age'] = '600';
+  }
+  return h;
+}
+function json(status, data, headers) {
+  return new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } });
+}
+
+/* Personal details are not needed to design furniture, and the unpaid Gemini API must not receive them. */
+export function redact(text) {
+  return String(text)
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email removed]')
+    .replace(/(?:\+|00)?\d[\d\s().-]{7,}\d/g, m => (m.replace(/\D/g, '').length >= 9 ? '[number removed]' : m));
+}
+
+/* ---------------- rate limiting (best effort; Google's own free quota is the hard limit) ---------------- */
+const buckets = new Map();
+export function allow(key, perMinute, perDay, now = Date.now()) {
+  let b = buckets.get(key);
+  if (!b || now - b.day > 86400000) b = { day: now, dayCount: 0, minute: now, minuteCount: 0 };
+  if (now - b.minute > 60000) { b.minute = now; b.minuteCount = 0; }
+  if (b.minuteCount >= perMinute || b.dayCount >= perDay) { buckets.set(key, b); return false; }
+  b.minuteCount++; b.dayCount++; buckets.set(key, b);
+  if (buckets.size > 5000) buckets.delete(buckets.keys().next().value);
+  return true;
+}
+export function resetBuckets() { buckets.clear(); }
+
+async function visitorKey(request) {
+  // A one-way hash of the address keeps the limiter working without storing the address itself.
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elka:' + ip));
+  return [...new Uint8Array(digest).slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* ---------------- request validation ---------------- */
+export function validateRequest(body) {
+  if (!isObject(body)) throw new Error('body');
+  const { messages, tools } = body;
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > MAX_MESSAGES) throw new Error('messages');
+  if (!Array.isArray(tools) || tools.length > MAX_TOOLS) throw new Error('tools');
+  for (const m of messages) {
+    if (!isObject(m) || !['system', 'user', 'assistant', 'tool'].includes(m.role) || typeof m.content !== 'string' || m.content.length > MAX_TEXT) throw new Error('message');
+    if (m.tool_calls != null) {
+      if (m.role !== 'assistant' || !Array.isArray(m.tool_calls) || m.tool_calls.length > MAX_CALLS) throw new Error('tool_calls');
+      for (const c of m.tool_calls) if (!isObject(c) || !isObject(c.function) || !NAME.test(c.function.name || '')) throw new Error('tool_call');
+    }
+  }
+  for (const t of tools) {
+    const f = t && t.function;
+    if (!isObject(f) || !NAME.test(f.name || '') || typeof (f.description || '') !== 'string' || (f.parameters != null && !isObject(f.parameters))) throw new Error('tool');
+  }
+}
+
+/* ---------------- Ollama / OpenAI style -> Gemini generateContent ---------------- */
+const SCHEMA_KEYS = new Set(['type', 'description', 'enum', 'properties', 'required', 'items', 'nullable', 'format', 'minimum', 'maximum']);
+export function schema(s) {
+  if (!isObject(s)) return { type: 'string' };
+  const out = {};
+  for (const [k, v] of Object.entries(s)) if (SCHEMA_KEYS.has(k)) out[k] = v;
+  if (out.enum) {
+    // Gemini accepts enums on strings only: keep numeric choices as a description so they are not lost.
+    if (!out.enum.every(x => typeof x === 'string')) { out.description = ((out.description || '') + ' Allowed values: ' + out.enum.join(', ') + '.').trim(); delete out.enum; }
+  }
+  if (out.type === 'object') {
+    const props = {};
+    for (const [k, v] of Object.entries(out.properties || {})) props[k] = schema(v);
+    if (!Object.keys(props).length) return null;
+    out.properties = props;
+    if (Array.isArray(out.required)) out.required = out.required.filter(k => k in props);
+  }
+  if (out.type === 'array') out.items = schema(out.items) || { type: 'string' };
+  return out;
+}
+export function declarations(tools) {
+  return tools.map(t => {
+    const f = t.function, d = { name: f.name, description: String(f.description || '').slice(0, 1500) };
+    const p = schema(f.parameters);
+    if (p) d.parameters = p;
+    return d;
+  });
+}
+const parseArgs = a => { if (isObject(a)) return a; try { const v = JSON.parse(a || '{}'); return isObject(v) ? v : {}; } catch { return {}; } };
+const deepRedact = v => typeof v === 'string' ? redact(v) : Array.isArray(v) ? v.map(deepRedact) : isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepRedact(x)])) : v;
+const parseResult = text => { try { const v = deepRedact(JSON.parse(text)); return isObject(v) ? v : { result: v }; } catch { return { result: redact(String(text).slice(0, MAX_TEXT)) }; } };
+
+export function toGemini(messages) {
+  const system = [], contents = [];
+  let pending = [];
+  const push = (role, parts) => {
+    const last = contents[contents.length - 1];
+    if (last && last.role === role && !parts.some(p => p.functionResponse) && !last.parts.some(p => p.functionResponse || p.functionCall)) last.parts.push(...parts);
+    else contents.push({ role, parts });
+  };
+  for (const m of messages) {
+    if (m.role === 'system') { system.push(redact(m.content)); continue; }
+    if (m.role === 'user') { if (m.content.trim()) push('user', [{ text: redact(m.content) }]); continue; }
+    if (m.role === 'assistant') {
+      const parts = [];
+      if (m.content.trim()) parts.push({ text: redact(m.content) });
+      pending = [];
+      for (const c of m.tool_calls || []) {
+        const part = { functionCall: { name: c.function.name, args: parseArgs(c.function.arguments) } };
+        if (typeof c.id === 'string' && c.id && !c.id.startsWith('elka_')) part.functionCall.id = c.id;
+        if (typeof c.thought_signature === 'string' && c.thought_signature.length < 65536) part.thoughtSignature = c.thought_signature;
+        parts.push(part); pending.push(part.functionCall);
+      }
+      if (!parts.length) continue;
+      // The conversation must begin with the customer: an opening greeting becomes context instead.
+      if (!contents.length) { if (m.content.trim()) system.push('The app already said to the customer: ' + redact(m.content)); continue; }
+      if (pending.length) contents.push({ role: 'model', parts }); else push('model', parts);
+      continue;
+    }
+    if (m.role === 'tool') {
+      const call = pending.shift();
+      if (!call || (m.tool_name && m.tool_name !== call.name)) throw new Error('unmatched tool result');
+      const fr = { name: call.name, response: parseResult(m.content) };
+      if (call.id) fr.id = call.id;
+      const last = contents[contents.length - 1];
+      if (last && last.role === 'user' && last.parts.every(p => p.functionResponse)) last.parts.push({ functionResponse: fr });
+      else contents.push({ role: 'user', parts: [{ functionResponse: fr }] });
+    }
+  }
+  if (!contents.length || contents[0].role !== 'user') throw new Error('no customer message');
+  return { system: system.join('\n\n'), contents };
+}
+
+/* ---------------- Gemini -> the ELKA contract, with strict checks ---------------- */
+export function fromGemini(data, toolNames) {
+  const cand = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+  if (!cand || !cand.content || !Array.isArray(cand.content.parts)) {
+    const err = new Error('blocked'); err.code = (data && data.promptFeedback && data.promptFeedback.blockReason) ? 'blocked' : 'invalid_response'; throw err;
+  }
+  let content = '';
+  const calls = [];
+  cand.content.parts.forEach((p, i) => {
+    if (!isObject(p) || p.thought) return;
+    if (typeof p.text === 'string') content += p.text;
+    if (p.functionCall) {
+      const fc = p.functionCall;
+      if (!isObject(fc) || !toolNames.has(fc.name) || (fc.args != null && !isObject(fc.args))) { const err = new Error('unknown tool'); err.code = 'invalid_response'; throw err; }
+      const call = { id: typeof fc.id === 'string' && fc.id ? fc.id : 'elka_' + i, type: 'function', function: { name: fc.name, arguments: fc.args || {} } };
+      if (typeof p.thoughtSignature === 'string') call.thought_signature = p.thoughtSignature;
+      calls.push(call);
+    }
+  });
+  if (content.length > MAX_REPLY || calls.length > MAX_CALLS || (!calls.length && !content.trim())) { const err = new Error('shape'); err.code = 'invalid_response'; throw err; }
+  return { role: 'assistant', content, tool_calls: calls };
+}
+
+/* ---------------- Google calls ---------------- */
+async function google(env, model, path, init) {
+  return fetch(API + encodeURIComponent(model) + path, {
+    ...init,
+    headers: { ...(init && init.headers), 'x-goog-api-key': env.GEMINI_API_KEY },
+    signal: AbortSignal.timeout(init && init.method === 'POST' ? TIMEOUT_MS : 8000),
+  });
+}
+
+let health = null;
+async function checkHealth(env, now = Date.now()) {
+  const model = env.GEMINI_MODEL || DEFAULT_MODEL;
+  if (!env.GEMINI_API_KEY) return { ok: false, verified: false, model, reason: 'not_configured' };
+  if (health && health.model === model && now - health.at < 300000) return health.result;
+  let result;
+  try {
+    // models.get checks the key and the model name without using the generate quota.
+    const r = await google(env, model, '', { method: 'GET' });
+    result = r.ok ? { ok: true, verified: true, model } : { ok: false, verified: false, model, reason: r.status === 400 || r.status === 403 ? 'key_rejected' : r.status === 404 ? 'model_unavailable' : r.status === 429 ? 'quota' : 'provider_unavailable' };
+  } catch {
+    result = { ok: false, verified: false, model, reason: 'provider_unavailable' };
+  }
+  health = { model, at: now, result };
+  return result;
+}
+export function resetHealth() { health = null; }
+
+const PROVIDER_ERROR = { 429: 'quota', 404: 'model_unavailable', 400: 'provider_rejected', 403: 'key_rejected', 401: 'key_rejected' };
+
+async function chat(env, body) {
+  const toolNames = new Set(body.tools.map(t => t.function.name));
+  const { system, contents } = toGemini(body.messages);
+  const payload = { contents, generationConfig: { maxOutputTokens: 1200, candidateCount: 1 } };
+  if (system) payload.systemInstruction = { parts: [{ text: system }] };
+  if (body.tools.length) { payload.tools = [{ functionDeclarations: declarations(body.tools) }]; payload.toolConfig = { functionCallingConfig: { mode: 'AUTO' } }; }
+  const models = [env.GEMINI_MODEL || DEFAULT_MODEL, ...list(env.GEMINI_FALLBACK_MODELS, DEFAULT_FALLBACKS)].filter((m, i, a) => a.indexOf(m) === i).slice(0, 4);
+  let last = 'provider_unavailable';
+  for (const model of models) {
+    let r;
+    try {
+      r = await google(env, model, ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    } catch (e) {
+      last = e && e.name === 'TimeoutError' ? 'timeout' : 'provider_unavailable';
+      continue;
+    }
+    if (r.ok) {
+      const data = await r.json();
+      return { message: fromGemini(data, toolNames), model, usage: data.usageMetadata ? { input: data.usageMetadata.promptTokenCount | 0, output: data.usageMetadata.candidatesTokenCount | 0 } : undefined };
+    }
+    last = PROVIDER_ERROR[r.status] || 'provider_unavailable';
+    // Only quota and availability problems are worth another model; a rejected request would fail again.
+    if (![429, 404, 500, 502, 503, 504].includes(r.status)) break;
+  }
+  const err = new Error(last); err.code = last; throw err;
+}
+
+const STATUS = { quota: 429, timeout: 504, invalid_response: 502, blocked: 422, provider_rejected: 502, key_rejected: 503, model_unavailable: 503, provider_unavailable: 503 };
+const MESSAGE = {
+  quota: 'The free Gemini usage limit has been reached for now. Please try again later.',
+  timeout: 'Gemini took too long to answer.',
+  invalid_response: 'Gemini returned a reply the studio could not use.',
+  blocked: 'Gemini declined this request.',
+  provider_rejected: 'Gemini could not process this request.',
+  key_rejected: 'The Gemini key on the relay was not accepted.',
+  model_unavailable: 'The configured Gemini model is not available.',
+  provider_unavailable: 'Gemini is unavailable right now.',
+};
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const origin = request.headers.get('Origin');
+    const headers = corsHeaders(origin, env);
+    const allowedOrigin = !!headers['Access-Control-Allow-Origin'];
+
+    if (request.method === 'OPTIONS') return new Response(null, { status: allowedOrigin ? 204 : 403, headers });
+    if (origin && !allowedOrigin) return json(403, { error: 'Origin not allowed', code: 'origin' }, headers);
+    const country = request.cf && request.cf.country;
+    if (env.REQUIRE_ACCESS_CODE === 'true' && !env.ACCESS_CODE)
+      return json(503, { error: 'Showroom access is not configured.', code: 'not_configured' }, headers);
+    if (country && PAID_ONLY.has(country)) return json(451, { error: 'The free Gemini service is not available in this region.', code: 'region' }, headers);
+    if (env.ACCESS_CODE && request.headers.get('X-ELKA-Access') !== env.ACCESS_CODE) return json(401, { error: 'Showroom access code required', code: 'access' }, headers);
+
+    if (request.method === 'GET' && url.pathname === '/api/health') {
+      const h = await checkHealth(env);
+      return json(200, { ok: h.ok, provider: 'gemini', model: h.model, verified: h.verified, reason: h.reason, ollama: { ok: h.ok, model: 'Gemini · ' + h.model } }, headers);
+    }
+    if (request.method !== 'POST' || url.pathname !== '/api/agent/chat') return json(404, { error: 'Unknown endpoint' }, headers);
+    if (!origin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
+    if (!env.GEMINI_API_KEY) return json(503, { error: 'Gemini is not configured on the relay.', code: 'not_configured' }, headers);
+    if ((request.headers.get('Content-Type') || '').split(';')[0].trim() !== 'application/json') return json(415, { error: 'Expected JSON' }, headers);
+    const size = Number(request.headers.get('Content-Length') || 0);
+    if (size > MAX_BODY) return json(413, { error: 'Request too large' }, headers);
+
+    const key = await visitorKey(request);
+    let limited = !allow(key, Number(env.RATE_PER_MINUTE) || 10, Number(env.RATE_PER_DAY) || 150);
+    if (!limited && env.RATE_LIMITER && env.RATE_LIMITER.limit) {
+      try { limited = !(await env.RATE_LIMITER.limit({ key })).success; } catch { /* binding unavailable: keep the in-memory limit */ }
+    }
+    if (limited) return json(429, { error: 'Too many requests from this device. Please wait a minute.', code: 'rate' }, { ...headers, 'Retry-After': '60' });
+
+    let body;
+    try {
+      const reader = request.body?.getReader();
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      let bytes = 0, text = '';
+      if (!reader) throw new Error('body');
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_BODY) {
+          await reader.cancel();
+          return json(413, { error: 'Request too large' }, headers);
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+      body = JSON.parse(text);
+      validateRequest(body);
+    } catch {
+      return json(400, { error: 'Invalid assistant request', code: 'invalid_request' }, headers);
+    }
+    const started = Date.now();
+    try {
+      const out = await chat(env, body);
+      console.log(JSON.stringify({ ev: 'chat', ok: true, model: out.model, calls: out.message.tool_calls.length, ms: Date.now() - started }));
+      return json(200, out, headers);
+    } catch (e) {
+      const code = (e && e.code) || (e && e.message === 'unmatched tool result' || e && e.message === 'no customer message' ? 'invalid_request' : 'provider_unavailable');
+      console.log(JSON.stringify({ ev: 'chat', ok: false, code, ms: Date.now() - started }));
+      const status = code === 'invalid_request' ? 400 : STATUS[code] || 503;
+      return json(status, { error: MESSAGE[code] || 'Invalid assistant request', code }, code === 'quota' ? { ...headers, 'Retry-After': '60' } : headers);
+    }
+  },
+};

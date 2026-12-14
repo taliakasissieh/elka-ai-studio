@@ -2,7 +2,7 @@
 Checks that every customer command changes the authoritative model (or is refused with the model unchanged),
 that tapping selects the right part, that doors/drawers open only as an inspection state, and the layouts at
 desktop, iPad (landscape/portrait) and phone sizes. Viewport simulation only, not a physical iPad."""
-import json, sys
+import json, os, sys
 from playwright.sync_api import sync_playwright
 URL = 'http://127.0.0.1:8765/index.html'
 res = []
@@ -12,6 +12,10 @@ SETUP = """(cat)=>{const E=window.ELKA,S=E.S;S.project.type=cat||'wardrobe';S.fu
 M = "()=>JSON.parse(JSON.stringify(window.ELKA.S.fur.w12))"
 CMD = "(t)=>{const r=window.ELKA.W12UI.command(t);return r?{text:r.text,bad:r.bad}:null}"
 def items(m, k): return [(si, it) for si, s in enumerate(m['sections']) for it in s['items'] if it['k'] == k]
+def capture(page, path):
+    if os.environ.get('ELKA_TEST_SCREENSHOTS') == '1':
+        page.screenshot(path=path)
+
 with sync_playwright() as P:
     b = P.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width': 1366, 'height': 1000}); errs = []
@@ -20,7 +24,7 @@ with sync_playwright() as P:
     pg.evaluate(SETUP); pg.wait_for_timeout(1500)
     st = pg.evaluate("()=>{const E=window.ELKA,sc=E.K3D.scene();return {kind:E.K3D.kind(),picks:sc?sc.picks.length:0,canvas:!!document.querySelector('#w12v canvas'),insp:document.getElementById('w12insp').innerText.slice(0,80),chk:document.getElementById('w12chk').innerText.slice(0,200)}}")
     check('editor: wardrobe opens in the 3D editor', st['kind'] == 'w12' and st['canvas'] and st['picks'] > 10, st)
-    pg.screenshot(path='/home/claude/shots/v12-wardrobe-default.png')
+    capture(pg, path='/home/claude/shots/v12-wardrobe-default.png')
     # plan from storage needs
     pg.evaluate("()=>{const E=window.ELKA,S=E.S;S.w12s.plan={who:'adult',a:Object.assign(E.W12.blankProfile(),{items:{shirts:25,jackets:10,trousers:12,shortDresses:0,coats:0,longDresses:0,abayas:0},folded:3,shoes:8}),b:E.W12.blankProfile()};E.ACT.w12plan()}"); pg.wait_for_timeout(1500)
     m = pg.evaluate(M)
@@ -28,7 +32,7 @@ with sync_playwright() as P:
     check('plan (suits and shirts): short or double hanging for jackets/shirts, shoe tiers, folded storage', any(k in ('double', 'short') for k in kinds) and 'shoes' in kinds, kinds)
     v = pg.evaluate("()=>window.ELKA.W12.validate(window.ELKA.S.fur.w12).filter(x=>x.sev==='err').map(x=>x.code)")
     check('plan (suits and shirts): no engineering errors', not v, v)
-    pg.screenshot(path='/home/claude/shots/v12-wardrobe-suits.png')
+    capture(pg, path='/home/claude/shots/v12-wardrobe-suits.png')
     # 1) move this shelf 10 cm higher (a shelf in a shelves compartment with room above)
     m = pg.evaluate(M); cand = [(si, it) for si, it in items(m, 'shelf') if m['sections'][si]['kind'] in ('shelves', 'shoes')]
     sid = cand[1][1]['id']; y0 = cand[1][1]['y']
@@ -63,10 +67,11 @@ with sync_playwright() as P:
     g = pg.evaluate("()=>{const E=window.ELKA,sc=E.K3D.scene();const d=sc.picks.filter(p=>p.door);return {n:d.length,open:d.filter(p=>E.K3D.groupOpen(p.g)).length}}")
     check('command: "Open all the wardrobe doors" opens every door', g['n'] > 0 and g['open'] == g['n'], g)
     check('opening doors does not change the design', before == pg.evaluate(M))
-    pg.screenshot(path='/home/claude/shots/v12-wardrobe-open.png')
+    capture(pg, path='/home/claude/shots/v12-wardrobe-open.png')
     # 7) show me the inside of this drawer
     m = pg.evaluate(M); did = items(m, 'drawers')[0][1]['id']; pg.evaluate(f"()=>window.ELKA.W12UI.select('{did}')")
-    r = pg.evaluate(CMD, 'Show me the inside of this drawer'); pg.wait_for_timeout(800)
+    r = pg.evaluate(CMD, 'Show me the inside of this drawer')
+    pg.wait_for_function("id => {const p = ELKA.K3D.scene()?.picks.find(x => x.item === id && x.kind === 'drawer'); return p && ELKA.K3D.groupOpen(p.g)}", arg=did)
     o = pg.evaluate(f"()=>{{const E=window.ELKA;const p=E.K3D.scene().picks.find(x=>x.item==='{did}');return p?E.K3D.groupOpen(p.g):null}}")
     check('command: "Show me the inside of this drawer" opens that drawer', o is True and not r['bad'], (o, r))
     # tap to select: project the centre of a shelf, tap it
@@ -119,7 +124,7 @@ with sync_playwright() as P:
     r = pg.evaluate(CMD, 'افتح كل الأبواب'); check('arabic: "افتح كل الأبواب" opens the doors', r and not r['bad'], r)
     txt = pg.evaluate("()=>document.querySelector('.w12').innerText")
     check('arabic: editor text is translated', 'مصمّم خزائن الملابس' in txt and 'Wardrobe designer' not in txt, txt[:120])
-    pg.screenshot(path='/home/claude/shots/v12-wardrobe-ar.png')
+    capture(pg, path='/home/claude/shots/v12-wardrobe-ar.png')
     pg.evaluate("()=>{const E=window.ELKA;E.S.lang='en';document.documentElement.lang='en';document.documentElement.dir='ltr';E.render()}"); pg.wait_for_timeout(800)
     # kitchens: tap a cabinet in 3D, open only that cabinet, nudge, redo
     pg.evaluate("async()=>{const E=window.ELKA;E.S.fur=null;E.S.project=E.newProject();await E.Agent.send('I want a modern walnut kitchen, the room is 5 by 4 metres');E.S.k3=true;E.go('studio')}"); pg.wait_for_timeout(2500)
@@ -130,9 +135,11 @@ with sync_playwright() as P:
         pg.mouse.click(k['x'], k['y']); pg.wait_for_timeout(700)
         s = pg.evaluate("()=>({sel:window.ELKA.S.sel,panel:!!document.querySelector('#v3d .k12sel')})")
         check('kitchen: tapping a cabinet selects the cabinet under the finger and shows its panel', s['sel'] == k['id'] and s['panel'], (s, k))
-        pg.evaluate("()=>window.ELKA.ACT.k12open()"); pg.wait_for_timeout(800)
-        check('kitchen: "open this cabinet" opens only that cabinet', pg.evaluate(f"()=>window.ELKA.K3D.groupOpen({k['gi']})") and not pg.evaluate("()=>window.ELKA.K3D.openState().doors"))
-        pg.screenshot(path='/home/claude/shots/v12-kitchen-cabinet-open.png')
+        pg.evaluate("()=>{ ELKA.K3D.closeAll(true); ELKA.ACT.k12open(); }")
+        pg.wait_for_function("group => ELKA.K3D.groupOpen(group)", arg=k['gi'])
+        opened = pg.evaluate("()=>[...new Set(ELKA.K3D.scene().picks.map(p=>p.gi).filter(g=>g && ELKA.K3D.groupOpen(g)))]")
+        check('kitchen: "open this cabinet" opens only that cabinet', opened == [k['gi']] and not pg.evaluate("()=>ELKA.K3D.openState().doors"), opened)
+        capture(pg, path='/home/claude/shots/v12-kitchen-cabinet-open.png')
         x0 = pg.evaluate(f"()=>{{const m=window.ELKA.S.project.modules.find(x=>x.id==='{k['id']}');return [m.x,m.y]}}")
         pg.evaluate("()=>window.ELKA.ACT.k12nudge({dataset:{d:5}})"); pg.wait_for_timeout(500)
         x1 = pg.evaluate(f"()=>{{const m=window.ELKA.S.project.modules.find(x=>x.id==='{k['id']}');return [m.x,m.y]}}")
@@ -149,7 +156,7 @@ with sync_playwright() as P:
         p2.goto(URL); p2.wait_for_timeout(900); p2.evaluate(SETUP); p2.wait_for_timeout(1300)
         o = p2.evaluate("()=>({sw:document.documentElement.scrollWidth,w:innerWidth,view:document.getElementById('w12v').getBoundingClientRect().width,insp:document.getElementById('w12insp').getBoundingClientRect().width})")
         check(f'layout {name}: no horizontal overflow, 3D view and inspector visible', o['sw'] <= o['w'] + 1 and o['view'] > 300 and o['insp'] > 200 and not e2, (o, e2))
-        p2.screenshot(path=f"/home/claude/shots/v12-wardrobe-{name.replace(' ', '-').lower()}.png"); p2.close()
+        capture(p2, path=f"/home/claude/shots/v12-wardrobe-{name.replace(' ', '-').lower()}.png"); p2.close()
     b.close()
 print(f"{sum(1 for _, ok in res if ok)} passed, {sum(1 for _, ok in res if not ok)} failed")
 sys.exit(0 if all(ok for _, ok in res) else 1)

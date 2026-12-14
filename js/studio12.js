@@ -84,7 +84,7 @@
     if (it.k === 'shoe') body = `<div class="stepper"><span>${t('w12.tiers')}</span><button class="ib" data-act="w12tier" data-id="${it.id}" data-d="-1">−</button><b>${it.n}</b><button class="ib" data-act="w12tier" data-id="${it.id}" data-d="1">+</button></div>`;
     return `<h3>${t('w12.k.' + it.k)}</h3>${fromFloor}${gaps}${up(it.id)}${body}${common(it.id)}`;
   }
-  const drawerGroup = id => { const sc = E.K3D && E.K3D.scene(); const p = sc && (sc.picks || []).find(x => x.item === id); return p ? p.g : null; };
+  const drawerGroup = id => { const sc = E.K3D && E.K3D.scene(); const p = sc && (sc.picks || []).find(x => x.item === id && x.kind === 'drawer' && x.g); return p ? p.g : null; };
   function checks() { const v = W.validate(model(), ctx()), lv = { err: 0, warn: 1, info: 2 };
     const li = v.sort((a, b) => lv[a.sev] - lv[b.sev]).map(x => { const e = x.kb && E.KB.get(x.kb); return `<li class="w-${x.sev}"${x.id ? ` data-act="w12sel" data-id="${esc(x.id)}" role="button" tabindex="0"` : ''}>${esc(vmsg(x))}${e ? ` <span class="kbref" title="${esc(e.src.map(s => s.t).join(' · '))}">${t('w12.kb.' + e.cat)}</span>` : ''}</li>`; }).join('');
     return `<h3>${t('w12.checks')}</h3><ul class="w12-chk">${li}</ul><p class="help">${t('w12.reviewNote')}</p>`; }
@@ -130,7 +130,7 @@
       <div class="w12-grid"><div class="w12-stage">${toolbar()}
         <div class="w12-view" id="w12v">${s.mode3d ? '' : elevSVG(w)}<svg class="w12-dim" id="w12dim" aria-hidden="true"></svg>${!S.w12hintOff ? `<div class="w12-hint" role="note"><span>${t('w12.hint')}</span><button class="ib" data-act="w12hintx" aria-label="${t('close')}">×</button></div>` : ''}</div>
         <div class="w12-msg" id="w12msg" aria-live="polite"></div>
-        <form class="w12-cmd" id="w12cmd"><label class="sr" for="w12-in">${t('w12.cmdLabel')}</label><input id="w12-in" autocomplete="off" placeholder="${esc(t('w12.cmdPh'))}"><button class="btn sm">${t('ai.send')}</button></form></div>
+        <form class="w12-cmd" id="w12cmd"><label class="sr" for="w12-in">${t('w12.cmdLabel')}</label><input id="w12-in" autocomplete="off" placeholder="${esc(t('w12.cmdPh'))}"><button type="button" class="ib" data-act="vmode" data-v="live" aria-label="${t('vo.m.live')}">${E.ic('mic')}</button><button class="btn sm">${t('ai.send')}</button></form></div>
         <aside class="w12-side"><div class="est-card" id="fEst"></div><div class="panel w12-insp" id="w12insp"></div>
           <details class="ctl"${st().sizeOpen === false ? '' : ' open'}><summary>${t('f.size')}</summary>${[['w', 'f.w', 0, 1], ['h', 'f.h', 2, 3], ['d', 'f.d', 4, 5]].map(([f, l, a, b2]) => { const R = E.FCATS[c.cat].rng; return `<div class="rng"><label for="f-${f}">${t(l)}</label><input type="range" id="f-${f}" min="${R[a]}" max="${R[b2]}" step="5" value="${c[f]}" data-fur="${f}"><input type="number" inputmode="numeric" min="${R[a]}" max="${R[b2]}" step="5" value="${c[f]}" data-fur="${f}" aria-label="${t(l)}"><span>cm</span></div>`; }).join('')}</details><div class="panel" id="w12chk"></div>${isWard(c) ? planner() : catPlanner(c)}
           <details class="ctl" open><summary>${t('f.layout')}</summary>${[['sections', 'f.sections'], ['drawers', 'f.drawers'], ['shelves', 'f.shelves']].map(([f, l]) => `<div class="stepper"><span>${t(l)}</span><button class="ib" data-act="fstep" data-f="${f}" data-d="-1" aria-label="−">−</button><b>${c[f]}</b><button class="ib" data-act="fstep" data-f="${f}" data-d="1" aria-label="+">+</button></div>`).join('')}
@@ -157,8 +157,10 @@
     if (hit.kind === 'trouser' && hit.g) E.K3D.setGroup(hit.g, !E.K3D.groupOpen(hit.g));
     s.sel = hit.id; paint(); }
   /* dimension overlay: overall sizes and the gaps around the selected part, projected from the 3D model */
-  function dims() { const svg = $('#w12dim'), s = st(); if (!svg) return; if (!s.dims || !s.mode3d || !E.K3D.project) { svg.innerHTML = ''; return; }
-    const w = model(), mm = v => v / 1000, Wm = mm(w.W), Hm = mm(w.H), Dm = mm(w.D), P = p => E.K3D.project(p); const L = []; const lab = (a, b, txt) => { const A = P(a), B = P(b); if (!A || !B) return; L.push(`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/><text x="${(A.x + B.x) / 2}" y="${(A.y + B.y) / 2 - 4}">${txt}</text>`); };
+  function dims() { const svg = $('#w12dim'); if (!svg) return;
+    const w = active() ? model() : null;
+    if (!w || !st().dims || !st().mode3d || !E.K3D.project) { svg.innerHTML = ''; return; }
+    const mm = v => v / 1000, Wm = mm(w.W), Hm = mm(w.H), Dm = mm(w.D), P = p => E.K3D.project(p); const L = []; const lab = (a, b, txt) => { const A = P(a), B = P(b); if (!A || !B) return; L.push(`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/><text x="${(A.x + B.x) / 2}" y="${(A.y + B.y) / 2 - 4}">${txt}</text>`); };
     const zf = Dm / 2 + 0.03; lab([-Wm / 2, Hm + 0.05, zf], [Wm / 2, Hm + 0.05, zf], cm(w.W)); lab([-Wm / 2 - 0.06, 0, zf], [-Wm / 2 - 0.06, Hm, zf], cm(w.H)); lab([Wm / 2 + 0.05, Hm + 0.05, -Dm / 2], [Wm / 2 + 0.05, Hm + 0.05, Dm / 2], cm(w.D));
     const x = sel(); if (x && x.item) { const i = w.sections.indexOf(x.sec), cx = -Wm / 2 + mm(W.secX(w, i) + x.sec.w / 2), y0 = mm(W.base(w) + w.t), its = W.sorted(x.sec), k = its.indexOf(x.item), b = its[k - 1], a = its[k + 1], z = Dm / 2 - 0.05, it = x.item;
       const bt = b ? b.y + W.ITEM_H(b) : 0; lab([cx, y0 + mm(bt), z], [cx, y0 + mm(it.y), z], cm(it.y - bt)); if (a) lab([cx + 0.06, y0 + mm(it.y + W.ITEM_H(it)), z], [cx + 0.06, y0 + mm(a.y), z], cm(a.y - it.y - W.ITEM_H(it))); else lab([cx + 0.06, y0 + mm(it.y + W.ITEM_H(it)), z], [cx + 0.06, y0 + mm(W.innerH(w)), z], cm(W.innerH(w) - it.y - W.ITEM_H(it))); }
@@ -169,7 +171,7 @@
   E.after.furniture0 = a0;
   E.views.furniture = () => { if (!S.fur) S.fur = E.newFurniture(['wardrobe', 'tv', 'living', 'dining', 'bedroom', 'office'].includes(S.project.type) ? S.project.type : 'wardrobe'); return isW(S.fur) ? view0(S.fur) : v0(); };
   E.after.furniture = () => { if (!isW(S.fur)) return a0 && a0(); reconcile(); paint(true);
-    const f = $('#w12cmd'); f && f.addEventListener('submit', e => { e.preventDefault(); const i = $('#w12-in'); const v = (i.value || '').trim(); if (!v) return; i.value = ''; if(E.AI9.pick()==="local"){ E.Agent.send(v).then(m=>{if(m&&active()){st().msg={text:m.text};paint(true)}});return; } const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
+    const f = $('#w12cmd'); f && f.addEventListener('submit', async e => { e.preventDefault(); await E.providerReady; const i = $('#w12-in'); if(!i)return; const v = (i.value || '').trim(); if (!v) return; i.value = ''; if(E.AI9.pick()==="local"){ E.Agent.send(v).then(m=>{if(m&&active()){st().msg={text:m.text};paint(true)}});return; } const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
     const host = $('#w12v'); host && host.addEventListener('pointerdown', dragStart, true); };
   /* the older configurator controls (size sliders, door chips, LED) write legacy fields: fold them into the model */
   function reconcile() { const c = S.fur, w = model(); if (!w) return; const want = { W: c.w * 10, H: c.h * 10, D: c.d * 10 };

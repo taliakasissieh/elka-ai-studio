@@ -1,9 +1,9 @@
 # ELKA AI Studio — feature inventory
 
-**Release:** V12-dev, which unifies live V11, the unpublished V10-dev and the new V12 editor.
-**Updated:** 2026-12-12
+**Release:** V13 (Gemini and voice conversation), on top of the published V12.
+**Updated:** 2026-12-13
 
-**Machine-checked list:** `docs/feature-inventory.json` records 288 action handlers, 24 routes and 32 core APIs. Run `python3 tests/v12/feature_inventory_check.py` before every release. It fails if any recorded feature has disappeared.
+**Machine-checked list:** `docs/feature-inventory.json` records 306 action handlers, 25 routes and 41 core APIs. Run `python3 tests/v12/feature_inventory_check.py` before every release. It fails if any recorded feature has disappeared.
 
 **Policy (from the owner):** every release keeps every working feature unless the owner approves its removal. A missing or inaccessible feature is a regression and must be fixed before deployment.
 
@@ -11,6 +11,23 @@
 - All 231 action handlers of live V11 are still present.
 - All handlers from the V2–V9 backups are also present.
 - V12 adds 57 new handlers.
+
+**V13 audit:**
+- All 288 V12 handlers, all 24 routes and all 32 APIs are still present.
+- V13 adds 18 handlers (`ai13*`, `tk*`), the `#aisetup` route and 9 APIs.
+- Nothing was removed.
+
+| V13 feature | Implementation | Devices | Regression test |
+|---|---|---|---|
+| Gemini as primary genuine AI through a private relay; honest status chip ("Gemini connected" only after the relay verified the key) | `js/gemini13.js`, `relay/gemini-worker`, `windows/server/gemini_provider.py` | D, iP, Ph, W | `tests/v13/gemini_mock.py`, `relay/gemini-worker/worker.test.mjs`, `tests/test_gemini_provider.py` |
+| Consent notice before the first Gemini message; phone numbers and e-mail removed before sending | `js/gemini13.js`, relay | D, iP, Ph | `gemini_mock.py` |
+| Per-call validation and rollback: refused or malformed tool calls go back to the model with the reason; the design is unchanged | `js/transactions.js` | all | `gemini_mock.py` (scenarios 9, 15, 16) |
+| In-app confirmation (Apply / Keep, or a spoken "yes"/"no") before removing units, replacing a layout or a large price increase | `js/transactions.js`, `js/gemini13.js` | all | `gemini_mock.py`, `voice_mock.py` |
+| One-tap undo and redo of the last AI change | `js/gemini13.js` (`E.AIUndo`) | all | `gemini_mock.py` (19) |
+| `kitchen_edit` (resize, remove, move, swap, add, change type, island seating side), saved-design tools, luggage in wardrobe planning | `js/gemini13.js` | all | `gemini_mock.py` |
+| Voice conversation state machine: hands-free turns, interrupt, Stop, microphone mute, sound off, replay, transcript, typing, live-design bar, cleanup on leave | `js/voice13.js`, `js/voice.js` | D, iP (simulated), Ph | `tests/v13/voice_mock.py`, `tests/legacy/v5_voice.py` |
+| Compact conversation screen: one status row, no overlapping notice, legible customer messages | `js/gemini13.js`, `css/v13.css` | D, iP, Ph | `gemini_mock.py`, `v9_ai.py` |
+| Live 20-scenario self-test against real Gemini (staff) | `js/aitest13.js`, `#aisetup` | D, iP | runs on the owner's device after activation |
 
 ## Key customer and staff features
 

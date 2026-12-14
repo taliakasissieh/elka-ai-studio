@@ -23,6 +23,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gemini_provider import GeminiError, gemini_chat, gemini_ready  # noqa: E402  (Google Gemini, free tier, key from GEMINI_API_KEY)
+
+
+def gemini_on():
+    return os.environ.get('ELKA_AI_PROVIDER', '').lower() == 'gemini'
+
 VERSION = '9.0.0'
 DEFAULT_CONFIG = {
     'host': '127.0.0.1', 'port': 8787, 'data_dir': 'data', 'web_dir': 'web',
@@ -386,6 +393,9 @@ def make_handler(app):
             q = parse_qs(u.query)
             try:
                 if p == '/api/health':
+                    if gemini_on():
+                        ready, model = gemini_ready()
+                        return self.send(200, {'ok': True, 'version': VERSION, 'provider': 'gemini', 'model': model, 'verified': ready, 'freeTier': True, 'ollama': {'ok': ready, 'model': 'Gemini · ' + model}, 'db': True, 'connector': app.cstatus.status(cfg)})
                     return self.send(200, {'ok': True, 'version': VERSION, 'ollama': app.ollama_status(), 'db': True, 'connector': app.cstatus.status(cfg)})
                 mm = re.match(r'^/api/media/([a-z0-9-]+)$', p)
                 if mm:
@@ -598,6 +608,8 @@ def make_handler(app):
 
         def agent_stream(self, b):
             """Relays Ollama's streamed reply line by line, so the browser can speak finished sentences early."""
+            if gemini_on():
+                return self.err(501, 'streaming is not used with Gemini')  # the page falls back to /api/agent/chat
             req = self.agent_req(b)
             if isinstance(req, str):
                 return self.err(400, req)
@@ -677,6 +689,17 @@ def make_handler(app):
                 if m.get('tool_name'):
                     x['tool_name'] = str(m['tool_name'])[:60]
                 clean.append(x)
+            if gemini_on():
+                tools = b.get('tools') if isinstance(b.get('tools'), list) else []
+                try:
+                    if len(tools) > 80 or any(not isinstance(t, dict) or not isinstance(t.get('function'), dict) or not isinstance(t['function'].get('name'), str) for t in tools):
+                        raise ValueError('bad tools')
+                    return self.send(200, gemini_chat(clean, tools))
+                except GeminiError as e:
+                    code = {'quota': 429, 'timeout': 504, 'not_configured': 503, 'key_rejected': 503, 'model_unavailable': 503}.get(e.code, 502)
+                    return self.send(code, {'error': 'Gemini is unavailable right now.', 'code': e.code})
+                except (ValueError, KeyError, TypeError):
+                    return self.err(400, 'invalid assistant request')
             o = cfg['ollama']
             req = {'model': o['model'], 'messages': clean, 'stream': False, 'options': {'temperature': o['temperature'], 'num_ctx': o['num_ctx']}}
             if isinstance(b.get('tools'), list):
