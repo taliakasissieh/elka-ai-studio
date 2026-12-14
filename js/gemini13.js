@@ -44,9 +44,9 @@
   function schedule(ms) { clearTimeout(timer); if (!P.relay() && !(E.ENV && E.ENV.mode === 'local')) return; timer = setTimeout(() => { if (document.visibilityState !== 'hidden' && !A.busy()) E.providerReady = E.checkProvider(); else schedule(ms); }, ms); }
   const codeErr = (code, provider) => Object.assign(new Error(code), { code, provider });
   E.checkProvider = async () => {
-    const relay = P.relay(), local = E.ENV && E.ENV.mode === 'local';
-    if (!relay && !local) { E.CAP.local = null; P.set('unconfigured', { provider: null, model: '', reason: 'not_configured' }); return after(); }
-    const base = relay ? relay + '/api' : ((E.ENV && E.ENV.api) || '/api');
+    const relay = P.relay(), legacy = !relay && E.ENV?.conversation, local = E.ENV?.mode === 'local';
+    if (!relay && !legacy && !local) { E.CAP.local = null; P.set('unconfigured', { provider: null, model: '', reason: 'not_configured' }); return after(); }
+    const base = relay ? relay + '/api' : (legacy || E.ENV?.api || '/api');
     P.set('connecting', { provider: relay ? 'gemini' : (P.provider || null) });
     try {
       let r;
@@ -55,11 +55,11 @@
       if (r.status === 451) throw codeErr('region'); if (r.status === 401) throw codeErr('access'); if (r.status === 403) throw codeErr('origin');
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw codeErr('offline');
-      const provider = j.provider === 'gemini' ? 'gemini' : j.provider === 'groq' ? 'groq' : 'ollama';
+      const provider = j.provider === 'gemini' ? 'gemini' : j.provider === 'groq' ? 'groq' : legacy ? 'cloudflare' : 'ollama';
       const ok = j.ollama && j.ollama.ok === true && typeof j.ollama.model === 'string';
       if (!ok || (provider === 'gemini' && j.verified !== true)) throw codeErr(typeof j.reason === 'string' ? j.reason : provider === 'gemini' ? 'provider_unavailable' : 'local_down', provider);
       const model = String(provider === 'gemini' ? (j.model || '') : j.ollama.model).slice(0, 60);
-      E.CAP.local = { provider, model, api: base, cloud: provider === 'groq', relay: !!relay, verified: provider !== 'gemini' || j.verified === true };
+      E.CAP.local = { provider, model, api: base, cloud: provider === 'groq', relay: !!relay, legacy: !!legacy, verified: provider !== 'gemini' || j.verified === true };
       if (!S.aiModeChosen) S.aiMode = 'local';
       P.set('connected', { provider, model, reason: '', checkedAt: Date.now() });
     } catch (e) {

@@ -184,3 +184,19 @@ test('helpers: redaction keeps measurements and prices, schema drops empty objec
   assert.throws(() => toGemini([{ role: 'user', content: 'x' }, { role: 'tool', tool_name: 'a', content: '{}' }]));
   assert.throws(() => fromGemini({ candidates: [{ content: { parts: [{ functionCall: { name: 'nope', args: {} } }] } }] }, new Set(['yes'])));
 });
+
+test('configured restricted deployment stays closed until the access secret exists', async () => {
+  mockFetch(() => { throw new Error('must not call Gemini'); });
+  const config = env({ REQUIRE_ACCESS_CODE: 'true' });
+  const result = await worker.fetch(health(), config);
+  assert.equal(result.status, 503);
+  assert.equal((await result.json()).code, 'not_configured');
+  assert.equal(calls.length, 0);
+});
+
+test('body size is bounded even without a Content-Length header', async () => {
+  mockFetch(() => { throw new Error('must not call Gemini'); });
+  const result = await worker.fetch(post({ messages: convo, tools, padding: 'é'.repeat(140_000) }), env());
+  assert.equal(result.status, 413);
+  assert.equal(calls.length, 0);
+});

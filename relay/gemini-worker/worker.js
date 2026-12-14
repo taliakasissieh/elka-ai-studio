@@ -275,12 +275,14 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: allowedOrigin ? 204 : 403, headers });
     if (origin && !allowedOrigin) return json(403, { error: 'Origin not allowed', code: 'origin' }, headers);
     const country = request.cf && request.cf.country;
+    if (env.REQUIRE_ACCESS_CODE === 'true' && !env.ACCESS_CODE)
+      return json(503, { error: 'Showroom access is not configured.', code: 'not_configured' }, headers);
     if (country && PAID_ONLY.has(country)) return json(451, { error: 'The free Gemini service is not available in this region.', code: 'region' }, headers);
     if (env.ACCESS_CODE && request.headers.get('X-ELKA-Access') !== env.ACCESS_CODE) return json(401, { error: 'Showroom access code required', code: 'access' }, headers);
 
     if (request.method === 'GET' && url.pathname === '/api/health') {
       const h = await checkHealth(env);
-      return json(200, { ok: h.ok, provider: 'gemini', model: h.model, verified: h.verified, reason: h.reason, freeTier: true, ollama: { ok: h.ok, model: 'Gemini · ' + h.model } }, headers);
+      return json(200, { ok: h.ok, provider: 'gemini', model: h.model, verified: h.verified, reason: h.reason, ollama: { ok: h.ok, model: 'Gemini · ' + h.model } }, headers);
     }
     if (request.method !== 'POST' || url.pathname !== '/api/agent/chat') return json(404, { error: 'Unknown endpoint' }, headers);
     if (!origin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
@@ -298,8 +300,21 @@ export default {
 
     let body;
     try {
-      const text = await request.text();
-      if (text.length > MAX_BODY) return json(413, { error: 'Request too large' }, headers);
+      const reader = request.body?.getReader();
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      let bytes = 0, text = '';
+      if (!reader) throw new Error('body');
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_BODY) {
+          await reader.cancel();
+          return json(413, { error: 'Request too large' }, headers);
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
       body = JSON.parse(text);
       validateRequest(body);
     } catch {

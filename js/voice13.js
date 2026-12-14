@@ -34,7 +34,6 @@
     else T.history.push({ at: Date.now(), from: prev, to: next, why: why || '' });
     if (T.history.length > 120) T.history.shift();
     T.state = next; document.body.dataset.tstate = next; paint();
-    if (next === 'listening') meterStart(); else meterStop();
   };
 
   /* ---------- the voice engine's states, mapped onto the conversation's states ---------- */
@@ -111,24 +110,10 @@
     T.go(T.state === 'speaking' || T.state === 'thinking' ? T.state : T.micMuted ? 'muted' : 'idle', 'mute');
     paint();
   };
-  T.close = () => { cancelAuto(); T.stoppedByUser = true; V.cancelPending && V.cancelPending(); V.stopListening(true); V.stopSpeaking(); meterStop(); T.micMuted = false; V.set('ready'); };
+  T.close = () => { cancelAuto(); T.stoppedByUser = true; V.cancelPending && V.cancelPending(); V.stopListening(true); V.stopSpeaking(); T.micMuted = false; V.set('ready'); };
 
-  /* ---------- real level meter (only where the browser can share the microphone alongside recognition) ---------- */
-  let meter = null;
-  T.canMeter = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !/iPhone|iPad/.test(V.device()) && V.sttKind() === 'browser' && !S.settings.voiceNoMeter;
-  async function meterStart() {
-    if (meter || !T.canMeter() || !T.isOpen()) return;
-    const tok = {}; meter = tok;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      if (meter !== tok || T.state !== 'listening') { stream.getTracks().forEach(x => x.stop()); if (meter === tok) meter = null; return; }
-      const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(stream).connect(an);
-      Object.assign(tok, { stream, ac, an, buf: new Uint8Array(an.fftSize) }); T.meterLive = true; paintMeterLine();
-      const loop = () => { if (meter !== tok) return; an.getByteTimeDomainData(tok.buf); let s = 0; for (let i = 0; i < tok.buf.length; i++) { const x = (tok.buf[i] - 128) / 128; s += x * x; } V.level = Math.max(V.level * 0.8, Math.min(1, Math.sqrt(s / tok.buf.length) * 5)); requestAnimationFrame(loop); };
-      loop();
-    } catch (e) { if (meter === tok) meter = null; T.meterLive = false; paintMeterLine(); }
-  }
-  function meterStop() { const m = meter; meter = null; if (m && m.stream) { try { m.stream.getTracks().forEach(x => x.stop()); m.ac.close(); } catch (e) { } } }
+  /* The recognition/capture engine owns the microphone. Its speech events drive the waveform. */
+  T.canMeter = () => false;
 
   /* ---------- waveform: drawn from the level history, flat when nothing is heard or said ---------- */
   let drawing = false;
@@ -199,7 +184,7 @@
   V.setMode = m => { const r = setMode0(m); if (m === 'text') { T.close(); } else { T.go(derive(V.state), 'open'); drawLoop(); } paint(); return r; };
 
   /* ---------- cleanup: nothing keeps listening or speaking after the visitor leaves ---------- */
-  const halt = why => { if (!T.isOpen() && T.state === 'idle') return; cancelAuto(); T.stoppedByUser = true; V.cancelPending && V.cancelPending(); V.stopListening(true); V.stopSpeaking(); meterStop(); V.set('ready'); T.history.push({ at: Date.now(), from: T.state, to: 'idle', why }); };
+  const halt = why => { if (!T.isOpen() && T.state === 'idle') return; cancelAuto(); T.stoppedByUser = true; V.cancelPending && V.cancelPending(); V.stopListening(true); V.stopSpeaking(); V.set('ready'); T.history.push({ at: Date.now(), from: T.state, to: 'idle', why }); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') halt('hidden'); });
   window.addEventListener('pagehide', () => halt('pagehide'));
   window.addEventListener('hashchange', () => {

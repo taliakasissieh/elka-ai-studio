@@ -29,7 +29,7 @@ If **Create API key** is greyed out, the Google account does not have permission
 3. Allow Cloudflare to read **taliakasissieh/elka-ai-studio**.
 4. On the setup screen:
    - Project name: `elka-gemini`
-   - Production branch: `main`
+   - Branch for acceptance testing: `v13-gemini-voice`
    - **Root directory: `relay/gemini-worker`**
    - Leave the build command empty. The deploy command stays `npx wrangler deploy`.
 5. Press **Deploy** and wait until it says the deployment succeeded.
@@ -40,12 +40,13 @@ If **Create API key** is greyed out, the Google account does not have permission
    - Press **Deploy**.
 
    Cloudflare hides the value from then on. Nobody, including you, can read it back.
-7. Optional, recommended: **Settings → Build → Build watch paths** → include `relay/gemini-worker/*`. Site-only changes then do not redeploy the relay.
-8. Copy the Worker's address from its overview page. It looks like `https://elka-gemini.<your-name>.workers.dev`.
+7. Add a second **Secret** named `ACCESS_CODE` with a long random value. Share it only with authorized showroom testers.
+8. Optional, recommended: **Settings → Build → Build watch paths** → include `relay/gemini-worker/*`. Site-only changes then do not redeploy the relay.
+9. Copy the Worker's address from its overview page. It looks like `https://elka-gemini.<your-name>.workers.dev`.
 
 ## Step 3 — check the relay
 
-Open `https://elka-gemini.<your-name>.workers.dev/api/health` in Safari.
+Use `#aisetup` on the V13 test build. Enter the Worker URL and showroom access code, then select **Save and check**. A direct Safari visit to the health endpoint lacks the access header.
 
 - `"ok":true,"verified":true` means Google accepted the key. This check does not use any of your daily allowance.
 - `"reason":"key_rejected"` means the secret is wrong: paste it again in step 2.6.
@@ -55,13 +56,13 @@ Open `https://elka-gemini.<your-name>.workers.dev/api/health` in Safari.
 
 Either option works.
 
-**A. Tell Claude the relay address only (not the key).** Claude puts it in `js/ai-config.js`, opens a pull request, and publishes after your approval. Every device then uses Gemini.
+**A. Share the public relay address only.** The development team puts it in `js/ai-config.js`, opens a pull request, and publishes after your approval. Every device then uses Gemini.
 
 **B. Test on one device first.**
 1. On the site, open **Management**, sign in, then go to `#aisetup` (also reachable from the status chip → **Connection & self-test**).
 2. Paste the relay address and press **Save and check**.
 3. Press **Send a real test message**. A reply from Gemini with the model name means the connection is real.
-4. Press **Run the 20-scenario self-test**. It takes about 5 minutes and uses about 50 of the day's free requests. Press **Copy results** and send the results to Claude.
+4. Press **Run the 20-scenario self-test**. It makes multiple requests per scenario. Check the available project quota first. Press **Copy results** and share the non-sensitive test results with the development team.
 
 The status at the top of the conversation reads **Gemini connected** only after the relay has verified the key with Google.
 
@@ -73,14 +74,9 @@ The status at the top of the conversation reads **Gemini connected** only after 
 - The relay also tries a second free model (`gemini-3.1-flash-lite`), which has its own allowance.
 - Each device is limited to 10 requests a minute and 150 a day by the relay. Change `RATE_PER_MINUTE` and `RATE_PER_DAY` in `relay/gemini-worker/wrangler.toml`.
 
-## Optional: showroom-only access
+## Access and quotas
 
-To stop anyone outside the showroom from using your allowance:
-
-1. In the Worker add a second **Secret** named `ACCESS_CODE`, for example a 12-letter word.
-2. On each showroom iPad, enter it once at `#aisetup` → **Showroom access code**.
-
-The public site then answers with the guided assistant on other devices.
+Google lists standard free input/output pricing for [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite). Check the project's actual quotas in [AI Studio](https://aistudio.google.com/rate-limit). Relay controls are best effort, with a Cloudflare per-location limit, an in-memory daily limit, and Google's own project limits. Keep the demonstration restricted to authorized adult testers with fictional, non-confidential design information. The access code is separate from the provider key and can be rotated.
 
 ## The showroom PC instead of Cloudflare
 

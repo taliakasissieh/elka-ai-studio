@@ -25,7 +25,7 @@
       : 'Share this conversation and design with Cloudflare for this session? Please leave out personal information.');
     return S.vx.cloud;
   };
-  const cloudMic=()=>E.ENV.conversation && E.CAP.local && E.AI9.pick()==='local' && navigator.mediaDevices?.getUserMedia && (window.AudioContext||window.webkitAudioContext);
+  const cloudMic=()=>E.ENV.conversation && E.CAP.local?.legacy && E.AI9.pick()==='local' && navigator.mediaDevices?.getUserMedia && (window.AudioContext||window.webkitAudioContext);
   const ua = navigator.userAgent;
   V.device = () => /iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1 ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : 'Other';
   V.browser = () => /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'Browser';

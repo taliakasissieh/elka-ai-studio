@@ -11,10 +11,12 @@ ALLOWED_ORIGINS = "https://taliakasissieh.github.io"
 RATE_PER_MINUTE = "10"
 RATE_PER_DAY = "150"
 
-# Optional, free on Workers: a rate limit shared by every Worker instance.
-# [[ratelimits]]
-# name = "RATE_LIMITER"
-# namespace_id = "1001"
-#   [ratelimits.simple]
-#   limit = 10
-#   period = 60
+# Require a separate secret access code for the free-tier demo.
+REQUIRE_ACCESS_CODE = "true"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+[ratelimits.simple]
+limit = 10
+period = 60
