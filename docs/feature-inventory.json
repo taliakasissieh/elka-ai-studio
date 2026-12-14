@@ -13,6 +13,7 @@
   "ai13apply": "gemini13.js",
   "ai13chip": "gemini13.js",
   "ai13copy": "gemini13.js",
+  "ai13disconnect": "gemini13.js",
   "ai13keep": "gemini13.js",
   "ai13mode": "gemini13.js",
   "ai13no": "gemini13.js",

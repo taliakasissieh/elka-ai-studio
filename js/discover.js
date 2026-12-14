@@ -199,7 +199,7 @@
       <form id="hAsk"><label for="h-in">${tr('Describe your space','صِف مساحتك')}</label>
       <div><textarea dir="auto" id="h-in" rows="2" maxlength="600" required placeholder="${tr('A walnut kitchen with a stone island, within 7,000 JOD…','مطبخ جوز مع جزيرة حجرية بميزانية ٧٠٠٠ دينار…')}"></textarea>
       <button type="submit">${tr('Start designing','ابدأ التصميم')} <span aria-hidden="true"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></span></button></div>
-      </form><small id="designMode">${E.AI9?.pick()==='local'?esc(E.CAP.local.model):tr('Guided design · Live AI inactive','تصميم إرشادي · الذكاء الاصطناعي المباشر غير مفعّل')}</small></div>
+      </form><small id="designMode">${E.AI9?.pick()==='local'?esc(E.CAP.local.model):tr('Guided design · Live AI inactive','تصميم إرشادي · الذكاء الاصطناعي المباشر غير مفعّل')}</small> <a class="ai13home-setup" href="#aisetup">${tr('Gemini setup','إعداد Gemini')}</a></div>
     </div>
     <div class="quick12"><span>${tr('Start with measurements','ابدأ بالقياسات')}</span><div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>

@@ -84,7 +84,7 @@
     if (it.k === 'shoe') body = `<div class="stepper"><span>${t('w12.tiers')}</span><button class="ib" data-act="w12tier" data-id="${it.id}" data-d="-1">−</button><b>${it.n}</b><button class="ib" data-act="w12tier" data-id="${it.id}" data-d="1">+</button></div>`;
     return `<h3>${t('w12.k.' + it.k)}</h3>${fromFloor}${gaps}${up(it.id)}${body}${common(it.id)}`;
   }
-  const drawerGroup = id => { const sc = E.K3D && E.K3D.scene(); const p = sc && (sc.picks || []).find(x => x.item === id); return p ? p.g : null; };
+  const drawerGroup = id => { const sc = E.K3D && E.K3D.scene(); const p = sc && (sc.picks || []).find(x => x.item === id && x.kind === 'drawer' && x.g); return p ? p.g : null; };
   function checks() { const v = W.validate(model(), ctx()), lv = { err: 0, warn: 1, info: 2 };
     const li = v.sort((a, b) => lv[a.sev] - lv[b.sev]).map(x => { const e = x.kb && E.KB.get(x.kb); return `<li class="w-${x.sev}"${x.id ? ` data-act="w12sel" data-id="${esc(x.id)}" role="button" tabindex="0"` : ''}>${esc(vmsg(x))}${e ? ` <span class="kbref" title="${esc(e.src.map(s => s.t).join(' · '))}">${t('w12.kb.' + e.cat)}</span>` : ''}</li>`; }).join('');
     return `<h3>${t('w12.checks')}</h3><ul class="w12-chk">${li}</ul><p class="help">${t('w12.reviewNote')}</p>`; }

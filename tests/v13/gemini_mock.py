@@ -35,6 +35,8 @@ def run():
     with sync_playwright() as P:
         b = P.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         ctx = b.new_context(viewport={'width': 1280, 'height': 900})
+        ctx.route('**/js/ai-config.js', lambda route: route.fulfill(content_type='application/javascript',
+            body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini'};"))
         ctx.add_init_script(init_script(True))
         ctx.route(RELAY + '/**', relay.handle)
         pg = ctx.new_page(); errs = []

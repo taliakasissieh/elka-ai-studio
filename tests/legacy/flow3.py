@@ -16,7 +16,7 @@ async def main():
         for m in msgs:
             count = await pg.evaluate("ELKA.S.chat.length")
             await pg.fill('#ai-in', m)
-            await pg.press('#ai-in', 'Enter')
+            await pg.click('#aiform button[type=submit]')
             await pg.wait_for_function("n => ELKA.S.chat.length > n && ELKA.S.chat.at(-1)?.role === 'assistant' && !ELKA.S.chat.at(-1).pending && !!ELKA.S.chat.at(-1).text && !ELKA.Agent.busy() && !ELKA.Run?.running", arg=count)
         out = await pg.evaluate("ELKA.S.chat.filter(m=>m.role==='assistant').slice(-11).map(m=>m.text+'\\n   CHANGES: '+(m.diff||[]).join(' | '))")
         for o in out: print('<', o)

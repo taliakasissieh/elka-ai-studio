@@ -366,7 +366,7 @@ Rules:
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
     let r;
-    try { r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(relay ? 60000 : 95000), method: 'POST', credentials: 'omit', headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}), body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema }) }); }
+    try { r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(relay ? 60000 : 95000), method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}), body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema }) }); }
     catch (e) { throw aiErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
     let j; try { j = await r.json(); } catch (e) { throw aiErr(r.ok ? 'invalid_response' : httpCode(r.status), r.status); }
     if (!r.ok || !j || !j.message) throw aiErr((j && typeof j.code === 'string' && j.code) || (r.ok ? 'invalid_response' : httpCode(r.status)), r.status, j && j.error);

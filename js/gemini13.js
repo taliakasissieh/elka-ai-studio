@@ -17,8 +17,16 @@
   /* ================= connection state ================= */
   const P = E.AIP = { state: 'unconfigured', provider: null, model: '', reason: '', checkedAt: 0, lastOkAt: 0, lastModel: '', log: [], consented: ss.get('elka.ai13.consent') === 'yes' };
   const RELAY_RX = /^(https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)(?:\/[\w./-]*)?$/i;
-  P.relay = () => { const v = String(ls.get('elka.ai13.relay') || CFG.relay || '').trim().replace(/\/+$/, ''); return RELAY_RX.test(v) ? v : ''; };
-  P.headers = () => { const c = ls.get('elka.ai13.access'); return c ? { 'X-ELKA-Access': c } : {}; };
+  P.relay = () => { const v = String((E.ENV?.mode === 'local' ? '' : CFG.relay) || (!CFG.relay ? ls.get('elka.ai13.relay') : '') || '').trim().replace(/\/+$/, ''); return RELAY_RX.test(v) ? v : ''; };
+  const ACCESS = 'elka.ai13.session-access';
+  ls.set('elka.ai13.access', null);
+  P.headers = () => {
+    try {
+      const entry = JSON.parse(ss.get(ACCESS) || 'null');
+      if (entry?.relay === P.relay() && entry.code) return { 'X-ELKA-Access': entry.code };
+    } catch { /* Ignore malformed session state. */ }
+    return {};
+  };
   P.set = (state, extra) => {
     Object.assign(P, { state }, extra || {}); P.log.push({ at: Date.now(), state, reason: P.reason || '' }); if (P.log.length > 40) P.log.shift();
     paintChips(); try { document.dispatchEvent(new CustomEvent('elka:ai-state', { detail: { state } })); } catch (e) { }
@@ -50,7 +58,7 @@
     P.set('connecting', { provider: relay ? 'gemini' : (P.provider || null) });
     try {
       let r;
-      try { r = await fetch(base + '/health', { cache: 'no-store', credentials: 'omit', headers: relay ? P.headers() : {}, signal: AbortSignal.timeout(9000) }); }
+      try { r = await fetch(base + '/health', { cache: 'no-store', credentials: 'omit', redirect: 'error', headers: relay ? P.headers() : {}, signal: AbortSignal.timeout(9000) }); }
       catch (e) { throw codeErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
       if (r.status === 451) throw codeErr('region'); if (r.status === 401) throw codeErr('access'); if (r.status === 403) throw codeErr('origin');
       const j = await r.json().catch(() => ({}));
@@ -322,31 +330,83 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   /* ================= staff setup and the live self-test ================= */
   if (!E.ROUTES.includes('aisetup')) E.ROUTES.push('aisetup');
   const staffOK = () => !!(S.staff && S.staff.authed);
+  const canConnect = () => E.ENV?.mode !== 'local' && !!CFG.relay || staffOK();
+  const setupText = (en, ar) => S.lang === 'ar' ? ar : en;
   E.views.aisetup = () => {
     const relay = ls.get('elka.ai13.relay') || '', c = chipInfo(), res = E.AI13.results || [];
     return `<section class="band ai13setup"><div class="page-h"><h1>${t('ai13.setupT')}</h1><p class="mute">${t('ai13.setupSub')}</p></div>
       <div class="panel"><p class="ai13chip st-${c.st} big"><span class="ai13c"><i class="dot"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></span></p>
         <dl class="ai13dl"><dt>${t('ai13.relayFile')}</dt><dd><code>${esc(CFG.relay || '—')}</code></dd><dt>${t('ai13.relayUsed')}</dt><dd><code>${esc(P.relay() || (E.ENV && E.ENV.mode === 'local' ? (E.ENV.api || '/api') : '—'))}</code></dd><dt>${t('ai13.model')}</dt><dd>${esc(P.model || '—')}${P.lastModel && P.lastModel !== P.model ? ' (' + t('ai13.lastReply') + ' ' + esc(P.lastModel) + ')' : ''}</dd><dt>${t('ai13.checked')}</dt><dd>${P.checkedAt ? new Date(P.checkedAt).toLocaleTimeString() : '—'}</dd><dt>${t('ai13.lastOk')}</dt><dd>${P.lastOkAt ? new Date(P.lastOkAt).toLocaleTimeString() : '—'}</dd></dl>
-        ${staffOK() ? `<form id="ai13form" class="ai13form"><label class="fld"><span>${t('ai13.relayDevice')}</span><input id="ai13relay" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://elka-gemini.example.workers.dev" value="${esc(relay)}"></label>
-          <label class="fld"><span>${t('ai13.access')}</span><input id="ai13access" type="password" autocomplete="off" value="${esc(ls.get('elka.ai13.access') || '')}"></label>
-          <p class="help">${t('ai13.noKeyHere')}</p>
-          <div class="row wrap"><button class="btn" type="submit">${t('ai13.saveCheck')}</button><button class="btn ghost" type="button" data-act="ai13ping">${t('ai13.ping')}</button><button class="btn ghost" type="button" data-act="ai13selftest"${E.CAP.local ? '' : ' disabled'}>${t('ai13.selftest')}</button></div></form>` : `<p class="help">${t('ai13.staffOnly')} <a href="#staff">${t('ai13.signIn')}</a></p>`}
+        ${canConnect() ? `<form id="ai13form" class="ai13form">
+          ${!CFG.relay && staffOK() ? `<label class="fld"><span>${t('ai13.relayDevice')}</span><input id="ai13relay" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(relay)}"></label>` : ''}
+          ${P.relay() ? `<label class="fld"><span>${t('ai13.access')}</span><input id="ai13access" type="password" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" required></label>` : ''}
+          <p class="help">${setupText('Enter the showroom code only. It stays in this tab’s session. Use fictional design details for Gemini testing.', 'أدخل رمز المعرض فقط. يُحفظ في جلسة علامة التبويب هذه. استخدم بيانات تصميم افتراضية لاختبار Gemini.')}</p>
+          <div class="row wrap"><button class="btn" type="submit">${setupText('Connect Gemini', 'اتصل بـ Gemini')}</button>
+          <button class="btn ghost" type="button" data-act="ai13ping"${E.CAP.local ? '' : ' disabled'}>${t('ai13.ping')}</button>
+          <button class="btn ghost" type="button" data-act="ai13disconnect">${setupText('Disconnect', 'قطع الاتصال')}</button>
+          ${staffOK() ? `<button class="btn ghost" type="button" data-act="ai13selftest"${E.CAP.local ? '' : ' disabled'}>${t('ai13.selftest')}</button>` : ''}
+          <a class="btn quiet" href="#studio">${setupText('Open studio', 'افتح الاستوديو')}</a></div></form>` : `<p class="help">${t('ai13.staffOnly')} <a href="#staff">${t('ai13.signIn')}</a></p>`}
         <p id="ai13out" class="ai13out" role="status" aria-live="polite">${esc(E.AI13.pingText || '')}</p></div>
       ${res.length ? `<div class="panel"><h2>${t('ai13.resultsT')}</h2><p class="mute">${esc(E.AI13.resultsMeta || '')}</p><ol class="ai13res">${res.map(r => `<li class="${r.ok ? 'ok' : r.skip ? 'skip' : 'bad'}"><b>${esc(r.name)}</b> — ${r.ok ? 'PASS' : r.skip ? 'NOT RUN' : 'FAIL'} <small>${esc(r.kind)}</small><br><span class="mute">${esc(r.detail || '')}</span></li>`).join('')}</ol><button class="btn ghost sm" data-act="ai13copy">${t('ai13.copy')}</button></div>` : ''}
     </section>`;
   };
-  E.after.aisetup = () => { const f = $('#ai13form'); f && f.addEventListener('submit', e => { e.preventDefault(); const v = ($('#ai13relay').value || '').trim().replace(/\/+$/, ''); if (v && !RELAY_RX.test(v)) { $('#ai13out').textContent = t('ai13.badRelay'); return; } ls.set('elka.ai13.relay', v); ls.set('elka.ai13.access', ($('#ai13access').value || '').trim()); $('#ai13out').textContent = t('ai13.checking'); E.providerReady = E.checkProvider().then(() => E.render()); }); };
+  let setupBusy = false;
+  E.after.aisetup = () => {
+    $('#ai13form')?.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!canConnect() || setupBusy) return;
+      const field = $('#ai13relay');
+      const v = (field?.value || '').trim().replace(/\/+$/, '');
+      if (field && v && !RELAY_RX.test(v)) { $('#ai13out').textContent = t('ai13.badRelay'); return; }
+      if (field && !CFG.relay) ls.set('elka.ai13.relay', v);
+      const input = $('#ai13access');
+      if (input) {
+        const code = input.value.trim();
+        if (!code || /[\r\n]/.test(code) || !/^[\x20-\x7e]+$/.test(code)) {
+          $('#ai13out').textContent = setupText('Enter a valid showroom code.', 'أدخل رمز معرض صالحًا.');
+          return;
+        }
+        ss.set(ACCESS, JSON.stringify({ relay: P.relay(), code }));
+        input.value = '';
+      }
+      E.AI13.pingText = '';
+      setupBusy = true;
+      event.submitter.disabled = true;
+      $('#ai13out').textContent = t('ai13.checking');
+      try {
+        E.providerReady = E.checkProvider();
+        await E.providerReady;
+        if (E.CAP.local?.provider === 'gemini') { S.aiModeChosen = false; S.aiMode = 'local'; }
+        else if (P.reason === 'access') ss.set(ACCESS, null);
+        E.AI13.pingText = E.CAP.local ? setupText('Connection verified. Send a test message to verify inference.', 'تم التحقق من الاتصال. أرسل رسالة اختبار للتحقق من الاستجابة.') : t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'));
+      } finally {
+        setupBusy = false;
+        if (S.route === 'aisetup') E.render();
+      }
+    });
+  };
+  ACT.ai13disconnect = async () => {
+    if (setupBusy) return;
+    ss.set(ACCESS, null);
+    ss.set('elka.ai13.consent', null);
+    P.consented = false;
+    E.AI13.pingText = '';
+    E.CAP.local = null;
+    E.providerReady = E.checkProvider();
+    await E.providerReady;
+    if (S.route === 'aisetup') E.render();
+  };
   /* a genuine end-to-end check: one tiny real request through the relay to Gemini */
   ACT.ai13ping = async () => {
-    if (!staffOK()) return;
+    if (!canConnect()) return;
     const out = $('#ai13out'); if (!E.CAP.local) { if (out) out.textContent = t('ai13.notConnected'); return; }
     if (!(await P.ensureConsent())) return;
     if (out) out.textContent = t('ai13.pinging');
     const t0 = Date.now();
     try {
-      const r = await fetch(E.CAP.local.api + '/agent/chat', { method: 'POST', credentials: 'omit', headers: Object.assign({ 'Content-Type': 'application/json' }, E.CAP.local.relay ? P.headers() : {}), body: JSON.stringify({ messages: [{ role: 'system', content: 'Reply with exactly: ELKA OK' }, { role: 'user', content: 'Connection test' }], tools: [] }), signal: AbortSignal.timeout(60000) });
+      const r = await fetch(E.CAP.local.api + '/agent/chat', { method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, E.CAP.local.relay ? P.headers() : {}), body: JSON.stringify({ messages: [{ role: 'system', content: 'Reply with exactly: ELKA OK' }, { role: 'user', content: 'Connection test' }], tools: [] }), signal: AbortSignal.timeout(60000) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.message) throw Object.assign(Error(j.error || 'HTTP ' + r.status), { code: j.code || 'provider_unavailable' });
+      if (!r.ok || typeof j.message?.content !== 'string' || !j.message.content.trim()) throw Object.assign(Error(j.error || 'HTTP ' + r.status), { code: j.code || 'provider_unavailable' });
       P.ok(); if (j.model) P.lastModel = j.model;
       E.AI13.pingText = t('ai13.pingOk', { m: j.model || P.model, ms: Date.now() - t0, r: String(j.message.content || '').slice(0, 60) });
     } catch (e) { E.AI13.pingText = t('ai13.pingBad', { c: e.code || e.message }); if (e.code === 'quota') P.fail('quota'); }

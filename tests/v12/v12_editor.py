@@ -66,7 +66,8 @@ with sync_playwright() as P:
     pg.screenshot(path='/home/claude/shots/v12-wardrobe-open.png')
     # 7) show me the inside of this drawer
     m = pg.evaluate(M); did = items(m, 'drawers')[0][1]['id']; pg.evaluate(f"()=>window.ELKA.W12UI.select('{did}')")
-    r = pg.evaluate(CMD, 'Show me the inside of this drawer'); pg.wait_for_timeout(800)
+    r = pg.evaluate(CMD, 'Show me the inside of this drawer')
+    pg.wait_for_function("id => {const p = ELKA.K3D.scene()?.picks.find(x => x.item === id && x.kind === 'drawer'); return p && ELKA.K3D.groupOpen(p.g)}", arg=did)
     o = pg.evaluate(f"()=>{{const E=window.ELKA;const p=E.K3D.scene().picks.find(x=>x.item==='{did}');return p?E.K3D.groupOpen(p.g):null}}")
     check('command: "Show me the inside of this drawer" opens that drawer', o is True and not r['bad'], (o, r))
     # tap to select: project the centre of a shelf, tap it

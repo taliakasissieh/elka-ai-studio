@@ -86,3 +86,9 @@ The Windows showroom server can also relay to Gemini:
 2. Restart `start-elka.bat`.
 
 The key stays on that PC, and the page on that PC uses it through `/api`.
+
+## Connect the provisioned showroom Worker
+
+The V13 build is preconfigured for `https://elka-gemini-relay.talia-kasissieh.workers.dev`. Open **Gemini setup** from the home page or go to `#aisetup`. Enter the showroom access code and select **Connect Gemini**. This field takes the access code, while the Google API key stays in Cloudflare. The code is sent directly to the configured Worker on HTTPS and kept in the tab’s session storage. **Disconnect** clears it.
+
+A connection check confirms the relay can read model availability. Select **Send a real test message** to verify actual inference. For an authenticated temporary review build, add its exact origin to the Worker’s `ALLOWED_ORIGINS` alongside the permanent GitHub Pages origin. Remove the temporary origin after testing.

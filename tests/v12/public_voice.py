@@ -23,6 +23,8 @@ with sync_playwright() as pw:
     """)
     root=Path(__file__).resolve().parents[2]
     url='https://elka-conversation.example.workers.dev'
+    t.route('**/js/ai-config.js', lambda r:r.fulfill(content_type='application/javascript',
+        body="window.ELKA.AI_CONFIG={relay:'',provider:'gemini'};"))
     t.route('**/js/env.js',lambda r:r.fulfill(content_type='application/javascript',
         body=(root/'js/env.js').read_text().replace("elkaWorker = ''",f"elkaWorker = '{url}'")))
     recordings=[]
