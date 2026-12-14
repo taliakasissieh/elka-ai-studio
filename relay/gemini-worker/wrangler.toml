@@ -1,6 +1,6 @@
 # Cloudflare Workers configuration for the ELKA Gemini relay. No secrets here: add GEMINI_API_KEY as a Secret
 # in the dashboard (Worker → Settings → Variables and Secrets). Deployed from GitHub with root directory relay/gemini-worker.
-name = "elka-gemini"
+name = "elka-gemini-relay"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 
