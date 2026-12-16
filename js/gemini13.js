@@ -54,9 +54,9 @@
   let timer = null;
   function schedule(ms) { clearTimeout(timer); if (!P.relay() && !(E.ENV && E.ENV.mode === 'local')) return; timer = setTimeout(() => { if (document.visibilityState !== 'hidden' && !A.busy()) E.providerReady = E.checkProvider(); else schedule(ms); }, ms); }
   const codeErr = (code, provider) => Object.assign(new Error(code), { code, provider });
-  async function refreshSession(relay = P.relay()) {
+  async function refreshSession(relay = P.relay(), force = false) {
     if (relay && CFG.publicSessions && !P.headers()['X-ELKA-Access'] &&
-        (publicSession?.relay !== relay || publicSession.expiresAt < Date.now() + 60000)) {
+        (force || publicSession?.relay !== relay || publicSession.expiresAt < Date.now() + 60000)) {
       const issued = await fetch(relay + '/api/session', { method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(9000) });
       const lease = await issued.json().catch(() => ({}));
       if (!issued.ok) throw codeErr(lease.code || 'offline');

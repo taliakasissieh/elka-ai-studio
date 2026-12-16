@@ -64,8 +64,11 @@ def run():
         # 1 — kitchen from a natural-language description
         relay.script({'calls': [('update_requirements', {'projectType': 'kitchen', 'roomLengthCm': 400, 'roomWidthCm': 350, 'layout': 'L', 'cabinetMaterial': 'm-walnut'}), ('plan_kitchen_layout', {'layout': 'L'})]},
                      {'content': 'Your L-shaped walnut kitchen is drawn: the sink sits under the window run and the hob on the side wall.'})
+        relay.expire_next_chat = relay.public
         m = send('I want an L-shaped kitchen, about 4 by 3.5 metres, with walnut fronts')
         st = state(); req = relay.requests[-1]
+        if relay.public:
+            check('expired session renews once and retries before any Gemini work', relay.sessions == 2 and len(relay.requests) == 2, relay.sessions)
         check('1 kitchen created from a description (validated tools changed the model)', len(st['modules']) > 5 and st['layout'] == 'L' and st['cab'] == 'm-walnut' and st['errs'] == 0, st)
         check('1 reply labelled as Gemini genuine AI', m['src'] == 'local' and m['provider'] == 'gemini' and 'Gemini' in pg.inner_text('#chatlog .msg.bot:last-child .tag'), m)
         check('1 tool results returned to the model in order, with signatures kept', [x['tool_name'] for x in relay.tool_results()] == ['update_requirements', 'plan_kitchen_layout'] and req['messages'][-3]['tool_calls'][0]['thought_signature'] == 'sig-0', relay.tool_results())

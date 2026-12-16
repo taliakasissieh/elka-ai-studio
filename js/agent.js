@@ -365,10 +365,30 @@ Rules:
         }
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
-    let r;
-    try { r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(relay ? 60000 : 95000), method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}), body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined }) }); }
-    catch (e) { throw aiErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
-    let j; try { j = await r.json(); } catch (e) { throw aiErr(r.ok ? 'invalid_response' : httpCode(r.status), r.status); }
+    const payload = JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined });
+    async function requestRound() {
+      let response;
+      try {
+        response = await fetch(api + '/agent/chat', {
+          signal: AbortSignal.timeout(relay ? 60000 : 95000),
+          method: 'POST', credentials: 'omit', redirect: 'error', body: payload,
+          headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}),
+        });
+      } catch (e) {
+        throw aiErr(e?.name === 'TimeoutError' ? 'timeout' : 'offline');
+      }
+      try {
+        return { r: response, j: await response.json() };
+      } catch {
+        throw aiErr(response.ok ? 'invalid_response' : httpCode(response.status), response.status);
+      }
+    }
+    let { r, j } = await requestRound();
+    // The relay rejects expired sessions before processing a prompt. Retrying other failures can duplicate a turn.
+    if (relay && r.status === 401 && j?.code === 'session' && E.AIP?.headers()['X-ELKA-Session']) {
+      await E.AIP.refreshSession(undefined, true);
+      ({ r, j } = await requestRound());
+    }
     if (!r.ok || !j || !j.message) throw aiErr((j && typeof j.code === 'string' && j.code) || (r.ok ? 'invalid_response' : httpCode(r.status)), r.status, j && j.error);
     if (E.AIP && j.model) E.AIP.lastModel = String(j.model).slice(0, 60);
     return j;

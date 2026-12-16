@@ -35,6 +35,7 @@ class Relay:
         self.health_calls = 0
         self.public = False
         self.sessions = 0
+        self.expire_next_chat = False
         self.errors = []
         self.hold = False
         self.held = []
@@ -59,6 +60,9 @@ class Relay:
             self.health_calls += 1
             return route.fulfill(status=self.health_status, headers=cors, body=json.dumps(self.health))
         if url.endswith('/api/agent/chat'):
+            if self.expire_next_chat:
+                self.expire_next_chat = False
+                return route.fulfill(status=401, headers=cors, json={'code': 'session'})
             body = json.loads(request.post_data or '{}')
             self.requests.append(body)
             if self.hold:
