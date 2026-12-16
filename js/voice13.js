@@ -66,7 +66,7 @@
   /* Arabic recognition: some browsers know only Saudi Arabic; switch once instead of failing */
   const note0 = V.note; let langRetry = false;
   V.note = msg => {
-    if (msg === t('vo.err.lang') && S.lang === 'ar' && !langRetry) { const v = S.settings.voice || (S.settings.voice = {}); if (v.recLangAr !== 'ar-SA') { langRetry = true; v.recLangAr = 'ar-SA'; setTimeout(() => { if (T.isOpen()) T.listen(true); }, 200); return; } }
+    if (msg === t('vo.err.lang') && S.lang === 'ar' && !langRetry) { const v = S.settings.voice || (S.settings.voice = {}); if (v.recLangAr !== 'ar-SA') { langRetry = true; v.recLangAr = 'ar-SA'; retryListen(200); return; } }
     if (msg === t('vo.err.noSpeech') && T.auto) { T.auto = false; return note0(t('tk.tapAgain')); }
     return note0(msg);
   };
@@ -79,6 +79,13 @@
     autoTimer = setTimeout(() => { if (tok !== autoTok || !T.isOpen() || T.state !== 'idle' || (E.Agent.busy && E.Agent.busy())) return; T.empties++; if (T.empties > 2) return; T.listen(false, true); }, ms);
   }
   const cancelAuto = () => { clearTimeout(autoTimer); autoTok++; };
+  function retryListen(ms) {
+    cancelAuto();
+    const token = autoTok;
+    autoTimer = setTimeout(() => {
+      if (token === autoTok && T.isOpen() && !T.stoppedByUser && !T.micMuted && document.visibilityState !== 'hidden') T.listen(true);
+    }, ms);
+  }
   let lastTap = 0;
   T.listen = (user, auto) => {
     cancelAuto();
@@ -94,7 +101,7 @@
     const now = Date.now(); if (now - lastTap < 350) return; lastTap = now;
     const s = T.state;
     if (s === 'speaking') { T.interrupt(); return; }
-    if (s === 'listening') { if (T.auto && !(V.heard || '').trim()) { V.stopListening(true); T.auto = false; setTimeout(() => T.listen(true), 120); } else V.stopListening(); return; }
+    if (s === 'listening') { if (T.auto && !(V.heard || '').trim()) { V.stopListening(true); T.auto = false; retryListen(120); } else V.stopListening(); return; }
     if (s === 'thinking' || s === 'processing') { T.stop(); return; }
     T.listen(true);
   };

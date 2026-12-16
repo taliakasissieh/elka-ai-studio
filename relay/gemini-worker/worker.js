@@ -78,10 +78,13 @@ export function allow(key, perMinute, perDay, now = Date.now()) {
 }
 export function resetBuckets() { buckets.clear(); }
 
-async function visitorKey(request) {
-  // A one-way hash of the address keeps the limiter working without storing the address itself.
+async function visitorKey(request, secret) {
+  // Public quota records use a keyed pseudonym instead of a raw address.
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elka:' + ip));
+  const encoder = new TextEncoder();
+  const input = encoder.encode('elka:network:' + ip);
+  const key = secret && await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const digest = key ? await crypto.subtle.sign('HMAC', key, input) : await crypto.subtle.digest('SHA-256', input);
   return [...new Uint8Array(digest).slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -299,7 +302,7 @@ export default {
       if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
       if (!env.GEMINI_API_KEY || !env.PUBLIC_SESSION_SECRET || env.PUBLIC_SESSION_SECRET.length < 32 || !env.PUBLIC_QUOTA)
         return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured' }, headers);
-      const visitor = await visitorKey(request);
+      const visitor = await visitorKey(request, env.PUBLIC_SESSION_SECRET);
       try {
         if (request.method === 'POST' && url.pathname === '/api/session') {
           const quota = await takePublicQuota(env, 'session', visitor);
@@ -327,7 +330,7 @@ export default {
     const size = Number(request.headers.get('Content-Length') || 0);
     if (size > MAX_BODY) return json(413, { error: 'Request too large' }, headers);
 
-    const key = await visitorKey(request);
+    const key = customer?.visitor || await visitorKey(request);
     let limited = !allow(key, Number(env.RATE_PER_MINUTE) || 10, Number(env.RATE_PER_DAY) || 150);
     if (!limited && env.RATE_LIMITER && env.RATE_LIMITER.limit) {
       try { limited = !(await env.RATE_LIMITER.limit({ key })).success; } catch { /* binding unavailable: keep the in-memory limit */ }

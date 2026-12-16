@@ -80,8 +80,13 @@
       let r;
       try { r = await fetch(base + '/health', { cache: 'no-store', credentials: 'omit', redirect: 'error', headers: relay ? P.headers() : {}, signal: AbortSignal.timeout(9000) }); }
       catch (e) { throw codeErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
-      if (r.status === 451) throw codeErr('region'); if (r.status === 401) throw codeErr('access'); if (r.status === 403) throw codeErr('origin');
       const j = await r.json().catch(() => ({}));
+      if (r.status === 451) throw codeErr('region');
+      if (r.status === 401) {
+        if (j.code === 'session') publicSession = null;
+        throw codeErr(j.code === 'session' ? 'session' : 'access');
+      }
+      if (r.status === 403) throw codeErr('origin');
       if (!r.ok) throw codeErr('offline');
       const provider = j.provider === 'gemini' ? 'gemini' : j.provider === 'groq' ? 'groq' : legacy ? 'cloudflare' : 'ollama';
       const ok = j.ollama && j.ollama.ok === true && typeof j.ollama.model === 'string';
