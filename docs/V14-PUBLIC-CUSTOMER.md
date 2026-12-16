@@ -22,3 +22,5 @@ Hexagon's [Cabinet Vision product overview](https://hexagon.com/products/cabinet
 - `python3 -m unittest discover -s tests -p 'test_*.py'` passed 7 tests. The inventory verified all 307 recorded actions, 25 routes and 41 APIs.
 - Chromium found no missing local assets across 20 routes at 3 viewport sizes. Separate English and Arabic layout checks found no horizontal overflow on the homepage, studio and saved designs at phone, iPad portrait, iPad landscape and desktop sizes.
 - The customer journey verified the 7,000 JOD brief in both languages, cabinet resizing, estimate updates, save/reopen, JSON download and onboarding in all three project categories.
+- Simulated English and Arabic voice passed 32 checks, including microphone denial and text fallback. Audio protocol tests disable software WebGL so frame rendering does not distort callback timing.
+- The expanded furniture viewport passed entry, Escape and model preservation checks at 393×852, 820×1180 and 1180×820.

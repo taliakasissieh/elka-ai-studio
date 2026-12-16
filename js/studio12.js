@@ -112,6 +112,32 @@
     if (errs.length) { s.msg = { bad: true, text: t('w12.planBad', { why: errs.map(vmsg).join(' ') }) }; paint(false); return; }
     s.undo.push(JSON.stringify(w)); s.redo = []; S.fur.w12 = nw; W.syncLegacy(S.fur, nw); s.sel = null; s.planOpen = false;
     s.msg = { text: t('w12.planned2') + ' ' + (nw.planWhy || []).map(x => t('w12.why.' + x.k, { mm: x.mm ? cm(x.mm) : '', n: x.n || '' })).join(' ') }; E.render(); };
+  ACT.w12max = () => {
+    const stage = $('.w12-stage');
+    if (!stage) return;
+    const s = st();
+    s.expanded = !s.expanded;
+    stage.classList.toggle('w12-expanded', s.expanded);
+    const button = stage.querySelector('[data-act=w12max]');
+    button.setAttribute('aria-pressed', String(s.expanded));
+    button.textContent = t(s.expanded ? 'ws.min' : 'ws.max');
+  };
+  document.addEventListener('keydown', event => {
+    const stage = $('.w12-expanded');
+    if (!stage || document.querySelector('#modal:not([hidden]), #vo:not([hidden])')) return;
+    if (event.key === 'Escape') {
+      ACT.w12max();
+      stage.querySelector('[data-act=w12max]').focus();
+    }
+    if (event.key !== 'Tab') return;
+    const controls = [...stage.querySelectorAll('button:not(:disabled), input:not(:disabled)')].filter(el => el.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (!first) return;
+    if (!stage.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
   function toolbar() { const s = st(), v = (k, l) => `<button data-act="w12view" data-v="${k}">${t(l)}</button>`;
     return `<div class="ws-tool w12-tools" role="toolbar" aria-label="${t('ws.tools')}">
       <div class="seg sm" role="group" aria-label="${t('f.inside')}"><button class="${!S.interior ? 'on' : ''}" data-act="fint" data-v="0">${t('f.front')}</button><button class="${S.interior ? 'on' : ''}" data-act="fint" data-v="1">${t('f.inside')}</button></div>
@@ -121,13 +147,13 @@
       <button class="btn sm ghost${s.dims ? ' on2' : ''}" data-act="w12dims" aria-pressed="${s.dims}">${t('w12.dims')}</button>${s.mode3d ? `<button class="btn sm ghost${s.clothes ? ' on2' : ''}" data-act="w12clothes" aria-pressed="${s.clothes}">${t(isWard(S.fur) ? 'w12.clothes' : 'w12.contents')}</button>` : ''}
       ${s.hidden.length ? `<button class="btn sm ghost" data-act="w12showall">${t('w12.showAll', { n: s.hidden.length })}</button>` : ''}
       ${s.mode3d ? `<button class="btn sm ghost" data-act="w12still">${t('w12.still')}</button><button class="btn sm ghost" data-act="w12blend">${t('w12.blend')}</button>` : ''}
-      <span class="grow"></span><button class="ib" data-act="w12undo" aria-label="${t('ws.undo')}" ${s.undo.length ? '' : 'disabled'}>↶</button><button class="ib" data-act="w12redo" aria-label="${t('w12.redo')}" ${s.redo.length ? '' : 'disabled'}>↷</button></div>`; }
+      <span class="grow"></span><button type="button" class="btn sm ghost" data-act="w12max" aria-pressed="${!!s.expanded}">${t(s.expanded ? 'ws.min' : 'ws.max')}</button><button class="ib" data-act="w12undo" aria-label="${t('ws.undo')}" ${s.undo.length ? '' : 'disabled'}>↶</button><button class="ib" data-act="w12redo" aria-label="${t('w12.redo')}" ${s.redo.length ? '' : 'disabled'}>↷</button></div>`; }
 
   function view0(c) {
     const w = model(), s = st();
     return `<section class="band studio w12"><div class="page-h"><h1>${isWard(c) ? t('w12.title') : t('w12.titleCat', { c: esc(E.L(E.FNAME[c.cat])) })}</h1><p class="mute">${t('w12.sub')}</p></div>
       <div class="chips scrollx">${['wardrobe', 'tv', 'living', 'dining', 'bedroom', 'office', 'dressing', 'shelving', 'storage', 'custom'].filter(k => E.FCATS[k]).map(k => chip(esc(E.L(E.FNAME[k])), 'fcat', { v: k }, c.cat === k)).join('')}</div>
-      <div class="w12-grid"><div class="w12-stage">${toolbar()}
+      <div class="w12-grid"><div class="w12-stage${s.expanded ? ' w12-expanded' : ''}">${toolbar()}
         <div class="w12-view" id="w12v">${s.mode3d ? '' : elevSVG(w)}<svg class="w12-dim" id="w12dim" aria-hidden="true"></svg>${!S.w12hintOff ? `<div class="w12-hint" role="note"><span>${t('w12.hint')}</span><button class="ib" data-act="w12hintx" aria-label="${t('close')}">×</button></div>` : ''}</div>
         <div class="w12-msg" id="w12msg" aria-live="polite"></div>
         <form class="w12-cmd" id="w12cmd"><label class="sr" for="w12-in">${t('w12.cmdLabel')}</label><input id="w12-in" autocomplete="off" placeholder="${esc(t('w12.cmdPh'))}"><button type="button" class="ib" data-act="vmode" data-v="live" aria-label="${t('vo.m.live')}">${E.ic('mic')}</button><button class="btn sm">${t('ai.send')}</button></form></div>

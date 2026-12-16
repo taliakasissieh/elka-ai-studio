@@ -85,3 +85,15 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
 .ai13home-setup { display:inline-flex; align-items:center; min-height:44px; margin-inline-start:.6rem; color:inherit; text-underline-offset:.2em; }
 .ai13form input { font-size:16px; }
 .ai13dl code { overflow-wrap:anywhere; }
+
+.w12 .w12-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  height: 100dvh;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background: var(--paper);
+}
+.w12 .w12-expanded .w12-view { height: 100%; min-height: 0; }
