@@ -262,7 +262,8 @@
           if (o.clothes !== false) { const drop = mm(W.railDrop(it)) * 0.92, step = { shirts: 0.045, jackets: 0.07, trousers: 0.05, coats: 0.09, child: 0.045 }[it.use] || 0.055, n = Math.max(1, Math.floor((sw - 0.08) / step));
             for (let k = 0; k < n; k++) { const gx = x0 + 0.05 + k * step + step / 2; if (gx > x0 + sw - 0.04) break; const g = garm[(k * 3 + si * 5 + (it.use || '').length) % garm.length]; B.box(metal, ID, gx, ry - 0.02, zc, 0.004, 0.03, 0.42); B.box(g, ID, gx, ry - 0.04 - drop / 2, zc, Math.min(0.03, step * 0.6), drop, 0.4 - (k % 3) * 0.02); } } }
         else if (it.k === 'drawers') { const n = it.n || 1, fh = h / n, ext = it.ext || W.frontOf(w, s) === 'none', fz = ext ? zf + 0.0095 : zi1 - 0.01, fw = ext ? sw + t - 0.004 : sw - 0.006; for (let k = 0; k < n; k++) { const g = grp(), yy = y + fh * k, did = it.id + ':' + k; B.G = g; B.anim(2, ID, 0, 0, Math.min(mm(KB().drawerNL(idz) || 400) * 0.9, 0.5));
-            B.box(mat(it.id, M.wood), ID, cx, yy + fh / 2 + (ext && k === 0 ? -t / 2 : 0) + (ext && k === n - 1 ? t / 2 : 0), fz, fw, fh - 0.004 + (ext && (k === 0 || k === n - 1) ? t : 0), 0.018); const drawerW = sw - 0.04, drawerD = dep - 0.04, drawerZ = zi1 - 0.02 - drawerD / 2;
+            B.box(mat(it.id, M.wood), ID, cx, yy + fh / 2 + (ext && k === 0 ? -t / 2 : 0) + (ext && k === n - 1 ? t / 2 : 0), fz, fw, fh - 0.004 + (ext && (k === 0 || k === n - 1) ? t : 0), 0.018);
+            const drawerW = sw - 0.04, drawerD = dep - 0.04, drawerZ = zi1 - 0.02 - drawerD / 2;
             const wall = 0.014, boxH = Math.min(fh * 0.7, 0.14);
             if (drawerW > 2 * wall && drawerD > 2 * wall) {
               B.box(inner, ID, cx, yy + 0.012, drawerZ, drawerW, wall, drawerD);
@@ -274,7 +275,7 @@
                 B.box(garm[(k + si) % garm.length], ID, cx, yy + 0.019 + boxH * 0.18, drawerZ, drawerW - 0.06, boxH * 0.36, drawerD - 0.07);
               }
             }
-            if (w.handle !== 'push') {
+            if (w.handle !== 'h-push') {
               const pull = Math.min(0.16, sw * 0.4), py = yy + fh - 0.03;
               B.box(M.brass, ID, cx, py, fz + 0.024, pull, 0.008, 0.008);
               for (const side of [-1, 1]) B.box(M.brass, ID, cx + side * pull * 0.38, py, fz + 0.017, 0.009, 0.008, 0.014);

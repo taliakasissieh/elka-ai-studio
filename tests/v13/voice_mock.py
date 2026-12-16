@@ -31,7 +31,8 @@ MOCK = r"""
   Object.defineProperty(window, 'speechSynthesis', { value: ss, configurable: true });
   window.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; this.rate = 1; this.volume = 1; this.pitch = 1; };
   if (!window.__noSTT) window.SpeechRecognition = window.webkitSpeechRecognition = function () { const r = this; r.start = () => { window.__recStarts++; window.__recLang = r.lang; const txt = window.__recQueue.shift() || ''; setTimeout(() => r.onstart && r.onstart(), 20);
-      if (txt) { setTimeout(() => r.onresult && r.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: txt.slice(0, 8) }], { isFinal: false })] }), 60);
+      if (window.__recError) { const error = window.__recError; window.__recError = ''; setTimeout(() => r.onerror && r.onerror({ error }), 60); }
+      else if (txt) { setTimeout(() => r.onresult && r.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: txt.slice(0, 8) }], { isFinal: false })] }), 60);
         setTimeout(() => r.onresult && r.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: txt }], { isFinal: true })] }), 120); }
       else setTimeout(() => r.onerror && r.onerror({ error: 'no-speech' }), 80);
       setTimeout(() => r.onend && r.onend(), 180); }; r.stop = () => {}; r.abort = () => { r.onend && r.onend(); }; };
@@ -43,7 +44,7 @@ MOCK = r"""
 def run():
     relay = Relay()
     with sync_playwright() as P:
-        b = P.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        b = P.chromium.launch(executable_path=CHROME, args=['--disable-webgl'])
         ctx = b.new_context(viewport={'width': 1180, 'height': 820}, has_touch=True)
         ctx.route('**/js/ai-config.js', lambda route: route.fulfill(content_type='application/javascript',
             body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini'};"))
@@ -93,7 +94,10 @@ def run():
         relay.script({'calls': [('change_island', {'action': 'add'})]}, {'content': 'I prepared an island for you.'}, {'content': 'Fine, the walnut fronts stay.'})
         pg.evaluate("() => { window.__recQueue.push('Add an island please'); window.__recQueue.push('Keep the walnut fronts'); }")
         u0 = T()['users']; mic()
-        pg.wait_for_function("n => ELKA.S.chat.filter(m=>m.role==='user').length >= n + 2", arg=u0, timeout=12000)
+        try:
+            pg.wait_for_function("n => ELKA.S.chat.filter(m=>m.role==='user').length >= n + 2", arg=u0, timeout=12000)
+        except Exception as error:
+            raise AssertionError((T(), last(), relay.errors, pg.evaluate('ELKA.Talk.history.slice(-12)'))) from error
         check('multi-turn: second request heard and answered without tapping again', T()['users'] >= u0 + 2, T())
         wait_state('idle', 6000); pg.wait_for_timeout(700)
 
@@ -190,6 +194,14 @@ def run():
         check('cleanup: switching app or locking the screen stops the voice', T()['cancels'] > c0 and T()['state'] != 'speaking', T())
         pg.evaluate("() => { Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true }); window.__ttsMs = 0; }")
         check('state machine: no unexpected transitions in the whole session', T()['anomalies'] == 0, pg.evaluate("ELKA.Talk.history.filter(h=>h.why.startsWith('unexpected')).slice(-5)"))
+
+        # Permission denial offers the text composer and must not restart recognition.
+        users = T()['users']; starts = T()['starts']
+        pg.evaluate("() => { window.__recError = 'not-allowed'; ELKA.S.vx.consent = true; }")
+        mic()
+        pg.wait_for_function("ELKA.Talk.state === 'error' && document.activeElement?.id === 'vo-in'")
+        pg.wait_for_timeout(900)
+        check('microphone denied: text composer focused, with no repeated listening or submission', T()['starts'] == starts + 1 and T()['users'] == users, T())
 
         # a browser without speech recognition: honest keyboard fallback
         ctx2 = b.new_context(viewport={'width': 820, 'height': 1180}, has_touch=True)
