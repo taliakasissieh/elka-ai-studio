@@ -24,3 +24,4 @@ Hexagon's [Cabinet Vision product overview](https://hexagon.com/products/cabinet
 - The customer journey verified the 7,000 JOD brief in both languages, cabinet resizing, estimate updates, save/reopen, JSON download and onboarding in all three project categories.
 - Simulated English and Arabic voice passed 32 checks, including microphone denial and text fallback. Audio protocol tests disable software WebGL so frame rendering does not distort callback timing.
 - The expanded furniture viewport passed entry, Escape and model preservation checks at 393×852, 820×1180 and 1180×820.
+- `ELKA_PUBLIC_TEST=1 CHROMIUM_PATH=/usr/bin/chromium python3 tests/v13/gemini_mock.py` passed 45 simulated relay checks, including an expired customer session renewed before the first design action and exact-model continuity for signed tool calls. The protocol suite also passed with `ELKA_TEST_WEBGL=0`.

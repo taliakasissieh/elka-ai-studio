@@ -34,7 +34,8 @@ def run():
     relay = Relay()
     relay.public = os.getenv("ELKA_PUBLIC_TEST") == "1"
     with sync_playwright() as P:
-        b = P.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        args = ['--disable-webgl'] if os.getenv('ELKA_TEST_WEBGL') == '0' else ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+        b = P.chromium.launch(executable_path=CHROME, args=args)
         ctx = b.new_context(viewport={'width': 1280, 'height': 900})
         ctx.route('**/js/ai-config.js', lambda route: route.fulfill(content_type='application/javascript',
             body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini',publicSessions:" + str(relay.public).lower() + "};"))
