@@ -1,3 +1,6 @@
+import { issueSession, verifySession, takePublicQuota } from './public-session.js';
+export { PublicQuota } from './public-session.js';
+
 /*
  * ELKA AI Studio — Gemini relay (Cloudflare Workers, Free plan).
  *
@@ -26,12 +29,12 @@ export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_FALLBACKS = 'gemini-3.1-flash-lite';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const MAX_BODY = 256 * 1024;
-const MAX_MESSAGES = 60;
+const MAX_MESSAGES = 80;
 const MAX_TOOLS = 80;
 const MAX_TEXT = 24000;
 const MAX_REPLY = 16000;
 const MAX_CALLS = 12;
-const TIMEOUT_MS = 45000;
+const TIMEOUT_MS = 24000;
 // Google's terms do not allow the unpaid Gemini API for users in the EEA, Switzerland or the United Kingdom.
 const PAID_ONLY = new Set(('AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE CH GB').split(' '));
 const NAME = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
@@ -46,7 +49,7 @@ function corsHeaders(origin, env) {
   if (origin && allowed.includes(origin)) {
     h['Access-Control-Allow-Origin'] = origin;
     h['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
-    h['Access-Control-Allow-Headers'] = 'Content-Type, X-ELKA-Access';
+    h['Access-Control-Allow-Headers'] = 'Content-Type, X-ELKA-Access, X-ELKA-Session';
     h['Access-Control-Max-Age'] = '600';
   }
   return h;
@@ -112,11 +115,14 @@ export function schema(s) {
     if (!out.enum.every(x => typeof x === 'string')) { out.description = ((out.description || '') + ' Allowed values: ' + out.enum.join(', ') + '.').trim(); delete out.enum; }
   }
   if (out.type === 'object') {
-    const props = {};
-    for (const [k, v] of Object.entries(out.properties || {})) props[k] = schema(v);
+    const props = Object.create(null);
+    for (const [k, v] of Object.entries(out.properties || {})) {
+      const property = schema(v);
+      if (property) props[k] = property;
+    }
     if (!Object.keys(props).length) return null;
     out.properties = props;
-    if (Array.isArray(out.required)) out.required = out.required.filter(k => k in props);
+    if (Array.isArray(out.required)) out.required = out.required.filter(k => Object.hasOwn(props, k));
   }
   if (out.type === 'array') out.items = schema(out.items) || { type: 'string' };
   return out;
@@ -226,15 +232,18 @@ export function resetHealth() { health = null; }
 
 const PROVIDER_ERROR = { 429: 'quota', 404: 'model_unavailable', 400: 'provider_rejected', 403: 'key_rejected', 401: 'key_rejected' };
 
-async function chat(env, body) {
+async function chat(env, body, reserve = null) {
   const toolNames = new Set(body.tools.map(t => t.function.name));
   const { system, contents } = toGemini(body.messages);
   const payload = { contents, generationConfig: { maxOutputTokens: 1200, candidateCount: 1 } };
   if (system) payload.systemInstruction = { parts: [{ text: system }] };
   if (body.tools.length) { payload.tools = [{ functionDeclarations: declarations(body.tools) }]; payload.toolConfig = { functionCallingConfig: { mode: 'AUTO' } }; }
-  const models = [env.GEMINI_MODEL || DEFAULT_MODEL, ...list(env.GEMINI_FALLBACK_MODELS, DEFAULT_FALLBACKS)].filter((m, i, a) => a.indexOf(m) === i).slice(0, 4);
+  const configuredModels = [env.GEMINI_MODEL || DEFAULT_MODEL, ...list(env.GEMINI_FALLBACK_MODELS, DEFAULT_FALLBACKS)].filter((m, i, a) => a.indexOf(m) === i).slice(0, 2);
+  const continuation = body.messages.some(message => message.tool_calls?.length);
+  const models = continuation && configuredModels.includes(body.model) ? [body.model] : configuredModels;
   let last = 'provider_unavailable';
   for (const model of models) {
+    if (reserve) await reserve();
     let r;
     try {
       r = await google(env, model, ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -246,6 +255,7 @@ async function chat(env, body) {
       const data = await r.json();
       return { message: fromGemini(data, toolNames), model, usage: data.usageMetadata ? { input: data.usageMetadata.promptTokenCount | 0, output: data.usageMetadata.candidatesTokenCount | 0 } : undefined };
     }
+    console.log(JSON.stringify({ ev: 'gemini_http', model, status: r.status, tools: body.tools.length, messages: body.messages.length, continuation }));
     last = PROVIDER_ERROR[r.status] || 'provider_unavailable';
     // Only quota and availability problems are worth another model; a rejected request would fail again.
     if (![429, 404, 500, 502, 503, 504].includes(r.status)) break;
@@ -275,10 +285,36 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: allowedOrigin ? 204 : 403, headers });
     if (origin && !allowedOrigin) return json(403, { error: 'Origin not allowed', code: 'origin' }, headers);
     const country = request.cf && request.cf.country;
-    if (env.REQUIRE_ACCESS_CODE === 'true' && !env.ACCESS_CODE)
+    const publicMode = env.PUBLIC_SESSIONS === 'true';
+    if (!publicMode && env.REQUIRE_ACCESS_CODE === 'true' && !env.ACCESS_CODE)
       return json(503, { error: 'Showroom access is not configured.', code: 'not_configured' }, headers);
     if (country && PAID_ONLY.has(country)) return json(451, { error: 'The free Gemini service is not available in this region.', code: 'region' }, headers);
-    if (env.ACCESS_CODE && request.headers.get('X-ELKA-Access') !== env.ACCESS_CODE) return json(401, { error: 'Showroom access code required', code: 'access' }, headers);
+    const staff = !!env.ACCESS_CODE && request.headers.get('X-ELKA-Access') === env.ACCESS_CODE;
+    let customer = null;
+    const quotaReply = quota => json(429, {
+      error: quota.code === 'quota' ? 'Free public AI capacity is exhausted for this UTC day.' : 'Please wait before using the public AI again.',
+      code: quota.code,
+    }, { ...headers, 'Retry-After': String(quota.retryAfter) });
+    if (publicMode && !staff) {
+      if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
+      if (!env.GEMINI_API_KEY || !env.PUBLIC_SESSION_SECRET || env.PUBLIC_SESSION_SECRET.length < 32 || !env.PUBLIC_QUOTA)
+        return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured' }, headers);
+      const visitor = await visitorKey(request);
+      try {
+        if (request.method === 'POST' && url.pathname === '/api/session') {
+          const quota = await takePublicQuota(env, 'session', visitor);
+          if (!quota.allowed) return quotaReply(quota);
+          return json(200, await issueSession(env.PUBLIC_SESSION_SECRET, origin, visitor), headers);
+        }
+        const session = await verifySession(request.headers.get('X-ELKA-Session'), env.PUBLIC_SESSION_SECRET, origin, visitor);
+        if (!session) return json(401, { error: 'Customer session expired.', code: 'session' }, headers);
+        customer = { visitor, session };
+      } catch {
+        return json(503, { error: 'Public AI is temporarily unavailable.', code: 'provider_unavailable' }, headers);
+      }
+    } else if (env.ACCESS_CODE && !staff) {
+      return json(401, { error: 'Showroom access code required', code: 'access' }, headers);
+    }
 
     if (request.method === 'GET' && url.pathname === '/api/health') {
       const h = await checkHealth(env);
@@ -322,10 +358,15 @@ export default {
     }
     const started = Date.now();
     try {
-      const out = await chat(env, body);
+      const reserve = customer ? async () => {
+        const quota = await takePublicQuota(env, 'google', customer.visitor, customer.session);
+        if (!quota.allowed) throw Object.assign(new Error(quota.code), { code: quota.code, quota });
+      } : null;
+      const out = await chat(env, body, reserve);
       console.log(JSON.stringify({ ev: 'chat', ok: true, model: out.model, calls: out.message.tool_calls.length, ms: Date.now() - started }));
       return json(200, out, headers);
     } catch (e) {
+      if (e?.quota) return quotaReply(e.quota);
       const code = (e && e.code) || (e && e.message === 'unmatched tool result' || e && e.message === 'no customer message' ? 'invalid_request' : 'provider_unavailable');
       console.log(JSON.stringify({ ev: 'chat', ok: false, code, ms: Date.now() - started }));
       const status = code === 'invalid_request' ? 400 : STATUS[code] || 503;

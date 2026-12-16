@@ -145,7 +145,7 @@ test('quota on every model is reported as quota, without the provider body or th
   mockFetch(() => status(429));
   const r = await worker.fetch(post({ messages: convo, tools }), env({ GEMINI_FALLBACK_MODELS: 'gemini-3.1-flash-lite,gemini-3.6-flash' }));
   const text = await r.text();
-  assert.equal(r.status, 429); assert.equal(JSON.parse(text).code, 'quota'); assert.equal(calls.length, 3);
+  assert.equal(r.status, 429); assert.equal(JSON.parse(text).code, 'quota'); assert.equal(calls.length, 2);
   assert.ok(!text.includes(KEY)); assert.ok(!text.includes('provider detail'));
 });
 
@@ -199,4 +199,48 @@ test('body size is bounded even without a Content-Length header', async () => {
   const result = await worker.fetch(post({ messages: convo, tools, padding: 'é'.repeat(140_000) }), env());
   assert.equal(result.status, 413);
   assert.equal(calls.length, 0);
+});
+
+test('public sessions need no showroom code, bind to the browser origin and consume quota before inference', async () => {
+  mockFetch(() => reply([{ text: 'مرحباً، كيف أساعدك؟' }]));
+  const { DatabaseSync } = await import('node:sqlite');
+  const { PublicQuota } = await import('./public-session.js');
+  const db = new DatabaseSync(':memory:');
+  const storage = {
+    sql: { exec(query, ...params) {
+      const statement = db.prepare(query);
+      if (query.startsWith('SELECT')) return { toArray: () => statement.all(...params) };
+      statement.run(...params);
+    } },
+    transactionSync(fn) {
+      db.exec('BEGIN');
+      try {
+        const result = fn();
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+  const config = env({ PUBLIC_SESSIONS: 'true', ACCESS_CODE: 'fixture-staff-only', PUBLIC_SESSION_SECRET: 'test-only-signing-key-at-least-32-chars', PUBLIC_REQUESTS_PER_DAY: '1' });
+  const quota = new PublicQuota({ storage }, config);
+  config.PUBLIC_QUOTA = { idFromName: name => name, get: () => ({ fetch: (...args) => quota.fetch(new Request(...args)) }) };
+  const issue = ip => worker.fetch(new Request('https://relay.example/api/session', { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip } }), config);
+  const visitor = await issue('203.0.113.7');
+  assert.equal(visitor.status, 200);
+  const { token } = await visitor.json();
+  const request = (value, ip) => post({ messages: convo, tools }, { ip, headers: { 'X-ELKA-Session': value } });
+  assert.equal((await worker.fetch(request(token + 'a'), config)).status, 401);
+  assert.equal((await worker.fetch(request(token, '203.0.113.8'), config)).status, 401);
+  assert.equal((await worker.fetch(request(token), config)).status, 200);
+  const second = await (await issue('203.0.113.8')).json();
+  const denied = await worker.fetch(request(second.token, '203.0.113.8'), config);
+  assert.equal(denied.status, 429);
+  assert.equal((await denied.json()).code, 'quota');
+  assert.ok(Number(denied.headers.get('Retry-After')) > 0);
+  assert.equal(calls.length, 1);
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { headers: { 'X-ELKA-Access': 'fixture-staff-only' } }), config)).status, 200);
+  db.close();
 });

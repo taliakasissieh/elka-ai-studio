@@ -20,11 +20,13 @@
   P.relay = () => { const v = String((E.ENV?.mode === 'local' ? '' : CFG.relay) || (!CFG.relay ? ls.get('elka.ai13.relay') : '') || '').trim().replace(/\/+$/, ''); return RELAY_RX.test(v) ? v : ''; };
   const ACCESS = 'elka.ai13.session-access';
   ls.set('elka.ai13.access', null);
+  let publicSession = null;
   P.headers = () => {
     try {
       const entry = JSON.parse(ss.get(ACCESS) || 'null');
       if (entry?.relay === P.relay() && entry.code) return { 'X-ELKA-Access': entry.code };
     } catch { /* Ignore malformed session state. */ }
+    if (publicSession?.relay === P.relay() && publicSession.expiresAt > Date.now()) return { 'X-ELKA-Session': publicSession.token };
     return {};
   };
   P.set = (state, extra) => {
@@ -33,10 +35,11 @@
   };
   P.label = () => P.provider === 'gemini' ? 'Gemini' : P.provider === 'groq' ? 'Groq' : P.provider === 'ollama' ? t('ai13.showroomAI') : 'Gemini';
   /* every failure is labelled honestly; quota and connection problems fall back to the labelled guided assistant */
-  const FALLBACK = new Set(['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'origin', 'declined']);
+  const FALLBACK = new Set(['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined']);
   P.fallbackFor = code => FALLBACK.has(code);
   P.fail = code => {
     const quota = code === 'quota';
+    if (code === 'session') publicSession = null;
     if (code !== 'rate' && code !== 'declined') { if (E.CAP.local && E.CAP.local.relay) E.CAP.local = null; }
     P.set(quota ? 'quota' : code === 'rate' ? P.state : 'offline', { reason: code });
     if (!S.aiModeChosen && !E.CAP.local) S.aiMode = 'guided';
@@ -51,10 +54,21 @@
   let timer = null;
   function schedule(ms) { clearTimeout(timer); if (!P.relay() && !(E.ENV && E.ENV.mode === 'local')) return; timer = setTimeout(() => { if (document.visibilityState !== 'hidden' && !A.busy()) E.providerReady = E.checkProvider(); else schedule(ms); }, ms); }
   const codeErr = (code, provider) => Object.assign(new Error(code), { code, provider });
+  async function refreshSession(relay = P.relay()) {
+    if (relay && CFG.publicSessions && !P.headers()['X-ELKA-Access'] &&
+        (publicSession?.relay !== relay || publicSession.expiresAt < Date.now() + 60000)) {
+      const issued = await fetch(relay + '/api/session', { method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(9000) });
+      const lease = await issued.json().catch(() => ({}));
+      if (!issued.ok) throw codeErr(lease.code || 'offline');
+      if (typeof lease.token !== 'string' || !Number.isFinite(lease.expiresAt) || lease.expiresAt <= Date.now()) throw codeErr('invalid_response');
+      publicSession = { relay, token: lease.token, expiresAt: lease.expiresAt };
+    }
+  }
+  P.refreshSession = refreshSession;
   E.checkProvider = async () => {
     const relay = P.relay(), legacy = !relay && E.ENV?.conversation, local = E.ENV?.mode === 'local';
     if (!relay && !legacy && !local) { E.CAP.local = null; P.set('unconfigured', { provider: null, model: '', reason: 'not_configured' }); return after(); }
-    if (relay && CFG.relay && !P.headers()['X-ELKA-Access']) {
+    if (relay && CFG.relay && !CFG.publicSessions && !P.headers()['X-ELKA-Access']) {
       E.CAP.local = null;
       P.set('offline', { provider: 'gemini', model: '', reason: 'access', checkedAt: Date.now() });
       return after();
@@ -62,6 +76,7 @@
     const base = relay ? relay + '/api' : (legacy || E.ENV?.api || '/api');
     P.set('connecting', { provider: relay ? 'gemini' : (P.provider || null) });
     try {
+      await refreshSession(relay);
       let r;
       try { r = await fetch(base + '/health', { cache: 'no-store', credentials: 'omit', redirect: 'error', headers: relay ? P.headers() : {}, signal: AbortSignal.timeout(9000) }); }
       catch (e) { throw codeErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
@@ -284,7 +299,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   AI.banner = () => { const c = chipInfo(); return `<p id="ai9-state" class="ai9s ai13chip st-${c.st}"><button type="button" class="ai13c" data-act="ai13chip" aria-haspopup="dialog" aria-label="${esc(t('ai13.chipL'))}"><i class="dot" aria-hidden="true"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></button></p>`; };
   function paintChips() { const n = document.getElementById('ai9-state'); if (n) n.outerHTML = AI.banner(); document.querySelectorAll('[data-ai13-mini]').forEach(el => { const c = chipInfo(); el.className = 'ai13mini st-' + c.st; el.innerHTML = `<i class="dot" aria-hidden="true"></i>${c.title}`; }); }
   E.AI13.chipInfo = chipInfo; E.AI13.paintChips = paintChips;
-  const REASONS = ['not_configured', 'key_rejected', 'model_unavailable', 'quota', 'provider_unavailable', 'offline', 'timeout', 'region', 'access', 'origin', 'local_down', 'rate'];
+  const REASONS = ['not_configured', 'key_rejected', 'model_unavailable', 'quota', 'provider_unavailable', 'offline', 'timeout', 'region', 'access', 'session', 'origin', 'local_down', 'rate'];
   ACT.ai13chip = () => {
     const c = chipInfo(), md = A.modeOn(), can = !!E.CAP.local || !!E.CAP.sample;
     const why = P.reason && P.state !== 'connected' ? `<p class="help">${t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'))}</p>` : '';

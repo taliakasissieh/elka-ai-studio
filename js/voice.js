@@ -205,7 +205,12 @@
         if(cloudMic() && ['language-not-supported','network','service-not-allowed'].includes(c)){
           S.vx.failedSR=true;
           V.note(S.lang==='ar'?'اضغط الميكروفون لتجربة التفريغ السحابي':'Tap the mic again to try cloud transcription.'); return;
-        } V.note(t(c === 'not-allowed' || c === 'service-not-allowed' ? 'vo.err.micDenied' : c === 'no-speech' ? 'vo.err.noSpeech' : c === 'network' ? 'vo.err.network' : c === 'language-not-supported' ? 'vo.err.lang' : 'vo.err.mic')); if (c === 'not-allowed' || c === 'service-not-allowed') V.set('nomic'); };
+        } V.note(t(c === 'not-allowed' || c === 'service-not-allowed' ? 'vo.err.micDenied' : c === 'no-speech' ? 'vo.err.noSpeech' : c === 'network' ? 'vo.err.network' : c === 'language-not-supported' ? 'vo.err.lang' : 'vo.err.mic')); if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(c)) {
+          S.vx.loop = false;
+          V.stopListening(true);
+          V.set('nomic');
+          V.openKeyboard(false);
+        } };
       rec.onend = () => { if (sess !== V.sess) return; rec = null; if (V.state === 'listening') V.set('ready'); deliver(sess); };
       try { rec.start(); V.set('listening'); } catch (e) { V.set('ready'); V.note(t('vo.err.mic')); }
       return; }

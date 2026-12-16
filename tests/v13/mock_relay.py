@@ -3,6 +3,7 @@ Nothing here calls Google: every model reply is scripted by the test. Used to ch
 contract (validation, transactions, confirmation, undo, labels, fallbacks, voice) — not Gemini's intelligence."""
 import json
 import re
+import time
 
 RELAY = 'https://relay.elka.test'
 ORIGIN = 'http://127.0.0.1:8765'
@@ -32,6 +33,8 @@ class Relay:
         self.health = {'ok': True, 'provider': 'gemini', 'model': MODEL, 'verified': True, 'freeTier': True, 'ollama': {'ok': True, 'model': 'Gemini · ' + MODEL}}
         self.fail = None  # (status, code) for every chat call while set
         self.health_calls = 0
+        self.public = False
+        self.sessions = 0
         self.errors = []
         self.hold = False
         self.held = []
@@ -40,10 +43,18 @@ class Relay:
         self.queue.extend(items)
 
     def handle(self, route, request):
-        cors = {'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, X-ELKA-Access', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Vary': 'Origin'}
+        cors = {'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, X-ELKA-Access, X-ELKA-Session', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Vary': 'Origin'}
         url = request.url
         if request.method == 'OPTIONS':
             return route.fulfill(status=204, headers=cors, body='')
+        if self.public:
+            if 'x-elka-access' in request.headers:
+                self.errors.append('Public browser sent a showroom code.')
+            if url.endswith('/api/session'):
+                self.sessions += 1
+                return route.fulfill(status=200, headers=cors, json={'token': 'fixture-session', 'expiresAt': int(time.time() * 1000) + 1800000})
+            if request.headers.get('x-elka-session') != 'fixture-session':
+                return route.fulfill(status=401, headers=cors, json={'code': 'session'})
         if url.endswith('/api/health'):
             self.health_calls += 1
             return route.fulfill(status=self.health_status, headers=cors, body=json.dumps(self.health))

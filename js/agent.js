@@ -350,11 +350,11 @@ Rules:
   /* one round with the local model; with voice on, the reply streams so finished sentences can be spoken while the rest arrives */
   const aiErr = (code, status, message) => Object.assign(new Error(message || code), { code, status });
   const httpCode = s => s === 429 ? 'quota' : s === 451 ? 'region' : s === 401 ? 'access' : s === 403 ? 'origin' : s === 504 ? 'timeout' : s === 502 ? 'invalid_response' : s === 400 ? 'invalid_request' : 'provider_unavailable';
-  async function localRound(api, msgs, schema, msg) {
+  async function localRound(api, msgs, schema, msg, model) {
     const st = (S.settings && S.settings.voice) || {}, relay = E.CAP.local && (E.CAP.local.relay || E.CAP.local.provider === 'gemini'), canStream = !relay && E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
     if (canStream) {
       try {
-        const r = await fetch(api + '/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema }) });
+        const r = await fetch(api + '/agent/stream', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined }) });
         if (r.ok && r.body) {
           const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', calls = [], speaking = false;
           for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
@@ -366,7 +366,7 @@ Rules:
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
     let r;
-    try { r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(relay ? 60000 : 95000), method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}), body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema }) }); }
+    try { r = await fetch(api + '/agent/chat', { signal:AbortSignal.timeout(relay ? 60000 : 95000), method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}), body: JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined }) }); }
     catch (e) { throw aiErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
     let j; try { j = await r.json(); } catch (e) { throw aiErr(r.ok ? 'invalid_response' : httpCode(r.status), r.status); }
     if (!r.ok || !j || !j.message) throw aiErr((j && typeof j.code === 'string' && j.code) || (r.ok ? 'invalid_response' : httpCode(r.status)), r.status, j && j.error);
@@ -407,11 +407,14 @@ Rules:
     try {
       if (gemini && (['prices', 'materials', 'catalogue'].some(kind => E.isOfficial?.(kind)) || E.Mfg?.isDemoRules?.() === false)) throw aiErr('private_project');
       if (E.CAP.local?.legacy && !E.cloudConsent()) throw aiErr('declined');
+      if (E.CAP.local?.relay) await E.AIP?.refreshSession?.();
       proposal=E.beginProposal(text);
       if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw aiErr('declined');
+      let model;
       for(let i=0;i<6;i++){
         const red=E.AIP&&E.CAP.local&&E.CAP.local.provider!=='ollama'?E.AIP.redact:(x=>x);
-        const {message:m}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg);
+        const {message:m,model:roundModel}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg,model);
+        if (typeof roundModel === 'string') model = roundModel;
         if(!m||typeof m.content!=='string'||m.content.length>16000||m.tool_calls!=null&&!Array.isArray(m.tool_calls)) throw aiErr('invalid_response');
         if(m.tool_calls?.length){
           if(m.tool_calls.some(c=>!c||typeof c!=='object'||!c.function||typeof c.function.name!=='string')) throw aiErr('invalid_response');
