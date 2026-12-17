@@ -9,7 +9,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, os.path.dirname(__file__))
-from mock_relay import Relay, RELAY, init_script, context  # noqa: E402
+from mock_relay import Relay, RELAY, MODEL, init_script, context  # noqa: E402
 
 BASE = 'http://127.0.0.1:8765/index.html'
 CHROME = os.environ.get('CHROMIUM_PATH', '/usr/bin/google-chrome')
@@ -32,12 +32,15 @@ STATE = """() => { const E=ELKA,S=E.S,p=S.project,q=E.quoteOf(p),w=S.fur&&S.fur.
 
 def run():
     relay = Relay()
+    relay.public = os.getenv("ELKA_PUBLIC_TEST") == "1"
     with sync_playwright() as P:
-        b = P.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+        args = ['--disable-webgl'] if os.getenv('ELKA_TEST_WEBGL') == '0' else ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+        b = P.chromium.launch(executable_path=CHROME, args=args)
         ctx = b.new_context(viewport={'width': 1280, 'height': 900})
         ctx.route('**/js/ai-config.js', lambda route: route.fulfill(content_type='application/javascript',
-            body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini'};"))
-        ctx.add_init_script(init_script(True))
+            body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini',publicSessions:" + str(relay.public).lower() + "};"))
+        if not relay.public:
+            ctx.add_init_script(init_script(True))
         ctx.route(RELAY + '/**', relay.handle)
         pg = ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -55,16 +58,22 @@ def run():
         state = lambda: pg.evaluate(STATE)
         fresh()
         st = state()
+        if relay.public:
+            check('public session starts from a fresh browser without a showroom code', relay.sessions == 1 and not pg.evaluate("sessionStorage.getItem('elka.ai13.session-access')"))
         check('status: "Gemini connected" only after the relay verified the key', 'Gemini connected' in st['chip'] and st['aiState'] == 'connected', st['chip'])
 
         # 1 — kitchen from a natural-language description
         relay.script({'calls': [('update_requirements', {'projectType': 'kitchen', 'roomLengthCm': 400, 'roomWidthCm': 350, 'layout': 'L', 'cabinetMaterial': 'm-walnut'}), ('plan_kitchen_layout', {'layout': 'L'})]},
                      {'content': 'Your L-shaped walnut kitchen is drawn: the sink sits under the window run and the hob on the side wall.'})
+        relay.expire_next_chat = relay.public
         m = send('I want an L-shaped kitchen, about 4 by 3.5 metres, with walnut fronts')
         st = state(); req = relay.requests[-1]
+        if relay.public:
+            check('expired session renews once and retries before any Gemini work', relay.sessions == 2 and len(relay.requests) == 2, relay.sessions)
         check('1 kitchen created from a description (validated tools changed the model)', len(st['modules']) > 5 and st['layout'] == 'L' and st['cab'] == 'm-walnut' and st['errs'] == 0, st)
         check('1 reply labelled as Gemini genuine AI', m['src'] == 'local' and m['provider'] == 'gemini' and 'Gemini' in pg.inner_text('#chatlog .msg.bot:last-child .tag'), m)
         check('1 tool results returned to the model in order, with signatures kept', [x['tool_name'] for x in relay.tool_results()] == ['update_requirements', 'plan_kitchen_layout'] and req['messages'][-3]['tool_calls'][0]['thought_signature'] == 'sig-0', relay.tool_results())
+        check('continuation retains the exact model that emitted the signed tool calls', req.get('model') == MODEL, req.get('model'))
         names = [t['function']['name'] for t in req['tools']]
         check('1 the model gets kitchen, wardrobe, saved-design and undo tools, never a code tool', all(n in names for n in ['kitchen_edit', 'wardrobe_edit', 'open_saved_design', 'undo_last_ai_change', 'configure_furniture']) and not any('script' in n or 'eval' in n for n in names), names)
         check('1 an AI change can be undone in one tap', m['aiUndo'] and pg.locator('[data-act=ai13undo]').count() == 1, m)

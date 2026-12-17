@@ -112,6 +112,32 @@
     if (errs.length) { s.msg = { bad: true, text: t('w12.planBad', { why: errs.map(vmsg).join(' ') }) }; paint(false); return; }
     s.undo.push(JSON.stringify(w)); s.redo = []; S.fur.w12 = nw; W.syncLegacy(S.fur, nw); s.sel = null; s.planOpen = false;
     s.msg = { text: t('w12.planned2') + ' ' + (nw.planWhy || []).map(x => t('w12.why.' + x.k, { mm: x.mm ? cm(x.mm) : '', n: x.n || '' })).join(' ') }; E.render(); };
+  ACT.w12max = () => {
+    const stage = $('.w12-stage');
+    if (!stage) return;
+    const s = st();
+    s.expanded = !s.expanded;
+    stage.classList.toggle('w12-expanded', s.expanded);
+    const button = stage.querySelector('[data-act=w12max]');
+    button.setAttribute('aria-pressed', String(s.expanded));
+    button.textContent = t(s.expanded ? 'ws.min' : 'ws.max');
+  };
+  document.addEventListener('keydown', event => {
+    const stage = $('.w12-expanded');
+    if (!stage || document.querySelector('#modal:not([hidden]), #vo:not([hidden])')) return;
+    if (event.key === 'Escape') {
+      ACT.w12max();
+      stage.querySelector('[data-act=w12max]').focus();
+    }
+    if (event.key !== 'Tab') return;
+    const controls = [...stage.querySelectorAll('button:not(:disabled), input:not(:disabled)')].filter(el => el.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (!first) return;
+    if (!stage.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
   function toolbar() { const s = st(), v = (k, l) => `<button data-act="w12view" data-v="${k}">${t(l)}</button>`;
     return `<div class="ws-tool w12-tools" role="toolbar" aria-label="${t('ws.tools')}">
       <div class="seg sm" role="group" aria-label="${t('f.inside')}"><button class="${!S.interior ? 'on' : ''}" data-act="fint" data-v="0">${t('f.front')}</button><button class="${S.interior ? 'on' : ''}" data-act="fint" data-v="1">${t('f.inside')}</button></div>
@@ -121,13 +147,13 @@
       <button class="btn sm ghost${s.dims ? ' on2' : ''}" data-act="w12dims" aria-pressed="${s.dims}">${t('w12.dims')}</button>${s.mode3d ? `<button class="btn sm ghost${s.clothes ? ' on2' : ''}" data-act="w12clothes" aria-pressed="${s.clothes}">${t(isWard(S.fur) ? 'w12.clothes' : 'w12.contents')}</button>` : ''}
       ${s.hidden.length ? `<button class="btn sm ghost" data-act="w12showall">${t('w12.showAll', { n: s.hidden.length })}</button>` : ''}
       ${s.mode3d ? `<button class="btn sm ghost" data-act="w12still">${t('w12.still')}</button><button class="btn sm ghost" data-act="w12blend">${t('w12.blend')}</button>` : ''}
-      <span class="grow"></span><button class="ib" data-act="w12undo" aria-label="${t('ws.undo')}" ${s.undo.length ? '' : 'disabled'}>↶</button><button class="ib" data-act="w12redo" aria-label="${t('w12.redo')}" ${s.redo.length ? '' : 'disabled'}>↷</button></div>`; }
+      <span class="grow"></span><button type="button" class="btn sm ghost" data-act="w12max" aria-pressed="${!!s.expanded}">${t(s.expanded ? 'ws.min' : 'ws.max')}</button><button class="ib" data-act="w12undo" aria-label="${t('ws.undo')}" ${s.undo.length ? '' : 'disabled'}>↶</button><button class="ib" data-act="w12redo" aria-label="${t('w12.redo')}" ${s.redo.length ? '' : 'disabled'}>↷</button></div>`; }
 
   function view0(c) {
     const w = model(), s = st();
     return `<section class="band studio w12"><div class="page-h"><h1>${isWard(c) ? t('w12.title') : t('w12.titleCat', { c: esc(E.L(E.FNAME[c.cat])) })}</h1><p class="mute">${t('w12.sub')}</p></div>
       <div class="chips scrollx">${['wardrobe', 'tv', 'living', 'dining', 'bedroom', 'office', 'dressing', 'shelving', 'storage', 'custom'].filter(k => E.FCATS[k]).map(k => chip(esc(E.L(E.FNAME[k])), 'fcat', { v: k }, c.cat === k)).join('')}</div>
-      <div class="w12-grid"><div class="w12-stage">${toolbar()}
+      <div class="w12-grid"><div class="w12-stage${s.expanded ? ' w12-expanded' : ''}">${toolbar()}
         <div class="w12-view" id="w12v">${s.mode3d ? '' : elevSVG(w)}<svg class="w12-dim" id="w12dim" aria-hidden="true"></svg>${!S.w12hintOff ? `<div class="w12-hint" role="note"><span>${t('w12.hint')}</span><button class="ib" data-act="w12hintx" aria-label="${t('close')}">×</button></div>` : ''}</div>
         <div class="w12-msg" id="w12msg" aria-live="polite"></div>
         <form class="w12-cmd" id="w12cmd"><label class="sr" for="w12-in">${t('w12.cmdLabel')}</label><input id="w12-in" autocomplete="off" placeholder="${esc(t('w12.cmdPh'))}"><button type="button" class="ib" data-act="vmode" data-v="live" aria-label="${t('vo.m.live')}">${E.ic('mic')}</button><button class="btn sm">${t('ai.send')}</button></form></div>
@@ -384,7 +410,7 @@
     { name: 'wardrobe_edit', description: 'Change the wardrobe. ops is a JSON array of operations, applied together and validated before anything is changed; impossible geometry is refused with reasons. Operations: moveItem{id,dy}, setItemY{id,y}, setGap{id,gap,dir:"above"|"below"}, spaceShelves{sec,gap}, addItem{sec,k:"shelf"|"rail"|"drawers"|"shoe"|"trouser"|"bag",n?,use?,y?}, removeItem{id}, duplicateItem{id}, setRailUse{id,use:"shirts"|"jackets"|"trousers"|"shortDresses"|"coats"|"longDresses"|"abayas"|"child"}, makeLong{sec or id,use}, addDrawers{id(rail) or sec,n}, setDrawers{id,n?,h?}, moveSection{sec,dir:-1|1}, setSectionW{sec,w}, addSection{kind?}, removeSection{sec}, duplicateSection{sec}, presetSection{sec,kind:"long"|"double"|"short"|"shelves"|"shoes"|"bags"}, setSize{W?,H?,D?}, set{doors?,light?,mirror?}. All sizes in mm.', inputSchema: { type: 'object', properties: { ops: { type: 'string', description: 'JSON array of operations' } }, required: ['ops'] },
       execute: inp => { if (!model()) return { error: 'No wardrobe is open in the editor.' }; let ops; try { ops = JSON.parse(inp.ops); } catch (e) { return { error: 'ops must be a JSON array' }; } const r = commit(ops, t('w12.updated')); return r.ok ? { ok: true, checks: r.checks.map(v => ({ severity: v.sev, code: v.code, values: v.p })) } : { ok: false, refused: st().msg && st().msg.text, errors: (r.errors || []).map(v => ({ code: v.code, values: v.p })) }; } },
     { name: 'wardrobe_plan', description: 'Plan the whole wardrobe interior from the customer\'s storage needs. profiles is a JSON array with one object per person: {who:"adult"|"child", items:{shirts,jackets,trousers,shortDresses,coats,longDresses,abayas (counts)}, folded (stacks), shoes (pairs), bags, accessories, jewellery, seasonal}. Ask about real storage needs first; never assume them from gender.', inputSchema: { type: 'object', properties: { profiles: { type: 'string' } }, required: ['profiles'] },
-      execute: inp => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; let p; try { p = JSON.parse(inp.profiles); } catch (e) { return { error: 'profiles must be JSON' }; } const nw = W.plan({ W: w.W, H: w.H, D: w.D }, p, { doors: w.doors }); const errs = W.errors(nw, ctx()); if (errs.length) return { ok: false, errors: errs }; st().undo.push(JSON.stringify(w)); S.fur.w12 = nw; W.syncLegacy(S.fur, nw); paint(true); return { ok: true, sections: nw.sections.map(s => ({ kind: s.kind, widthMm: s.w, items: s.items.map(i => i.k + (i.use ? ':' + i.use : '')) })), why: nw.planWhy }; } },
+      execute: inp => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; let p; try { p = JSON.parse(inp.profiles); } catch (e) { return { error: 'profiles must be JSON' }; } const nw = W.plan({ W: w.W, H: w.H, D: w.D }, p, { doors: w.doors, handle: w.handle, plinth: w.plinth, light: w.light, mirror: w.mirror }); const errs = W.errors(nw, ctx()); if (errs.length) return { ok: false, errors: errs }; st().undo.push(JSON.stringify(w)); S.fur.w12 = nw; W.syncLegacy(S.fur, nw); paint(true); return { ok: true, sections: nw.sections.map(s => ({ kind: s.kind, widthMm: s.w, items: s.items.map(i => i.k + (i.use ? ':' + i.use : '')) })), why: nw.planWhy }; } },
     { name: 'design_knowledge', description: 'ELKA\'s source-referenced design knowledge base (garment hanging lengths, depths, shelf spans, hinge and drawer hardware, kitchen clearances). Each entry says whether it is typical guidance, ergonomic, hardware-specific, engineering, ELKA-approved or an assumption needing review.', inputSchema: { type: 'object', properties: {} }, execute: () => ({ entries: E.KB.forAI(), checked: E.KB.checked }) }
   ]);
   if (E.Agent && E.Agent.Tools && E.Agent.Tools.summary) { const s0 = E.Agent.Tools.summary; E.Agent.Tools.summary = () => { const o = s0(); const w = model(); if (w) o.wardrobe = { sizeMm: [w.W, w.H, w.D], doors: w.doors, sections: w.sections.map(s => ({ id: s.id, kind: s.kind, widthMm: s.w, items: s.items.map(i => ({ id: i.id, k: i.k, y: i.y, use: i.use, n: i.n })) })), selected: st().sel, errors: W.errors(w, ctx()).length }; return o; }; }

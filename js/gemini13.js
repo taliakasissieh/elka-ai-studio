@@ -15,28 +15,31 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   /* ================= connection state ================= */
-  const P = E.AIP = { state: 'unconfigured', provider: null, model: '', reason: '', checkedAt: 0, lastOkAt: 0, lastModel: '', log: [], consented: ss.get('elka.ai13.consent') === 'yes' };
+  const P = E.AIP = { state: 'unconfigured', provider: null, model: '', reason: '', checkedAt: 0, lastOkAt: 0, lastModel: '', log: [], consented: ss.get('elka.ai13.consent') === 'yes', platformConsented: ss.get('elka.ai14.platform-consent') === 'yes' };
   const RELAY_RX = /^(https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)(?:\/[\w./-]*)?$/i;
   P.relay = () => { const v = String((E.ENV?.mode === 'local' ? '' : CFG.relay) || (!CFG.relay ? ls.get('elka.ai13.relay') : '') || '').trim().replace(/\/+$/, ''); return RELAY_RX.test(v) ? v : ''; };
   const ACCESS = 'elka.ai13.session-access';
   ls.set('elka.ai13.access', null);
+  let publicSession = null;
   P.headers = () => {
     try {
       const entry = JSON.parse(ss.get(ACCESS) || 'null');
       if (entry?.relay === P.relay() && entry.code) return { 'X-ELKA-Access': entry.code };
     } catch { /* Ignore malformed session state. */ }
+    if (publicSession?.relay === P.relay() && publicSession.expiresAt > Date.now()) return { 'X-ELKA-Session': publicSession.token };
     return {};
   };
   P.set = (state, extra) => {
     Object.assign(P, { state }, extra || {}); P.log.push({ at: Date.now(), state, reason: P.reason || '' }); if (P.log.length > 40) P.log.shift();
     paintChips(); try { document.dispatchEvent(new CustomEvent('elka:ai-state', { detail: { state } })); } catch (e) { }
   };
-  P.label = () => P.provider === 'gemini' ? 'Gemini' : P.provider === 'groq' ? 'Groq' : P.provider === 'ollama' ? t('ai13.showroomAI') : 'Gemini';
+  P.label = () => E.CAP.local?.platform ? 'ELKA AI' : P.provider === 'gemini' ? 'Gemini' : P.provider === 'groq' ? 'Groq' : P.provider === 'ollama' ? t('ai13.showroomAI') : 'Gemini';
   /* every failure is labelled honestly; quota and connection problems fall back to the labelled guided assistant */
-  const FALLBACK = new Set(['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'origin', 'declined']);
+  const FALLBACK = new Set(['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined']);
   P.fallbackFor = code => FALLBACK.has(code);
   P.fail = code => {
     const quota = code === 'quota';
+    if (code === 'session') publicSession = null;
     if (code !== 'rate' && code !== 'declined') { if (E.CAP.local && E.CAP.local.relay) E.CAP.local = null; }
     P.set(quota ? 'quota' : code === 'rate' ? P.state : 'offline', { reason: code });
     if (!S.aiModeChosen && !E.CAP.local) S.aiMode = 'guided';
@@ -51,10 +54,21 @@
   let timer = null;
   function schedule(ms) { clearTimeout(timer); if (!P.relay() && !(E.ENV && E.ENV.mode === 'local')) return; timer = setTimeout(() => { if (document.visibilityState !== 'hidden' && !A.busy()) E.providerReady = E.checkProvider(); else schedule(ms); }, ms); }
   const codeErr = (code, provider) => Object.assign(new Error(code), { code, provider });
+  async function refreshSession(relay = P.relay(), force = false) {
+    if (relay && CFG.publicSessions && !P.headers()['X-ELKA-Access'] &&
+        (force || publicSession?.relay !== relay || publicSession.expiresAt < Date.now() + 60000)) {
+      const issued = await fetch(relay + '/api/session', { method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(9000) });
+      const lease = await issued.json().catch(() => ({}));
+      if (!issued.ok) throw codeErr(lease.code || 'offline');
+      if (typeof lease.token !== 'string' || !Number.isFinite(lease.expiresAt) || lease.expiresAt <= Date.now()) throw codeErr('invalid_response');
+      publicSession = { relay, token: lease.token, expiresAt: lease.expiresAt };
+    }
+  }
+  P.refreshSession = refreshSession;
   E.checkProvider = async () => {
     const relay = P.relay(), legacy = !relay && E.ENV?.conversation, local = E.ENV?.mode === 'local';
     if (!relay && !legacy && !local) { E.CAP.local = null; P.set('unconfigured', { provider: null, model: '', reason: 'not_configured' }); return after(); }
-    if (relay && CFG.relay && !P.headers()['X-ELKA-Access']) {
+    if (relay && CFG.relay && !CFG.publicSessions && !P.headers()['X-ELKA-Access']) {
       E.CAP.local = null;
       P.set('offline', { provider: 'gemini', model: '', reason: 'access', checkedAt: Date.now() });
       return after();
@@ -62,17 +76,24 @@
     const base = relay ? relay + '/api' : (legacy || E.ENV?.api || '/api');
     P.set('connecting', { provider: relay ? 'gemini' : (P.provider || null) });
     try {
+      await refreshSession(relay);
       let r;
       try { r = await fetch(base + '/health', { cache: 'no-store', credentials: 'omit', redirect: 'error', headers: relay ? P.headers() : {}, signal: AbortSignal.timeout(9000) }); }
       catch (e) { throw codeErr(e && e.name === 'TimeoutError' ? 'timeout' : 'offline'); }
-      if (r.status === 451) throw codeErr('region'); if (r.status === 401) throw codeErr('access'); if (r.status === 403) throw codeErr('origin');
       const j = await r.json().catch(() => ({}));
+      if (r.status === 451) throw codeErr('region');
+      if (r.status === 401) {
+        if (j.code === 'session') publicSession = null;
+        throw codeErr(j.code === 'session' ? 'session' : 'access');
+      }
+      if (r.status === 403) throw codeErr('origin');
       if (!r.ok) throw codeErr('offline');
       const provider = j.provider === 'gemini' ? 'gemini' : j.provider === 'groq' ? 'groq' : legacy ? 'cloudflare' : 'ollama';
       const ok = j.ollama && j.ollama.ok === true && typeof j.ollama.model === 'string';
-      if (!ok || (provider === 'gemini' && j.verified !== true)) throw codeErr(typeof j.reason === 'string' ? j.reason : provider === 'gemini' ? 'provider_unavailable' : 'local_down', provider);
+      const platform = !!relay && j.platform === true;
+      if (!ok || (provider === 'gemini' && !platform && j.verified !== true)) throw codeErr(typeof j.reason === 'string' ? j.reason : provider === 'gemini' ? 'provider_unavailable' : 'local_down', provider);
       const model = String(provider === 'gemini' ? (j.model || '') : j.ollama.model).slice(0, 60);
-      E.CAP.local = { provider, model, api: base, cloud: provider === 'groq', relay: !!relay, legacy: !!legacy, verified: provider !== 'gemini' || j.verified === true };
+      E.CAP.local = { provider, model, api: base, cloud: provider === 'groq', relay: !!relay, legacy: !!legacy, verified: provider !== 'gemini' || j.verified === true, platform };
       if (!S.aiModeChosen) S.aiMode = 'local';
       P.set('connected', { provider, model, reason: '', checkedAt: Date.now() });
     } catch (e) {
@@ -89,7 +110,7 @@
     if (['ai', 'studio', 'kitchen'].includes(S.route) && !A.busy() && !($('#ai-in') && $('#ai-in').value)) { const n = $('#ai9-state'); if (n) n.outerHTML = AI.banner(); }
     paintChips();
   }
-  const homeLine = () => P.state === 'connected' ? t('ai13.home.on', { p: P.label(), m: P.model }) : P.state === 'connecting' ? t('ai13.st.connecting', { p: 'Gemini' }) : P.state === 'quota' ? t('ai13.st.quota') : t('ai13.home.off');
+  const homeLine = () => P.state === 'connected' && E.CAP.local?.platform ? t('ai14.available') : P.state === 'connected' ? t('ai13.home.on', { p: P.label(), m: P.model }) : P.state === 'connecting' ? t('ai13.st.connecting', { p: 'Gemini' }) : P.state === 'quota' ? t('ai13.st.quota') : t('ai13.home.off');
   window.addEventListener('online', () => { E.providerReady = E.checkProvider(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ['offline', 'quota'].includes(P.state) && Date.now() - P.checkedAt > 60000) E.providerReady = E.checkProvider(); });
 
@@ -98,17 +119,18 @@
   AI.pick = () => { if (S.aiModeChosen) return S.aiMode === 'local' && !E.CAP.local ? 'guided' : S.aiMode; if (E.CAP.local) return 'local'; return pick0(); };
 
   /* ================= consent before the first message goes to the free Gemini service ================= */
-  P.needsConsent = () => !!(E.CAP.local && E.CAP.local.provider === 'gemini' && !P.consented);
+  P.needsConsent = () => !!(E.CAP.local && E.CAP.local.provider === 'gemini' && (E.CAP.local.platform ? !P.platformConsented : !P.consented));
   let consentWait = null;
   P.ensureConsent = () => {
     if (!P.needsConsent()) return Promise.resolve(true);
     if (consentWait) return consentWait;
     consentWait = new Promise(res => {
       E._ai13c = ok => { E._ai13c = null; consentWait = null; E.closeModal();
-        if (ok) { P.consented = true; ss.set('elka.ai13.consent', 'yes'); } else { S.aiMode = 'guided'; S.aiModeChosen = true; }
+        if (ok && E.CAP.local?.platform) { P.platformConsented = true; ss.set('elka.ai14.platform-consent', 'yes'); }
+        else if (ok) { P.consented = true; ss.set('elka.ai13.consent', 'yes'); } else { S.aiMode = 'guided'; S.aiModeChosen = true; }
         paintChips(); res(ok); };
-      E.modal(`<h3 class="mdl-t">${t('ai13.consentT')}</h3><p>${t('ai13.consent')}</p><ul class="ai13-list"><li>${t('ai13.consent1')}</li><li>${t('ai13.consent2')}</li><li>${t('ai13.consent3')}</li></ul>
-        <div class="row end wrap"><button class="btn ghost" data-act="ai13no">${t('ai13.useGuided')}</button><button class="btn" data-act="ai13yes">${t('ai13.useGemini')}</button></div>`, 'small');
+      E.modal(`<h3 class="mdl-t">${t(E.CAP.local?.platform ? 'ai14.consentT' : 'ai13.consentT')}</h3><p>${t(E.CAP.local?.platform ? 'ai14.consent' : 'ai13.consent')}</p><ul class="ai13-list"><li>${t(E.CAP.local?.platform ? 'ai14.consent1' : 'ai13.consent1')}</li><li>${t('ai13.consent2')}</li><li>${t('ai13.consent3')}</li></ul>
+        <div class="row end wrap"><button class="btn ghost" data-act="ai13no">${t('ai13.useGuided')}</button><button class="btn" data-act="ai13yes">${t(E.CAP.local?.platform ? 'ai14.useAI' : 'ai13.useGemini')}</button></div>`, 'small');
     });
     return consentWait;
   };
@@ -271,6 +293,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   /* ================= compact, honest status ================= */
   const chipInfo = () => {
     const md = A.modeOn(), prov = E.CAP.local && E.CAP.local.provider;
+    if (md === 'local' && E.CAP.local?.platform) return { st: 'on', title: t('ai14.available'), sub: t('ai9.lbl.gen') };
     if (md === 'local' && P.state === 'connected') return { st: 'on', title: t('ai13.st.connected', { p: P.label() }), sub: t('ai9.lbl.gen') + (P.model ? ' · ' + esc(P.model) : '') };
     if (md === 'local') return { st: 'on', title: t('ai13.st.connected', { p: prov === 'gemini' ? 'Gemini' : t('ai13.showroomAI') }), sub: t('ai9.lbl.gen') };
     if (md === 'claude') return { st: 'on', title: t('ai13.st.connected', { p: 'Claude' }), sub: t('ai9.lbl.gen') };
@@ -284,7 +307,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   AI.banner = () => { const c = chipInfo(); return `<p id="ai9-state" class="ai9s ai13chip st-${c.st}"><button type="button" class="ai13c" data-act="ai13chip" aria-haspopup="dialog" aria-label="${esc(t('ai13.chipL'))}"><i class="dot" aria-hidden="true"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></button></p>`; };
   function paintChips() { const n = document.getElementById('ai9-state'); if (n) n.outerHTML = AI.banner(); document.querySelectorAll('[data-ai13-mini]').forEach(el => { const c = chipInfo(); el.className = 'ai13mini st-' + c.st; el.innerHTML = `<i class="dot" aria-hidden="true"></i>${c.title}`; }); }
   E.AI13.chipInfo = chipInfo; E.AI13.paintChips = paintChips;
-  const REASONS = ['not_configured', 'key_rejected', 'model_unavailable', 'quota', 'provider_unavailable', 'offline', 'timeout', 'region', 'access', 'origin', 'local_down', 'rate'];
+  const REASONS = ['not_configured', 'key_rejected', 'model_unavailable', 'quota', 'provider_unavailable', 'offline', 'timeout', 'region', 'access', 'session', 'origin', 'local_down', 'rate'];
   ACT.ai13chip = () => {
     const c = chipInfo(), md = A.modeOn(), can = !!E.CAP.local || !!E.CAP.sample;
     const why = P.reason && P.state !== 'connected' ? `<p class="help">${t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'))}</p>` : '';
@@ -394,7 +417,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
     if (setupBusy) return;
     ss.set(ACCESS, null);
     ss.set('elka.ai13.consent', null);
-    P.consented = false;
+    P.consented = false; P.platformConsented = false; ss.set('elka.ai14.platform-consent', null);
     E.AI13.pingText = '';
     E.CAP.local = null;
     E.providerReady = E.checkProvider();
@@ -409,7 +432,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
     if (out) out.textContent = t('ai13.pinging');
     const t0 = Date.now();
     try {
-      const r = await fetch(E.CAP.local.api + '/agent/chat', { method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, E.CAP.local.relay ? P.headers() : {}), body: JSON.stringify({ messages: [{ role: 'system', content: 'Reply with exactly: ELKA OK' }, { role: 'user', content: 'Connection test' }], tools: [] }), signal: AbortSignal.timeout(60000) });
+      const r = await fetch(E.CAP.local.api + '/agent/chat', { method: 'POST', credentials: 'omit', redirect: 'error', headers: Object.assign({ 'Content-Type': 'application/json' }, E.CAP.local.relay ? P.headers() : {}), body: JSON.stringify({ messages: [{ role: 'system', content: 'Reply with exactly: ELKA OK' }, { role: 'user', content: 'Connection test' }], tools: [], cloudConsent: E.CAP.local.platform && P.platformConsented ? 'v14-multi-v1' : undefined }), signal: AbortSignal.timeout(60000) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || typeof j.message?.content !== 'string' || !j.message.content.trim()) throw Object.assign(Error(j.error || 'HTTP ' + r.status), { code: j.code || 'provider_unavailable' });
       P.ok(); if (j.model) P.lastModel = j.model;
@@ -421,7 +444,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   ACT.ai13selftest = () => { if (staffOK() && E.AI13.selfTest) E.AI13.selfTest(); };
 
   /* a new visitor in the showroom starts with no consent, no pending proposal and no undo history from the last one */
-  if (E.Kiosk) { const r0 = E.Kiosk.reset.bind(E.Kiosk); E.Kiosk.reset = function () { P.consented = false; ss.set('elka.ai13.consent', null); S.aiPending = null; U.stack = []; U.redo = []; if (!E.CAP.local) S.aiMode = 'guided'; S.aiModeChosen = false; return r0(); }; }
+  if (E.Kiosk) { const r0 = E.Kiosk.reset.bind(E.Kiosk); E.Kiosk.reset = function () { P.consented = false; P.platformConsented = false; ss.set('elka.ai14.platform-consent', null); ss.set('elka.ai13.consent', null); S.aiPending = null; U.stack = []; U.redo = []; if (!E.CAP.local) S.aiMode = 'guided'; S.aiModeChosen = false; return r0(); }; }
 
   // the first check, now that the relay configuration is known
   E.providerReady = E.checkProvider();

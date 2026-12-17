@@ -145,7 +145,7 @@ test('quota on every model is reported as quota, without the provider body or th
   mockFetch(() => status(429));
   const r = await worker.fetch(post({ messages: convo, tools }), env({ GEMINI_FALLBACK_MODELS: 'gemini-3.1-flash-lite,gemini-3.6-flash' }));
   const text = await r.text();
-  assert.equal(r.status, 429); assert.equal(JSON.parse(text).code, 'quota'); assert.equal(calls.length, 3);
+  assert.equal(r.status, 429); assert.equal(JSON.parse(text).code, 'quota'); assert.equal(calls.length, 2);
   assert.ok(!text.includes(KEY)); assert.ok(!text.includes('provider detail'));
 });
 
@@ -199,4 +199,184 @@ test('body size is bounded even without a Content-Length header', async () => {
   const result = await worker.fetch(post({ messages: convo, tools, padding: 'é'.repeat(140_000) }), env());
   assert.equal(result.status, 413);
   assert.equal(calls.length, 0);
+});
+
+async function quotaFixture(config) {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { PublicQuota } = await import('./public-session.js');
+  const db = new DatabaseSync(':memory:');
+  const storage = {
+    sql: { exec(query, ...params) {
+      const statement = db.prepare(query);
+      if (query.startsWith('SELECT')) return { toArray: () => statement.all(...params) };
+      statement.run(...params);
+    } },
+    transactionSync(fn) {
+      db.exec('BEGIN');
+      try {
+        const result = fn();
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+  const quota = new PublicQuota({ storage }, config);
+  config.PUBLIC_QUOTA = { idFromName: name => name, get: () => ({ fetch: (...args) => quota.fetch(new Request(...args)) }) };
+  const issue = ip => worker.fetch(new Request('https://relay.example/api/session', { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': ip } }), config);
+  return { db, issue };
+}
+
+test('public sessions need no showroom code, bind to the browser origin and consume quota before inference', async () => {
+  mockFetch(() => reply([{ text: 'مرحباً، كيف أساعدك؟' }]));
+  const config = env({ PUBLIC_SESSIONS: 'true', ACCESS_CODE: 'fixture-staff-only', PUBLIC_SESSION_SECRET: 'test-only-signing-key-at-least-32-chars', PUBLIC_REQUESTS_PER_DAY: '1' });
+  const { db, issue } = await quotaFixture(config);
+  const visitor = await issue('203.0.113.7');
+  assert.equal(visitor.status, 200);
+  const { token } = await visitor.json();
+  const request = (value, ip) => post({ messages: convo, tools }, { ip, headers: { 'X-ELKA-Session': value } });
+  assert.equal((await worker.fetch(request(token + 'a'), config)).status, 401);
+  assert.equal((await worker.fetch(request(token, '203.0.113.8'), config)).status, 401);
+  assert.equal((await worker.fetch(request(token), config)).status, 200);
+  const second = await (await issue('203.0.113.8')).json();
+  const denied = await worker.fetch(request(second.token, '203.0.113.8'), config);
+  assert.equal(denied.status, 429);
+  assert.equal((await denied.json()).code, 'quota');
+  assert.ok(Number(denied.headers.get('Retry-After')) > 0);
+  assert.equal(calls.length, 1);
+  assert.equal((await worker.fetch(post({ messages: convo, tools }, { headers: { 'X-ELKA-Access': 'fixture-staff-only' } }), config)).status, 200);
+  db.close();
+});
+
+test('platform switches providers between turns and pins unsigned and signed continuations', async () => {
+  let cfCalls = 0;
+  const model = 'openai/gpt-oss-120b';
+  const config = env({
+    PUBLIC_SESSIONS: 'true',
+    MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: 'platform-test-signing-key-at-least-32-chars',
+    GROQ_FREE_ENABLED: 'true', GROQ_API_KEY: 'test-groq-key', WORKERS_AI_FREE_ENABLED: 'true',
+    AI: { async run(name, body) {
+      cfCalls++;
+      assert.equal(name, '@cf/qwen/qwen3.8-27b');
+      assert.equal(body.messages.find(message => message.role === 'user').content, 'An L-shaped kitchen please, call me on [number removed] or [email removed]');
+      return { choices: [{ message: { content: 'المطبخ جاهز' } }] };
+    } },
+  });
+  const { db, issue } = await quotaFixture(config);
+  const { token } = await (await issue('203.0.113.7')).json();
+  const send = (messages, extra = {}) => worker.fetch(post({ messages, tools, cloudConsent: 'v14-multi-v1', ...extra }, {
+    headers: { 'X-ELKA-Session': token },
+  }), config);
+
+  // No prompt can reach any upstream before the separate cloud consent.
+  mockFetch(() => status(429));
+  assert.equal((await send(convo, { cloudConsent: undefined })).status, 403);
+  assert.equal(calls.length, 0);
+  config.GROQ_FREE_ENABLED = 'false';
+  const cloud = await send(convo);
+  config.GROQ_FREE_ENABLED = 'true';
+  assert.equal(cloud.status, 200);
+  assert.equal((await cloud.json()).provider, 'workers-ai');
+  assert.equal(cfCalls, 1);
+
+  mockFetch(url => url.includes('googleapis') ? status(429) : ok({ choices: [{ message: { content: null, tool_calls: [{
+    id: 'call-1', type: 'function', function: { name: 'adjust_price_level', arguments: '{"direction":-1}' },
+  }] } }] }));
+  const result = await (await send(convo)).json();
+  assert.equal(result.provider, 'groq');
+  assert.equal(result.model, model);
+  const continuation = [...convo, result.message, { role: 'tool', tool_name: 'adjust_price_level', content: '{"ok":true}' }];
+
+  // Even though Gemini is now available, the unfinished Groq round remains on Groq.
+  mockFetch((url) => url.includes('googleapis') ? reply([{ text: 'wrong provider' }]) : ok({ choices: [{ message: { content: 'Reduced the estimate.' } }] }));
+  const continued = await (await send(continuation, { providerRoute: result.providerRoute })).json();
+  assert.equal(continued.provider, 'groq');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.messages.at(-1).tool_call_id, 'call-1');
+  assert.equal(calls[0].body.messages.at(-2).tool_calls[0].function.arguments, '{"direction":-1}');
+  assert.match(calls[0].body.messages.find(m => m.role === 'user').content, /email removed/);
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer test-groq-key');
+
+  // A fresh turn can return to Gemini with the same conversation and no provider-specific state.
+  const fresh = [...convo, { role: 'assistant', content: 'Reduced the estimate.' }, { role: 'user', content: 'خلينا نكمل' }];
+  assert.equal((await (await send(fresh)).json()).provider, 'gemini');
+  assert.equal(calls.at(-1).body.contents.at(-1).parts[0].text, 'خلينا نكمل');
+
+  // A signed Gemini continuation is never accepted by another provider.
+  continuation[3].tool_calls[0].thought_signature = 'fixture-signed';
+  const before = calls.length;
+  assert.equal((await send(continuation, { providerRoute: result.providerRoute })).status, 400);
+  assert.equal(calls.length, before);
+  db.close();
+});
+
+test('exhausting per-provider allowances advances once, then stops without another upstream request', async () => {
+  let cfCalls = 0;
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: 'quota-test-signing-key-at-least-32-chars',
+    GROQ_FREE_ENABLED: 'true', GROQ_API_KEY: 'test-only',
+    WORKERS_AI_FREE_ENABLED: 'true', AI: { async run() { cfCalls++; return { response: 'Ready' }; } },
+    PUBLIC_GEMINI_PER_DAY: '1', PUBLIC_GROQ_PER_DAY: '1', PUBLIC_WORKERS_AI_PER_DAY: '1',
+  });
+  const { db, issue } = await quotaFixture(config);
+  const first = await (await issue('203.0.113.7')).json();
+  const send = () => worker.fetch(post({ messages: convo, tools, cloudConsent: 'v14-multi-v1' }, { headers: { 'X-ELKA-Session': first.token } }), config);
+  mockFetch(url => url.includes('googleapis') ? reply([{ text: 'Ready' }]) : ok({ choices: [{ message: { content: 'Ready' } }] }));
+  const seen = [];
+  for (let n = 0; n < 3; n++) seen.push((await (await send()).json()).provider);
+  assert.deepEqual(seen, ['gemini', 'groq', 'workers-ai']);
+  const denied = await send();
+  assert.equal(denied.status, 429);
+  assert.equal((await denied.json()).code, 'quota');
+  assert.equal(calls.length, 2);
+  assert.equal(cfCalls, 1);
+  db.close();
+});
+
+test('Workers AI tool calls and matching results use the shared ELKA contract', async () => {
+  const { alternateChat } = await import('./alternatives.js');
+  const route = { provider: 'workers-ai', model: '@cf/qwen/qwen3.8-27b' };
+  const sent = [];
+  const config = { AI: { async run(model, payload) {
+    assert.equal(model, route.model);
+    sent.push(payload);
+    if (sent.length > 1) return { choices: [{ message: { content: 'تم تعديل السعر.' } }] };
+    return { choices: [{ message: { tool_calls: [{ id: 'cf-1', function: { name: 'adjust_price_level', arguments: '{"direction":-1}' } }] } }] };
+  } } };
+  const privacy = { redact, deepRedact: value => value };
+  const first = await alternateChat(config, route, { messages: convo, tools }, privacy, 500);
+  assert.equal(first.message.tool_calls[0].function.arguments.direction, -1);
+  assert.deepEqual(sent[0].tools, tools);
+  const messages = [...convo, first.message, { role: 'tool', tool_name: 'adjust_price_level', content: '{"ok":true}' }];
+  const second = await alternateChat(config, route, { messages, tools }, privacy, 500);
+  assert.equal(second.message.content, 'تم تعديل السعر.');
+  assert.equal(sent[1].messages.at(-1).tool_call_id, 'cf-1');
+  await assert.rejects(alternateChat(config, route, { messages: [...messages.slice(0,-1), { role: 'tool', tool_name: 'wrong', content: '{}' }], tools }, privacy, 500), { code: 'invalid_request' });
+  assert.equal(sent.length, 2);
+});
+
+test('a signed Gemini continuation that times out stays on Gemini and preserves its signature', async () => {
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: 'signed-fixture-key-at-least-32-chars',
+    GROQ_FREE_ENABLED: 'true', GROQ_API_KEY: 'test-only',
+  });
+  const { db, issue } = await quotaFixture(config);
+  const { token } = await (await issue('203.0.113.7')).json();
+  const headers = { 'X-ELKA-Session': token };
+  const send = (messages, extra = {}) => worker.fetch(post({ messages, tools, cloudConsent: 'v14-multi-v1', ...extra }, { headers }), config);
+  mockFetch(() => reply([{ functionCall: { name: 'adjust_price_level', args: { direction: -1 } }, thoughtSignature: 'signed-fixture' }]));
+  const first = await (await send(convo)).json();
+  assert.equal(first.provider, 'gemini');
+  mockFetch(() => { throw new DOMException('timeout fixture', 'TimeoutError'); });
+  const result = await send([...convo, first.message, { role: 'tool', tool_name: 'adjust_price_level', content: '{"ok":true}' }], { providerRoute: first.providerRoute });
+  assert.equal(result.status, 504);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /googleapis/);
+  assert.equal(calls[0].body.contents.flatMap(item => item.parts).find(part => part.functionCall).thoughtSignature, 'signed-fixture');
+  db.close();
 });

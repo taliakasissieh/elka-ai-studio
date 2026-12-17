@@ -3,6 +3,7 @@ Nothing here calls Google: every model reply is scripted by the test. Used to ch
 contract (validation, transactions, confirmation, undo, labels, fallbacks, voice) — not Gemini's intelligence."""
 import json
 import re
+import time
 
 RELAY = 'https://relay.elka.test'
 ORIGIN = 'http://127.0.0.1:8765'
@@ -32,6 +33,9 @@ class Relay:
         self.health = {'ok': True, 'provider': 'gemini', 'model': MODEL, 'verified': True, 'freeTier': True, 'ollama': {'ok': True, 'model': 'Gemini · ' + MODEL}}
         self.fail = None  # (status, code) for every chat call while set
         self.health_calls = 0
+        self.public = False
+        self.sessions = 0
+        self.expire_next_chat = False
         self.errors = []
         self.hold = False
         self.held = []
@@ -40,14 +44,25 @@ class Relay:
         self.queue.extend(items)
 
     def handle(self, route, request):
-        cors = {'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, X-ELKA-Access', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Vary': 'Origin'}
+        cors = {'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, X-ELKA-Access, X-ELKA-Session', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Vary': 'Origin'}
         url = request.url
         if request.method == 'OPTIONS':
             return route.fulfill(status=204, headers=cors, body='')
+        if self.public:
+            if 'x-elka-access' in request.headers:
+                self.errors.append('Public browser sent a showroom code.')
+            if url.endswith('/api/session'):
+                self.sessions += 1
+                return route.fulfill(status=200, headers=cors, json={'token': 'fixture-session', 'expiresAt': int(time.time() * 1000) + 1800000})
+            if request.headers.get('x-elka-session') != 'fixture-session':
+                return route.fulfill(status=401, headers=cors, json={'code': 'session'})
         if url.endswith('/api/health'):
             self.health_calls += 1
             return route.fulfill(status=self.health_status, headers=cors, body=json.dumps(self.health))
         if url.endswith('/api/agent/chat'):
+            if self.expire_next_chat:
+                self.expire_next_chat = False
+                return route.fulfill(status=401, headers=cors, json={'code': 'session'})
             body = json.loads(request.post_data or '{}')
             self.requests.append(body)
             if self.hold:
@@ -67,7 +82,11 @@ class Relay:
                 return route.fulfill(status=item.get('status', 200), headers=cors, body=item['raw'] if isinstance(item['raw'], str) else json.dumps(item['raw']))
             calls = [{'id': 'fc_%d_%d' % (len(self.requests), i), 'type': 'function', 'function': {'name': n, 'arguments': a}, 'thought_signature': 'sig-%d' % i} for i, (n, a) in enumerate(item.get('calls', []))]
             msg = {'role': 'assistant', 'content': item.get('content', ''), 'tool_calls': calls}
-            return route.fulfill(status=200, headers=cors, body=json.dumps({'message': msg, 'model': MODEL}))
+            response = {'message': msg, 'model': item.get('model', MODEL)}
+            if 'provider' in item:
+                response['provider'] = item['provider']
+                response['providerRoute'] = item['provider'] + ':' + response['model']
+            return route.fulfill(status=200, headers=cors, body=json.dumps(response))
         return route.fulfill(status=404, headers=cors, body='{}')
 
     def release(self):
