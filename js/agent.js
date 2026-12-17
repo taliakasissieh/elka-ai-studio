@@ -350,7 +350,7 @@ Rules:
   /* one round with the local model; with voice on, the reply streams so finished sentences can be spoken while the rest arrives */
   const aiErr = (code, status, message) => Object.assign(new Error(message || code), { code, status });
   const httpCode = s => s === 429 ? 'quota' : s === 451 ? 'region' : s === 401 ? 'access' : s === 403 ? 'origin' : s === 504 ? 'timeout' : s === 502 ? 'invalid_response' : s === 400 ? 'invalid_request' : 'provider_unavailable';
-  async function localRound(api, msgs, schema, msg, model) {
+  async function localRound(api, msgs, schema, msg, model, providerRoute) {
     const st = (S.settings && S.settings.voice) || {}, relay = E.CAP.local && (E.CAP.local.relay || E.CAP.local.provider === 'gemini'), canStream = !relay && E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
     if (canStream) {
       try {
@@ -365,7 +365,7 @@ Rules:
         }
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
-    const payload = JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined });
+    const payload = JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined, providerRoute, cloudConsent: E.CAP.local?.platform && E.AIP?.platformConsented ? 'v14-multi-v1' : undefined });
     async function requestRound() {
       let response;
       try {
@@ -423,7 +423,7 @@ Rules:
     const context = {...summary,editablePiece:S.fur?.w12?{id:S.fur.id,category:S.fur.cat,material:S.fur.mat,widthMm:S.fur.w12.W,heightMm:S.fur.w12.H,depthMm:S.fur.w12.D,doors:S.fur.w12.doors,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot,run})=>({id,type,x,y,w,d,rot,wall:run})),roomCm:{length:S.project.room.L,width:S.project.room.W,height:S.project.room.H}};
     const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(context) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Use kitchen_edit for kitchen cabinets by their id. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
     S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.greet && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
-    let proposal = null;
+    let proposal = null, providerRoute;
     try {
       if (gemini && (['prices', 'materials', 'catalogue'].some(kind => E.isOfficial?.(kind)) || E.Mfg?.isDemoRules?.() === false)) throw aiErr('private_project');
       if (E.CAP.local?.legacy && !E.cloudConsent()) throw aiErr('declined');
@@ -433,8 +433,13 @@ Rules:
       let model;
       for(let i=0;i<6;i++){
         const red=E.AIP&&E.CAP.local&&E.CAP.local.provider!=='ollama'?E.AIP.redact:(x=>x);
-        const {message:m,model:roundModel}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg,model);
+        const {message:m,model:roundModel,provider,providerRoute:roundRoute}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg,model,providerRoute);
         if (typeof roundModel === 'string') model = roundModel;
+        if (typeof roundRoute === 'string') providerRoute = roundRoute;
+        if (['gemini', 'groq', 'workers-ai'].includes(provider)) {
+          msg.provider = provider;
+          msg.model = model;
+        }
         if(!m||typeof m.content!=='string'||m.content.length>16000||m.tool_calls!=null&&!Array.isArray(m.tool_calls)) throw aiErr('invalid_response');
         if(m.tool_calls?.length){
           if(m.tool_calls.some(c=>!c||typeof c!=='object'||!c.function||typeof c.function.name!=='string')) throw aiErr('invalid_response');
@@ -457,7 +462,11 @@ Rules:
       if(E.AIP) E.AIP.ok();
     } catch(e){
       const code=(e&&e.code)||'error';
-      if(E.AIP && E.AIP.fallbackFor(code)) { E.AIP.fail(code); fallback(text,msg,'ai13.why.'+code); }
+      if (providerRoute && E.AIP?.fallbackFor(code)) {
+        E.AIP.fail(code);
+        msg.src = 'system'; msg.provider = null; msg.chips = [];
+        msg.text = t('ai14.turnStopped');
+      } else if(E.AIP && E.AIP.fallbackFor(code)) { E.AIP.fail(code); fallback(text,msg,'ai13.why.'+code); }
       else {
         msg.src='system';msg.chips=[];msg.why='';msg.provider=null;
         msg.text=E.AIP?E.AIP.notApplied(code):(S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.');
@@ -486,7 +495,13 @@ Rules:
   const LABEL = { claude: 'ai.claudeLabel', local: 'ai.localLabel', system: 'ai.sysLabel', guided: 'ai.guidedLabel', fallback: 'ai9.fbLabel' };
   const bubble = m => {
     if (m.role === 'user') return `<div class="msg me" data-mid="${m.id}"><p class="pre">${esc(m.text)}</p></div>`;
-    const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${m.src === 'local' && m.provider === 'gemini' ? t('ai13.label', { m: esc(m.model || '') }) : t(LABEL[m.src] || 'ai.guidedLabel')}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
+    let label = t(LABEL[m.src] || 'ai.guidedLabel');
+    if (m.src === 'local' && m.provider === 'gemini') label = t('ai13.label', { m: esc(m.model || '') });
+    if (m.src === 'local' && ['groq', 'workers-ai'].includes(m.provider)) {
+      const name = m.provider === 'groq' ? 'Groq' : 'Cloudflare Workers AI';
+      label = name + (m.model ? ' · ' + esc(m.model) : '');
+    }
+    const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${label}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
     return `<div class="msg bot" data-mid="${m.id}"><div class="msg-h">${lab}${(E.Voice ? E.Voice.canSpeak() : E.CAP.tts) && m.text && !m.pending ? `<button class="ib sm" data-act="ai-speak" data-mid="${m.id}" aria-label="${t('ai.speak')}">${E.ic('speaker')}</button>` : ''}</div><p class="pre">${m.pending ? `<span class="dots" aria-label="${t('ai.thinking')}"><i></i><i></i><i></i></span>` : esc(m.text)}</p>
       ${(m.diff || []).length ? `<div class="diff"><b>${t('ai.changes')}</b><ul>${m.diff.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${E.msgCards ? E.msgCards(m) : ''}

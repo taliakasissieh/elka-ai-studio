@@ -82,7 +82,11 @@ class Relay:
                 return route.fulfill(status=item.get('status', 200), headers=cors, body=item['raw'] if isinstance(item['raw'], str) else json.dumps(item['raw']))
             calls = [{'id': 'fc_%d_%d' % (len(self.requests), i), 'type': 'function', 'function': {'name': n, 'arguments': a}, 'thought_signature': 'sig-%d' % i} for i, (n, a) in enumerate(item.get('calls', []))]
             msg = {'role': 'assistant', 'content': item.get('content', ''), 'tool_calls': calls}
-            return route.fulfill(status=200, headers=cors, body=json.dumps({'message': msg, 'model': MODEL}))
+            response = {'message': msg, 'model': item.get('model', MODEL)}
+            if 'provider' in item:
+                response['provider'] = item['provider']
+                response['providerRoute'] = item['provider'] + ':' + response['model']
+            return route.fulfill(status=200, headers=cors, body=json.dumps(response))
         return route.fulfill(status=404, headers=cors, body='{}')
 
     def release(self):

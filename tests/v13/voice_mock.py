@@ -43,18 +43,24 @@ MOCK = r"""
 
 def run():
     relay = Relay()
+    platform = os.getenv('ELKA_PLATFORM_TEST') == '1'
+    if platform:
+        relay.public = True
+        relay.health.update(platform=True, providers=['gemini', 'groq', 'workers-ai'])
     with sync_playwright() as P:
         b = P.chromium.launch(executable_path=CHROME, args=['--disable-webgl'])
         ctx = b.new_context(viewport={'width': 1180, 'height': 820}, has_touch=True)
         ctx.route('**/js/ai-config.js', lambda route: route.fulfill(content_type='application/javascript',
-            body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini'};"))
-        ctx.add_init_script(init_script(True)); ctx.add_init_script(MOCK); ctx.route(RELAY + '/**', relay.handle)
+            body="window.ELKA.AI_CONFIG={relay:" + json.dumps(RELAY) + ",provider:'gemini',publicSessions:" + str(platform).lower() + "};"))
+        if not platform:
+            ctx.add_init_script(init_script(True))
+        ctx.add_init_script(MOCK); ctx.route(RELAY + '/**', relay.handle)
         pg = ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and 'Failed to load resource' not in m.text and errs.append(m.text))
         ctx.route('https://fonts.googleapis.com/**', lambda route: route.abort())
         pg.goto(BASE + '#studio', wait_until='domcontentloaded'); pg.wait_for_function("ELKA.AIP.state==='connected'")
-        pg.evaluate("() => { ELKA.Kiosk.reset(); document.querySelector('#idle').hidden=true; sessionStorage.setItem('elka.ai13.consent','yes'); ELKA.AIP.consented=true; ELKA.S.aiMode='local'; ELKA.go('studio'); ELKA.S.settings.voice=Object.assign(ELKA.S.settings.voice||{}, {sendDelayMs:60}); }")
+        pg.evaluate("() => { ELKA.Kiosk.reset(); document.querySelector('#idle').hidden=true; sessionStorage.setItem('elka.ai13.consent','yes'); ELKA.AIP.consented=true; ELKA.AIP.platformConsented=true; ELKA.S.aiMode='local'; ELKA.go('studio'); ELKA.S.settings.voice=Object.assign(ELKA.S.settings.voice||{}, {sendDelayMs:60}); }")
         pg.wait_for_timeout(400)
         T = lambda: pg.evaluate("({state:ELKA.Talk.state, v:ELKA.Voice.state, anomalies:ELKA.Talk.anomalies, mode:ELKA.Voice.mode, starts:window.__recStarts, spoken:window.__spoken.length, cancels:window.__cancels, users:ELKA.S.chat.filter(m=>m.role==='user').length})")
         last = lambda: pg.evaluate("(m=>m&&{src:m.src,provider:m.provider,text:m.text,confirm:!!m.confirm})(ELKA.S.chat.filter(m=>m.role==='assistant').pop())")
@@ -65,7 +71,7 @@ def run():
 
         pg.click('.ws-vmode [data-v=voice]'); pg.wait_for_timeout(400)
         check('open: voice conversation overlay with the real state and controls', pg.evaluate("!document.querySelector('#vo').hidden") and T()['state'] == 'idle' and pg.inner_text('#vo .v-state') == 'Tap to speak', (T(), pg.inner_text('#vo .v-state')))
-        check('open: Gemini status shown in the voice header', 'Gemini connected' in pg.inner_text('#vo .ai13mini'), pg.inner_text('#vo .ai13mini'))
+        check('open: Gemini status shown in the voice header', ('ELKA AI available' if platform else 'Gemini connected') in pg.inner_text('#vo .ai13mini'), pg.inner_text('#vo .ai13mini'))
         check('open: waveform and controls (mic, mute, stop, replay, sound, design, type)', pg.locator('#vo canvas.tk-wave').count() == 1 and all(pg.locator('#vo [data-act=%s]' % a).count() == 1 for a in ['tkmic', 'tkmute', 'tkstop', 'vreplay', 'vmute', 'tkdesign', 'vkeys']))
         check('open: Stop is disabled while idle (no fake activity)', pg.locator('#vo [data-act=tkstop]').is_disabled())
 
@@ -160,10 +166,12 @@ def run():
 
         # Arabic: language switch, Arabic recognition language, Arabic reply spoken in Arabic
         pg.click('#vo [data-act=vlang]'); pg.wait_for_timeout(300)
-        relay.script({'content': 'تمام، خلّيت الواجهات من خشب الجوز.'})
+        relay.script({'content': 'تمام، خلّيت الواجهات من خشب الجوز.', **({'provider': 'workers-ai', 'model': '@cf/qwen/qwen3.8-27b'} if platform else {})})
         pg.evaluate("t => window.__recQueue.push(t)", 'بدّي الواجهات خشب جوز'); mic(); pg.wait_for_timeout(2500)
         ar = pg.evaluate("({lang:window.__recLang, spoken:window.__spoken.slice(-1)[0]})")
         check('Arabic: recognition in Arabic and the Arabic reply spoken with an Arabic voice', ar['lang'].startswith('ar') and ar['spoken']['lang'].startswith('ar') and 'خشب' in ar['spoken']['text'], ar)
+        if platform:
+            check('Arabic voice uses the fallback provider and keeps the original anonymous conversation', last()['provider'] == 'workers-ai' and relay.sessions == 1 and len(relay.requests[-1]['messages']) > 2, last())
         check('Arabic: controls and state translated', pg.inner_text('#vo .v-state') in ('اضغط للتحدث', 'أستمع…', 'أتحدث', 'أفكّر…'), pg.inner_text('#vo .v-state'))
         pg.click('#vo [data-act=vlang]'); wait_state('idle', 6000); pg.wait_for_timeout(500)
 

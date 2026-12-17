@@ -64,6 +64,11 @@ export class PublicQuota {
       [`visitor:${visitor}:${day}`, nextDay, boundedLimit(this.env.PUBLIC_REQUESTS_PER_VISITOR, 12, 60), 'rate'],
       [`session:${session}:${minute}`, nextMinute, 6, 'rate'],
     ];
+    if (['gemini', 'groq', 'workers-ai'].includes(operation)) {
+      const defaults = { gemini: 24, groq: 12, 'workers-ai': 3 };
+      const override = this.env['PUBLIC_' + operation.toUpperCase().replace('-', '_') + '_PER_DAY'];
+      limits.push([`provider:${operation}:${day}`, nextDay, boundedLimit(override, defaults[operation], defaults[operation]), 'provider_quota']);
+    }
     const result = this.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM limits WHERE expires <= ?', now);
       for (const [bucket, expires, limit, code] of limits) {

@@ -14,6 +14,9 @@ RATE_PER_DAY = "150"
 # Require a separate secret access code for the free-tier demo.
 REQUIRE_ACCESS_CODE = "true"
 PUBLIC_SESSIONS = "true"
+MULTI_PROVIDER_ENABLED = "true"
+GROQ_FREE_ENABLED = "false"
+WORKERS_AI_FREE_ENABLED = "false"
 PUBLIC_REQUESTS_PER_DAY = "40"
 PUBLIC_REQUESTS_PER_VISITOR = "12"
 
@@ -31,3 +34,6 @@ class_name = "PublicQuota"
 [[migrations]]
 tag = "v14-public-quota-1"
 new_sqlite_classes = ["PublicQuota"]
+
+[ai]
+binding = "AI"

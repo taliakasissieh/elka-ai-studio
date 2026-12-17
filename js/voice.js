@@ -90,15 +90,38 @@
 
   function devSpeak(parts, lang, tok) {
     return new Promise((res, rej) => {
-      const ss = speechSynthesis, v = voiceFor(lang); let i = 0, started = false; ss.cancel();
-      const next = () => { if (V.token !== tok) return res('stopped'); if (i >= parts.length) return res('done');
+      const ss = speechSynthesis, v = voiceFor(lang);
+      let i = 0, watchdog;
+      ss.cancel();
+      const finish = (status, error) => {
+        clearTimeout(watchdog);
+        if (error) rej({ code: error });
+        else res(status);
+      };
+      const next = () => {
+        if (V.token !== tok) return finish('stopped');
+        if (i >= parts.length) return finish('done');
         const u = new SpeechSynthesisUtterance(parts[i]); const idx = i++; u.lang = v ? v.lang : (lang === 'ar' ? 'ar-JO' : 'en-GB'); if (v) u.voice = v;
         u.rate = rate(); u.pitch = E.clamp(VS().pitch || 1, 0.5, 1.5); u.volume = vol();
-        u.onstart = () => { started = true; V.onChunk(idx); }; u.onboundary = () => V.pulse(0.8); u.onend = next;
-        u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') res('stopped'); else rej({ code: e.error || 'error' }); };
-        ss.speak(u); };
+        u.onstart = () => {
+          if (V.token !== tok) return;
+          clearTimeout(watchdog);
+          V.onChunk(idx);
+        };
+        u.onboundary = () => { if (V.token === tok) V.pulse(0.8); };
+        u.onend = next;
+        u.onerror = e => {
+          if (V.token !== tok || e.error === 'interrupted' || e.error === 'canceled') finish('stopped');
+          else finish(null, e.error || 'error');
+        };
+        watchdog = setTimeout(() => {
+          if (V.token !== tok) return finish('stopped');
+          finish(null, 'not-allowed');
+          ss.cancel();
+        }, 4500);
+        ss.speak(u);
+      };
       next();
-      setTimeout(() => { if (!started && V.token === tok && !ss.speaking) { ss.cancel(); rej({ code: 'not-allowed' }); } }, 4500);
     });
   }
   let audio = null, actx = null, ana = null;
