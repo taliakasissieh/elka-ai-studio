@@ -336,7 +336,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
       <p>${md === 'guided' ? t('ai13.about.guided') : publicCustomerMode() && E.CAP.local?.platform ? t('ai14.customer.about') : P.provider === 'gemini' && md === 'local' ? t('ai13.about.gemini') : t('ai13.about.ai')}</p>
       <div class="seg ai13seg" role="radiogroup" aria-label="${t('ai.mode')}"><button role="radio" aria-checked="${md !== 'guided'}" class="${md !== 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="ai" ${can ? '' : 'disabled'}>${E.CAP.local ? P.label() : E.CAP.sample ? 'Claude' : publicCustomerMode() ? 'ELKA AI' : 'Gemini'}</button><button role="radio" aria-checked="${md === 'guided'}" class="${md === 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="guided">${t('ai13.st.guided')}</button></div>
       <p class="help">${t('ai13.limits')}</p>
-      <div class="row end wrap">${P.relay() || (E.ENV && E.ENV.mode === 'local') ? `<button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button>` : ''}${publicCustomerMode() ? '' : `<a class="btn quiet" href="#aisetup" data-act="mclose">${t('ai13.setup')}</a>`}<button class="btn" data-act="mclose">${t('close')}</button></div>`, 'small');
+      <div class="row end wrap">${P.relay() || (E.ENV && E.ENV.mode === 'local') ? `<button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button>` : ''}${publicCustomerMode() || (E.ENV?.mode === 'local' && !staffOK()) ? '' : `<a class="btn quiet" href="#aisetup" data-act="mclose">${t('ai13.setup')}</a>`}<button class="btn" data-act="mclose">${t('close')}</button></div>`, 'small');
   };
   ACT.ai13retry = () => { E.closeModal(); E.providerReady = E.checkProvider(); };
   ACT.ai13mode = el => {

@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 from showroom import llama_cpp_provider as local
+from showroom.server import local_origin_allowed
 
 
 class LocalReviewTests(unittest.TestCase):
@@ -25,6 +26,15 @@ class LocalReviewTests(unittest.TestCase):
         with patch.object(local,'request',return_value={'choices':[{'message':{'content':'Review only'}}]}) as req:
             self.assertEqual(local.chat([{'role':'user','content':'Hello'}],tools)['message']['content'],'Review only')
             self.assertNotIn('tools',req.call_args.args[1])
+
+    def test_review_proxy_is_strict_loopback_and_local_only(self):
+        origin = 'http://127.0.0.1:4173'
+        self.assertTrue(local_origin_allowed('127.0.0.1:3000',origin,3000,'llama_cpp',origin))
+        self.assertTrue(local_origin_allowed('127.0.0.1:4173',origin,3000,'llama_cpp',origin))
+        self.assertFalse(local_origin_allowed('127.0.0.1:3000',origin,3000,'gemini',origin))
+        self.assertFalse(local_origin_allowed('127.0.0.1:3000','https://other.example',3000,'llama_cpp',origin))
+        self.assertFalse(local_origin_allowed('outside.example',origin,3000,'llama_cpp',origin))
+        self.assertFalse(local_origin_allowed('127.0.0.1:3000',origin,3000,'llama_cpp',''))
 
     def test_missing_private_review_token_fails_closed(self):
         with patch.dict('os.environ',{'ELKA_LLAMA_CPP_REVIEW_TOKEN':''}):
