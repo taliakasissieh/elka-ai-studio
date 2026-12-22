@@ -397,6 +397,56 @@ test('exhausting per-provider allowances advances once, then stops without anoth
   db.close();
 });
 
+test('Cloudflare-only review ignores accidental provider keys and caps all generations at three per day', async () => {
+  let cfCalls = 0;
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: 'review-test-signing-key-at-least-32-chars',
+    GEMINI_FREE_ENABLED: 'false',
+    GROQ_FREE_ENABLED: 'false', GROQ_API_KEY: 'accidental-fixture-key',
+    WORKERS_AI_FREE_ENABLED: 'true', WORKERS_AI_MODEL: '@cf/qwen/qwen3.8-27b',
+    AI: { async run(model) {
+      assert.equal(model, '@cf/qwen/qwen3.8-27b');
+      cfCalls++;
+      return { response: 'Ready' };
+    } },
+    PUBLIC_REQUESTS_PER_DAY: '3', PUBLIC_REQUESTS_PER_VISITOR: '3',
+    PUBLIC_WORKERS_AI_PER_DAY: '3',
+  });
+  const { db, issue } = await quotaFixture(config);
+  try {
+    const { token } = await (await issue('203.0.113.7')).json();
+    // env() supplies a fixture Gemini key; neither external provider may be called.
+    mockFetch(() => { throw new Error('Unexpected external provider fetch'); });
+    const h = health();
+    h.headers.set('CF-Connecting-IP', '203.0.113.7');
+    h.headers.set('X-ELKA-Session', token);
+    const status = await worker.fetch(h, config);
+    assert.equal(status.status, 200);
+    const report = await status.json();
+    assert.deepEqual(report.providers, ['workers-ai']);
+    assert.equal(report.verified, false);
+    assert.equal(cfCalls, 0, 'health is not an inference');
+    const send = () => worker.fetch(post({ messages: convo, tools, cloudConsent: 'v14-multi-v1' }, { headers: { 'X-ELKA-Session': token } }), config);
+    for (let n = 0; n < 3; n++) {
+      const result = await send();
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).provider, 'workers-ai');
+    }
+    const denied = await send();
+    assert.equal(denied.status, 429);
+    assert.equal((await denied.json()).code, 'quota');
+    assert.equal(cfCalls, 3);
+    assert.equal(calls.length, 0, 'neither Gemini health/inference nor Groq was called');
+
+    // An accidental key cannot bypass the explicit disable switch in legacy mode either.
+    const legacy = env({ GEMINI_FREE_ENABLED: 'false' });
+    assert.equal((await (await worker.fetch(health(), legacy)).json()).ok, false);
+    assert.equal((await worker.fetch(post({ messages: convo, tools }), legacy)).status, 503);
+    assert.equal(calls.length, 0);
+  } finally { db.close(); }
+});
+
 test('Workers AI tool calls and matching results use the shared ELKA contract', async () => {
   const { alternateChat } = await import('./alternatives.js');
   const route = { provider: 'workers-ai', model: '@cf/qwen/qwen3.8-27b' };

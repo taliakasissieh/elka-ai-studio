@@ -1,5 +1,5 @@
-# Separate, inactive-by-default review Worker. Never deploy over the live V13
-# Worker. Only an authorized adult ELKA administrator may provision it on Free.
+# Frozen V15 staging Worker only. Never deploy over the live V13 Worker.
+# Requires an eligible adult ELKA administrator and confirmed Workers Free plan.
 name = "elka-gemini-v15"
 main = "worker.js"
 compatibility_date = "2026-11-01"
@@ -7,25 +7,27 @@ compatibility_date = "2026-11-01"
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_FALLBACK_MODELS = "gemini-3.1-flash-lite"
-# Replace ONLY with the exact isolated review site's HTTPS origin before deployment.
-# A reserved .invalid hostname deliberately prevents browser access until configured.
-ALLOWED_ORIGINS = "https://elka-review.invalid"
+# Loopback-only browser review; this is CORS, not identity authentication.
+ALLOWED_ORIGINS = "http://127.0.0.1:4173"
 RATE_PER_MINUTE = "10"
-RATE_PER_DAY = "150"
+RATE_PER_DAY = "3"
 REQUIRE_ACCESS_CODE = "true"
 PUBLIC_SESSIONS = "true"
 MULTI_PROVIDER_ENABLED = "true"
+GEMINI_FREE_ENABLED = "false"
 GROQ_FREE_ENABLED = "false"
-WORKERS_AI_FREE_ENABLED = "false"
-PUBLIC_REQUESTS_PER_DAY = "40"
-PUBLIC_REQUESTS_PER_VISITOR = "12"
-PUBLIC_GEMINI_PER_DAY = "24"
-PUBLIC_GROQ_PER_DAY = "12"
+WORKERS_AI_FREE_ENABLED = "true"
+WORKERS_AI_MODEL = "@cf/qwen/qwen3.8-27b"
+PUBLIC_REQUESTS_PER_DAY = "3"
+PUBLIC_REQUESTS_PER_VISITOR = "3"
+PUBLIC_GEMINI_PER_DAY = "1"
+PUBLIC_GROQ_PER_DAY = "1"
 PUBLIC_WORKERS_AI_PER_DAY = "3"
 
 [[ratelimits]]
 name = "RATE_LIMITER"
-namespace_id = "1001"
+# Separate namespace avoids sharing counters with the V13 binding.
+namespace_id = "1501"
 [ratelimits.simple]
 limit = 10
 period = 60

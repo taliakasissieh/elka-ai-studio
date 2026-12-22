@@ -282,8 +282,9 @@ async function geminiChat(env, body, reserve = null, pinnedModel, timeout) {
 }
 
 const retryable = new Set(['quota', 'provider_quota', 'timeout', 'provider_unavailable', 'key_rejected', 'model_unavailable']);
+const geminiEnabled = env => env.GEMINI_FREE_ENABLED !== 'false' && !!env.GEMINI_API_KEY;
 function platformRoutes(env, country) {
-  const routes = env.GEMINI_API_KEY && !PAID_ONLY.has(country) ? [{ provider: 'gemini', model: env.GEMINI_MODEL || DEFAULT_MODEL }] : [];
+  const routes = geminiEnabled(env) && !PAID_ONLY.has(country) ? [{ provider: 'gemini', model: env.GEMINI_MODEL || DEFAULT_MODEL }] : [];
   return routes.concat(alternateProviders(env));
 }
 async function platformChat(env, body, reserve, country) {
@@ -348,7 +349,7 @@ export default {
     }, { ...headers, 'Retry-After': String(quota.retryAfter) });
     if (publicMode && !staff) {
       if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
-      if (!(multi ? platformRoutes(env, country).length : env.GEMINI_API_KEY) || !env.PUBLIC_SESSION_SECRET || env.PUBLIC_SESSION_SECRET.length < 32 || !env.PUBLIC_QUOTA)
+      if (!(multi ? platformRoutes(env, country).length : geminiEnabled(env)) || !env.PUBLIC_SESSION_SECRET || env.PUBLIC_SESSION_SECRET.length < 32 || !env.PUBLIC_QUOTA)
         return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured' }, headers);
       const visitor = await visitorKey(request, env.PUBLIC_SESSION_SECRET);
       try {
@@ -368,7 +369,9 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/health') {
-      const h = PAID_ONLY.has(country) ? { verified: false } : await checkHealth(env);
+      const h = PAID_ONLY.has(country) ? { verified: false } : env.GEMINI_FREE_ENABLED === 'false'
+        ? { ok: false, verified: false, model: env.GEMINI_MODEL || DEFAULT_MODEL, reason: 'not_configured' }
+        : await checkHealth(env);
       if (multi) {
         const providers = platformRoutes(env, country).map(route => route.provider);
         return json(200, { ok: providers.length > 0, platform: true, providers, verified: h.verified, model: h.verified ? h.model : '', reason: providers.length ? '' : 'not_configured', provider: 'gemini', ollama: { ok: providers.length > 0, model: 'ELKA AI' } }, headers);
@@ -377,7 +380,7 @@ export default {
     }
     if (request.method !== 'POST' || url.pathname !== '/api/agent/chat') return json(404, { error: 'Unknown endpoint' }, headers);
     if (!origin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
-    if (!(multi ? platformRoutes(env, country).length : env.GEMINI_API_KEY)) return json(503, { error: 'Gemini is not configured on the relay.', code: 'not_configured' }, headers);
+    if (!(multi ? platformRoutes(env, country).length : geminiEnabled(env))) return json(503, { error: 'Gemini is not configured on the relay.', code: 'not_configured' }, headers);
     if ((request.headers.get('Content-Type') || '').split(';')[0].trim() !== 'application/json') return json(415, { error: 'Expected JSON' }, headers);
     const size = Number(request.headers.get('Content-Length') || 0);
     if (size > MAX_BODY) return json(413, { error: 'Request too large' }, headers);
