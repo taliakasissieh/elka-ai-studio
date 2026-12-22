@@ -7,7 +7,7 @@ export function alternateProviders(env) {
   const providers = [];
   if (env.GROQ_FREE_ENABLED === 'true' && env.GROQ_API_KEY)
     providers.push({ provider: 'groq', model: env.GROQ_MODEL || 'openai/gpt-oss-120b' });
-  if (env.WORKERS_AI_FREE_ENABLED === 'true' && env.AI?.run)
+  if (env.WORKERS_AI_FREE_ENABLED === 'true' && typeof env.AI?.run === 'function')
     providers.push({ provider: 'workers-ai', model: env.WORKERS_AI_MODEL || '@cf/qwen/qwen3.8-27b' });
   return providers;
 }

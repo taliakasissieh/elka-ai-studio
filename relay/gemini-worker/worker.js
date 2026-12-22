@@ -287,6 +287,25 @@ function platformRoutes(env, country) {
   const routes = geminiEnabled(env) && !PAID_ONLY.has(country) ? [{ provider: 'gemini', model: env.GEMINI_MODEL || DEFAULT_MODEL }] : [];
   return routes.concat(alternateProviders(env));
 }
+// Configuration-only check. No secret value/length, binding call, or inference
+// is returned or performed. A ready result is not proof of provider availability.
+function publicReadiness(env, country) {
+  if (env.PUBLIC_SESSIONS !== 'true') return 'public_sessions_disabled';
+  const multi = env.MULTI_PROVIDER_ENABLED === 'true';
+  if (!env.PUBLIC_SESSION_SECRET) return 'session_secret_missing';
+  if (typeof env.PUBLIC_SESSION_SECRET !== 'string' || env.PUBLIC_SESSION_SECRET.length < 32)
+    return 'session_secret_invalid';
+  if (!env.PUBLIC_QUOTA || typeof env.PUBLIC_QUOTA.get !== 'function' ||
+      typeof env.PUBLIC_QUOTA.idFromName !== 'function') return 'quota_binding_missing';
+  if (!multi) return geminiEnabled(env) ? '' : 'multi_provider_disabled';
+  if (platformRoutes(env, country).length) return '';
+  if (env.WORKERS_AI_FREE_ENABLED === 'true' && typeof env.AI?.run !== 'function')
+    return 'workers_ai_binding_missing';
+  if (env.GROQ_FREE_ENABLED === 'true' && !env.GROQ_API_KEY) return 'groq_key_missing';
+  if (env.GEMINI_FREE_ENABLED === 'true' && !env.GEMINI_API_KEY) return 'gemini_key_missing';
+  if (env.WORKERS_AI_FREE_ENABLED !== 'true') return 'workers_ai_disabled';
+  return 'provider_not_configured';
+}
 async function platformChat(env, body, reserve, country) {
   let routes = platformRoutes(env, country);
   const continuation = body.messages.some(message => message.role === 'tool' || message.tool_calls?.length);
@@ -338,6 +357,14 @@ export default {
     const country = request.cf && request.cf.country;
     const publicMode = env.PUBLIC_SESSIONS === 'true';
     const multi = env.MULTI_PROVIDER_ENABLED === 'true';
+    if (request.method === 'GET' && url.pathname === '/api/readiness') {
+      if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
+      const reason = publicReadiness(env, country);
+      return json(reason ? 503 : 200, {
+        ready: !reason, code: reason ? 'not_configured' : 'configured',
+        ...(reason ? { reason } : {}),
+      }, headers);
+    }
     if (!publicMode && env.REQUIRE_ACCESS_CODE === 'true' && !env.ACCESS_CODE)
       return json(503, { error: 'Showroom access is not configured.', code: 'not_configured' }, headers);
     if (PAID_ONLY.has(country) && (!multi || !platformRoutes(env, country).length)) return json(451, { error: 'The free Gemini service is not available in this region.', code: 'region' }, headers);
@@ -349,8 +376,9 @@ export default {
     }, { ...headers, 'Retry-After': String(quota.retryAfter) });
     if (publicMode && !staff) {
       if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
-      if (!(multi ? platformRoutes(env, country).length : geminiEnabled(env)) || !env.PUBLIC_SESSION_SECRET || env.PUBLIC_SESSION_SECRET.length < 32 || !env.PUBLIC_QUOTA)
-        return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured' }, headers);
+      const reason = publicReadiness(env, country);
+      if (reason)
+        return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured', reason }, headers);
       const visitor = await visitorKey(request, env.PUBLIC_SESSION_SECRET);
       try {
         if (request.method === 'POST' && url.pathname === '/api/session') {

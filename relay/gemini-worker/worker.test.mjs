@@ -397,6 +397,68 @@ test('exhausting per-provider allowances advances once, then stops without anoth
   db.close();
 });
 
+test('origin-restricted readiness diagnoses configuration without quota or inference', async () => {
+  let quotaCalls = 0, aiCalls = 0;
+  const secret = 'private-readiness-test-signing-key-do-not-return';
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: secret,
+    GEMINI_FREE_ENABLED: 'false', GROQ_FREE_ENABLED: 'false',
+    WORKERS_AI_FREE_ENABLED: 'true',
+    AI: { run() { aiCalls++; throw new Error('No inference allowed'); } },
+    PUBLIC_QUOTA: {
+      idFromName() { quotaCalls++; throw new Error('No quota allowed'); },
+      get() { quotaCalls++; throw new Error('No quota allowed'); },
+    },
+  });
+  mockFetch(() => { throw new Error('No external fetch allowed'); });
+  const request = (path = '/api/readiness', method = 'GET', origin = ORIGIN) =>
+    new Request('https://relay.example' + path, { method, headers: origin ? { Origin: origin } : {} });
+  const failures = [
+    [{ PUBLIC_SESSIONS: 'false' }, 'public_sessions_disabled'],
+    [{ PUBLIC_SESSION_SECRET: undefined }, 'session_secret_missing'],
+    [{ PUBLIC_SESSION_SECRET: 'short' }, 'session_secret_invalid'],
+    [{ PUBLIC_SESSION_SECRET: {} }, 'session_secret_invalid'],
+    [{ PUBLIC_QUOTA: undefined }, 'quota_binding_missing'],
+    [{ PUBLIC_QUOTA: {} }, 'quota_binding_missing'],
+    [{ MULTI_PROVIDER_ENABLED: 'false' }, 'multi_provider_disabled'],
+    [{ WORKERS_AI_FREE_ENABLED: 'false' }, 'workers_ai_disabled'],
+    [{ WORKERS_AI_FREE_ENABLED: true }, 'workers_ai_disabled'],
+    [{ AI: undefined }, 'workers_ai_binding_missing'],
+    [{ AI: { run: true } }, 'workers_ai_binding_missing'],
+    [{ WORKERS_AI_FREE_ENABLED: 'false', GROQ_FREE_ENABLED: 'true' }, 'groq_key_missing'],
+    [{ WORKERS_AI_FREE_ENABLED: 'false', GEMINI_FREE_ENABLED: 'true', GEMINI_API_KEY: undefined }, 'gemini_key_missing'],
+  ];
+  for (const [override, reason] of failures) {
+    const invalid = { ...config, ...override };
+    const response = await worker.fetch(request(), invalid);
+    assert.equal(response.status, 503);
+    const body = await response.text();
+    assert.deepEqual(JSON.parse(body), { ready: false, code: 'not_configured', reason });
+    assert.ok(!body.includes(secret) && !body.includes('short') && !body.includes(KEY));
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    if (reason !== 'public_sessions_disabled') {
+      const session = await worker.fetch(request('/api/session', 'POST'), invalid);
+      assert.equal(session.status, 503);
+      assert.equal((await session.json()).reason, reason);
+      const health = await worker.fetch(request('/api/health'), invalid);
+      assert.equal(health.status, 503);
+      assert.equal((await health.json()).reason, reason);
+    }
+  }
+  const ready = await worker.fetch(request(), config);
+  assert.equal(ready.status, 200);
+  assert.deepEqual(await ready.json(), { ready: true, code: 'configured' });
+  for (const origin of ['', 'https://unrelated.example']) {
+    const denied = await worker.fetch(request('/api/readiness', 'GET', origin), config);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, 'origin');
+  }
+  assert.equal(quotaCalls, 0);
+  assert.equal(aiCalls, 0);
+  assert.equal(calls.length, 0);
+});
+
 test('Cloudflare-only review ignores accidental provider keys and caps all generations at three per day', async () => {
   let cfCalls = 0;
   const config = env({
