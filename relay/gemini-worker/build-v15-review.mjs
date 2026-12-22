@@ -1,4 +1,4 @@
-// Build ONLY the public client of the isolated, Access-protected V15 reviewer.
+// Build ONLY the public client of the isolated, password-protected V15 reviewer.
 // Never copy the repository root, local configuration, tests, relay or staff data.
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -40,9 +40,10 @@ writeFileSync(join(output,'js/ai-config.js'), `(() => {
   const origin = ${JSON.stringify(reviewHost)};
   window.ELKA.AI_CONFIG = Object.freeze({relay: window.location.origin === origin ? origin : '', provider:'workers-ai', publicSessions:true, isolated:true, sameOriginReview:true});
 })();\n`);
-const html = readFileSync(join(output, 'index.html'), 'utf8');
+const html = readFileSync(join(output, 'index.html'), 'utf8').replace('<body>','<body><form method="post" action="/review/logout" style="position:fixed;right:.5rem;top:.5rem;z-index:2147483647;padding:.25rem;text-align:right;background:white;border:1px solid #aaa;border-radius:.25rem"><button type="submit">Sign out of private review / تسجيل الخروج</button></form>');
+writeFileSync(join(output,'index.html'),html);
 for (const [, path] of html.matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)) {
   if (!lstatSync(join(output,path)).isFile()) throw new Error('Missing review asset: ' + path);
 }
 writeFileSync(join(output,'_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n/js/ai-config.js\n  Cache-Control: no-store\n');
-console.log('V15 review assets built. Deploy only after isolated Worker Access protection is verified.');
+console.log('V15 review assets built. Deploy only after isolated Worker password gate is verified.');

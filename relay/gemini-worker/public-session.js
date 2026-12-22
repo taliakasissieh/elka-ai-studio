@@ -56,7 +56,10 @@ export class PublicQuota {
     const day = Math.floor(now / 86400000);
     const nextMinute = (minute + 1) * 60000;
     const nextDay = (day + 1) * 86400000;
-    const limits = operation === 'session' ? [
+    const limits = operation === 'review_login' ? [
+      [`review-login:visitor:${visitor}:${minute}`, nextMinute, 6, 'rate'],
+      [`review-login:shared:${minute}`, nextMinute, 30, 'rate'],
+    ] : operation === 'session' ? [
       [`issue:${visitor}:${minute}`, nextMinute, 6, 'rate'],
       [`issue:${day}`, nextDay, 300, 'quota'],
     ] : [

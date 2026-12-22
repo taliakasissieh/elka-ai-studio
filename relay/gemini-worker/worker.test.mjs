@@ -260,6 +260,20 @@ async function quotaFixture(config) {
   return { db, issue };
 }
 
+test('review login counters are separate and enforce persistent minute limits', async () => {
+  const { takePublicQuota } = await import('./public-session.js');
+  const config = env({ PUBLIC_REQUESTS_PER_DAY: '1' });
+  const { db } = await quotaFixture(config);
+  try {
+    for (let i=0;i<6;i++) assert.equal((await takePublicQuota(config,'review_login','reviewer')).allowed,true);
+    assert.equal((await takePublicQuota(config,'review_login','reviewer')).allowed,false);
+    for (let i=0;i<24;i++) assert.equal((await takePublicQuota(config,'review_login','visitor-'+i)).allowed,true);
+    assert.equal((await takePublicQuota(config,'review_login','extra')).allowed,false);
+    assert.equal((await takePublicQuota(config,'workers-ai','reviewer','session')).allowed,true);
+    assert.equal((await takePublicQuota(config,'workers-ai','reviewer','session')).allowed,false);
+  } finally { db.close(); }
+});
+
 test('public sessions need no showroom code, bind to the browser origin and consume quota before inference', async () => {
   mockFetch(() => reply([{ text: 'مرحباً، كيف أساعدك؟' }]));
   const config = env({ PUBLIC_SESSIONS: 'true', ACCESS_CODE: 'fixture-staff-only', PUBLIC_SESSION_SECRET: 'test-only-signing-key-at-least-32-chars', PUBLIC_REQUESTS_PER_DAY: '1' });

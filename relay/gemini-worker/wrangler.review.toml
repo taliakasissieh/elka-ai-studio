@@ -9,7 +9,7 @@ compatibility_date = "2026-11-01"
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_FALLBACK_MODELS = "gemini-3.1-flash-lite"
-# Exact protected review host; CORS does not replace Cloudflare Access.
+# Exact protected review host; password gate authenticates independently of CORS.
 ALLOWED_ORIGINS = "https://elka-gemini-v15.talia-kasissieh.workers.dev"
 RATE_PER_MINUTE = "10"
 RATE_PER_DAY = "3"
@@ -47,4 +47,8 @@ binding = "AI"
 
 [assets]
 directory = "review-dist"
-run_worker_first = ["/api/*"]
+binding = "ASSETS"
+run_worker_first = true
+
+[secrets]
+required = ["PUBLIC_SESSION_SECRET", "V15_REVIEW_PASSWORD"]
