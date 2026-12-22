@@ -411,12 +411,26 @@ test('Workers AI tool calls and matching results use the shared ELKA contract', 
   const first = await alternateChat(config, route, { messages: convo, tools }, privacy, 500);
   assert.equal(first.message.tool_calls[0].function.arguments.direction, -1);
   assert.deepEqual(sent[0].tools, tools);
+  assert.equal(sent[0].reasoning_effort, 'low');
+  assert.equal(sent[0].max_completion_tokens, 1200);
+  assert.equal(sent[0].max_tokens, undefined);
   const messages = [...convo, first.message, { role: 'tool', tool_name: 'adjust_price_level', content: '{"ok":true}' }];
   const second = await alternateChat(config, route, { messages, tools }, privacy, 500);
   assert.equal(second.message.content, 'تم تعديل السعر.');
   assert.equal(sent[1].messages.at(-1).tool_call_id, 'cf-1');
   await assert.rejects(alternateChat(config, route, { messages: [...messages.slice(0,-1), { role: 'tool', tool_name: 'wrong', content: '{}' }], tools }, privacy, 500), { code: 'invalid_request' });
   assert.equal(sent.length, 2);
+});
+
+test('Workers AI timeout makes a single bounded request and rejects late output', async () => {
+  const { alternateChat } = await import('./alternatives.js');
+  let requests = 0, finish;
+  const config = { AI: { run() { requests++; return new Promise(resolve => { finish = resolve; }); } } };
+  const route = { provider: 'workers-ai', model: '@cf/qwen/qwen3.8-27b' };
+  await assert.rejects(alternateChat(config, route, { messages: convo, tools },
+    { redact, deepRedact: value => value }, 5), { code: 'timeout' });
+  assert.equal(requests, 1);
+  finish({ response: 'Late reply must not be applied' });
 });
 
 test('a signed Gemini continuation that times out stays on Gemini and preserves its signature', async () => {

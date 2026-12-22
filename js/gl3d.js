@@ -481,7 +481,25 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     }
     const B = new Builder(), T = (k, mk) => G.tex(k, mk), ft = (key, fb) => T('f:' + key, () => { const im = E.texImg(E.TEXF[key]); im.fallback = fb; return im; });
     const fin = E.mat(o.fin || 'm-walnut') || E.cfg.mats[0];
-    const wood = { key: 'pw', tex: E.TEXF[fin.id] && !fin.paint ? ft(fin.id, () => E.texCanvas(fin.id, o.colour, 512)) : T('m:' + fin.id + ':' + (o.colour || ''), () => E.texCanvas(fin.id, o.colour, 512)), color: [1, 1, 1], rough: fin.tex === 'gloss' ? 0.14 : fin.tex==='wood'?0.39:0.5, spec: 0.52, uvs: 1.36 };
+    // Furniture uses the same physical material scale and approved swatches as the kitchen.
+    // Optional locally supplied PBR maps are attached without changing editable geometry.
+    const photo = E.S && E.S.settings && E.S.settings.matImg && E.S.settings.matImg[fin.id];
+    const fallback = () => E.texCanvas(fin.id, o.colour, 512);
+    const frontTex = photo ? T('m:' + fin.id + ':' + (o.colour || '') + ':p', () => { const im = new Image(); im.src = photo; im.fallback = fallback; return im; }) :
+      E.TEXF[fin.id] && !fin.paint ? ft(fin.id, fallback) : T('m:' + fin.id + ':' + (o.colour || ''), fallback);
+    const wood = { key: 'pw', tex: frontTex, color: [1, 1, 1],
+      rough: ({ gloss: 0.14, paint: 0.62, wood: 0.5, metal: 0.32, glass: 0.08 })[fin.tex] ?? 0.5,
+      metal: fin.tex === 'metal' ? 1 : 0, spec: fin.tex === 'gloss' ? 0.9 : 0.5,
+      uvs: fin.tex === 'wood' && E.TEXF[fin.id] ? 0.62 : 0.9 };
+    const MP = E.TEXMAPS || {};
+    const maps = (m, id) => {
+      const k = (E.TEXF[id] || '').replace(/^tex\//, '').replace(/\.jpg$/, ''), e = MP[k];
+      if (!e) return;
+      if (e.n) m.nrm = T('n:' + k, () => E.texImg(e.n));
+      if (e.r) m.rgh = T('r:' + k, () => E.texImg(e.r));
+    };
+    if (!photo && !fin.paint) maps(wood, fin.id);
+    const envTex = MP.env ? T('env', () => E.texImg(MP.env)) : null;
     const fabK = o.fab || 'boucle', fab = { key: 'pf', tex: ft(fabK), color: [1, 1, 1], rough: fabK === 'leather' ? 0.45 : 0.95, spec: fabK === 'leather' ? 0.6 : 0.2, uvs: fabK === 'leather' ? 0.6 : 0.3 };
     const legK = o.leg || 'brass', leg = legK === 'black' ? { key: 'pl', color: lin('#151413'), rough: 0.35, metal: 1, spec: 0.8 } : legK === 'wood' ? wood : { key: 'pl', tex: ft(legK === 'steel' ? 'steel' : 'brass'), color: [1, 1, 1], metal: 1, rough: 0.3, uvs: 0.3 };
     const stone = { key: 'ps', tex: ft(o.stone || 'marble'), color: [1, 1, 1], rough: 0.16, spec: 0.6, uvs: 1.4 };
@@ -517,13 +535,14 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     }
     /* backdrop: floor and a wall behind */
     const fl = { key: 'pfl', tex: ft('floor', () => canvasTex('floor')), color: [1, 1, 1], rough: 0.42, uvs: 1.25, ao: 1, spec: 0.5, cast: false }, wl = { key: 'pwl', tex: ft('wall', () => canvasTex('plaster')), color: [1, 1, 1], rough: 0.92, uvs: 1.6, cast: false };
+    maps(fab, fabK); maps(stone, o.stone || 'marble'); maps(linen, 'linen'); maps(brass, 'brass'); if (leg !== wood && legK !== 'black') maps(leg, legK === 'steel' ? 'steel' : 'brass'); maps(fl, 'floor'); maps(wl, 'wall');
     const span = Math.max(W, D) + 3; B.box(fl, ID, 0, -0.01, 0, span * 2, 0.02, span * 2); B.box(wl, ID, 0, 2.2, -D / 2 - (kind === 'bookcase' || kind === 'w12' ? 0.01 : 0.35), span * 2, 4.4, 0.05);
     const AOS = 512, ext = span, acv = document.createElement('canvas'); acv.width = acv.height = AOS; const x2 = acv.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, AOS, AOS); x2.fillStyle = '#000';
     const PX = v => (v + ext) / (ext * 2) * AOS; for (let k = 8; k >= 0; k--) { x2.globalAlpha = 0.12; x2.fillRect(PX(-W / 2) - k * 1.6, PX(-D / 2) - k * 1.6, PX(W / 2) - PX(-W / 2) + k * 3.2, PX(D / 2) - PX(-D / 2) + k * 3.2); } x2.globalAlpha = 1;
     const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, 0, 0], sp = Math.max(W, D) + 1.5, lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, 1, 30), M4.look([dir[0] * 12, dir[1] * 12, dir[2] * 12], ctr, [0, 1, 0]));
     const plp = new Float32Array([0, -10, 0, 0, -10, 0, 0, -10, 0, 0, -10, 0]), plc = new Float32Array(12);
     (L12 || []).slice(0, 4).forEach((l, i) => { plp.set(l.slice(0, 3), i * 3); plc.set(l.slice(3, 6), i * 3); });
-    const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.45, 1.26, 1.02], sky: [0.43, 0.45, 0.48], ground: [0.24, 0.19, 0.15] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], hideFor: () => ({}) };
+    const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.45, 1.26, 1.02], sky: [0.43, 0.45, 0.48], ground: [0.24, 0.19, 0.15] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.noAO ? null : G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], env: envTex, envI: MP.envI || 1, hideFor: () => ({}) };
     sc.bbox = { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, y1: H }; sc.tris = sc.draws.reduce((a, d) => a + d.n / 3, 0); sc.picks = B.picks; sc.kind = kind; return sc;
   }
 

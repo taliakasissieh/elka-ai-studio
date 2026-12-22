@@ -370,8 +370,8 @@ Rules:
       let response;
       try {
         response = await fetch(api + '/agent/chat', {
-          signal: AbortSignal.timeout(relay ? 60000 : 95000),
-          method: 'POST', credentials: 'omit', redirect: 'error', body: payload,
+          signal: AbortSignal.timeout(E.CAP.local?.platform ? 90000 : relay ? 60000 : 95000),
+          method: 'POST', credentials: relay && E.AIP?.credentials ? E.AIP.credentials(api) : 'omit', redirect: 'error', body: payload,
           headers: Object.assign({ 'Content-Type': 'application/json' }, relay && E.AIP ? E.AIP.headers() : {}),
         });
       } catch (e) {
@@ -401,7 +401,7 @@ Rules:
       .map(([key, field]) => [key, demoContext(field)]));
   }
   async function local(text, msg) {
-    const chips = [], gemini = E.CAP.local?.provider === 'gemini';
+    const chips = [], platform = E.CAP.local?.platform === true, gemini = platform || E.CAP.local?.provider === 'gemini';
     const privateTools = new Set(['get_engineering_summary', 'search_company_info']);
     const tools = claudeTools(chips).filter(tool => !gemini || !privateTools.has(tool.name));
     const api = (E.CAP.local && E.CAP.local.api) || (E.ENV && E.ENV.api) || '/api';
@@ -434,6 +434,10 @@ Rules:
       for(let i=0;i<6;i++){
         const red=E.AIP&&E.CAP.local&&E.CAP.local.provider!=='ollama'?E.AIP.redact:(x=>x);
         const {message:m,model:roundModel,provider,providerRoute:roundRoute}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg,model,providerRoute);
+        if (platform && (!['gemini', 'groq', 'workers-ai'].includes(provider) ||
+            typeof roundModel !== 'string' || !roundModel ||
+            roundRoute !== provider + ':' + roundModel ||
+            (providerRoute && providerRoute !== roundRoute))) throw aiErr('invalid_response');
         if (typeof roundModel === 'string') model = roundModel;
         if (typeof roundRoute === 'string') providerRoute = roundRoute;
         if (['gemini', 'groq', 'workers-ai'].includes(provider)) {
@@ -462,13 +466,13 @@ Rules:
       if(E.AIP) E.AIP.ok();
     } catch(e){
       const code=(e&&e.code)||'error';
-      if (providerRoute && E.AIP?.fallbackFor(code)) {
+      if ((platform || providerRoute) && E.AIP?.fallbackFor(code)) {
         E.AIP.fail(code);
-        msg.src = 'system'; msg.provider = null; msg.chips = [];
-        msg.text = t('ai14.turnStopped');
+        msg.src = 'system'; msg.provider = null; msg.model = ''; msg.chips = [];
+        msg.why = ''; msg.errorCode = code; msg.text = t(code === 'timeout' ? 'ai14.turnTimeout' : 'ai14.turnStopped');
       } else if(E.AIP && E.AIP.fallbackFor(code)) { E.AIP.fail(code); fallback(text,msg,'ai13.why.'+code); }
       else {
-        msg.src='system';msg.chips=[];msg.why='';msg.provider=null;
+        msg.src='system';msg.chips=[];msg.why='';msg.provider=null;msg.model='';
         msg.text=E.AIP?E.AIP.notApplied(code):(S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.');
         if(proposal&&proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
       }
@@ -495,7 +499,7 @@ Rules:
   const LABEL = { claude: 'ai.claudeLabel', local: 'ai.localLabel', system: 'ai.sysLabel', guided: 'ai.guidedLabel', fallback: 'ai9.fbLabel' };
   const bubble = m => {
     if (m.role === 'user') return `<div class="msg me" data-mid="${m.id}"><p class="pre">${esc(m.text)}</p></div>`;
-    let label = t(LABEL[m.src] || 'ai.guidedLabel');
+    let label = m.src === 'local' && m.pending && !m.provider ? 'ELKA AI' : t(LABEL[m.src] || 'ai.guidedLabel');
     if (m.src === 'local' && m.provider === 'gemini') label = t('ai13.label', { m: esc(m.model || '') });
     if (m.src === 'local' && ['groq', 'workers-ai'].includes(m.provider)) {
       const name = m.provider === 'groq' ? 'Groq' : 'Cloudflare Workers AI';
@@ -546,7 +550,7 @@ Rules:
     const vc = md !== "local" && E.VCmd && E.VCmd.handle(text, md);
     if (vc) { msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: vc.text, chips: vc.chips || [] }; S.chat.push(msg); }
     else if (md === 'claude' || md === 'local') {
-      msg = { id: E.uid('c'), role: 'assistant', src: md, provider: md === 'local' && E.CAP.local ? E.CAP.local.provider : md === 'claude' ? 'claude' : null, model: md === 'local' && E.CAP.local ? E.CAP.local.model : '', text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;
+      msg = { id: E.uid('c'), role: 'assistant', src: md, provider: md === 'local' && E.CAP.local && !E.CAP.local.platform ? E.CAP.local.provider : md === 'claude' ? 'claude' : null, model: md === 'local' && E.CAP.local && !E.CAP.local.platform ? E.CAP.local.model : '', text: '', pending: true }; S.chat.push(msg); paintLog(); busy = true;
       activeBudgetText = text; try { if (md === 'claude') await claude(text, msg); else await local(text, msg); } finally { activeBudgetText = null; busy = false; }
     } else { const r = guided(text); msg = { id: E.uid('c'), role: 'assistant', src: 'guided', text: r.text, chips: r.chips }; S.chat.push(msg); }
     if (E._card) { msg.card = E._card; E._card = null; } if (E._products) { msg.products = E._products; E._products = null; }

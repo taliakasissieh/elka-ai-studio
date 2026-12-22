@@ -43,6 +43,22 @@ class Relay:
     def script(self, *items):
         self.queue.extend(items)
 
+    def envelope(self, msg, item, body):
+        response = {'message': msg, 'model': item.get('model', MODEL)}
+        provider = item.get('provider')
+        # Model the platform contract: genuine provider identity is required
+        # on every successful round, including delayed simulated responses.
+        if self.health.get('platform') and provider is None:
+            pinned = body.get('providerRoute')
+            if pinned and ':' in pinned:
+                provider, model = pinned.split(':', 1)
+                response['model'] = model
+            else:
+                provider = 'gemini'
+        if provider is not None:
+            response.update(provider=provider, providerRoute=provider + ':' + response['model'])
+        return response
+
     def handle(self, route, request):
         cors = {'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, X-ELKA-Access, X-ELKA-Session', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Vary': 'Origin'}
         url = request.url
@@ -82,10 +98,7 @@ class Relay:
                 return route.fulfill(status=item.get('status', 200), headers=cors, body=item['raw'] if isinstance(item['raw'], str) else json.dumps(item['raw']))
             calls = [{'id': 'fc_%d_%d' % (len(self.requests), i), 'type': 'function', 'function': {'name': n, 'arguments': a}, 'thought_signature': 'sig-%d' % i} for i, (n, a) in enumerate(item.get('calls', []))]
             msg = {'role': 'assistant', 'content': item.get('content', ''), 'tool_calls': calls}
-            response = {'message': msg, 'model': item.get('model', MODEL)}
-            if 'provider' in item:
-                response['provider'] = item['provider']
-                response['providerRoute'] = item['provider'] + ':' + response['model']
+            response = self.envelope(msg, item, body)
             return route.fulfill(status=200, headers=cors, body=json.dumps(response))
         return route.fulfill(status=404, headers=cors, body='{}')
 
@@ -94,7 +107,7 @@ class Relay:
         for route, cors, body in held:
             item = self.queue.pop(0) if self.queue else {'content': 'Scripted reply.'}
             msg = {'role': 'assistant', 'content': item.get('content', ''), 'tool_calls': []}
-            route.fulfill(status=200, headers=cors, body=json.dumps({'message': msg, 'model': MODEL}))
+            route.fulfill(status=200, headers=cors, body=json.dumps(self.envelope(msg, item, body)))
 
     def tool_results(self, n=-1):
         """The tool results the studio sent back in request n."""

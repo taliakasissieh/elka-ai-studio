@@ -1,0 +1,50 @@
+# Frozen V15 staging Worker only. Never deploy over the live V13 Worker.
+# Requires an eligible adult ELKA administrator and confirmed Workers Free plan.
+name = "elka-gemini-v15"
+main = "review-worker.js"
+workers_dev = true
+preview_urls = false
+compatibility_date = "2026-11-01"
+
+[vars]
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = "gemini-3.1-flash-lite"
+# Exact protected review host; CORS does not replace Cloudflare Access.
+ALLOWED_ORIGINS = "https://elka-gemini-v15.talia-kasissieh.workers.dev"
+RATE_PER_MINUTE = "10"
+RATE_PER_DAY = "3"
+REQUIRE_ACCESS_CODE = "true"
+PUBLIC_SESSIONS = "true"
+MULTI_PROVIDER_ENABLED = "true"
+GEMINI_FREE_ENABLED = "false"
+GROQ_FREE_ENABLED = "false"
+WORKERS_AI_FREE_ENABLED = "true"
+WORKERS_AI_MODEL = "@cf/qwen/qwen3.8-27b"
+PUBLIC_REQUESTS_PER_DAY = "3"
+PUBLIC_REQUESTS_PER_VISITOR = "3"
+PUBLIC_GEMINI_PER_DAY = "1"
+PUBLIC_GROQ_PER_DAY = "1"
+PUBLIC_WORKERS_AI_PER_DAY = "3"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+# Separate namespace avoids sharing counters with the V13 binding.
+namespace_id = "1501"
+[ratelimits.simple]
+limit = 10
+period = 60
+
+[[durable_objects.bindings]]
+name = "PUBLIC_QUOTA"
+class_name = "PublicQuota"
+
+[[migrations]]
+tag = "v15-public-quota-1"
+new_sqlite_classes = [ "PublicQuota" ]
+
+[ai]
+binding = "AI"
+
+[assets]
+directory = "review-dist"
+run_worker_first = ["/api/*"]

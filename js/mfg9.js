@@ -52,8 +52,9 @@
     const add = (part, mat, L_, W_, T_, o) => { const id = `${c.code}-${part}`; out.push(Object.assign({ id, cab: c.code, part, mat, L: Math.round(L_), W: Math.round(W_), T: T_, qty: 1, grain: '', edges: '' }, o || {})); };
     const H = c.H, W = c.W, D = c.D, inW = W - 2 * T;
     const noCarcass = ['dw', 'hood', 'filler'].includes(c.type);
+    let doorIndex = 0;
     const doors = (h, y, n) => { n = n || Math.max(1, Math.ceil(W / R.maxDoorW)); const dw = (W - R.doorGap * (n + 1)) / n, dh = h - R.doorGap;
-      for (let i = 0; i < n; i++) { add('DR' + (i + 1), fc, dh, dw, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap + i * (dw + R.doorGap), y, z: D, ex: 'z' });
+      for (let i = 0; i < n; i++) { add('DR' + (++doorIndex), fc, dh, dw, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap + i * (dw + R.doorGap), y, z: D, ex: 'z' });
         const nh = dh <= 900 ? 2 : dh <= 1500 ? 3 : 4; hw.push(['hinge', nh]); hw.push(['handle', 1]); } };
     const drawers = (hs, y) => { let yy = y; hs.forEach((h, i) => { const fh = h - R.doorGap; add('DF' + (i + 1), fc, W - 2 * R.doorGap, fh, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap, y: yy, z: D, ex: 'z' });
         const bw = inW - 2 * R.drawerSideClear, bd = D - 60, bh = Math.max(70, fh - 60);
@@ -119,6 +120,8 @@
   M9.check = (p, cabs, R) => { const out = [];
     cabs.forEach(c => { if (c.W < 150 && c.type !== 'filler') out.push({ sev: 'err', cab: c.code, k: 'tooNarrow', v: c.W }); if (c.W > 1200 && !['island', 'fridge'].includes(c.type)) out.push({ sev: 'warn', cab: c.code, k: 'wide', v: c.W });
       if (c.H <= 0) out.push({ sev: 'err', cab: c.code, k: 'height', v: c.H }); });
+    const ids = new Set();
+    for (const x of M9.parts0(cabs)) { if (ids.has(x.id)) out.push({ sev: 'err', cab: x.cab, k: 'duplicatePanelId', v: x.id }); ids.add(x.id); }
     const oversize = M9.parts0(cabs).filter(x => Math.max(x.L, x.W) > R.sheetL - 2 * R.sheetMargin || Math.min(x.L, x.W) > R.sheetW - 2 * R.sheetMargin);
     oversize.forEach(x => out.push({ sev: 'err', cab: x.cab, k: 'oversize', v: x.id }));
     const v = E.validate ? E.validate(p, 0).filter(x => x.sev === 'err') : []; v.forEach(x => out.push({ sev: 'err', cab: '', k: 'layout', v: E.vmsg ? E.vmsg(x) : x.k }));

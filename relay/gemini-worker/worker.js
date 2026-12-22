@@ -299,7 +299,7 @@ async function platformChat(env, body, reserve, country) {
   for (const route of routes) {
     try {
       if (reserve) await reserve(route.provider);
-      const timeout = 16000;
+      const timeout = route.provider === 'workers-ai' ? 45000 : 16000;
       const result = route.provider === 'gemini'
         ? await geminiChat(env, body, null, route.model, timeout)
         : await alternateChat(env, route, body, { redact, deepRedact }, timeout);
@@ -371,7 +371,7 @@ export default {
       const h = PAID_ONLY.has(country) ? { verified: false } : await checkHealth(env);
       if (multi) {
         const providers = platformRoutes(env, country).map(route => route.provider);
-        return json(200, { ok: providers.length > 0, platform: true, providers, verified: h.verified, model: h.verified ? h.model : '', reason: providers.length ? '' : 'not_configured', provider: 'gemini', ollama: { ok: providers.length > 0, model: 'ELKA AI' } }, headers);
+        return json(200, { ok: providers.length > 0, platform: true, providers, verified: h.verified, model: h.verified ? h.model : '', reason: providers.length ? '' : 'not_configured', provider: 'platform', ollama: { ok: providers.length > 0, model: 'ELKA AI' } }, headers);
       }
       return json(200, { ok: h.ok, provider: 'gemini', model: h.model, verified: h.verified, reason: h.reason, ollama: { ok: h.ok, model: 'Gemini · ' + h.model } }, headers);
     }
@@ -427,7 +427,7 @@ export default {
       const code = (e && e.code) || (e && e.message === 'unmatched tool result' || e && e.message === 'no customer message' ? 'invalid_request' : 'provider_unavailable');
       console.log(JSON.stringify({ ev: 'chat', ok: false, code, ms: Date.now() - started }));
       const status = code === 'invalid_request' ? 400 : STATUS[code] || 503;
-      return json(status, { error: MESSAGE[code] || 'Invalid assistant request', code }, code === 'quota' ? { ...headers, 'Retry-After': '60' } : headers);
+      return json(status, { error: multi && code === 'timeout' ? 'The online AI provider took too long to answer.' : MESSAGE[code] || 'Invalid assistant request', code }, code === 'quota' ? { ...headers, 'Retry-After': '60' } : headers);
     }
   },
 };
