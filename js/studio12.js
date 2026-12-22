@@ -12,6 +12,10 @@
   function model() { const c = S.fur; if (!isW(c)) return null;
     if (c.w12 && (c.w12.cat || 'wardrobe') !== c.cat) c.w12 = null;
     if (!c.w12) { const w = W.fromLegacy(c), cx = ctx(); if (cx.ceiling && w.H > cx.ceiling - 20) { w.H = cx.ceiling - 20; w.notes.push('scribe'); } c.w12 = w; W.syncLegacy(c, w); }
+    // Old projects and legacy finish selectors stored the quoted choice on c.handle.
+    // Reconcile once on entry (and after a legacy selector) before using the model.
+    const handle = W.validHandle(c.handle) ? c.handle : W.normalizeHandle(c.w12.handle);
+    c.w12.handle = handle; c.handle = handle;
     return c.w12; }
   const chip = (label, act, data, on, extra) => `<button class="chip sm${on ? ' on' : ''}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')} aria-pressed="${!!on}"${extra || ''}>${label}</button>`;
   const ib = (act, label, data, icon) => `<button class="btn sm ghost" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${icon ? icon + ' ' : ''}${label}</button>`;
@@ -40,6 +44,15 @@
     return alts.length ? ' ' + alts.join(' ') : ''; }
   function vmsg(v) { const p = Object.assign({}, v.p); Object.keys(p).forEach(k => { if (typeof p[k] === 'number' && !['n', 'th'].includes(k)) p[k] = cm(p[k]); }); if (p.use) p.use = t('w12.g.' + p.use); if (p.k) p.k = t('w12.k.' + p.k); if (p.a) p.a = t('w12.k.' + p.a); if (p.b) p.b = t('w12.k.' + p.b); return t('w12.v.' + v.code, p); }
   const syncLinked = () => { const i=S.project.furniture.findIndex(f=>f.id===S.furEdit); if(i>=0) S.project.furniture[i]=E.clone(S.fur); };
+  const fhd0 = ACT.fhd;
+  ACT.fhd = el => {
+    if (!active()) return fhd0(el);
+    const handle = el.dataset.v;
+    if (!W.validHandle(handle) || model().handle === handle) return;
+    const r = commit({ op: 'set', handle }, t('w12.updated'));
+    if (r.ok) syncLinked();
+    return r;
+  };
   ACT.w12undo = () => { const s = st(), c = S.fur; if (!s.undo.length) return; s.redo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.undo.pop()); W.syncLegacy(c, c.w12); syncLinked(); s.msg = { text: t('w12.undone') }; paint(true); };
   ACT.w12redo = () => { const s = st(), c = S.fur; if (!s.redo.length) return; s.undo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.redo.pop()); W.syncLegacy(c, c.w12); syncLinked(); s.msg = { text: t('w12.redone') }; paint(true); };
 
@@ -66,7 +79,8 @@
         <div class="chips tight">${['hinged', 'sliding', 'glass', 'open'].map(v => chip(t('door.' + v), 'w12set', { k: 'doors', v }, w.doors === v)).join('')}</div>
         ${x.kind === 'door' && d.n === 1 ? `<div class="chips tight">${['left', 'right'].map(v => chip(t('w12.hinge.' + v), 'w12hinge', { id: d.sec, v }, d.hinge === v)).join('')}</div>` : ''}
         ${x.kind === 'door' && n ? `<p class="sm mute">${t('w12.hinges', { n })} <span class="tag">${t('w12.kb.hardware')}</span></p>` : ''}
-        <div class="chips tight">${(E.HANDLES || []).map(hd => chip(esc(E.L(hd.name)), 'fhd', { v: hd.id }, S.fur.handle === hd.id)).join('')}</div>
+        <div class="chips tight">${(E.HANDLES || []).map(hd => chip(esc(E.L(hd.name)), 'fhd', { v: hd.id }, w.handle === hd.id)).join('')}</div>
+        ${x.kind === 'slide' ? '<p class="sm mute">' + esc(E.L({ en: 'Sliding handle preview only: confirm the selected hardware and track compatibility with the workshop.', ar: 'عرض توضيحي للمقبض: يجب التأكد من توافق المقبض والسكة مع ورشة التصنيع.' })) + '</p>' : ''}
         <div class="row wrap gap">${open && open.g ? ib('w12open', t(E.K3D.groupOpen(open.g) ? 'w12.close' : 'w12.open'), { g: open.g }) : ''}${ib('w12hide', t('w12.hide'), { id: d.id })}</div>`; }
     const it = x.item, sec = x.sec, its = W.sorted(sec), i = its.indexOf(it), below = its[i - 1], above = its[i + 1], top = it.y + W.ITEM_H(it);
     const fromFloor = num(t('w12.fromFloor'), 'floorY', it.id, (W.base(w) + w.t + it.y) / 10, 0, 300);
@@ -108,7 +122,7 @@
       ${qs.map(([k, d, mn, mx]) => mx === 1 && mn === 0 ? chip(t('w12.cq.' + k), 'w12cq', { k }, (a[k] != null ? a[k] : d) == 1) : `<label class="w12-num sm"><span>${t('w12.cq.' + k)}</span><input type="number" min="${mn}" max="${mx}" inputmode="numeric" data-w12cq="${k}" value="${a[k] != null ? a[k] : d}"></label>`).join('')}
       <button class="btn" data-act="w12cplan">${t('w12.planGo2')}</button></details>`; }
   ACT.w12cq = el => { const a = st().cplan.v, k = el.dataset.k, d = ((W.CATQ[S.fur.cat] || []).find(x => x[0] === k) || [0, 0])[1]; a[k] = (a[k] != null ? a[k] : d) == 1 ? 0 : 1; st().planOpen = true; E.render(); };
-  ACT.w12cplan = () => { const s = st(), w = model(), nw = W.planCat(S.fur.cat, { W: w.W, H: w.H, D: w.D }, s.cplan.v), errs = W.errors(nw, ctx());
+  ACT.w12cplan = () => { const s = st(), w = model(), nw = W.planCat(S.fur.cat, { W: w.W, H: w.H, D: w.D, handle: w.handle }, s.cplan.v), errs = W.errors(nw, ctx());
     if (errs.length) { s.msg = { bad: true, text: t('w12.planBad', { why: errs.map(vmsg).join(' ') }) }; paint(false); return; }
     s.undo.push(JSON.stringify(w)); s.redo = []; S.fur.w12 = nw; W.syncLegacy(S.fur, nw); s.sel = null; s.planOpen = false;
     s.msg = { text: t('w12.planned2') + ' ' + (nw.planWhy || []).map(x => t('w12.why.' + x.k, { mm: x.mm ? cm(x.mm) : '', n: x.n || '' })).join(' ') }; E.render(); };
@@ -258,7 +272,7 @@
   ACT.w12who = el => { st().plan.who = el.dataset.v; st().planOpen = true; E.render(); };
   ACT.w12ptog = el => { const [k, f] = el.dataset.f.split('.'); const p = st().plan[k]; p[f] = !p[f]; st().planOpen = true; E.render(); };
   ACT.w12plan = () => { const s = st(), p = s.plan, w = model(), prof = p.who === 'shared' ? [p.a, p.b] : [Object.assign({}, p.a, { who: p.who })];
-    const nw = W.plan({ W: w.W, H: w.H, D: w.D }, prof, { doors: w.doors, light: w.light, mirror: w.mirror }), errs = W.errors(nw, ctx());
+    const nw = W.plan({ W: w.W, H: w.H, D: w.D }, prof, { doors: w.doors, handle: w.handle, plinth: w.plinth, light: w.light, mirror: w.mirror }), errs = W.errors(nw, ctx());
     if (errs.length) { s.msg = { bad: true, text: t('w12.planBad', { why: errs.map(vmsg).join(' ') }) }; paint(false); return; }
     s.undo.push(JSON.stringify(w)); s.redo = []; S.fur.w12 = nw; W.syncLegacy(S.fur, nw); s.sel = null; s.planOpen = false;
     s.msg = { text: t('w12.planned') + ' ' + (nw.planWhy || []).map(x => t('w12.why.' + x.k, { mm: x.mm ? cm(x.mm) : '', n: x.n || '' })).join(' ') }; E.render(); };
@@ -407,7 +421,7 @@
   if (tools0) E.AI9.tools = (list, chips) => tools0(list, chips).concat([
     { name: 'wardrobe_get', description: 'The wardrobe being designed, in millimetres: overall size, inner height and depth, doors, sections with their items (shelf, rail with garment use, drawers, shoe, trouser, bag; y = mm above the interior floor), the deterministic engineering checks, and which item the customer has selected.', inputSchema: { type: 'object', properties: {} },
       execute: () => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; return { model: w, innerHeight: W.innerH(w), innerDepth: W.innerD(w), selected: st().sel, checks: W.validate(w, ctx()).map(v => ({ severity: v.sev, code: v.code, values: v.p, item: v.id, knowledge: v.kb })) }; } },
-    { name: 'wardrobe_edit', description: 'Change the wardrobe. ops is a JSON array of operations, applied together and validated before anything is changed; impossible geometry is refused with reasons. Operations: moveItem{id,dy}, setItemY{id,y}, setGap{id,gap,dir:"above"|"below"}, spaceShelves{sec,gap}, addItem{sec,k:"shelf"|"rail"|"drawers"|"shoe"|"trouser"|"bag",n?,use?,y?}, removeItem{id}, duplicateItem{id}, setRailUse{id,use:"shirts"|"jackets"|"trousers"|"shortDresses"|"coats"|"longDresses"|"abayas"|"child"}, makeLong{sec or id,use}, addDrawers{id(rail) or sec,n}, setDrawers{id,n?,h?}, moveSection{sec,dir:-1|1}, setSectionW{sec,w}, addSection{kind?}, removeSection{sec}, duplicateSection{sec}, presetSection{sec,kind:"long"|"double"|"short"|"shelves"|"shoes"|"bags"}, setSize{W?,H?,D?}, set{doors?,light?,mirror?}. All sizes in mm.', inputSchema: { type: 'object', properties: { ops: { type: 'string', description: 'JSON array of operations' } }, required: ['ops'] },
+    { name: 'wardrobe_edit', description: 'Change the wardrobe. ops is a JSON array of operations, applied together and validated before anything is changed; impossible geometry is refused with reasons. Operations: moveItem{id,dy}, setItemY{id,y}, setGap{id,gap,dir:"above"|"below"}, spaceShelves{sec,gap}, addItem{sec,k:"shelf"|"rail"|"drawers"|"shoe"|"trouser"|"bag",n?,use?,y?}, removeItem{id}, duplicateItem{id}, setRailUse{id,use:"shirts"|"jackets"|"trousers"|"shortDresses"|"coats"|"longDresses"|"abayas"|"child"}, makeLong{sec or id,use}, addDrawers{id(rail) or sec,n}, setDrawers{id,n?,h?}, moveSection{sec,dir:-1|1}, setSectionW{sec,w}, addSection{kind?}, removeSection{sec}, duplicateSection{sec}, presetSection{sec,kind:"long"|"double"|"short"|"shelves"|"shoes"|"bags"}, setSize{W?,H?,D?}, set{doors?,handle?,light?,mirror?} (handle must be a catalogue ID: h-profile, h-champ, h-black, h-knob, h-push). All sizes in mm.', inputSchema: { type: 'object', properties: { ops: { type: 'string', description: 'JSON array of operations' } }, required: ['ops'] },
       execute: inp => { if (!model()) return { error: 'No wardrobe is open in the editor.' }; let ops; try { ops = JSON.parse(inp.ops); } catch (e) { return { error: 'ops must be a JSON array' }; } const r = commit(ops, t('w12.updated')); return r.ok ? { ok: true, checks: r.checks.map(v => ({ severity: v.sev, code: v.code, values: v.p })) } : { ok: false, refused: st().msg && st().msg.text, errors: (r.errors || []).map(v => ({ code: v.code, values: v.p })) }; } },
     { name: 'wardrobe_plan', description: 'Plan the whole wardrobe interior from the customer\'s storage needs. profiles is a JSON array with one object per person: {who:"adult"|"child", items:{shirts,jackets,trousers,shortDresses,coats,longDresses,abayas (counts)}, folded (stacks), shoes (pairs), bags, accessories, jewellery, seasonal}. Ask about real storage needs first; never assume them from gender.', inputSchema: { type: 'object', properties: { profiles: { type: 'string' } }, required: ['profiles'] },
       execute: inp => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; let p; try { p = JSON.parse(inp.profiles); } catch (e) { return { error: 'profiles must be JSON' }; } const nw = W.plan({ W: w.W, H: w.H, D: w.D }, p, { doors: w.doors, handle: w.handle, plinth: w.plinth, light: w.light, mirror: w.mirror }); const errs = W.errors(nw, ctx()); if (errs.length) return { ok: false, errors: errs }; st().undo.push(JSON.stringify(w)); S.fur.w12 = nw; W.syncLegacy(S.fur, nw); paint(true); return { ok: true, sections: nw.sections.map(s => ({ kind: s.kind, widthMm: s.w, items: s.items.map(i => i.k + (i.use ? ':' + i.use : '')) })), why: nw.planWhy }; } },

@@ -82,7 +82,9 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
 /* narrow screens: the status title stays whole; the detail is in the status sheet */
 .ai13c{overflow:hidden}
 @media (max-width:600px){.ai13bar .ai13c .ai9k{display:none}}
-.ai13home-setup { display:inline-flex; align-items:center; min-height:44px; margin-inline-start:.6rem; color:inherit; text-underline-offset:.2em; }
+.ai13home-setup,.ai13home-status { display:inline-flex; align-items:center; min-height:44px; margin-inline-start:.6rem; color:inherit; text-underline-offset:.2em; }
+.ai13home-status { font:inherit; font-size:13px; padding:0 4px; border:0; background:none; text-decoration:underline; cursor:pointer; }
+.ai13home-status:focus-visible { outline:2px solid var(--champ,#c9a96e); outline-offset:2px; }
 .ai13form input { font-size:16px; }
 .ai13dl code { overflow-wrap:anywhere; }
 

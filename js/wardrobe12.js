@@ -49,7 +49,11 @@
   /* ---------------- planner: storage needs → sections ---------------- */
   const blankProfile = () => ({ who: 'adult', items: { shirts: 0, jackets: 0, trousers: 0, shortDresses: 0, coats: 0, longDresses: 0, abayas: 0 }, folded: 0, shoes: 0, bags: 0, accessories: false, jewellery: false, seasonal: true });
   W.blankProfile = blankProfile;
-  W.newModel = (o = {}) => { const c = W.CAT[o.cat || 'wardrobe'] || W.CAT.custom; return { v: 1, cat: o.cat || 'wardrobe', W: o.W || c.W, H: o.H || c.H, D: o.D || c.D, t: 18, back: 8, plinth: o.plinth != null ? o.plinth : c.plinth, legs: c.legs || 0, top: c.top ? Object.assign({}, c.top) : null, doors: o.doors || c.doors, handle: o.handle || 'h-bar', light: !!o.light, mirror: o.mirror != null ? !!o.mirror : !!c.mirror, sections: [], profile: null, notes: [] }; };
+  // Catalogue hardware IDs are shared by the legacy quote and editable model.
+  const HANDLE_IDS = ['h-profile', 'h-champ', 'h-black', 'h-knob', 'h-push'];
+  W.validHandle = id => HANDLE_IDS.includes(id);
+  W.normalizeHandle = id => W.validHandle(id) ? id : 'h-profile';
+  W.newModel = (o = {}) => { const c = W.CAT[o.cat || 'wardrobe'] || W.CAT.custom; return { v: 1, cat: o.cat || 'wardrobe', W: o.W || c.W, H: o.H || c.H, D: o.D || c.D, t: 18, back: 8, plinth: o.plinth != null ? o.plinth : c.plinth, legs: c.legs || 0, top: c.top ? Object.assign({}, c.top) : null, doors: o.doors || c.doors, handle: W.normalizeHandle(o.handle), light: !!o.light, mirror: o.mirror != null ? !!o.mirror : !!c.mirror, sections: [], profile: null, notes: [] }; };
   /* the default arrangement of a category, scaled to the given size */
   W.preset = (cat, dims = {}, opts = {}) => { const c = W.CAT[cat] || W.CAT.custom, w = W.newModel(Object.assign({ cat }, dims, opts)); if (!c.secs) return W.plan({ W: w.W, H: w.H, D: w.D }, null, opts);
     const ih = W.innerH(w), free = w.W - (c.secs.length + 1) * w.t; w.sections = c.secs.map(([k, f]) => ({ id: uid('sec'), w: R5(free * f), kind: k, items: [] })); W.fitWidths(w); w.sections.forEach(s => { s.items = secLayout(w, s.kind, ih, s.w, {}); }); return w; };
@@ -105,7 +109,7 @@
     W.fitWidths(w); w.profile = ps; w.planWhy = why; return w;
   };
   /* a model for a piece first configured in the older configurator (cm fields) */
-  W.fromLegacy = c => { if (c.cat !== 'wardrobe') return W.preset(W.CAT[c.cat] ? c.cat : 'custom', { W: (c.w || 150) * 10, H: (c.h || 200) * 10, D: (c.d || 50) * 10 }, { doors: c.doors === 'open' ? undefined : c.doors }); const w = W.newModel({ cat: c.cat, W: (c.w || 240) * 10, H: (c.h || 250) * 10, D: (c.d || 60) * 10, doors: c.doors === 'glass' ? 'glass' : c.doors || 'hinged', light: !!c.led });
+  W.fromLegacy = c => { if (c.cat !== 'wardrobe') return W.preset(W.CAT[c.cat] ? c.cat : 'custom', { W: (c.w || 150) * 10, H: (c.h || 200) * 10, D: (c.d || 50) * 10 }, { doors: c.doors === 'open' ? undefined : c.doors, handle: c.handle }); const w = W.newModel({ cat: c.cat, W: (c.w || 240) * 10, H: (c.h || 250) * 10, D: (c.d || 60) * 10, doors: c.doors === 'glass' ? 'glass' : c.doors || 'hinged', light: !!c.led, handle: c.handle });
     const n = E.clamp(c.sections || 3, 1, 8), sw = (w.W - (n + 1) * w.t) / n, ih = W.innerH(w);
     w.sections = Array.from({ length: n }, (_, i) => ({ id: uid('sec'), w: R5(sw), kind: c.rail && i % 2 === 0 ? 'short' : 'shelves', items: secLayout(w, c.rail && i % 2 === 0 ? 'short' : 'shelves', ih, sw, { drawers: i === n - 1 ? Math.min(6, c.drawers || 0) : 0 }) }));
     W.fitWidths(w); return w; };
@@ -125,7 +129,7 @@
     const ih = W.innerH(w), free = w.W - (secs.length + 1) * w.t, tot = secs.reduce((x, y) => x + y[1], 0);
     w.sections = secs.map(([k, f, o]) => ({ id: uid('sec'), w: R5(free * f / tot), kind: k, items: [], o: o || {} })); W.fitWidths(w); w.sections.forEach(se => { se.items = secLayout(w, se.kind, ih, se.w, se.o); delete se.o; }); w.planWhy = why; return w; };
   /* keep the legacy configurator fields (used by existing pricing, summaries and exports) in step with the model */
-  W.syncLegacy = (c, w) => { c.w = Math.round(w.W / 10); c.h = Math.round(w.H / 10); c.d = Math.round(w.D / 10); c.sections = w.sections.length; c.doors = w.doors; c.led = !!w.light;
+  W.syncLegacy = (c, w) => { c.w = Math.round(w.W / 10); c.h = Math.round(w.H / 10); c.d = Math.round(w.D / 10); c.sections = w.sections.length; c.doors = w.doors; c.led = !!w.light; c.handle = W.normalizeHandle(w.handle);
     c.drawers = w.sections.reduce((a, s) => a + s.items.filter(i => i.k === 'drawers').reduce((b, i) => b + (i.n || 0), 0), 0);
     c.shelves = Math.round(w.sections.reduce((a, s) => a + s.items.filter(i => i.k === 'shelf').length, 0) / Math.max(1, w.sections.length));
     c.rail = w.sections.some(s => s.items.some(i => i.k === 'rail')); c.shoe = w.sections.some(s => s.items.some(i => i.k === 'shoe')); c.mirror = !!w.mirror; return c; };
@@ -207,7 +211,7 @@
     duplicateSection(w, a) { const i = w.sections.findIndex(s => s.id === a.sec); const c = clone(w.sections[i]); c.id = uid('sec'); c.items.forEach(x => { x.id = uid(x.k.slice(0, 2)); }); w.sections.splice(i + 1, 0, c); W.fitWidths(w); },
     presetSection(w, a) { const f = W.find(w, a.sec), s = f.sec; s.kind = a.kind; s.items = secLayout(w, a.kind, W.innerH(w), s.w, a.opt || {}); },
     setSize(w, a) { const oldIH = W.innerH(w); if (a.W) { w.W = R5(a.W); W.fitWidths(w); } if (a.D) w.D = R5(a.D); if (a.H) { w.H = R5(a.H); const ih = W.innerH(w), d = ih - oldIH; w.sections.forEach(s => s.items.forEach(i => { if (i.y > oldIH * 0.55) i.y = R5(i.y + d); })); } },
-    set(w, a) { ['doors', 'handle', 'light', 'mirror', 'plinth', 't'].forEach(k => { if (a[k] !== undefined) w[k] = a[k]; }); if (a.hinge && a.sec) W.find(w, a.sec).sec.hinge = a.hinge; }
+    set(w, a) { if (a.handle !== undefined && !W.validHandle(a.handle)) throw 'invalidHandle'; ['doors', 'handle', 'light', 'mirror', 'plinth', 't'].forEach(k => { if (a[k] !== undefined) w[k] = a[k]; }); if (a.hinge && a.sec) W.find(w, a.sec).sec.hinge = a.hinge; }
   };
   W.OPS = Object.keys(OPS);
   /* lowest free vertical slot of height h in a section (optionally needing `drop` clear below, starting near `near`) */
@@ -230,6 +234,24 @@
     const zb = -Dm / 2, zf = Dm / 2 - dd, cd = zf - zb, lin = M.lin;
     const inner = { key: 'w12in', color: lin('#e9e1d3'), rough: 0.62, spec: 0.35 }, mirrorM = { key: 'w12mir2', color: lin('#dfe3e3'), metal: 1, rough: 0.03, spec: 1 }, selM = { key: 'w12sel', color: lin('#c79a5b'), rough: 0.35, spec: 0.8 };
     const metal = { key: 'w12m', color: lin('#b8b2a6'), metal: 1, rough: 0.28, spec: 0.9 }, led = { key: 'w12led', color: [3.2, 2.9, 2.3], rough: 1, cast: false };
+    // Visual placeholders for the selected catalogue pull, not factory hardware or drilling geometry.
+    // For sliding fronts use a shallow, flush-face representation to avoid protrusions between tracks.
+    const style = W.normalizeHandle(w.handle), pullMat = { key: 'w12handle-' + style,
+      color: lin(({ 'h-profile': '#4c4b48', 'h-champ': '#b89a6c', 'h-black': '#262422', 'h-knob': '#a8834f' })[style] || '#4c4b48'), rough: 0.33, metal: 0.85 };
+    const pullOn = (x, y, z, length, vertical, flush = false) => {
+      if (style === 'h-push') return;
+      if (style === 'h-profile') {
+        // An understated edge-grip strip with negligible projection.
+        B.box(pullMat, ID, x, y, z + 0.001, vertical ? 0.016 : length, vertical ? length : 0.016, 0.002);
+      } else if (style === 'h-knob') {
+        B.cyl(pullMat, ID, x, y, z + (flush ? 0.001 : 0.008), 0.008, flush ? 0.002 : 0.016, 16, 'z');
+        if (!flush) B.cyl(pullMat, ID, x, y, z + 0.022, 0.014, 0.014, 16, 'z');
+      } else {
+        const breadth = 0.012, depth = flush ? 0.002 : 0.012, pz = z + (flush ? 0.001 : 0.022);
+        B.rbox(pullMat, ID, x, y, pz, vertical ? breadth : length, vertical ? length : breadth, depth, 0.001, 2);
+        if (!flush) for (const sign of [-1, 1]) B.box(pullMat, ID, x + (vertical ? 0 : sign * length * 0.38), y + (vertical ? sign * length * 0.38 : 0), z + 0.009, 0.009, 0.009, 0.018);
+      }
+    };
     const mat = (id, m) => (sel && id === sel ? selM : m);
     const gcol = ['#53627a', '#7b5b4b', '#d7cfc2', '#2f3a33', '#8c7a63', '#a3484a', '#e5dfd3', '#3c3c44'];
     const garm = gcol.map((h, i) => ({ key: 'w12g' + i, tex: M.linen.tex, color: lin(h).map(c => c * 1.6), rough: 0.95, uvs: 0.3 }));
@@ -275,11 +297,7 @@
                 B.box(garm[(k + si) % garm.length], ID, cx, yy + 0.019 + boxH * 0.18, drawerZ, drawerW - 0.06, boxH * 0.36, drawerD - 0.07);
               }
             }
-            if (w.handle !== 'h-push') {
-              const pull = Math.min(0.16, sw * 0.4), py = yy + fh - 0.03;
-              B.box(M.brass, ID, cx, py, fz + 0.024, pull, 0.008, 0.008);
-              for (const side of [-1, 1]) B.box(M.brass, ID, cx + side * pull * 0.38, py, fz + 0.017, 0.009, 0.008, 0.014);
-            }
+            pullOn(cx, yy + fh - Math.min(0.03, fh / 2), fz + 0.009, Math.min(0.16, sw * 0.4), false);
             B.anim(0); B.G = 0; B.pick(did, ID, cx, yy + fh / 2, fz - 0.02, sw, fh, 0.06, { kind: 'drawer', g, item: it.id, pri: 0 }); } }
         else if (it.k === 'shoe') { const n = it.n || 2, th = mm(H_.shoe); for (let k = 0; k < n; k++) { const yy = y + th * k; B.box(mat(it.id, inner), ID, cx, yy + 0.06, zc, sw - 0.004, 0.016, dep * 0.9); B.box(metal, ID, cx, yy + 0.09, zi1 - 0.05, sw - 0.01, 0.008, 0.008);
             if (o.clothes !== false) for (let q = 0; q < Math.floor(sw / 0.2); q++) B.box(garm[(q + k) % 4 + 3], ID, x0 + 0.1 + q * 0.2, yy + 0.11, zc, 0.09, 0.08, 0.26); } B.pick(it.id, ID, cx, y + h / 2, zc, sw, h, dep, { kind: 'shoe', pri: 0 }); }
@@ -291,7 +309,7 @@
     const dh = Hm - pl - (w.top ? tt : 0) - 0.004, dy = pl + dh / 2 + 0.002;
     W.doorsOf(w).forEach(d => { if (hid.has(d.id) || hid.has('doors')) return; const g = grp(), front = w.doors === 'glass' || (d.sec && (W.find(w, d.sec) || {}).sec && W.find(w, d.sec).sec.kind === 'display') ? { key: 'w12gl', color: lin('#cfd8d6'), rough: 0.06, spec: 1, alpha: 0.35 } : mat(d.id, d.k === 'slide' && w.mirror && d.i % 2 === 0 ? { key: 'w12mir', color: lin('#d9dcdc'), metal: 1, rough: 0.04, spec: 1 } : M.wood);
       if (d.k === 'slide') { const pw = mm(d.w), n = d.n, cxp = -Wm / 2 + t + (Wm - 2 * t) * (d.i + 0.5) / n, z = zf - 0.025 - d.track * 0.03, dir = d.i < n / 2 ? 1 : -1; B.G = g; B.anim(5, ID, 0, 0, dir * pw * 0.92);
-        B.box(front, ID, cxp, dy, z, pw, dh, 0.02); B.box(M.brass, ID, cxp - dir * (pw / 2 - 0.03), dy, z + 0.012, 0.012, 0.5, 0.006); B.anim(0); B.G = 0; B.pick(d.id, ID, cxp, dy, z, pw, dh, 0.03, { kind: 'slide', g, door: true, pri: 0 });
+        B.box(front, ID, cxp, dy, z, pw, dh, 0.02); pullOn(cxp - dir * (pw / 2 - Math.min(0.04, pw / 2)), dy, z + 0.01, Math.min(0.32, dh * 0.65), true, true); B.anim(0); B.G = 0; B.pick(d.id, ID, cxp, dy, z, pw, dh, 0.03, { kind: 'slide', g, door: true, pri: 0 });
         if (d.i === 0) { B.box(metal, ID, 0, Hm - t - 0.01, zf - 0.04, Wm - 2 * t, 0.02, 0.07); B.box(metal, ID, 0, pl + 0.006, zf - 0.04, Wm - 2 * t, 0.012, 0.07); } return; }
       const si = d.si, s = w.sections[si], x0 = -Wm / 2 + mm(W.secX(w, si)) - t / 2, dw = mm(d.w), xl = x0 + dw * d.j, left = d.hinge === 'left', z = zf + 0.0095;
       B.G = g; B.anim(left ? 1 : -1, ID, left ? xl + 0.002 : xl + dw - 0.002, zf); B.box(front, ID, xl + dw / 2, dy, z, dw - 0.004, dh, 0.019);
@@ -301,7 +319,7 @@
         B.box(metal,ID,hingeX,y,z-0.013,0.046,0.034,0.007);
         B.box(metal,ID,hingeX+(left?-0.015:0.015),y,z-0.022,0.018,0.026,0.016);
       }
-      const hx = left ? xl + dw - 0.04 : xl + 0.04; B.rbox(M.brass, ID, hx, dy + 0.1, z + 0.02, 0.012, 0.32, 0.012, 0.002, 2); B.box(M.brass, ID, hx, dy - 0.05, z + 0.012, 0.008, 0.008, 0.02); B.box(M.brass, ID, hx, dy + 0.25, z + 0.012, 0.008, 0.008, 0.02);
+      const hx = left ? xl + dw - Math.min(0.04, dw / 2) : xl + Math.min(0.04, dw / 2); pullOn(hx, dy, z + 0.0095, Math.min(0.32, dh * 0.65), true);
       B.anim(0); B.G = 0; B.pick(d.id, ID, xl + dw / 2, dy, z, dw, dh, 0.03, { kind: 'door', g, door: true, sec: s.id, pri: 0 }); });
     /* warm LED strips light the inside (up to four point lights spread across the width) */
     const nL = Math.min(4, w.sections.length), lights = w.light ? Array.from({ length: nL }, (_, i) => [-Wm / 2 + Wm * (i + 0.5) / nL, Hm - tt - 0.06, zf - 0.1, 0.9, 0.72, 0.45]) : [];

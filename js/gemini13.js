@@ -10,6 +10,9 @@
   const S = E.S, t = (k, v) => E.t(k, v), esc = E.esc, ACT = E.ACT, A = E.Agent, AI = E.AI9, money = n => E.m(n);
   const $ = s => document.querySelector(s);
   const CFG = window.ELKA.AI_CONFIG || {};
+  // Public browser sessions never require or use a staff access code.
+  // This is a customer UX boundary only; the relay must enforce staff authorization.
+  const publicCustomerMode = () => (CFG.publicSessions === true || CFG.isolated === true) && E.ENV?.mode !== 'local';
   const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null || v === '' ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } } };
   const ss = { get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) { } } };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -17,15 +20,23 @@
   /* ================= connection state ================= */
   const P = E.AIP = { state: 'unconfigured', provider: null, model: '', reason: '', checkedAt: 0, lastOkAt: 0, lastModel: '', log: [], consented: ss.get('elka.ai13.consent') === 'yes', platformConsented: ss.get('elka.ai14.platform-consent') === 'yes' };
   const RELAY_RX = /^(https:\/\/[a-z0-9.-]+(?::\d+)?|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)(?:\/[\w./-]*)?$/i;
-  P.relay = () => { const v = String((E.ENV?.mode === 'local' ? '' : CFG.relay) || (!CFG.relay ? ls.get('elka.ai13.relay') : '') || '').trim().replace(/\/+$/, ''); return RELAY_RX.test(v) ? v : ''; };
+  P.relay = () => {
+    if (E.ENV?.mode === 'local') return '';
+    // An explicit isolated preview must never inherit a legacy relay from this device.
+    const v = String((CFG.isolated === true ? CFG.relay : CFG.relay || ls.get('elka.ai13.relay')) || '').trim().replace(/\/+$/, '');
+    return RELAY_RX.test(v) ? v : '';
+  };
   const ACCESS = 'elka.ai13.session-access';
   ls.set('elka.ai13.access', null);
   let publicSession = null;
+  P.publicCustomerMode = publicCustomerMode;
   P.headers = () => {
-    try {
-      const entry = JSON.parse(ss.get(ACCESS) || 'null');
-      if (entry?.relay === P.relay() && entry.code) return { 'X-ELKA-Access': entry.code };
-    } catch { /* Ignore malformed session state. */ }
+    if (!publicCustomerMode()) {
+      try {
+        const entry = JSON.parse(ss.get(ACCESS) || 'null');
+        if (entry?.relay === P.relay() && entry.code) return { 'X-ELKA-Access': entry.code };
+      } catch { /* Ignore malformed session state. */ }
+    }
     if (publicSession?.relay === P.relay() && publicSession.expiresAt > Date.now()) return { 'X-ELKA-Session': publicSession.token };
     return {};
   };
@@ -66,7 +77,7 @@
   }
   P.refreshSession = refreshSession;
   E.checkProvider = async () => {
-    const relay = P.relay(), legacy = !relay && E.ENV?.conversation, local = E.ENV?.mode === 'local';
+    const relay = P.relay(), local = E.ENV?.mode === 'local', legacy = !local && CFG.isolated !== true && !relay && E.ENV?.conversation;
     if (!relay && !legacy && !local) { E.CAP.local = null; P.set('unconfigured', { provider: null, model: '', reason: 'not_configured' }); return after(); }
     if (relay && CFG.relay && !CFG.publicSessions && !P.headers()['X-ELKA-Access']) {
       E.CAP.local = null;
@@ -91,6 +102,7 @@
       const provider = j.provider === 'gemini' ? 'gemini' : j.provider === 'groq' ? 'groq' : legacy ? 'cloudflare' : 'ollama';
       const ok = j.ollama && j.ollama.ok === true && typeof j.ollama.model === 'string';
       const platform = !!relay && j.platform === true;
+      if (relay && CFG.isolated === true && !platform) throw codeErr('provider_unavailable', provider);
       if (!ok || (provider === 'gemini' && !platform && j.verified !== true)) throw codeErr(typeof j.reason === 'string' ? j.reason : provider === 'gemini' ? 'provider_unavailable' : 'local_down', provider);
       const model = String(provider === 'gemini' ? (j.model || '') : j.ollama.model).slice(0, 60);
       E.CAP.local = { provider, model, api: base, cloud: provider === 'groq', relay: !!relay, legacy: !!legacy, verified: provider !== 'gemini' || j.verified === true, platform };
@@ -110,7 +122,16 @@
     if (['ai', 'studio', 'kitchen'].includes(S.route) && !A.busy() && !($('#ai-in') && $('#ai-in').value)) { const n = $('#ai9-state'); if (n) n.outerHTML = AI.banner(); }
     paintChips();
   }
-  const homeLine = () => P.state === 'connected' && E.CAP.local?.platform ? t('ai14.available') : P.state === 'connected' ? t('ai13.home.on', { p: P.label(), m: P.model }) : P.state === 'connecting' ? t('ai13.st.connecting', { p: 'Gemini' }) : P.state === 'quota' ? t('ai13.st.quota') : t('ai13.home.off');
+  const homeLine = () => {
+    if (publicCustomerMode()) {
+      if (S.aiModeChosen && S.aiMode === 'guided') return t('ai13.home.off');
+      if (P.state === 'connected' && E.CAP.local) return t('ai14.available');
+      if (P.state === 'connecting') return t('ai14.customer.connecting');
+      return t(P.state === 'quota' ? 'ai14.customer.quota' : 'ai14.customer.guided');
+    }
+    return P.state === 'connected' && E.CAP.local?.platform ? t('ai14.available') : P.state === 'connected' ? t('ai13.home.on', { p: P.label(), m: P.model }) : P.state === 'connecting' ? t('ai13.st.connecting', { p: 'Gemini' }) : P.state === 'quota' ? t('ai13.st.quota') : t('ai13.home.off');
+  };
+  P.homeLine = homeLine;
   window.addEventListener('online', () => { E.providerReady = E.checkProvider(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ['offline', 'quota'].includes(P.state) && Date.now() - P.checkedAt > 60000) E.providerReady = E.checkProvider(); });
 
@@ -119,7 +140,7 @@
   AI.pick = () => { if (S.aiModeChosen) return S.aiMode === 'local' && !E.CAP.local ? 'guided' : S.aiMode; if (E.CAP.local) return 'local'; return pick0(); };
 
   /* ================= consent before the first message goes to the free Gemini service ================= */
-  P.needsConsent = () => !!(E.CAP.local && E.CAP.local.provider === 'gemini' && (E.CAP.local.platform ? !P.platformConsented : !P.consented));
+  P.needsConsent = () => !!(E.CAP.local && (E.CAP.local.platform ? !P.platformConsented : E.CAP.local.provider === 'gemini' && !P.consented));
   let consentWait = null;
   P.ensureConsent = () => {
     if (!P.needsConsent()) return Promise.resolve(true);
@@ -298,10 +319,10 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
     if (md === 'local') return { st: 'on', title: t('ai13.st.connected', { p: prov === 'gemini' ? 'Gemini' : t('ai13.showroomAI') }), sub: t('ai9.lbl.gen') };
     if (md === 'claude') return { st: 'on', title: t('ai13.st.connected', { p: 'Claude' }), sub: t('ai9.lbl.gen') };
     const fb = t('ai13.sub.fb');
-    if (P.state === 'connecting') return { st: 'wait', title: t('ai13.st.connecting', { p: 'Gemini' }), sub: fb };
+    if (P.state === 'connecting') return { st: 'wait', title: publicCustomerMode() ? t('ai14.customer.connecting') : t('ai13.st.connecting', { p: 'Gemini' }), sub: fb };
     if (P.state === 'quota') return { st: 'quota', title: t('ai13.st.quota'), sub: t('ai13.st.guided') + ' · ' + fb };
     if (P.state === 'connected' && S.aiModeChosen) return { st: 'off', title: t('ai13.st.guided'), sub: fb + ' · ' + t('ai13.sub.available', { p: P.label() }) };
-    if (P.state === 'offline' && P.relay()) return { st: 'off', title: t('ai13.st.guided'), sub: t('ai13.sub.down') + ' · ' + fb };
+    if (P.state === 'offline' && P.relay()) return { st: 'off', title: t('ai13.st.guided'), sub: t(publicCustomerMode() ? 'ai14.customer.down' : 'ai13.sub.down') + ' · ' + fb };
     return { st: 'off', title: t('ai13.st.guided'), sub: fb };
   };
   AI.banner = () => { const c = chipInfo(); return `<p id="ai9-state" class="ai9s ai13chip st-${c.st}"><button type="button" class="ai13c" data-act="ai13chip" aria-haspopup="dialog" aria-label="${esc(t('ai13.chipL'))}"><i class="dot" aria-hidden="true"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></button></p>`; };
@@ -310,18 +331,19 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   const REASONS = ['not_configured', 'key_rejected', 'model_unavailable', 'quota', 'provider_unavailable', 'offline', 'timeout', 'region', 'access', 'session', 'origin', 'local_down', 'rate'];
   ACT.ai13chip = () => {
     const c = chipInfo(), md = A.modeOn(), can = !!E.CAP.local || !!E.CAP.sample;
-    const why = P.reason && P.state !== 'connected' ? `<p class="help">${t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'))}</p>` : '';
+    const why = P.reason && P.state !== 'connected' ? `<p class="help">${publicCustomerMode() ? t(P.reason === 'quota' || P.reason === 'rate' ? 'ai14.customer.quota' : 'ai14.customer.guided') : t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'))}</p>` : '';
     E.modal(`<h3 class="mdl-t">${t('ai13.sheetT')}</h3><p class="ai13chip st-${c.st} big"><span class="ai13c"><i class="dot"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></span></p>${why}
-      <p>${md === 'guided' ? t('ai13.about.guided') : P.provider === 'gemini' && md === 'local' ? t('ai13.about.gemini') : t('ai13.about.ai')}</p>
-      <div class="seg ai13seg" role="radiogroup" aria-label="${t('ai.mode')}"><button role="radio" aria-checked="${md !== 'guided'}" class="${md !== 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="ai" ${can ? '' : 'disabled'}>${E.CAP.local ? P.label() : E.CAP.sample ? 'Claude' : 'Gemini'}</button><button role="radio" aria-checked="${md === 'guided'}" class="${md === 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="guided">${t('ai13.st.guided')}</button></div>
+      <p>${md === 'guided' ? t('ai13.about.guided') : publicCustomerMode() && E.CAP.local?.platform ? t('ai14.customer.about') : P.provider === 'gemini' && md === 'local' ? t('ai13.about.gemini') : t('ai13.about.ai')}</p>
+      <div class="seg ai13seg" role="radiogroup" aria-label="${t('ai.mode')}"><button role="radio" aria-checked="${md !== 'guided'}" class="${md !== 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="ai" ${can ? '' : 'disabled'}>${E.CAP.local ? P.label() : E.CAP.sample ? 'Claude' : publicCustomerMode() ? 'ELKA AI' : 'Gemini'}</button><button role="radio" aria-checked="${md === 'guided'}" class="${md === 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="guided">${t('ai13.st.guided')}</button></div>
       <p class="help">${t('ai13.limits')}</p>
-      <div class="row end wrap">${P.relay() || (E.ENV && E.ENV.mode === 'local') ? `<button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button>` : ''}<a class="btn quiet" href="#aisetup" data-act="mclose">${t('ai13.setup')}</a><button class="btn" data-act="mclose">${t('close')}</button></div>`, 'small');
+      <div class="row end wrap">${P.relay() || (E.ENV && E.ENV.mode === 'local') ? `<button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button>` : ''}${publicCustomerMode() ? '' : `<a class="btn quiet" href="#aisetup" data-act="mclose">${t('ai13.setup')}</a>`}<button class="btn" data-act="mclose">${t('close')}</button></div>`, 'small');
   };
   ACT.ai13retry = () => { E.closeModal(); E.providerReady = E.checkProvider(); };
   ACT.ai13mode = el => {
     E.closeModal();
-    if (el.dataset.v === 'guided') { S.aiMode = 'guided'; S.aiModeChosen = true; S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.switchedGuided') }); E.render(); return; }
-    if (E.CAP.local) { S.aiModeChosen = false; S.aiMode = 'local'; P.ensureConsent().then(ok => { if (ok) S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.switchedAI', { p: P.label() }) }); E.render(); }); return; }
+    const refreshMode = () => { if (S.route === 'welcome') after(); else E.render(); };
+    if (el.dataset.v === 'guided') { S.aiMode = 'guided'; S.aiModeChosen = true; S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.switchedGuided') }); refreshMode(); return; }
+    if (E.CAP.local) { S.aiModeChosen = false; S.aiMode = 'local'; P.ensureConsent().then(ok => { if (ok) S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.switchedAI', { p: P.label() }) }); refreshMode(); }); return; }
     if (E.CAP.sample && ACT['ai-mode']) ACT['ai-mode']({ dataset: { v: 'claude' } });
   };
 
@@ -357,19 +379,27 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
 
   /* ================= staff setup and the live self-test ================= */
   if (!E.ROUTES.includes('aisetup')) E.ROUTES.push('aisetup');
-  const staffOK = () => !!(S.staff && S.staff.authed);
-  const canConnect = () => E.ENV?.mode !== 'local' && !!CFG.relay || staffOK();
+  // The static demo staff PIN is deliberately not treated as staff authorization
+  // in public mode. Legacy and the authenticated showroom-server setup are retained.
+  const staffOK = () => !publicCustomerMode() && !!(S.staff?.authed && (E.ENV?.mode !== 'local' || S.staff.user));
+  const canConnect = () => !publicCustomerMode() && ((E.ENV?.mode !== 'local' && !!CFG.relay) || staffOK());
   const setupText = (en, ar) => S.lang === 'ar' ? ar : en;
   E.views.aisetup = () => {
+    if (publicCustomerMode()) {
+      return `<section class="band ai13setup"><div class="page-h"><h1>${t('ai14.customer.status')}</h1><p class="mute">${t('ai14.customer.auto')}</p></div>
+        <div class="panel"><p id="designMode" role="status" aria-live="polite">${esc(homeLine())}</p>
+          <div class="row wrap"><a class="btn" href="#studio">${setupText('Open studio', 'افتح الاستوديو')}</a><button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button></div>
+          <p class="help">${t('ai13.limits')}</p></div></section>`;
+    }
     const relay = ls.get('elka.ai13.relay') || '', c = chipInfo(), res = E.AI13.results || [];
     return `<section class="band ai13setup"><div class="page-h"><h1>${t('ai13.setupT')}</h1><p class="mute">${t('ai13.setupSub')}</p></div>
       <div class="panel"><p class="ai13chip st-${c.st} big"><span class="ai13c"><i class="dot"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></span></p>
         <dl class="ai13dl"><dt>${t('ai13.relayFile')}</dt><dd><code>${esc(CFG.relay || '—')}</code></dd><dt>${t('ai13.relayUsed')}</dt><dd><code>${esc(P.relay() || (E.ENV && E.ENV.mode === 'local' ? (E.ENV.api || '/api') : '—'))}</code></dd><dt>${t('ai13.model')}</dt><dd>${esc(P.model || '—')}${P.lastModel && P.lastModel !== P.model ? ' (' + t('ai13.lastReply') + ' ' + esc(P.lastModel) + ')' : ''}</dd><dt>${t('ai13.checked')}</dt><dd>${P.checkedAt ? new Date(P.checkedAt).toLocaleTimeString() : '—'}</dd><dt>${t('ai13.lastOk')}</dt><dd>${P.lastOkAt ? new Date(P.lastOkAt).toLocaleTimeString() : '—'}</dd></dl>
         ${canConnect() ? `<form id="ai13form" class="ai13form">
-          ${!CFG.relay && staffOK() ? `<label class="fld"><span>${t('ai13.relayDevice')}</span><input id="ai13relay" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(relay)}"></label>` : ''}
+          ${CFG.isolated !== true && E.ENV?.mode !== 'local' && !CFG.relay && staffOK() ? `<label class="fld"><span>${t('ai13.relayDevice')}</span><input id="ai13relay" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(relay)}"></label>` : ''}
           ${P.relay() ? `<label class="fld"><span>${t('ai13.access')}</span><input id="ai13access" type="password" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" required></label>` : ''}
-          <p class="help">${setupText('Enter the showroom code only. It stays in this tab’s session. Use fictional design details for Gemini testing.', 'أدخل رمز المعرض فقط. يُحفظ في جلسة علامة التبويب هذه. استخدم بيانات تصميم افتراضية لاختبار Gemini.')}</p>
-          <div class="row wrap"><button class="btn" type="submit">${setupText('Connect Gemini', 'اتصل بـ Gemini')}</button>
+          <p class="help">${P.relay() ? setupText('Enter the showroom code only. It stays in this tab’s session. Use fictional design details for Gemini testing.', 'أدخل رمز المعرض فقط. يُحفظ في جلسة علامة التبويب هذه. استخدم بيانات تصميم افتراضية لاختبار Gemini.') : setupText('Check the showroom AI connection. Use fictional details for testing.', 'تحقق من اتصال ذكاء المعرض. استخدم بيانات افتراضية للاختبار.')}</p>
+          <div class="row wrap"><button class="btn" type="submit">${P.relay() ? setupText('Connect Gemini', 'اتصل بـ Gemini') : setupText('Check connection', 'تحقق من الاتصال')}</button>
           <button class="btn ghost" type="button" data-act="ai13ping"${E.CAP.local ? '' : ' disabled'}>${t('ai13.ping')}</button>
           <button class="btn ghost" type="button" data-act="ai13disconnect">${setupText('Disconnect', 'قطع الاتصال')}</button>
           ${staffOK() ? `<button class="btn ghost" type="button" data-act="ai13selftest"${E.CAP.local ? '' : ' disabled'}>${t('ai13.selftest')}</button>` : ''}
@@ -386,7 +416,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
       const field = $('#ai13relay');
       const v = (field?.value || '').trim().replace(/\/+$/, '');
       if (field && v && !RELAY_RX.test(v)) { $('#ai13out').textContent = t('ai13.badRelay'); return; }
-      if (field && !CFG.relay) ls.set('elka.ai13.relay', v);
+      if (field && CFG.isolated !== true && !CFG.relay) ls.set('elka.ai13.relay', v);
       const input = $('#ai13access');
       if (input) {
         const code = input.value.trim();
@@ -414,7 +444,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
     });
   };
   ACT.ai13disconnect = async () => {
-    if (setupBusy) return;
+    if (!canConnect() || setupBusy) return;
     ss.set(ACCESS, null);
     ss.set('elka.ai13.consent', null);
     P.consented = false; P.platformConsented = false; ss.set('elka.ai14.platform-consent', null);
@@ -440,7 +470,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
     } catch (e) { E.AI13.pingText = t('ai13.pingBad', { c: e.code || e.message }); if (e.code === 'quota') P.fail('quota'); }
     if (out) out.textContent = E.AI13.pingText;
   };
-  ACT.ai13copy = () => { const txt = (E.AI13.resultsMeta || '') + '\n' + (E.AI13.results || []).map((r, i) => `${i + 1}. ${r.name}: ${r.ok ? 'PASS' : r.skip ? 'NOT RUN' : 'FAIL'} (${r.kind}) ${r.detail || ''}`).join('\n'); try { navigator.clipboard.writeText(txt); E.toast(t('ai13.copied')); } catch (e) { } };
+  ACT.ai13copy = () => { if (!staffOK()) return; const txt = (E.AI13.resultsMeta || '') + '\n' + (E.AI13.results || []).map((r, i) => `${i + 1}. ${r.name}: ${r.ok ? 'PASS' : r.skip ? 'NOT RUN' : 'FAIL'} (${r.kind}) ${r.detail || ''}`).join('\n'); try { navigator.clipboard.writeText(txt); E.toast(t('ai13.copied')); } catch (e) { } };
   ACT.ai13selftest = () => { if (staffOK() && E.AI13.selfTest) E.AI13.selfTest(); };
 
   /* a new visitor in the showroom starts with no consent, no pending proposal and no undo history from the last one */

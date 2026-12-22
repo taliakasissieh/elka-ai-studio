@@ -591,6 +591,7 @@ Rules:
   /* on the showroom computer the local server reports whether Ollama and a model are ready */
   // Keep the first prompt on the configured provider, even on a cold start.
   E.checkProvider = async () => {
+    if(E.AI_CONFIG?.isolated && E.ENV?.mode!=='local') return;
     if(!E.ENV?.conversation && E.ENV?.mode!=='local') return;
     try {
       const response=await fetch((E.ENV.conversation||E.ENV.api||'/api')+'/health',{cache:'no-store',signal:AbortSignal.timeout(6000)});

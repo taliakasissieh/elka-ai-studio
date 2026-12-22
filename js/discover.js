@@ -199,7 +199,7 @@
       <form id="hAsk"><label for="h-in">${tr('Describe your space','صِف مساحتك')}</label>
       <div><textarea dir="auto" id="h-in" rows="2" maxlength="600" required placeholder="${tr('A walnut kitchen with a stone island, within 7,000 JOD…','مطبخ جوز مع جزيرة حجرية بميزانية ٧٠٠٠ دينار…')}"></textarea>
       <button type="submit">${tr('Start designing','ابدأ التصميم')} <span aria-hidden="true"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></span></button></div>
-      </form><small id="designMode">${E.AI9?.pick()==='local'?esc(E.CAP.local.model):tr('Guided design · Live AI inactive','تصميم إرشادي · الذكاء الاصطناعي المباشر غير مفعّل')}</small> <a class="ai13home-setup" href="#aisetup">${tr('Gemini setup','إعداد Gemini')}</a></div>
+      </form><small id="designMode" role="status" aria-live="polite">${esc(E.AIP?.homeLine?.() || t('ai13.home.off'))}</small> ${E.AIP?.publicCustomerMode?.() ? `<button type="button" class="ai13home-status" data-act="ai13chip" aria-haspopup="dialog">${t('ai14.customer.status')}</button>` : `<a class="ai13home-setup" href="#aisetup">${tr('Gemini setup','إعداد Gemini')}</a>`}</div>
     </div>
     <div class="quick12"><span>${tr('Start with measurements','ابدأ بالقياسات')}</span><div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
@@ -226,7 +226,7 @@
     } E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
     const ta = $('#h-in'); ta && ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
     const sl = $$('.h4-media .h-slide'); if (sl.length > 1 && !E.reducedMotion()) { clearInterval(E._heroT); E._heroT = setInterval(() => { if (!document.body.contains(sl[0])) return clearInterval(E._heroT); const k = sl.findIndex(x => x.classList.contains('on')); sl[k].classList.remove('on'); sl[(k + 1) % sl.length].classList.add('on'); }, 6500); }
-    E.providerReady?.then(()=>{const label=$('#designMode'); if(label && E.AI9.pick()==='local')label.textContent=E.CAP.local.model;});
+    E.providerReady?.then(()=>{const label=$('#designMode'); if(label && E.AIP?.homeLine)label.textContent=E.AIP.homeLine();});
   };
   function reveal() { const els = $$('.reveal:not(.in)'); if (E.reducedMotion() || !('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('in')); return; } const o = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); o.unobserve(en.target); } }), { threshold: 0.08 }); els.forEach(e => o.observe(e)); }
   E.after.inspiration = reveal;
