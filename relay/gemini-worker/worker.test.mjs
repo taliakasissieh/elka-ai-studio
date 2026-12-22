@@ -116,6 +116,37 @@ test('conversation, tools, signatures and tool results are converted for generat
   assert.equal(body.toolConfig.functionCallingConfig.mode, 'AUTO');
 });
 
+test('Gemini rejects incomplete, interleaved or mismatched continuations before calling the provider', async () => {
+  mockFetch(() => reply([{ text: 'Unexpected provider call' }]));
+  const assistant = { role: 'assistant', content: '', tool_calls: [
+    { id: 'fc_1', function: { name: 'update_requirements', arguments: { layout: 'L' } }, thought_signature: 'SIG123' },
+    { id: 'elka_1', function: { name: 'get_project_summary', arguments: {} } },
+  ] };
+  const first = { role: 'tool', tool_name: 'update_requirements', tool_call_id: 'fc_1', content: '{"ok":true}' };
+  const second = { role: 'tool', tool_name: 'get_project_summary', tool_call_id: 'elka_1', content: '{"ok":true}' };
+  const malformed = [
+    [...convo, assistant],
+    [...convo, assistant, first],
+    [...convo, assistant, { role: 'user', content: 'Skip the tool results' }, first, second],
+    [...convo, assistant, { role: 'assistant', content: 'Pretend done' }, first, second],
+    [...convo, assistant, { ...first, tool_call_id: 'wrong_id' }, second],
+    [...convo, assistant, first, { ...second, tool_call_id: 'wrong_id' }],
+    [assistant, first, second, { role: 'user', content: 'Start' }],
+  ];
+  for (const messages of malformed) {
+    const r = await worker.fetch(post({ messages, tools }), env({ RATE_PER_MINUTE: '20' }));
+    assert.equal(r.status, 400, JSON.stringify(messages));
+    assert.equal((await r.json()).code, 'invalid_request');
+  }
+  assert.equal(calls.length, 0);
+  const accepted = await worker.fetch(post({ messages: [...convo, assistant, first, second], tools }), env({ RATE_PER_MINUTE: '20' }));
+  assert.equal(accepted.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.contents[1].parts[0].thoughtSignature, 'SIG123');
+  assert.equal(calls[0].body.contents[2].parts[0].functionResponse.id, 'fc_1');
+  assert.equal(calls[0].body.contents[2].parts[1].functionResponse.id, undefined, 'synthetic IDs stay local');
+});
+
 test('function calls come back in the ELKA contract with their signature', async () => {
   mockFetch(() => reply([{ functionCall: { id: 'c9', name: 'adjust_price_level', args: { direction: -1 } }, thoughtSignature: 'S2' }, { text: 'Trimming finishes.' }]));
   const j = await (await worker.fetch(post({ messages: convo, tools }), env())).json();
@@ -248,6 +279,35 @@ test('public sessions need no showroom code, bind to the browser origin and cons
   assert.equal(calls.length, 1);
   assert.equal((await worker.fetch(post({ messages: convo, tools }, { headers: { 'X-ELKA-Access': 'fixture-staff-only' } }), config)).status, 200);
   db.close();
+});
+
+test('invalid tool rounds do not consume the free public multi-provider quota', async () => {
+  mockFetch(() => reply([{ text: 'Ready' }]));
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: 'public-round-test-signing-key-at-least-32-chars',
+    PUBLIC_REQUESTS_PER_DAY: '1',
+  });
+  const { db, issue } = await quotaFixture(config);
+  try {
+    const { token } = await (await issue('203.0.113.7')).json();
+    const send = (messages, extra = {}) => worker.fetch(post({ messages, tools, cloudConsent: 'v14-multi-v1', ...extra }, {
+      headers: { 'X-ELKA-Session': token },
+    }), config);
+    const incomplete = [...convo, { role: 'assistant', content: '', tool_calls: [
+      { id: 'unfinished', function: { name: 'get_project_summary', arguments: {} } },
+    ] }];
+    const denied = await send(incomplete, { providerRoute: 'gemini:gemini-3.5-flash-lite' });
+    assert.equal(denied.status, 400);
+    assert.equal((await denied.json()).code, 'invalid_request');
+    assert.equal(calls.length, 0);
+    assert.equal((await send(convo)).status, 200, 'valid turn retains its generation allowance');
+    assert.equal(calls.length, 1);
+    const exhausted = await send(convo);
+    assert.equal(exhausted.status, 429);
+    assert.equal((await exhausted.json()).code, 'quota');
+    assert.equal(calls.length, 1);
+  } finally { db.close(); }
 });
 
 test('platform switches providers between turns and pins unsigned and signed continuations', async () => {

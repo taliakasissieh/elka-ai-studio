@@ -95,13 +95,27 @@ export function validateRequest(body) {
   const { messages, tools } = body;
   if (!Array.isArray(messages) || messages.length < 1 || messages.length > MAX_MESSAGES) throw new Error('messages');
   if (!Array.isArray(tools) || tools.length > MAX_TOOLS) throw new Error('tools');
+  // Validate the entire tool round before reserving quota or contacting any
+  // provider. A result must belong to the preceding assistant tool call.
+  let pending = [];
+  let seenCustomer = false;
   for (const m of messages) {
     if (!isObject(m) || !['system', 'user', 'assistant', 'tool'].includes(m.role) || typeof m.content !== 'string' || m.content.length > MAX_TEXT) throw new Error('message');
+    if (pending.length && m.role !== 'tool') throw new Error('unmatched tool result');
+    if (m.role === 'user' && m.content.trim()) seenCustomer = true;
     if (m.tool_calls != null) {
       if (m.role !== 'assistant' || !Array.isArray(m.tool_calls) || m.tool_calls.length > MAX_CALLS) throw new Error('tool_calls');
       for (const c of m.tool_calls) if (!isObject(c) || !isObject(c.function) || !NAME.test(c.function.name || '')) throw new Error('tool_call');
+      if (m.tool_calls.length && !seenCustomer) throw new Error('tool_call');
+      pending = m.tool_calls.slice();
+    }
+    if (m.role === 'tool') {
+      const call = pending.shift();
+      if (!call || (m.tool_name != null && m.tool_name !== call.function.name) ||
+          (m.tool_call_id != null && m.tool_call_id !== call.id)) throw new Error('unmatched tool result');
     }
   }
+  if (pending.length) throw new Error('unmatched tool result');
   for (const t of tools) {
     const f = t && t.function;
     if (!isObject(f) || !NAME.test(f.name || '') || typeof (f.description || '') !== 'string' || (f.parameters != null && !isObject(f.parameters))) throw new Error('tool');
