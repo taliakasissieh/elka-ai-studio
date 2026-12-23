@@ -320,6 +320,17 @@
   const modCode = (p, m) => { try { const mdl = E.Mfg && E.Mfg.model(p); const c = mdl && mdl.cabs.find(x => x.id === m.id || x.mid === m.id); return c ? c.code : m.id; } catch (e) { return m.id; } };
   function kitchenEdit(ops) {
     const p = S.project; if (!(p.modules || []).length) return { ok: false, error: 'No kitchen cabinets yet: plan the layout first with plan_kitchen_layout.' };
+    // Reject malformed operations, including unknown fields, before touching geometry.
+    if (!Array.isArray(ops) || !ops.length || ops.length > 24) return {ok:false,error:'ops must be a non-empty array of at most 24 operations'};
+    const fields = {resize:['id','widthCm','depthCm'],remove:['id'],move:['id','byCm','x','y'],swap:['id','with'],add:['type','wall','widthCm'],setType:['id','type'],islandSeating:['id','side']};
+    for (const op of ops) {
+      if (!op || typeof op !== 'object' || Array.isArray(op) || !Object.hasOwn(fields,op.op) ||
+          Object.keys(op).some(k=>k!=='op'&&!fields[op.op].includes(k))) return {ok:false,error:'Unknown kitchen operation or argument'};
+      for (const key of ['id','with']) if(Object.hasOwn(op,key)&&(typeof op[key]!=='string'||!op[key].length||op[key].length>160)) return {ok:false,error:'Component ids must be non-empty strings'};
+      for (const key of ['widthCm','depthCm','byCm','x','y']) if(Object.hasOwn(op,key)&&!Number.isFinite(op[key])) return {ok:false,error:key+' must be a finite number'};
+      if (Object.hasOwn(op,'wall')&&!['N','S','E','W'].includes(op.wall)) return {ok:false,error:'Invalid kitchen wall'};
+      if (op.op==='move' && Object.hasOwn(op,'byCm') && (Object.hasOwn(op,'x')||Object.hasOwn(op,'y'))) return {ok:false,error:'Choose relative or absolute movement, not both'};
+    }
     const snap = E.clone(p.modules), e0 = errCount(p), done = [];
     const fail = why => { p.modules = snap; return { ok: false, error: why }; };
     for (const o of ops) {

@@ -90,7 +90,28 @@ async function visitorKey(request, secret) {
 }
 
 /* ---------------- request validation ---------------- */
-export function validateRequest(body) {
+// The isolated review passes OpenAI-style JSON Schema to Workers AI. Validate
+// its actual schema shapes before reserving any generation, rather than silently
+// removing constraints (which could let an invalid design instruction through).
+function validateReviewSchema(s, depth = 0) {
+  const fail = () => { throw new Error('tool schema'); };
+  if (depth > 8 || !isObject(s) || !['object','string','number','integer','boolean','array'].includes(s.type)) fail();
+  if (s.description !== undefined && typeof s.description !== 'string') fail();
+  if (Object.hasOwn(s, 'enum')) {
+    const matches = v => s.type === 'string' ? typeof v === 'string' : s.type === 'boolean' ? typeof v === 'boolean' :
+      s.type === 'number' ? Number.isFinite(v) : s.type === 'integer' && Number.isInteger(v);
+    if (!Array.isArray(s.enum) || !s.enum.length || s.enum.length > 512 || !s.enum.every(matches)) fail();
+  }
+  if (s.type === 'object') {
+    if (!isObject(s.properties) || Object.keys(s.properties).length > 100) fail();
+    if (s.required !== undefined && (!Array.isArray(s.required) || new Set(s.required).size !== s.required.length ||
+        !s.required.every(k => typeof k === 'string' && Object.hasOwn(s.properties,k)))) fail();
+    for (const property of Object.values(s.properties)) validateReviewSchema(property, depth+1);
+  } else if (s.properties !== undefined || s.required !== undefined) fail();
+  if (s.type === 'array') validateReviewSchema(s.items, depth+1);
+  else if (s.items !== undefined) fail();
+}
+export function validateRequest(body, review = false) {
   if (!isObject(body)) throw new Error('body');
   const { messages, tools } = body;
   if (!Array.isArray(messages) || messages.length < 1 || messages.length > MAX_MESSAGES) throw new Error('messages');
@@ -119,6 +140,10 @@ export function validateRequest(body) {
   for (const t of tools) {
     const f = t && t.function;
     if (!isObject(f) || !NAME.test(f.name || '') || typeof (f.description || '') !== 'string' || (f.parameters != null && !isObject(f.parameters))) throw new Error('tool');
+    if (review) {
+      if (t.type !== 'function' || f.parameters?.type !== 'object') throw new Error('tool schema');
+      validateReviewSchema(f.parameters);
+    }
   }
 }
 
@@ -487,7 +512,7 @@ export default {
       }
       text += decoder.decode();
       body = JSON.parse(text);
-      validateRequest(body);
+      validateRequest(body, env.REVIEW_QUOTA_V2 === 'true');
     } catch {
       return json(400, { error: 'Invalid assistant request', code: 'invalid_request' }, headers);
     }

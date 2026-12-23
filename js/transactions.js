@@ -12,7 +12,7 @@
     addItem:'sec k n? use? y?',removeItem:'id',duplicateItem:'id',setRailUse:'id use',
     makeLong:'sec? id? use?',addDrawers:'sec? id? n',setDrawers:'id n? h?',
     moveSection:'sec dir',setSectionW:'sec w',addSection:'kind?',removeSection:'sec',
-    duplicateSection:'sec',presetSection:'sec kind',setSize:'W? H? D?',set:'doors? light? mirror?'
+    duplicateSection:'sec',presetSection:'sec kind',setSize:'W? H? D?',set:'doors? handle? light? mirror?'
   };
   const enums={
     use:'shirts jackets trousers shortDresses coats longDresses abayas child',
@@ -32,6 +32,7 @@
           const f=typeof v==='string' && W.find(w,v);
           check(f && (k==='sec' ? f.sec.id===v : f.item?.id===v),'unknown component id '+String(v).slice(0,40));
         }else if(Object.hasOwn(enums,k)) check(enums[k].split(' ').includes(v),'invalid '+k);
+        else if(k==='handle') check(typeof v==='string'&&E.HANDLES.some(h=>h.id===v),'invalid handle');
         else if(k==='dir') check((a.op==='moveSection'?[-1,1]:['above','below']).includes(v),'invalid dir');
         else if(['light','mirror'].includes(k)) check(typeof v==='boolean','invalid '+k);
         else check(Number.isInteger(v)&&Math.abs(v)<=12000&&(k==='dy'||v>=0)&&(k!=='n'||v>=1&&v<=8),'invalid '+k);

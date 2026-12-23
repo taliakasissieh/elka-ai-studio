@@ -52,7 +52,7 @@
       if (inp.roomWidthCm) { p.room.W = E.clamp(Math.round(inp.roomWidthCm), 150, 1500); regen = true; p.answered.dims = true; done.push('roomWidth'); }
       if (inp.ceilingHeightCm) { p.room.H = E.clamp(Math.round(inp.ceilingHeightCm), 200, 450); regen = true; p.answered.ceiling = true; done.push('ceiling'); }
       if (inp.layout && ['straight', 'L', 'U', 'galley', 'island', 'peninsula'].includes(inp.layout)) { p.layout = inp.layout; regen = true; done.push('layout'); }
-      if (inp.style && E.STYLES.includes(inp.style)) { set('style', inp.style); p.answered.style = true; }
+      if (inp.style && E.DESIGN_STYLES.includes(inp.style)) { set('style', inp.style); p.answered.style = true; }
       if (inp.cabinetMaterial && E.mat(inp.cabinetMaterial) && E.mat(inp.cabinetMaterial).use.includes('cab')) { set('cabMat', inp.cabinetMaterial, 'cabinetMaterial'); p.answered.materials = true; if (E.mat(p.cabMat).paint && !p.colour) p.colour = 'ivory'; }
       if (inp.cabinetColour && E.colour(inp.cabinetColour) && !(p.locks && p.locks.cabMat && !E.mat(p.cabMat).paint)) { set('colour', inp.cabinetColour, 'cabinetColour'); if (!E.mat(p.cabMat).paint) { p.cabMat = 'm-lacquer'; done.push('cabinetMaterial→lacquer (colour needs a painted finish)'); } }
       if (inp.countertopMaterial && E.mat(inp.countertopMaterial) && E.mat(inp.countertopMaterial).use.includes('top')) { set('counterMat', inp.countertopMaterial, 'countertop'); p.answered.materials = true; }
@@ -287,8 +287,8 @@
     return [
       { name: 'get_project_summary', description: 'Current customer requirements, room, finishes, appliances, budget and the engine estimate. Call before answering questions about the current design.', inputSchema: { type: 'object', properties: {} }, execute: () => Tools.summary() },
       { name: 'update_requirements', description: 'Record requirements the customer states. Dimensions in centimetres. Only include fields the customer actually gave.', inputSchema: { type: 'object', properties: {
-        projectType: { type: 'string', enum: E.PTYPES }, roomLengthCm: { type: 'number' }, roomWidthCm: { type: 'number' }, ceilingHeightCm: { type: 'number' },
-        layout: { type: 'string', enum: ['straight', 'L', 'U', 'galley', 'island', 'peninsula'] }, style: { type: 'string', enum: E.STYLES },
+        projectType: { type: 'string', enum: E.PTYPES }, roomLengthCm: { type: 'number', minimum: 150, maximum: 1500 }, roomWidthCm: { type: 'number', minimum: 150, maximum: 1500 }, ceilingHeightCm: { type: 'number', minimum: 200, maximum: 450 },
+        layout: { type: 'string', enum: ['straight', 'L', 'U', 'galley', 'island', 'peninsula'] }, style: { type: 'string', enum: E.DESIGN_STYLES },
         cabinetMaterial: { type: 'string', enum: enumIds('cab') }, cabinetColour: { type: 'string', enum: E.COLOURS.map(c => c.id) }, countertopMaterial: { type: 'string', enum: enumIds('top') },
         handle: { type: 'string', enum: E.HANDLES.map(h => h.id) }, budgetJOD: { type: 'number' }, timeline: { type: 'string', enum: ['asap', 'm1', 'm3', 'm6', 'exploring'] }, storage: { type: 'string', enum: ['low', 'medium', 'high'] },
         appliances: { type: 'object', properties: { fridge: { type: 'boolean' }, hob: { type: 'boolean' }, oven: { type: 'boolean' }, hood: { type: 'boolean' }, dw: { type: 'boolean' }, micro: { type: 'boolean' }, wine: { type: 'boolean' } } },
@@ -304,7 +304,7 @@
       { name: 'calculate_estimate', description: 'Price the current design with the ELKA pricing engine. The only allowed source of prices.', inputSchema: { type: 'object', properties: {} }, execute: () => { add(['go', 'quote', t('g.c.quote')]); return Tools.estimate(); } },
       { name: 'compare_price_options', description: 'Engine totals for the current design, a budget version and a premium version.', inputSchema: { type: 'object', properties: {} }, execute: () => Tools.options() },
       { name: 'adjust_price_level', description: 'Move all finishes one step cheaper (direction -1) or more premium (+1). Returns before and after totals.', inputSchema: { type: 'object', properties: { direction: { type: 'number', enum: [-1, 1] } }, required: ['direction'] }, execute: inp => Tools.step(inp && inp.direction > 0 ? 1 : -1) || { error: 'No design to price yet.' } },
-      { name: 'configure_furniture', description: 'Add a furniture piece (wardrobe, TV unit, etc.) to the project with the configurator and price it.', inputSchema: { type: 'object', properties: { category: { type: 'string', enum: Object.keys(E.FCATS) }, widthCm: { type: 'number' }, heightCm: { type: 'number' }, depthCm: { type: 'number' }, material: { type: 'string', enum: enumIds('cab') }, doors: { type: 'string', enum: ['hinged', 'sliding', 'glass', 'open'] }, drawers: { type: 'number' } }, required: ['category'] }, execute: inp => { add(['go', 'furniture', t('g.c.furniture')]); return Tools.furniture(inp || {}); } },
+      { name: 'configure_furniture', description: 'Add a furniture piece (wardrobe, TV unit, etc.) to the project with the configurator and price it.', inputSchema: { type: 'object', properties: { category: { type: 'string', enum: Object.keys(E.FCATS) }, widthCm: { type: 'number' }, heightCm: { type: 'number' }, depthCm: { type: 'number' }, material: { type: 'string', enum: enumIds('cab') }, doors: { type: 'string', enum: ['hinged', 'sliding', 'glass', 'open'] }, drawers: { type: 'integer', minimum: 0, maximum: 12 } }, required: ['category'] }, execute: inp => { add(['go', 'furniture', t('g.c.furniture')]); return Tools.furniture(inp || {}); } },
       { name: 'prepare_quotation', description: 'Prepare the preliminary quotation page for the customer to review (not binding; staff approval required).', inputSchema: { type: 'object', properties: {} }, execute: () => { add(['go', 'quote', t('g.c.quote')]); const q = E.quoteOf(S.project); return q.empty ? { error: 'Nothing designed yet.' } : { status: 'Preliminary Estimate — Subject to ELKA Approval', totalJOD: q.total, page: 'quotation' }; } },
       { name: 'request_consultation', description: 'Offer the customer the form to book an ELKA designer (showroom, home measurement or video call). Never collect contact details in chat.', inputSchema: { type: 'object', properties: { reason: { type: 'string' } } }, execute: () => { add(['go', 'designer', t('g.c.designer')]); return { action: 'Booking form offered to the customer.' }; } },
       { name: 'design_software_status', description: 'Status of the 2020 Design connection.', inputSchema: { type: 'object', properties: {} }, execute: () => ({ status: 'Awaiting Windows installation', connected: false, note: 'Not connected in this prototype. An ELKA designer recreates and renders approved concepts in 2020 Design.' }) },
@@ -490,6 +490,7 @@ Rules:
     let proposal = null, providerRoute;
     const progress = stage => { if (msg.pending && msg.progress !== stage) { msg.progress = stage; paintMsg(msg); } };
     try {
+      if (reviewTurn && (!E.AI9?.schemaValid || schema.some(t => !E.AI9.schemaValid(t.function.parameters)))) throw aiErr('invalid_request');
       if (gemini && (['prices', 'materials', 'catalogue'].some(kind => E.isOfficial?.(kind)) || E.Mfg?.isDemoRules?.() === false)) throw aiErr('private_project');
       if (E.CAP.local?.legacy && !E.cloudConsent()) throw aiErr('declined');
       if (E.CAP.local?.relay) { progress('connecting'); await E.AIP?.refreshSession?.(); }
@@ -527,6 +528,8 @@ Rules:
           if(reviewTurn&&i===2) throw aiErr('too_many_steps');
           if(m.tool_calls.some(c=>!c||typeof c!=='object'||!c.function||typeof c.function.name!=='string')) throw aiErr('invalid_response');
           const results = proposal.run(m.tool_calls, tools);
+          // An invalid review turn cannot commit. Stop before reserving another model call.
+          if(reviewTurn && proposal.rejected.length) throw aiErr('invalid_proposal');
           if(reviewTurn) results.forEach((result,index)=>{if(m.tool_calls[index]?.id)result.tool_call_id=m.tool_calls[index].id;});
           if (gemini) for (const result of results) result.content = JSON.stringify(demoContext(JSON.parse(result.content), reviewTurn));
           if(reviewTurn&&i===0&&m.tool_calls.length===1&&!proposal.rejected.length) {
@@ -541,7 +544,7 @@ Rules:
                 && result.engine.furniture.sizeCm.every((x,j)=>x===[args.widthCm,args.heightCm,args.depthCm][j])
                 && (args.drawers===undefined||args.drawers===result.engine.furniture.drawers) ||
               call.name==='set_piece_finish' || call.name==='update_requirements'&&proposal.applied.length===1
-                && Object.keys(args).every(k=>['cabinetMaterial','cabinetColour','countertopMaterial','handle','customerExplanation'].includes(k))
+                && Object.keys(args).every(k=>['cabinetMaterial','cabinetColour','countertopMaterial','handle','style','customerExplanation'].includes(k))
                 && result.updated?.length>0&&result.engine?.modules>0;
             if(safe&&explainedTools.has(call.name)&&result.engine&&!result.error&&!result.rejected&&typeof explanation==='string'
               && explanation.trim().length>=12&&explanation.length<=600&&!/[0-9٠-٩]|JOD|\$|approved|guarantee|successfully|I(?:'ve| have) (?:created|designed|completed|applied)|تم التنفيذ|معتمد/i.test(explanation)) {

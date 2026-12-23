@@ -22,16 +22,16 @@ def main():
         check_rounds(relay,2);ctx.close()
         relay,ctx,page=setup(browser);before=snap(page)
         invalid={**req,'islandWidthCm':999}
-        relay.script(item(calls=[('plan_kitchen_design',invalid)]),item(content='Fixture model could not fit that request.'))
+        relay.script(item(calls=[('plan_kitchen_design',invalid)]))
         r=send(page,'Design a kitchen with an impossibly large island.',True)
         assert r['src']=='system' and snap(page)==before,r
         assert not r.get('engineResult'),r
-        check_rounds(relay,2);ctx.close()
+        check_rounds(relay,1);ctx.close()
         relay,ctx,page=setup(browser);before=snap(page)
-        relay.script(item(calls=[('update_requirements',{'cabinetMaterial':'m-oak'}),('plan_kitchen_design',invalid)]),item(content='Fixture model received a validation refusal.'))
+        relay.script(item(calls=[('update_requirements',{'cabinetMaterial':'m-oak'}),('plan_kitchen_design',invalid)]))
         r=send(page,'Change the finish and add an impossibly large island.',True)
         assert r['src']=='system' and snap(page)==before and not r.get('engineResult'),r
-        check_rounds(relay,2);ctx.close()
+        check_rounds(relay,1);ctx.close()
         relay,ctx,page=setup(browser)
         relay.script(item(calls=[('configure_furniture',{'category':'wardrobe','widthCm':240,'heightCm':240,'depthCm':60,'material':'m-walnut','doors':'hinged','customerExplanation':'Walnut and hinged doors create a warm, practical wardrobe.'})]))
         r=send(page,'Create a 240 by 240 by 60 cm walnut hinged wardrobe.',True)
