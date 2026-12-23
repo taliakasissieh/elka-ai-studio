@@ -6,7 +6,7 @@ export const REVIEW_ORIGIN = 'https://elka-gemini-v15.talia-kasissieh.workers.de
 const COOKIE = '__Host-elka-review', TTL = 1800, MAX_LOGIN = 4096;
 const enc = new TextEncoder();
 // Native same-origin form POSTs need their real Origin; no cross-origin referrer is sent.
-const fixedHeaders = {'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow'};
+const fixedHeaders = {'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow','X-ELKA-Review-Revision':'v15-ai-reliability-1'};
 const error = (status, code) => Response.json({error:'V15 review access required',code}, {status,headers:fixedHeaders});
 function privateResponse(response) {
   const headers = new Headers(response.headers);

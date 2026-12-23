@@ -19,7 +19,8 @@ MULTI_PROVIDER_ENABLED = "true"
 GEMINI_FREE_ENABLED = "false"
 GROQ_FREE_ENABLED = "false"
 WORKERS_AI_FREE_ENABLED = "true"
-WORKERS_AI_MODEL = "@cf/qwen/qwen3.8-27b"
+WORKERS_AI_MODEL = "@cf/zai-org/glm-4.7-flash"
+REVIEW_FINAL_ONLY = "true"
 PUBLIC_REQUESTS_PER_DAY = "3"
 PUBLIC_REQUESTS_PER_VISITOR = "3"
 PUBLIC_GEMINI_PER_DAY = "1"
@@ -52,3 +53,9 @@ run_worker_first = true
 
 [secrets]
 required = ["PUBLIC_SESSION_SECRET", "V15_REVIEW_PASSWORD"]
+
+# Free-tier structured diagnostic logs only; do not log request headers or bodies.
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1

@@ -38,6 +38,7 @@
   ls.set('elka.ai13.access', null);
   let publicSession = null;
   P.publicCustomerMode = publicCustomerMode;
+  P.reviewMode = CFG.isolated === true && CFG.sameOriginReview === true;
   P.headers = () => {
     if (!publicCustomerMode()) {
       try {
@@ -185,7 +186,7 @@
       if (ta && txt == null) ta.value = '';
       S.chat.push({ id: E.uid('c'), role: 'user', text });
       const reply = { id: E.uid('c'), role: 'assistant', src: 'system', provider: null,
-        text: t('ai14.turnUnavailable') };
+        text: t('ai14.turnUnavailable'), errorCode: P.reason || 'provider_unavailable' };
       S.chat.push(reply); A.paint(); if (E.Voice) E.Voice.onReply(reply);
       return reply;
     }
@@ -386,6 +387,11 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   const mc0 = E.msgCards;
   E.msgCards = m => {
     let h = mc0 ? mc0(m) : '';
+    if (!m.pending && m.src === 'system' && m.errorCode) {
+      const safeCodes = ['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined', 'invalid_response', 'blocked', 'invalid_proposal', 'too_many_steps', 'invalid_request', 'private_project', 'request_too_large', 'provider_busy', 'provider_quota', 'model_paid_only', 'review_required'];
+      const code = safeCodes.includes(m.errorCode) ? m.errorCode : 'other';
+      h += `<div class="ai15-error" role="status"><b>${t('ai15.error.title')}</b><p>${t('ai15.error.' + code)}</p><small>${esc(code)}${/^[a-f0-9-]{36}$/i.test(m.requestId||'')?' · '+esc(m.requestId):''}</small><button type="button" class="btn ghost sm" data-act="ai13chip" aria-haspopup="dialog">${t('ai15.error.options')}</button></div>`;
+    }
     if (m.rejected && m.rejected.length) h += `<div class="ai13rej"><b>${t('ai13.rejT')}</b><ul>${m.rejected.map(r => `<li>${esc(r.why)}</li>`).join('')}</ul><small>${t('ai13.rejNote')}</small></div>`;
     if (m.note) h += `<p class="ai13note">${t('ai13.note.' + m.note)}${m.problems && m.problems.length ? ': ' + esc(m.problems.join('; ')) : ''}</p>`;
     if (m.confirm) {
