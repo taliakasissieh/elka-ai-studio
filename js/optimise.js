@@ -62,4 +62,67 @@
     if (lOn.length) ch.push(t('o6.ch.light', { v: lOn.map(k => t('o6.l.' + k)).join(', ') }));
     return t('o6.done', { b: money(goal), a: money(r.before), z: money(r.after), d: money(r.spare), n: r.checked }) + (ch.length ? '\n• ' + ch.join('\n• ') : '') + '\n' + t('o6.keep');
   };
+  /* Pure, exact-price budget review. A result is an offer, not a live edit. */
+  O.reviewBudget = (p, opts = {}) => {
+    const beforeJOD = E.total(p), targetJOD = Number(opts.targetJOD ?? p.budget);
+    const base = { beforeJOD, targetJOD, afterJOD: beforeJOD, gapJOD: Math.max(0, beforeJOD-targetJOD), fits: false, changed: false, changes: [], conflicts: [], candidate: null, cfg: null };
+    if (!Number.isFinite(targetJOD) || targetJOD <= 0 || !Number.isFinite(beforeJOD) || E.quoteOf(p).empty) return {...base, conflicts:['No valid budget or priced design.']};
+    if (!(p.modules || []).length || !isK(p)) return {...base, conflicts:['Budget review currently supports kitchen designs only.']};
+    if (E.validate && E.validate(p,0).some(v=>v.sev==='err')) return {...base,conflicts:['Correct existing layout errors before selecting budget options.']};
+    const lock = new Set([...Object.keys(p.locks||{}).filter(k=>p.locks[k]), ...Object.entries(p.req?.materials||{}).filter(([,v])=>v?.locked).map(([k])=>k), ...(opts.lockedFields||[]), ...(opts.explicitFields||[])]);
+    base.locked=[...lock];
+    for(const [k,v] of Object.entries(p.req?.materials||{})) if(v?.locked&&v.id!==p[k]) return {...base,conflicts:['Apply the requested locked finish before pricing alternatives.']};
+    if (beforeJOD <= targetJOD) return {...base,fits:true,gapJOD:0,candidate:E.clone(p),cfg:{}};
+    const values = (k, items) => [...new Set([p[k], ...(lock.has(k)?[]:items)])].filter(x=>x!=null);
+    const mats = E.cfg.mats || [], handles = E.HANDLES || [];
+    const cabs=values('cabMat',mats.filter(m=>m.use?.includes('cab')&&!['m-glass','m-metal'].includes(m.id)&&(!lock.has('colour')||!!m.paint===!!E.mat(p.cabMat)?.paint)).map(m=>m.id));
+    const tops=values('counterMat',mats.filter(m=>m.use?.includes('top')&&Number.isFinite(m.top)&&m.top>0).map(m=>m.id));
+    const hs=values('handle',handles.filter(m=>Number.isFinite(m.price)&&m.price>=0).map(m=>m.id));
+    const lights=Object.assign({},p.lighting||{}), removable=['plinth','inside','pendants'].filter(k=>lights[k]&&!lock.has('lighting')&&!lock.has(k)&&!lock.has('lighting.'+k));
+    const lightingOptions=Array.from({length:1<<removable.length},(_,i)=>{const v={...lights};removable.forEach((k,j)=>{if(i&(1<<j))v[k]=false});return v});
+    const fields=['cabMat','counterMat','handle','colour'], rows=[];
+    if(cabs.length*tops.length*hs.length*lightingOptions.length>10000)return {...base,conflicts:['Catalogue too large for a complete bounded price search.']};
+    for(const cabMat of cabs)for(const counterMat of tops)for(const handle of hs)for(const lighting of lightingOptions){
+      const q=E.clone(p), colour=E.mat(cabMat)?.paint&&!p.colour?(cabMat===p.cabMat||lock.has('colour')?p.colour:'ivory'):p.colour;
+      Object.assign(q,{cabMat,counterMat,handle,colour,lighting});
+      const changes=fields.filter(k=>q[k]!==p[k]).map(k=>({field:k,from:p[k],to:q[k]}));
+      removable.filter(k=>lights[k]!==lighting[k]).forEach(k=>changes.push({field:'lighting.'+k,from:lights[k],to:lighting[k]}));
+      if(!changes.length)continue;
+      const total=E.total(q);if(!Number.isFinite(total)||total>=beforeJOD)continue;
+      rows.push({total,changes,cfg:{cabMat,counterMat,handle,colour,lighting:{...lighting}}});
+      rows.sort((a,b)=>a.total-b.total||a.changes.length-b.changes.length); if(rows.length>3) rows.pop();
+    }
+    const best=rows[0];
+    if(!best)return {...base,conflicts:['No lower-cost catalogued combination preserves the protected choices and current layout.']};
+    return {...base,afterJOD:best.total,gapJOD:Math.max(0,best.total-targetJOD),fits:best.total<=targetJOD,changed:true,changes:best.changes,candidate:Object.assign(E.clone(p),best.cfg),cfg:best.cfg,locked:[...lock],conflicts:best.total>targetJOD?['The lowest-priced catalogued combination preserving the protected choices and layout remains above target.']:[],alternatives:rows.slice(0,3).map(({total,changes,cfg})=>({totalJOD:total,estimateJOD:total,savingsJOD:beforeJOD-total,changes,cfg})),requiresApproval:true};
+  };
+  // Optional, explicitly labelled trade-offs. These never become a candidate
+  // automatically: the customer must request the changed requirement in a new turn.
+  O.budgetTradeoffs=(p,targetJOD)=>{
+    if(!isK(p)||!p.modules?.length||!Number.isFinite(targetJOD)||E.total(p)<=targetJOD)return [];
+    const before=E.total(p),rows=[];
+    const add=(q,changes)=>{
+      if(E.validate(q,0).some(v=>v.sev==='err')||E.Kit12?.analyse(q).issues.some(v=>v.sev==='err'))return;
+      if(['sink','fridge','hob','oven','hood','dw'].some(k=>p.modules.some(m=>m.type===k)&&!q.modules.some(m=>m.type===k)))return;
+      const priced=E.total(q);
+      if(Number.isFinite(priced)&&priced<before)rows.push({estimateJOD:priced,savingsJOD:before-priced,changes,requiresRelaxation:true});
+    };
+    for(const [field,id] of [['counterMat','m-hpl'],['cabMat','m-melamine']]){
+      if(p[field]===id||!E.mat(id))continue;
+      const q=E.clone(p);q[field]=id;
+      if(field==='cabMat'&&E.mat(id).paint&&!q.colour)q.colour='ivory';
+      add(q,[{field,from:p[field],to:id}]);
+    }
+    const island=p.modules.find(m=>m.type==='island'&&!m.pen);
+    if(island){
+      const q=E.clone(p);q.islandOn=false;if(['island','peninsula'].includes(q.layout))q.layout='straight';
+      q.modules=E.generateLayout(q);
+      if(!q.modules.some(m=>m.type==='island'))add(q,[{field:'island',from:true,to:false},...(q.layout!==p.layout?[{field:'layout',from:p.layout,to:q.layout}]:[])]);
+    }
+    if(p.layout!=='straight'&&!island){
+      const q=E.clone(p);q.layout='straight';q.islandOn=false;q.modules=E.generateLayout(q);
+      add(q,[{field:'layout',from:p.layout,to:q.layout}]);
+    }
+    return rows.sort((a,b)=>a.estimateJOD-b.estimateJOD).slice(0,3);
+  };
 })(window.ELKA);

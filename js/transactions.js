@@ -62,9 +62,16 @@
   const kErr=p=>{try{return [...E.validate(p,0),...(E.Kit12?E.Kit12.analyse(p).issues:[])].filter(v=>v.sev==='err')}catch(e){return []}};
   E.beginProposal=(text)=>{
     const base=version(),draft=structuredClone(state());
-    let risky=false,view=null,inspection=null,save=false,undid=null;
+    let risky=false,view=null,inspection=null,save=false,undid=null,reviewReasons=[],reviewBudget=null,reviewRequestedFit=false;
     const rejected=[],applied=[];
-    if(text){E.Req.lastText=text; E.Req.lastParse=E.Req.absorb(draft.project,text); E.Req.lastTotal=E.total(S.project);}
+    const parsed=text?E.Req.absorb(draft.project,text):null;
+    if(text){E.Req.lastText=text; E.Req.lastParse=parsed; E.Req.lastTotal=E.total(S.project);}
+    const starting=structuredClone(S.project);
+    if(parsed?.target&&!starting.budget&&!parsed.budget){
+      parsed.budget=parsed.target;draft.project.budget=parsed.target;draft.project.answered.budget=true;
+      E.Req.ensure(draft.project).budget={value:parsed.target,source:'customer',at:Date.now()};
+    }
+    const reviewFields=new Set();
     const prop={
       rejected,applied,
       run(calls,tools){
@@ -109,6 +116,11 @@
               if(result&&!result.error&&result.ok!==false&&geo()!==g0&&S.project.id===JSON.parse(g0)[0]){const e1=kErr(S.project); if(e1.length>e0.length) return refuse('This breaks a design rule: '+e1.slice(0,3).map(v=>{try{return E.vmsg(v)}catch(x){return v.k}}).join('; '));}
               if(!result||result.error||result.ok===false||result.rolledBack||result.refused) return refuse((result&&(result.error||result.refused||(result.problems||[]).join('; ')))||'The change was refused by the design rules',result&&typeof result==='object'?{details:result}:null);
               if(f.name==='undo_last_ai_change') undid=result.undone;
+              if(f.name==='fit_to_budget')reviewRequestedFit=true;
+              if(['update_requirements','plan_kitchen_design'].includes(f.name)){
+                const map={cabinetMaterial:'cabMat',cabinetColour:'colour',countertopMaterial:'counterMat',handle:'handle',lighting:'lighting'};
+                for(const k of Object.keys(map)) if(Object.hasOwn(a,k)) reviewFields.add(map[k]);
+              }
               if(f.name==='configure_furniture'){
                 S.furEdit=S.fur.id; S.w12s=null;
                 if(!S.project.modules.length) S.project.type=S.fur.cat;
@@ -128,6 +140,60 @@
           if(rejected.length>8) check(false,'Too many rejected changes');
           Object.assign(draft,state()); return results;
         }finally{Object.assign(S,live);S.previewingAI=false}
+      },
+      // Evaluate the price of the complete candidate BEFORE it can reach the live model.
+      // The optimizer may only touch unlocked choices and never geometry. A proposed
+      // substitution or unavoidable budget excess always waits for the reviewer's choice.
+      prepareReview(options={}){
+        check(version()===base,'The design changed while the assistant was working');
+        let p=draft.project;
+        const isKitchen=['kitchen','full'].includes(p.type)&&p.modules.length>0;
+        const quote=E.quoteOf(p);
+        if(quote.empty)return {engine:null,budget:null};
+        if(isKitchen){
+          const violations=E.Req.check(p,starting,parsed);
+          if(violations.length) return {refused:true,problems:violations.map(x=>x.k+' differs from the customer’s stated requirement')};
+        }else if(p.budget!==starting.budget&&parsed?.budget!==p.budget){
+          return {refused:true,problems:['The customer did not change their budget']};
+        }
+        const target=Number(p.budget)||null,before=total(starting),proposed=quote.total;
+        const targetFromRequest=Number(parsed?.target)||null;
+        const costTarget=targetFromRequest?Math.min(targetFromRequest,target||Infinity):target||(parsed?.wantsFit&&before>0?before-1:null);
+        let evaluated=null,changes=[];
+        if(isKitchen&&costTarget>0&&E.Opt?.reviewBudget&&proposed>costTarget&&(prop.changed()||reviewRequestedFit)){
+          const explicitFields=[];
+          if(/handle|grip|مقبض|مسكة|مقابض/i.test(text||'')&&reviewFields.has('handle'))explicitFields.push('handle');
+          if(/light|led|pendant|إضاءة|اضاءة|إنارة|انارة/i.test(text||'')&&reviewFields.has('lighting'))explicitFields.push('lighting');
+          if(/colou?r|paint|لون|دهان/i.test(text||'')&&reviewFields.has('colour'))explicitFields.push('colour');
+          // A named selection from this turn remains an explicit preference.
+          if(parsed?.cab?.locked)explicitFields.push('cabMat');
+          if(parsed?.top?.locked)explicitFields.push('counterMat');
+          evaluated=E.Opt.reviewBudget(p,{targetJOD:costTarget,explicitFields});
+          if(evaluated?.candidate&&evaluated.changed&&evaluated.afterJOD<proposed &&
+            (parsed?.wantsFit||parsed?.budget||!starting.modules.length)){
+            const candidate=evaluated.candidate;
+            const geometry=x=>JSON.stringify([x.room,x.modules,x.furniture,x.appliances,x.layout,x.islandOn]);
+            if(geometry(candidate)===geometry(p)&&kErr(candidate).length<=kErr(p).length&&
+               total(candidate)===evaluated.afterJOD){
+              draft.project=candidate;p=candidate;changes=evaluated.changes||[];
+              reviewReasons.push('alternative');
+            }
+          }
+        }
+        const estimate=total(p),gap=costTarget>0?Math.max(0,estimate-costTarget):0;
+        if(costTarget>0 && (prop.changed() || reviewRequestedFit || options.forceApproval) && gap>0 &&
+           (!before||estimate>before||parsed?.wantsFit||parsed?.budget)) reviewReasons.push('budget');
+        if(options.forceApproval)reviewReasons.push('incomplete_reply');
+        const optionsSafe=(evaluated?.alternatives||[]).filter(x=>x.estimateJOD<estimate).map(x=>({estimateJOD:x.estimateJOD,savingsJOD:estimate-x.estimateJOD,changes:x.changes}));
+        const relaxed=gap>0&&isKitchen&&E.Opt?.budgetTradeoffs?E.Opt.budgetTradeoffs(p,costTarget):[];
+        const alternatives=[...optionsSafe,...relaxed].slice(0,3);
+        const locked= evaluated?.locked || Object.keys(p.locks||{}).filter(k=>p.locks[k]);
+        reviewBudget=costTarget>0?{targetJOD:costTarget,estimateJOD:estimate,gapJOD:gap,beforeJOD:before,proposedJOD:proposed,
+          alternatives,minimumJOD:Number.isFinite(evaluated?.afterJOD)&&(evaluated.changed||evaluated.fits||evaluated.conflicts?.[0]?.startsWith('No lower-cost'))?evaluated.afterJOD:null,
+          locked,changes,requiresApproval:reviewReasons.length>0}:null;
+        const piece=draft.fur?.w12?{category:draft.fur.cat,sizeCm:[draft.fur.w,draft.fur.h,draft.fur.d],drawers:draft.fur.drawers}:null;
+        return {engine:{estimateJOD:estimate,budgetJOD:target,checks:E.validate(p,estimate).filter(v=>v.sev!=='ok').map(v=>E.vmsg(v)).slice(0,12),
+          modules:p.modules.length,furniture:piece},budget:reviewBudget};
       },
       // What the customer should confirm before this proposal changes the live design.
       reasons(){
@@ -151,7 +217,7 @@
         if(risky&&!out.length&&((live.modules.length&&roomOrModules)||furReplaced)) out.push('layout');
         const a=total(live),b=total(p);
         if(a&&b>a&&(b-a>Math.max(250,a*0.1)||(p.budget&&b>p.budget&&a<=p.budget))) out.push('price');
-        return {list:[...new Set(out)],before:a,after:b};
+        return {list:[...new Set([...out,...reviewReasons])],before:a,after:b};
       },
       changed(){ return JSON.stringify([draft.project,draft.fur,draft.furEdit])!==JSON.stringify([S.project,S.fur,S.furEdit]); },
       commit(opts){

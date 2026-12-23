@@ -447,6 +447,55 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   });
 
   /* ================= message cards: confirmation, undo, rejections ================= */
+  // Budget evidence is a snapshot attached by the deterministic engine.
+  // Never fill historical cards with the current live project's prices/preferences.
+  const validJod = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  const budgetAmount = value => validJod(value) ? esc(money(value)) : '—';
+  const preferenceFields = {
+    cabMat:'cabinet', cabinetMaterial:'cabinet', counterMat:'counter', countertopMaterial:'counter',
+    handle:'handle', colour:'colour', cabinetColour:'colour', layout:'layout', island:'island',
+    islandWanted:'island', islandMin:'islandSize', islandSize:'islandSize', islandLengthCm:'islandSize',
+    storage:'storage', style:'style', drawers:'drawers', appliances:'appliances', room:'room',
+    roomLengthCm:'room', roomWidthCm:'room', ceilingHeightCm:'room', noIsland:'noIsland',
+    'lighting.plinth':'plinth', 'lighting.inside':'interiorLight', 'lighting.pendants':'pendants'
+  };
+  const preferenceLabel = key => t('ai15.budget.field.' + (Object.hasOwn(preferenceFields,key) ? preferenceFields[key] : 'other'));
+  const preferenceValue = (field, value) => {
+    const kind = Object.hasOwn(preferenceFields,field) ? preferenceFields[field] : 'other';
+    if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
+    if (typeof value === 'number' && Number.isFinite(value)) return kind === 'islandSize' || kind === 'room' ? value + ' cm' : String(value);
+    if (typeof value !== 'string') return '—';
+    if (kind === 'cabinet' || kind === 'counter') { const m = E.MATERIALS?.find(x => x.id === value); if (m) return E.L(m.name); }
+    if (kind === 'handle') { const h = E.HANDLES?.find(x => x.id === value); if (h) return E.L(h.name); }
+    if (kind === 'colour') { const c = E.COLOURS?.find(x => x.id === value); if (c) return E.L(c.name); }
+    if (kind === 'layout' && ['L','U','straight','galley','island','peninsula'].includes(value)) return t('lay.'+value);
+    // Bounded engine-provided values are text, never executable HTML.
+    return value.slice(0,80);
+  };
+  const budgetCard = m => {
+    const b = m.budgetReview;
+    if (!b || !validJod(b.targetJOD) || b.targetJOD <= 0 || !validJod(b.estimateJOD)) return '';
+    const livePending = m.confirm && S.aiPending?.msgId === m.id;
+    const unapplied = livePending || !!(m.confirm && m.confirm.done !== 'applied') || (!m.confirm && b.requiresApproval === true) || m.src === 'system' || !!m.note;
+    const heading = t(unapplied ? 'ai15.budget.proposed' : 'ai15.budget.actual');
+    const over = validJod(b.gapJOD) && b.gapJOD > 0;
+    const within = validJod(b.gapJOD) && b.gapJOD === 0 && b.estimateJOD <= b.targetJOD;
+    const locked = Array.isArray(b.locked) ? [...new Set(b.locked.filter(k=>typeof k === 'string').map(preferenceLabel))] : [];
+    const selected = Array.isArray(b.changes) ? b.changes.filter(c=>c&&typeof c.field==='string').slice(0,10) : [];
+    const changeLine = c => `<li>${esc(preferenceLabel(c.field))}: ${esc(preferenceValue(c.field,c.from))} → ${esc(preferenceValue(c.field,c.to))}</li>`;
+    const alternatives = Array.isArray(b.alternatives) ? b.alternatives.filter(a=>a && validJod(a.estimateJOD) && Array.isArray(a.changes) && a.changes.length).slice(0,3) : [];
+    return `<section class="ai15-budget ${over ? 'over' : within ? 'within' : ''}" aria-label="${esc(heading)}">
+      <b>${heading}</b><p class="ai15-budget-own">${t('ai15.budget.demonstration')}</p>
+      <dl><div><dt>${t('ai15.budget.target')}</dt><dd>${budgetAmount(b.targetJOD)}</dd></div>
+      <div><dt>${t('ai15.budget.estimate')}</dt><dd>${budgetAmount(b.estimateJOD)}</dd></div>
+      ${livePending && validJod(b.beforeJOD) && b.beforeJOD>0 ? `<div><dt>${t('ai15.budget.current')}</dt><dd>${budgetAmount(b.beforeJOD)}</dd></div>` : ''}
+      ${over ? `<div class="gap"><dt>${t('ai15.budget.over')}</dt><dd>${budgetAmount(b.gapJOD)}</dd></div>` : within ? `<div class="gap"><dt>${t('ai15.budget.within')}</dt><dd>✓</dd></div>` : ''}
+      ${validJod(b.minimumJOD) && over ? `<div><dt>${t('ai15.budget.minimum')}</dt><dd>${budgetAmount(b.minimumJOD)}</dd></div>` : ''}</dl>
+      ${locked.length ? `<p><b>${t('ai15.budget.locked')}</b></p><ul class="ai15-budget-locks">${locked.map(k=>`<li>${esc(k)}</li>`).join('')}</ul>` : ''}
+      ${selected.length ? `<div class="ai15-budget-alts"><b>${t(unapplied ? 'ai15.budget.selectedProposed' : 'ai15.budget.selectedApplied')}</b><ul>${selected.map(changeLine).join('')}</ul></div>` : ''}
+      ${alternatives.length ? `<div class="ai15-budget-alts"><b>${t('ai15.budget.alternatives')}</b><ol>${alternatives.map(a=>`<li><b>${budgetAmount(a.estimateJOD)}</b>${validJod(a.savingsJOD) && a.savingsJOD>0 ? ` <span>${esc(t('ai15.budget.savings',{amount:money(a.savingsJOD)}))}</span>` : ''}<ul>${a.changes.filter(c=>c&&typeof c.field==='string').slice(0,8).map(changeLine).join('')}</ul>${a.requiresRelaxation?'<p class="help">'+esc(S.lang==='ar'?'يتطلب تغيير اختيار سابق بموافقتك.':'Requires your approval to change a stated preference.')+'</p>':''}</li>`).join('')}</ol><p class="help">${t('ai15.budget.altHint')}</p></div>` : over ? `<p class="help">${t('ai15.budget.noCandidate')}</p>` : ''}
+    </section>`;
+  };
   const mc0 = E.msgCards;
   E.msgCards = m => {
     let h = mc0 ? mc0(m) : '';
@@ -454,13 +503,14 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
       const safeCodes = ['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined', 'invalid_response', 'blocked', 'invalid_proposal', 'too_many_steps', 'invalid_request', 'private_project', 'request_too_large', 'provider_busy', 'provider_quota', 'model_paid_only', 'review_required', 'local_global_quota', 'local_visitor_quota', 'local_provider_quota', 'local_session_rate', 'provider_rate'];
       const code = safeCodes.includes(m.errorCode) ? m.errorCode : 'other';
       const copyCode = P.reviewMode && code === 'quota' ? 'local_global_quota' : code;
-      h += `<div class="ai15-error" role="status"><b>${t('ai15.error.title')}</b><p>${t('ai15.error.' + copyCode)}</p><small>${esc(code)}${/^[a-f0-9-]{36}$/i.test(m.requestId||'')?' · '+esc(m.requestId):''}</small><button type="button" class="btn ghost sm" data-act="ai13chip" aria-haspopup="dialog">${t('ai15.error.options')}</button></div>`;
+      h += `<div class="ai15-error" role="status"><b>${t('ai15.error.title')}</b><p>${t('ai15.error.' + copyCode)}</p>${['invalid_proposal','invalid_request','invalid_response','too_many_steps'].includes(code) ? `<p class="help">${t('ai15.budget.rejectedHint')}</p>` : ''}<small>${esc(code)}${/^[a-z_]{1,40}$/.test(m.responseReason||'')?' · '+esc(m.responseReason):''}${/^[a-f0-9-]{36}$/i.test(m.requestId||'')?' · '+esc(m.requestId):''}</small><button type="button" class="btn ghost sm" data-act="ai13chip" aria-haspopup="dialog">${t('ai15.error.options')}</button></div>`;
     }
-    if (m.rejected && m.rejected.length) h += `<div class="ai13rej"><b>${t('ai13.rejT')}</b><ul>${m.rejected.map(r => `<li>${esc(r.why)}</li>`).join('')}</ul><small>${t('ai13.rejNote')}</small></div>`;
-    if (m.note) h += `<p class="ai13note">${t('ai13.note.' + m.note)}${m.problems && m.problems.length ? ': ' + esc(m.problems.join('; ')) : ''}</p>`;
+    h += budgetCard(m);
+    if (m.rejected && m.rejected.length) h += `<div class="ai13rej"><b>${t('ai13.rejT')}</b><ul>${m.rejected.map(r => `<li>${esc(r.why)}</li>`).join('')}</ul><small>${t('ai13.rejNote')}</small><p class="help">${t('ai15.budget.rejectedHint')}</p></div>`;
+    if (m.note) h += `<div class="ai13note"><p>${t('ai13.note.' + m.note)}${m.problems && m.problems.length ? ': ' + esc(m.problems.join('; ')) : ''}</p>${m.note==='refused' ? `<p class="help">${t('ai15.budget.rejectedHint')}</p>` : ''}</div>`;
     if (m.confirm) {
       const live = S.aiPending && S.aiPending.msgId === m.id;
-      h += `<div class="ai13confirm${live ? ' live' : ''}"><b>${live ? t('ai13.pendingT') : t('ai13.done.' + (m.confirm.done || 'superseded'))}</b>${live ? `<p>${esc(reasonText(m.confirm.reasons, m.confirm))}</p><div class="row wrap"><button class="btn sm" data-act="ai13apply">${t('ai13.apply')}</button><button class="btn ghost sm" data-act="ai13keep">${t('ai13.keep')}</button></div><small>${t('ai13.sayYes')}</small>` : ''}</div>`;
+      h += `<div class="ai13confirm${live ? ' live' : ''}"><b>${live ? t('ai13.pendingT') : t('ai13.done.' + (m.confirm.done || 'superseded'))}</b>${live ? `<p>${esc(reasonText(m.confirm.reasons, m.confirm))}</p><p class="help">${t('ai15.budget.confirmHint')}</p><div class="row wrap"><button class="btn sm" data-act="ai13apply">${t('ai13.apply')}</button><button class="btn ghost sm" data-act="ai13keep">${t('ai13.keep')}</button></div><small>${t('ai13.sayYes')}</small>` : ''}</div>`;
     }
     const top = U.top();
     if (m.aiUndo && top && top.id === m.aiUndo) h += `<div class="row ai13undo"><button class="btn quiet sm" data-act="ai13undo" data-id="${m.aiUndo}">${E.ic('undo')}${t('ai13.undoL')}</button></div>`;

@@ -50,7 +50,10 @@
   const clauses = s => s.split(/[,.;!?\n]|\bbut\b|\band\b|\bwith\b|،| مع | لكن | بس /i);
   R.parse = (text, p) => { const s = AR_D(text), out = { money: R.money(s), cab: null, top: null, island: null, layout: null, unlock: [] };
     clauses(s).forEach(cl => { const flex = FLEX.test(cl);
-      const tp = TOP.find(([rx]) => rx.test(cl)), cb = CAB.find(([rx]) => rx.test(cl));
+      // In a change from A to B, select the destination, not the first material named.
+      const destination=CHANGE.test(cl)?cl.match(/(?:\bto\b|إلى|الى)\s+(.+)$/i)?.[1]:null;
+      const tp = (destination&&TOP.find(([rx])=>rx.test(destination)))||TOP.find(([rx]) => rx.test(cl));
+      const cb = (destination&&CAB.find(([rx])=>rx.test(destination)))||CAB.find(([rx]) => rx.test(cl));
       const negFor = rx => { const m = cl.match(rx); return m ? NEG.test(cl.slice(0, m.index)) : false; };
       if (tp && (TOPK.test(cl) || !cb) && !negFor(tp[0])) out.top = { id: tp[1], locked: !flex, change: CHANGE.test(cl) };
       if (cb && !negFor(cb[0]) && !(tp && TOPK.test(cl) && cl.search(cb[0]) > cl.search(TOPK))) out.cab = { id: cb[1], locked: !flex, change: CHANGE.test(cl) };
@@ -61,7 +64,7 @@
     if (/(?:you can|feel free to|ok(?:ay)? to|fine to)\s+(?:change|swap)\s+(?:the )?(?:counter|worktop|top)/i.test(s)) out.unlock.push('counterMat');
     out.budget = R.pickBudget(out.money, p); out.target = (out.money.find(x => x.role === 'target') || {}).value || null;
     out.over = (out.money.find(x => x.role === 'over') || {}).value || null;
-    out.wantsFit = !!(out.target || out.over || /within (?:my |the |our )?budget|under (?:my |the )?budget|fit (?:in|into|within)? ?(?:my |the )?budget|bring (?:it|the price|the cost) (?:down|within)|too expensive|cheaper|less expensive|reduce the (?:price|cost)|ضمن (?:ال)?ميزاني|أرخص|ارخص|غالي|نزل السعر|خفض السعر/i.test(s));
+    out.wantsFit = !!(out.target || out.over || /within (?:my |the |our )?budget|under (?:my |the )?budget|fit (?:in|into|within)? ?(?:my |the )?budget|bring (?:it|the price|the cost) (?:down|within)|too expensive|cheaper|less expensive|reduce (?:the )?(?:price|cost)|lower (?:the )?(?:price|cost)|ضمن (?:ال)?ميزاني|أرخص|ارخص|غالي|نزل السعر|خفض السعر/i.test(s));
     return out; };
   /* the ONLY way a budget changes: an amount the customer states as their budget; or a lone amount given in answer to the budget question */
   R.pickBudget = (mon, p) => { const b = mon.filter(x => x.role === 'budget'); if (b.length) return b[b.length - 1].value;
@@ -76,7 +79,7 @@
     [['cab', 'cabMat'], ['top', 'counterMat']].forEach(([k, f]) => { const m = P[k]; if (!m) return; const was = q.materials[f]; q.materials[f] = { id: m.id, locked: m.locked, at: Date.now() }; if (!was || was.id !== m.id) note(q, f, was && was.id, m.id, text);
       if (m.locked) lk[f] = true; else delete lk[f]; });
     P.unlock.forEach(f => { delete lk[f]; if (q.materials[f]) q.materials[f].locked = false; note(q, f + '.unlocked', null, null, text); });
-    if (P.island) { if (P.island.want === false) { q.island = { want: false, at: Date.now() }; delete lk.island; delete lk.islandMin; note(q, 'island', 'wanted', 'none', text); }
+    if (P.island) { if (P.island.want === false) { q.island = { want: false, at: Date.now() }; delete lk.island; delete lk.islandMin; delete lk.islandWanted; note(q, 'island', 'wanted', 'none', text); }
       else { q.island = { want: true, min: Math.max(P.island.min || 0, (q.island && q.island.min) || 0), locked: P.island.locked, at: Date.now() }; if (P.island.locked) { lk.islandWanted = true; if (q.island.min) lk.islandMin = q.island.min; } } }
     if (P.layout) { q.layout = { id: P.layout.id, locked: P.layout.locked, at: Date.now() }; if (P.layout.locked) lk.layout = P.layout.id; }
     if (P.over && p.budget) q.lastOver = { value: P.over, at: Date.now() };          /* a calculated amount the customer quoted: kept for context, never a requirement */
