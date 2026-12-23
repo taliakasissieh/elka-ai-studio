@@ -48,6 +48,7 @@ const prompts = [
           E.S.staff.authed = false;
           results.push({
             budget: p.budget, estimate: E.total(p), cab: p.cabMat,
+            design: JSON.stringify([p.room, p.modules, p.cabMat, p.colour, p.counterMat, p.handle, p.lighting, p.furniture]),
             island: p.modules.some(module => module.type === 'island' && !module.pen),
             revision: E.Mfg.rev(p), handoffRevision: handoff.revision,
             cabinetCount: handoff.cabinets.length, production: handoff.status,
@@ -64,7 +65,16 @@ const prompts = [
         assert.ok(row.cabinetCount > 0);
         assert.equal(row.production, 'PRELIMINARY_NOT_FOR_PRODUCTION');
       }
-      assert.notEqual(values[0].revision, values[1].revision);
+      // The newer optimiser can already achieve the requested budget on the first turn.
+      // A no-op is correct only when the design is unchanged and already compliant.
+      if (values[0].design === values[1].design) {
+        assert.equal(values[0].revision, values[1].revision);
+        assert.equal(values[0].estimate, values[1].estimate);
+        assert.ok(values[0].estimate <= 7000);
+        assert.match(values[1].text, /within your JOD 7,000 budget|ضمن ميزانيتك 7,000/);
+      } else {
+        assert.notEqual(values[0].revision, values[1].revision);
+      }
       assert.ok(values[1].estimate <= values[0].estimate, JSON.stringify(values));
       if (values[1].estimate > 7000) assert.match(values[1].text, /over budget|الفرق عن ميزانيتك|أعلى من ميزانيتك/);
       assert.deepEqual(failures, []);
@@ -114,10 +124,22 @@ const prompts = [
           E.S.sel = E.S.project.modules.find(m => m.type === 'island').id;
           E.kRefresh();
         });
+        const prior = await page.evaluate(() => {
+          const E = window.ELKA, p = E.S.project;
+          return { approval: E.Mfg.approve(p, 'customer', 'Fictional tester').ok, revision: E.Mfg.rev(p) };
+        });
+        assert.equal(prior.approval, true);
         const width = page.locator('[data-sel=w]');
         await width.selectOption('180');
         const price = await page.evaluate(() => window.ELKA.total(window.ELKA.S.project));
         assert.notEqual(price, state.estimate);
+        const changed = await page.evaluate(() => {
+          const E = window.ELKA, p = E.S.project;
+          return { revision: E.Mfg.rev(p), approval: E.Mfg.state(p).find(s => s.stage === 'customer') };
+        });
+        assert.notEqual(changed.revision, prior.revision);
+        assert.equal(changed.approval.ok, false);
+        assert.equal(changed.approval.outdated, true);
         await page.evaluate(() => window.ELKA.ACT.ksave());
         await page.evaluate(() => window.ELKA.go('designs'));
         await page.locator('[data-act=recopen]').first().click();
