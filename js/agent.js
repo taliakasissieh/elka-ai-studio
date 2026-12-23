@@ -350,7 +350,7 @@ Rules:
   /* one round with the local model; with voice on, the reply streams so finished sentences can be spoken while the rest arrives */
   const aiErr = (code, status, message) => Object.assign(new Error(message || code), { code, status });
   const httpCode = s => s === 429 ? 'quota' : s === 451 ? 'region' : s === 401 ? 'access' : s === 403 ? 'origin' : s === 504 ? 'timeout' : s === 502 ? 'invalid_response' : s === 400 ? 'invalid_request' : 'provider_unavailable';
-  async function localRound(api, msgs, schema, msg, model, providerRoute) {
+  async function localRound(api, msgs, schema, msg, model, providerRoute, finalOnly = false) {
     const st = (S.settings && S.settings.voice) || {}, relay = E.CAP.local && (E.CAP.local.relay || E.CAP.local.provider === 'gemini'), canStream = !relay && E.ENV.streaming !== false && st.stream !== false && E.Voice && window.TextDecoder && window.ReadableStream;
     if (canStream) {
       try {
@@ -365,7 +365,7 @@ Rules:
         }
       } catch (e) { if (E.Voice && E.Voice.fs && E.Voice.fs.id === msg.id) E.Voice.fs = null; }
     }
-    const payload = JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined, providerRoute, cloudConsent: E.CAP.local?.platform && E.AIP?.platformConsented ? 'v14-multi-v1' : undefined });
+    const payload = JSON.stringify({ messages: msgs, tools: E.CAP.local?.legacy ? undefined : schema, model: relay ? model : undefined, providerRoute, ...(finalOnly ? { finalOnly: true } : {}), cloudConsent: E.CAP.local?.platform && E.AIP?.platformConsented ? 'v14-multi-v1' : undefined });
     async function requestRound() {
       let response;
       try {
@@ -389,19 +389,25 @@ Rules:
       await E.AIP.refreshSession(undefined, true);
       ({ r, j } = await requestRound());
     }
-    if (!r.ok || !j || !j.message) throw aiErr((j && typeof j.code === 'string' && j.code) || (r.ok ? 'invalid_response' : httpCode(r.status)), r.status, j && j.error);
+    if (!r.ok || !j || !j.message) {
+      const failure=aiErr((j && typeof j.code === 'string' && j.code) || (r.ok ? 'invalid_response' : httpCode(r.status)),r.status,j&&j.error);
+      const requestId=r.headers.get('X-ELKA-Request-ID')||'';
+      if(/^[a-f0-9-]{36}$/i.test(requestId))failure.requestId=requestId;
+      throw failure;
+    }
     if (E.AIP && j.model) E.AIP.lastModel = String(j.model).slice(0, 60);
     return j;
   }
-  function demoContext(value) {
-    if (Array.isArray(value)) return value.map(demoContext);
+  function demoContext(value, compact = false) {
+    if (Array.isArray(value)) return value.map(x => demoContext(x, compact));
     if (!value || typeof value !== 'object') return value;
     const privateFields = new Set(['customer', 'customerBrief', 'householdRequirements', 'approvals', 'notes']);
-    return Object.fromEntries(Object.entries(value).filter(([key]) => !privateFields.has(key))
-      .map(([key, field]) => [key, demoContext(field)]));
+    return Object.fromEntries(Object.entries(value).filter(([key]) => !privateFields.has(key) && !(compact && key === 'supplierReferences'))
+      .map(([key, field]) => [key, demoContext(field, compact)]));
   }
   async function local(text, msg) {
     const chips = [], platform = E.CAP.local?.platform === true, gemini = platform || E.CAP.local?.provider === 'gemini';
+    const reviewTurn = platform && E.AIP?.reviewMode === true;
     const privateTools = new Set(['get_engineering_summary', 'search_company_info']);
     const tools = claudeTools(chips).filter(tool => !gemini || !privateTools.has(tool.name));
     const api = (E.CAP.local && E.CAP.local.api) || (E.ENV && E.ENV.api) || '/api';
@@ -418,22 +424,53 @@ Rules:
     });
     tools.push({name:'position_module',description:'Position a kitchen module by exact id, x and y in cm and optional rotation in degrees. Validated: a position that collides or breaks a design rule is refused.',inputSchema:{type:'object',properties:{id:{type:'string'},x:{type:'number'},y:{type:'number'},rotation:{type:'number',enum:[0,90,180,270]}},required:['id','x','y']},execute:E.AI13 ? E.AI13.guard(E.moveModule) : E.moveModule});
     if (E.AI13) E.AI13.addTools(tools, chips);
+    if (reviewTurn) {
+      const requirements = tools.find(tool => tool.name === 'update_requirements').inputSchema.properties;
+      const props = { ...requirements }; delete props.projectType; delete props.notes;
+      tools.push({
+        name: 'plan_kitchen_design',
+        description: 'Complete a new kitchen in one validated transaction. Include known room dimensions, layout, materials, storage, appliances, lighting and budget together. Optional island action and exact width in cm. Returns actual editable module count, island dimensions, checks and engine estimate. If essential room dimensions are unknown, ask instead.',
+        inputSchema: {type:'object',properties:{...props,islandAction:{type:'string',enum:['add','remove']},islandWidthCm:{type:'number'}}},
+        execute: inp => {
+          const {islandAction,islandWidthCm,...req}=inp;
+          const p=S.project;
+          if ((!p.answered?.dims && !(req.roomLengthCm && req.roomWidthCm)) || ['roomLengthCm','roomWidthCm'].some(k=>k in req && (req[k]<150 || req[k]>1500)) || ('ceilingHeightCm' in req && (req.ceilingHeightCm<200 || req.ceilingHeightCm>450))) return {error:'Confirm room length, width and valid measurements before planning.'};
+          if (islandWidthCm !== undefined && (!Number.isInteger(islandWidthCm)||islandWidthCm<120||islandWidthCm>300)) return {error:'Island width must be 120–300 cm.'};
+          const updated=Tools.update({...req,projectType:'kitchen'});
+          if (!p.modules.length) Tools.layout({});
+          let island;
+          if(islandAction) island=Tools.island({action:islandAction});
+          if(island?.error) return island;
+          if(islandWidthCm!==undefined) island=Tools.island({action:'resize',widthCm:islandWidthCm});
+          if(island?.error) return island;
+          const current=p.modules.find(m=>m.type==='island'&&!m.pen);
+          if(islandAction==='add'&&!current || islandWidthCm!==undefined&&current?.w!==islandWidthCm) return {error:'The requested free-standing island does not fit. Ask the customer about a smaller island or different layout.'};
+          if(req.layout && p.layout!==req.layout) return {error:'The requested layout and island cannot fit together. Offer alternatives instead.'};
+          if(!p.modules.length) return {error:'No valid kitchen modules could be generated.'};
+          chips.push(['go','kitchen',t('g.c.plan')],['k3','',t('g.c.3d')]);
+          const result={layout:p.layout,modules:p.modules.length,checks:Tools.summary().designChecks};
+          return {...result,updated:updated.updated,islandWidthCm:current?.w||null,estimateJOD:E.total(p),budgetJOD:p.budget||null,demonstrationEstimate:true};
+        }
+      });
+    }
     const schema = tools.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.inputSchema } }));
-    const summary = gemini ? demoContext(Tools.summary()) : Tools.summary();
+    const summary = gemini ? demoContext(Tools.summary(), reviewTurn) : Tools.summary();
     const context = {...summary,editablePiece:S.fur?.w12?{id:S.fur.id,category:S.fur.cat,material:S.fur.mat,widthMm:S.fur.w12.W,heightMm:S.fur.w12.H,depthMm:S.fur.w12.D,doors:S.fur.w12.doors,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot,run})=>({id,type,x,y,w,d,rot,wall:run})),roomCm:{length:S.project.room.L,width:S.project.room.W,height:S.project.room.H}};
-    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(context) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Use kitchen_edit for kitchen cabinets by their id. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' }];
-    S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.greet && !m.pending && m.src !== 'system').slice(-12).forEach(m => msgs.push({ role: m.role, content: m.text }));
+    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(context) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Use kitchen_edit for kitchen cabinets by their id. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' + (reviewTurn ? ' PRIVATE REVIEW: at most two tool rounds, then a final textual response on the third call. When enough information is provided, prefer plan_kitchen_design for a whole kitchen or configure_furniture for a whole furniture piece. update_requirements already regenerates the layout when dimensions, layout, appliances or storage change and returns the estimate. Do not repeat layout, estimate or view calls unless necessary. Combine independent tool changes where possible; do not invent measurements or prices. The final response must acknowledge actual tool results, rejected changes and any confirmation required.' : '') }];
+    S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.greet && !m.pending && m.src !== 'system').slice(reviewTurn ? -8 : -12).forEach(m => msgs.push({ role: m.role, content: m.text }));
     let proposal = null, providerRoute;
+    const progress = stage => { if (msg.pending && msg.progress !== stage) { msg.progress = stage; paintMsg(msg); } };
     try {
       if (gemini && (['prices', 'materials', 'catalogue'].some(kind => E.isOfficial?.(kind)) || E.Mfg?.isDemoRules?.() === false)) throw aiErr('private_project');
       if (E.CAP.local?.legacy && !E.cloudConsent()) throw aiErr('declined');
-      if (E.CAP.local?.relay) await E.AIP?.refreshSession?.();
+      if (E.CAP.local?.relay) { progress('connecting'); await E.AIP?.refreshSession?.(); }
       proposal=E.beginProposal(text);
       if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw aiErr('declined');
       let model;
-      for(let i=0;i<6;i++){
+      for(let i=0;i<(reviewTurn?3:6);i++){
+        progress(i === 0 ? 'waiting' : 'checking');
         const red=E.AIP&&E.CAP.local&&E.CAP.local.provider!=='ollama'?E.AIP.redact:(x=>x);
-        const {message:m,model:roundModel,provider,providerRoute:roundRoute}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg,model,providerRoute);
+        const {message:m,model:roundModel,provider,providerRoute:roundRoute}=await localRound(api,msgs.map(x=>x.role==='user'||x.role==='assistant'?Object.assign({},x,{content:red(x.content)}):x),schema,msg,model,providerRoute,reviewTurn&&i===2);
         if (platform && (!['gemini', 'groq', 'workers-ai'].includes(provider) ||
             typeof roundModel !== 'string' || !roundModel ||
             roundRoute !== provider + ':' + roundModel ||
@@ -446,13 +483,16 @@ Rules:
         }
         if(!m||typeof m.content!=='string'||m.content.length>16000||m.tool_calls!=null&&!Array.isArray(m.tool_calls)) throw aiErr('invalid_response');
         if(m.tool_calls?.length){
+          if(reviewTurn&&i===2) throw aiErr('too_many_steps');
           if(m.tool_calls.some(c=>!c||typeof c!=='object'||!c.function||typeof c.function.name!=='string')) throw aiErr('invalid_response');
           const results = proposal.run(m.tool_calls, tools);
-          if (gemini) for (const result of results) result.content = JSON.stringify(demoContext(JSON.parse(result.content)));
+          if(reviewTurn) results.forEach((result,index)=>{if(m.tool_calls[index]?.id)result.tool_call_id=m.tool_calls[index].id;});
+          if (gemini) for (const result of results) result.content = JSON.stringify(demoContext(JSON.parse(result.content), reviewTurn));
           msgs.push({role:'assistant',content:m.content,tool_calls:m.tool_calls},...results);
           continue;
         }
         if(!m.content.trim()) throw aiErr('invalid_response');
+        progress('finishing');
         const res=proposal.commit()||{};
         msg.text=m.content; msg.chips=dedupe(chips).slice(0,6);
         if(proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
@@ -466,13 +506,14 @@ Rules:
       if(E.AIP) E.AIP.ok();
     } catch(e){
       const code=(e&&e.code)||'error';
+      if(/^[a-f0-9-]{36}$/i.test(e?.requestId||''))msg.requestId=e.requestId;
       if ((platform || providerRoute) && E.AIP?.fallbackFor(code)) {
         E.AIP.fail(code);
         msg.src = 'system'; msg.provider = null; msg.model = ''; msg.chips = [];
         msg.why = ''; msg.errorCode = code; msg.text = t(code === 'timeout' ? 'ai14.turnTimeout' : 'ai14.turnStopped');
       } else if(E.AIP && E.AIP.fallbackFor(code)) { E.AIP.fail(code); fallback(text,msg,'ai13.why.'+code); }
       else {
-        msg.src='system';msg.chips=[];msg.why='';msg.provider=null;msg.model='';
+        msg.src='system';msg.chips=[];msg.why='';msg.provider=null;msg.model='';msg.errorCode=code;
         msg.text=E.AIP?E.AIP.notApplied(code):(S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.');
         if(proposal&&proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
       }
@@ -506,7 +547,7 @@ Rules:
       label = name + (m.model ? ' · ' + esc(m.model) : '');
     }
     const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${label}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
-    return `<div class="msg bot" data-mid="${m.id}"><div class="msg-h">${lab}${(E.Voice ? E.Voice.canSpeak() : E.CAP.tts) && m.text && !m.pending ? `<button class="ib sm" data-act="ai-speak" data-mid="${m.id}" aria-label="${t('ai.speak')}">${E.ic('speaker')}</button>` : ''}</div><p class="pre">${m.pending ? `<span class="dots" aria-label="${t('ai.thinking')}"><i></i><i></i><i></i></span>` : esc(m.text)}</p>
+    return `<div class="msg bot" data-mid="${m.id}"><div class="msg-h">${lab}${(E.Voice ? E.Voice.canSpeak() : E.CAP.tts) && m.text && !m.pending ? `<button class="ib sm" data-act="ai-speak" data-mid="${m.id}" aria-label="${t('ai.speak')}">${E.ic('speaker')}</button>` : ''}</div><p class="pre">${m.pending ? `<span class="ai15-progress" role="status" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${t('ai15.progress.' + (['connecting','waiting','checking','finishing'].includes(m.progress) ? m.progress : 'preparing'))}</span></span>` : esc(m.text)}</p>
       ${(m.diff || []).length ? `<div class="diff"><b>${t('ai.changes')}</b><ul>${m.diff.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${E.msgCards ? E.msgCards(m) : ''}
       ${(m.chips || []).length ? (E.chipsHTML ? E.chipsHTML(m) : `<div class="chips tight">${m.chips.map(c => `<button class="chip sm" data-act="ai-chip" data-k="${esc(c[0])}" data-v="${esc(c[1])}">${esc(c[2])}</button>`).join('')}</div>`) : ''}</div>`;

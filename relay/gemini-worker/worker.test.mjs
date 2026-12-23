@@ -411,6 +411,196 @@ test('exhausting per-provider allowances advances once, then stops without anoth
   db.close();
 });
 
+test('origin-restricted readiness diagnoses configuration without quota or inference', async () => {
+  let quotaCalls = 0, aiCalls = 0;
+  const secret = 'private-readiness-test-signing-key-do-not-return';
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: secret,
+    GEMINI_FREE_ENABLED: 'false', GROQ_FREE_ENABLED: 'false',
+    WORKERS_AI_FREE_ENABLED: 'true',
+    AI: { run() { aiCalls++; throw new Error('No inference allowed'); } },
+    PUBLIC_QUOTA: {
+      idFromName() { quotaCalls++; throw new Error('No quota allowed'); },
+      get() { quotaCalls++; throw new Error('No quota allowed'); },
+    },
+  });
+  mockFetch(() => { throw new Error('No external fetch allowed'); });
+  const request = (path = '/api/readiness', method = 'GET', origin = ORIGIN) =>
+    new Request('https://relay.example' + path, { method, headers: origin ? { Origin: origin } : {} });
+  const failures = [
+    [{ PUBLIC_SESSIONS: 'false' }, 'public_sessions_disabled'],
+    [{ PUBLIC_SESSION_SECRET: undefined }, 'session_secret_missing'],
+    [{ PUBLIC_SESSION_SECRET: 'short' }, 'session_secret_invalid'],
+    [{ PUBLIC_SESSION_SECRET: {} }, 'session_secret_invalid'],
+    [{ PUBLIC_QUOTA: undefined }, 'quota_binding_missing'],
+    [{ PUBLIC_QUOTA: {} }, 'quota_binding_missing'],
+    [{ MULTI_PROVIDER_ENABLED: 'false' }, 'multi_provider_disabled'],
+    [{ WORKERS_AI_FREE_ENABLED: 'false' }, 'workers_ai_disabled'],
+    [{ WORKERS_AI_FREE_ENABLED: true }, 'workers_ai_disabled'],
+    [{ AI: undefined }, 'workers_ai_binding_missing'],
+    [{ AI: { run: true } }, 'workers_ai_binding_missing'],
+    [{ WORKERS_AI_FREE_ENABLED: 'false', GROQ_FREE_ENABLED: 'true' }, 'groq_key_missing'],
+    [{ WORKERS_AI_FREE_ENABLED: 'false', GEMINI_FREE_ENABLED: 'true', GEMINI_API_KEY: undefined }, 'gemini_key_missing'],
+  ];
+  for (const [override, reason] of failures) {
+    const invalid = { ...config, ...override };
+    const response = await worker.fetch(request(), invalid);
+    assert.equal(response.status, 503);
+    const body = await response.text();
+    assert.deepEqual(JSON.parse(body), { ready: false, code: 'not_configured', reason });
+    assert.ok(!body.includes(secret) && !body.includes('short') && !body.includes(KEY));
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    if (reason !== 'public_sessions_disabled') {
+      const session = await worker.fetch(request('/api/session', 'POST'), invalid);
+      assert.equal(session.status, 503);
+      assert.equal((await session.json()).reason, reason);
+      const health = await worker.fetch(request('/api/health'), invalid);
+      assert.equal(health.status, 503);
+      assert.equal((await health.json()).reason, reason);
+    }
+  }
+  const ready = await worker.fetch(request(), config);
+  assert.equal(ready.status, 200);
+  assert.deepEqual(await ready.json(), { ready: true, code: 'configured' });
+  for (const origin of ['', 'https://unrelated.example']) {
+    const denied = await worker.fetch(request('/api/readiness', 'GET', origin), config);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, 'origin');
+  }
+  assert.equal(quotaCalls, 0);
+  assert.equal(aiCalls, 0);
+  assert.equal(calls.length, 0);
+});
+
+test('Cloudflare-only review ignores accidental provider keys and caps all generations at three per day', async () => {
+  let cfCalls = 0;
+  const config = env({
+    PUBLIC_SESSIONS: 'true', MULTI_PROVIDER_ENABLED: 'true',
+    PUBLIC_SESSION_SECRET: 'review-test-signing-key-at-least-32-chars',
+    GEMINI_FREE_ENABLED: 'false',
+    GROQ_FREE_ENABLED: 'false', GROQ_API_KEY: 'accidental-fixture-key',
+    WORKERS_AI_FREE_ENABLED: 'true', WORKERS_AI_MODEL: '@cf/qwen/qwen3.8-27b',
+    AI: { async run(model) {
+      assert.equal(model, '@cf/qwen/qwen3.8-27b');
+      cfCalls++;
+      return { response: 'Ready' };
+    } },
+    PUBLIC_REQUESTS_PER_DAY: '3', PUBLIC_REQUESTS_PER_VISITOR: '3',
+    PUBLIC_WORKERS_AI_PER_DAY: '3',
+  });
+  const { db, issue } = await quotaFixture(config);
+  try {
+    const { token } = await (await issue('203.0.113.7')).json();
+    // env() supplies a fixture Gemini key; neither external provider may be called.
+    mockFetch(() => { throw new Error('Unexpected external provider fetch'); });
+    const h = health();
+    h.headers.set('CF-Connecting-IP', '203.0.113.7');
+    h.headers.set('X-ELKA-Session', token);
+    const status = await worker.fetch(h, config);
+    assert.equal(status.status, 200);
+    const report = await status.json();
+    assert.deepEqual(report.providers, ['workers-ai']);
+    assert.equal(report.verified, false);
+    assert.equal(cfCalls, 0, 'health is not an inference');
+    const send = () => worker.fetch(post({ messages: convo, tools, cloudConsent: 'v14-multi-v1' }, { headers: { 'X-ELKA-Session': token } }), config);
+    for (let n = 0; n < 3; n++) {
+      const result = await send();
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).provider, 'workers-ai');
+    }
+    const denied = await send();
+    assert.equal(denied.status, 429);
+    assert.equal((await denied.json()).code, 'quota');
+    assert.equal(cfCalls, 3);
+    assert.equal(calls.length, 0, 'neither Gemini health/inference nor Groq was called');
+
+    // An accidental key cannot bypass the explicit disable switch in legacy mode either.
+    const legacy = env({ GEMINI_FREE_ENABLED: 'false' });
+    assert.equal((await (await worker.fetch(health(), legacy)).json()).ok, false);
+    assert.equal((await worker.fetch(post({ messages: convo, tools }), legacy)).status, 503);
+    assert.equal(calls.length, 0);
+  } finally { db.close(); }
+});
+
+test('oversized Workers AI request fails before reserving limited generations', async () => {
+  let called = 0;
+  const config = env({ PUBLIC_SESSIONS:'true', MULTI_PROVIDER_ENABLED:'true',
+    GEMINI_FREE_ENABLED:'false', GROQ_FREE_ENABLED:'false', WORKERS_AI_FREE_ENABLED:'true',
+    PUBLIC_SESSION_SECRET:'test-secret-long-enough-for-oversize-fixture', PUBLIC_REQUESTS_PER_DAY:'1', RATE_PER_DAY:'3', REVIEW_FINAL_ONLY:'true',
+    AI:{async run(){called++;return {response:'Ready'};}} });
+  const {db,issue}=await quotaFixture(config);
+  try {
+    const {token}=await (await issue('203.0.113.7')).json();
+    const send = messages => worker.fetch(post({messages,tools,cloudConsent:'v14-multi-v1'},{headers:{'X-ELKA-Session':token}}),config);
+    for(let i=0;i<3;i++){
+      const oversized = await send([{role:'system',content:'a'.repeat(20000)},{role:'user',content:'b'.repeat(20000)},{role:'user',content:'c'.repeat(10000)}]);
+      assert.equal(oversized.status,413);
+      assert.equal((await oversized.json()).code,'request_too_large');
+      assert.match(oversized.headers.get('X-ELKA-Request-ID'),/^[a-f0-9-]{36}$/);
+    }
+    assert.equal(called,0);
+    const normal=await send(convo);assert.equal(normal.status,200);assert.equal(called,1);
+    const exhausted=await send(convo);assert.equal(exhausted.status,429);assert.equal((await exhausted.json()).code,'quota');assert.equal(called,1);assert.match(exhausted.headers.get('X-ELKA-Request-ID'),/^[a-f0-9-]{36}$/);
+  } finally { db.close(); }
+});
+test('Cloudflare binding errors are safely categorized without exposing details',async()=>{
+  const {classifyWorkersError,alternateChat}=await import('./alternatives.js');
+  for(const [raw,code] of [
+    [{code:3036,status:429},'provider_quota'],[{code:'3040',status:429},'provider_busy'],
+    [{status:429},'provider_busy'],[{code:5035,status:403},'model_paid_only'],
+    [{code:3007},'timeout'],[{status:408},'timeout'],[{code:3006},'request_too_large'],
+    [{code:5028},'model_unavailable'],[{status:400},'provider_rejected'],
+    [{message:'PRIVATE PROMPT / KEY'},'provider_unavailable']
+  ]){
+    assert.equal(classifyWorkersError(raw),code);
+    const route={provider:'workers-ai',model:'@cf/qwen/qwen3.8-27b'};
+    await assert.rejects(alternateChat({AI:{async run(){throw raw;}}},route,{messages:convo,tools},{redact,deepRedact:v=>v},100),
+      e=>e.code===code && !e.message.includes('PRIVATE'));
+  }
+});
+
+test('GLM staging trial batches tool calls and final-only continuation rejects extra calls',async()=>{
+  const {alternateChat}=await import('./alternatives.js');
+  const route={provider:'workers-ai',model:'@cf/zai-org/glm-4.7-flash'};
+  const sent=[];
+  const config=env({PUBLIC_SESSIONS:'true',MULTI_PROVIDER_ENABLED:'true',GEMINI_FREE_ENABLED:'false',
+    GROQ_FREE_ENABLED:'false',WORKERS_AI_FREE_ENABLED:'true',WORKERS_AI_MODEL:route.model,REVIEW_FINAL_ONLY:'true',
+    PUBLIC_SESSION_SECRET:'fixture-only-long-enough-review-secret',PUBLIC_REQUESTS_PER_DAY:'3',
+    AI:{async run(model,payload){assert.equal(model,route.model);sent.push(payload);
+      if(sent.length===1) return {choices:[{message:{tool_calls:[
+        {id:'a',function:{name:'adjust_price_level',arguments:'{"direction":-1}'}},
+        {id:'b',function:{name:'adjust_price_level',arguments:'{"direction":1}'}}
+      ]}}]};
+      if(sent.length===2) return {choices:[{message:{content:'Finished'}}]};
+      return {choices:[{message:{tool_calls:[{id:'c',function:{name:'adjust_price_level',arguments:'{"direction":1}'}}]}}]};
+    }}});
+  const {db,issue}=await quotaFixture(config);
+  try {
+    const {token}=await (await issue('203.0.113.7')).json();
+    const send=(messages,extra={})=>worker.fetch(post({messages,tools,cloudConsent:'v14-multi-v1',...extra},{headers:{'X-ELKA-Session':token}}),config);
+    assert.equal((await send(convo,{finalOnly:true})).status,400);
+    assert.equal((await send(convo,{finalOnly:'yes'})).status,400);
+    assert.equal(sent.length,0);
+    const first=await (await send(convo)).json();
+    assert.equal(first.providerRoute,'workers-ai:'+route.model);
+    assert.equal(first.message.tool_calls.length,2);
+    assert.equal(sent[0].parallel_tool_calls,true);
+    assert.equal(sent[0].max_completion_tokens,1200);
+    assert.equal(sent[0].reasoning_effort,undefined);
+    const continuation=[...convo,first.message,{role:'tool',tool_name:'adjust_price_level',content:'{"ok":true}'},{role:'tool',tool_name:'adjust_price_level',content:'{"ok":true}'}];
+    const final=await send(continuation,{finalOnly:true,providerRoute:first.providerRoute});
+    assert.equal(final.status,200);
+    assert.equal((await final.json()).message.content,'Finished');
+    assert.equal(sent[1].tool_choice,'none');
+    assert.equal(sent[1].tools,undefined);
+    assert.equal(sent[1].messages.at(-1).tool_call_id,'b');
+    const extra=await send(continuation,{finalOnly:true,providerRoute:first.providerRoute});
+    assert.equal(extra.status,502);
+    assert.equal((await extra.json()).code,'invalid_response');
+  } finally {db.close();}
+});
+
 test('Workers AI tool calls and matching results use the shared ELKA contract', async () => {
   const { alternateChat } = await import('./alternatives.js');
   const route = { provider: 'workers-ai', model: '@cf/qwen/qwen3.8-27b' };

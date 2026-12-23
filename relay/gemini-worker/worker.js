@@ -1,4 +1,4 @@
-import { alternateProviders, alternateChat, providerError } from './alternatives.js';
+import { alternateProviders, alternateChat, prepareAlternatePayload, providerError } from './alternatives.js';
 import { issueSession, verifySession, takePublicQuota } from './public-session.js';
 export { PublicQuota } from './public-session.js';
 
@@ -61,8 +61,8 @@ function json(status, data, headers) {
 
 /* Personal details are not needed to design furniture, and the unpaid Gemini API must not receive them. */
 export function redact(text) {
-  return String(text)
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email removed]')
+  const input = String(text);
+  return (input.includes('@') ? input.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email removed]') : input)
     .replace(/(?:\+|00)?\d[\d\s().-]{7,}\d/g, m => (m.replace(/\D/g, '').length >= 9 ? '[number removed]' : m));
 }
 
@@ -281,14 +281,37 @@ async function geminiChat(env, body, reserve = null, pinnedModel, timeout) {
   const err = new Error(last); err.code = last; throw err;
 }
 
-const retryable = new Set(['quota', 'provider_quota', 'timeout', 'provider_unavailable', 'key_rejected', 'model_unavailable']);
+const retryable = new Set(['quota', 'provider_quota', 'local_provider_quota', 'timeout', 'provider_unavailable', 'provider_busy', 'key_rejected', 'model_unavailable']);
+const geminiEnabled = env => env.GEMINI_FREE_ENABLED !== 'false' && !!env.GEMINI_API_KEY;
 function platformRoutes(env, country) {
-  const routes = env.GEMINI_API_KEY && !PAID_ONLY.has(country) ? [{ provider: 'gemini', model: env.GEMINI_MODEL || DEFAULT_MODEL }] : [];
+  const routes = geminiEnabled(env) && !PAID_ONLY.has(country) ? [{ provider: 'gemini', model: env.GEMINI_MODEL || DEFAULT_MODEL }] : [];
   return routes.concat(alternateProviders(env));
 }
-async function platformChat(env, body, reserve, country) {
+// Configuration-only check. No secret value/length, binding call, or inference
+// is returned or performed. A ready result is not proof of provider availability.
+function publicReadiness(env, country) {
+  if (env.PUBLIC_SESSIONS !== 'true') return 'public_sessions_disabled';
+  const multi = env.MULTI_PROVIDER_ENABLED === 'true';
+  if (!env.PUBLIC_SESSION_SECRET) return 'session_secret_missing';
+  if (typeof env.PUBLIC_SESSION_SECRET !== 'string' || env.PUBLIC_SESSION_SECRET.length < 32)
+    return 'session_secret_invalid';
+  if (!env.PUBLIC_QUOTA || typeof env.PUBLIC_QUOTA.get !== 'function' ||
+      typeof env.PUBLIC_QUOTA.idFromName !== 'function') return 'quota_binding_missing';
+  if (!multi) return geminiEnabled(env) ? '' : 'multi_provider_disabled';
+  if (platformRoutes(env, country).length) return '';
+  if (env.WORKERS_AI_FREE_ENABLED === 'true' && typeof env.AI?.run !== 'function')
+    return 'workers_ai_binding_missing';
+  if (env.GROQ_FREE_ENABLED === 'true' && !env.GROQ_API_KEY) return 'groq_key_missing';
+  if (env.GEMINI_FREE_ENABLED === 'true' && !env.GEMINI_API_KEY) return 'gemini_key_missing';
+  if (env.WORKERS_AI_FREE_ENABLED !== 'true') return 'workers_ai_disabled';
+  return 'provider_not_configured';
+}
+async function platformChat(env, body, reserve, country, requestId) {
   let routes = platformRoutes(env, country);
   const continuation = body.messages.some(message => message.role === 'tool' || message.tool_calls?.length);
+  if (body.finalOnly !== undefined && typeof body.finalOnly !== 'boolean') throw providerError('invalid_request');
+  if (body.finalOnly === true && (env.REVIEW_FINAL_ONLY !== 'true' || !continuation ||
+      !String(body.providerRoute || '').startsWith('workers-ai:'))) throw providerError('invalid_request');
   if (continuation) {
     const signed = body.messages.some(message => message.tool_calls?.some(call => call.thought_signature));
     routes = routes.filter(route => route.provider + ':' + route.model === body.providerRoute && (!signed || route.provider === 'gemini'));
@@ -297,24 +320,41 @@ async function platformChat(env, body, reserve, country) {
   let last;
   let capacityFailure = false;
   for (const route of routes) {
+    let phase = 'prepare', payloadBytes = 0;
+    const routeStart = Date.now();
     try {
+      const privacy = { redact, deepRedact };
+      const payload = route.provider === 'gemini' ? null : prepareAlternatePayload(route, body, privacy);
+      if (payload) payloadBytes = new TextEncoder().encode(JSON.stringify(payload)).length;
+      phase = 'reserve';
       if (reserve) await reserve(route.provider);
+      phase = 'inference';
       const timeout = route.provider === 'workers-ai' ? 45000 : 16000;
       const result = route.provider === 'gemini'
         ? await geminiChat(env, body, null, route.model, timeout)
-        : await alternateChat(env, route, body, { redact, deepRedact }, timeout);
+        : await alternateChat(env, route, body, privacy, timeout, payload);
       return { ...result, providerRoute: route.provider + ':' + route.model };
     } catch (error) {
+      console.log(JSON.stringify({ev:'platform_error',requestId,provider:route.provider,phase,
+        code:safeCode(error.code),payloadBytes:Number.isSafeInteger(error.payloadBytes)?error.payloadBytes:payloadBytes,tools:body.tools.length,
+        continuation,ms:Date.now()-routeStart}));
       if (error.quota || !retryable.has(error.code)) throw error;
-      if (['quota', 'provider_quota'].includes(error.code)) capacityFailure = true;
+      if (['quota', 'local_provider_quota'].includes(error.code)) capacityFailure = true;
       last = error;
     }
   }
   if (capacityFailure) throw providerError('quota');
   throw last || providerError('not_configured');
 }
-const STATUS = { quota: 429, timeout: 504, invalid_response: 502, blocked: 422, provider_rejected: 502, key_rejected: 503, model_unavailable: 503, provider_unavailable: 503 };
+const safeCode = code => typeof code === 'string' && /^[a-z_]{1,32}$/.test(code) && (Object.hasOwn(STATUS,code) || ['invalid_request','provider_quota','local_provider_quota','rate','not_configured'].includes(code)) ? code : 'provider_unavailable';
+const STATUS = { quota: 429, provider_quota: 429, timeout: 504, invalid_response: 502, blocked: 422, provider_rejected: 502, key_rejected: 503, model_unavailable: 503, provider_unavailable: 503, provider_busy: 503, model_paid_only: 503, request_too_large: 413 };
+const PLATFORM_MESSAGE = {quota:'The local free AI limit has been reached for this UTC day.',timeout:'The online AI provider took too long.',invalid_response:'The AI provider returned a reply the studio could not verify.',blocked:'The AI provider declined the request.',provider_rejected:'The AI provider could not process this request.',key_rejected:'The configured AI connection was not accepted.',model_unavailable:'The configured AI model is unavailable.',provider_unavailable:'The online AI provider is unavailable.'};
 const MESSAGE = {
+  provider_quota: 'The free online AI provider’s daily allocation is exhausted.',
+  provider_busy: 'The online AI provider is temporarily at capacity.',
+  model_paid_only: 'This model is unavailable on the free plan; no upgrade was made.',
+  request_too_large: 'This request is too large for the free online AI relay.',
+
   quota: 'The free Gemini usage limit has been reached for now. Please try again later.',
   timeout: 'Gemini took too long to answer.',
   invalid_response: 'Gemini returned a reply the studio could not use.',
@@ -337,19 +377,28 @@ export default {
     const country = request.cf && request.cf.country;
     const publicMode = env.PUBLIC_SESSIONS === 'true';
     const multi = env.MULTI_PROVIDER_ENABLED === 'true';
+    if (request.method === 'GET' && url.pathname === '/api/readiness') {
+      if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
+      const reason = publicReadiness(env, country);
+      return json(reason ? 503 : 200, {
+        ready: !reason, code: reason ? 'not_configured' : 'configured',
+        ...(reason ? { reason } : {}),
+      }, headers);
+    }
     if (!publicMode && env.REQUIRE_ACCESS_CODE === 'true' && !env.ACCESS_CODE)
       return json(503, { error: 'Showroom access is not configured.', code: 'not_configured' }, headers);
     if (PAID_ONLY.has(country) && (!multi || !platformRoutes(env, country).length)) return json(451, { error: 'The free Gemini service is not available in this region.', code: 'region' }, headers);
     const staff = !!env.ACCESS_CODE && request.headers.get('X-ELKA-Access') === env.ACCESS_CODE;
     let customer = null;
-    const quotaReply = quota => json(429, {
+    const quotaReply = (quota, requestId) => json(429, {
       error: quota.code === 'quota' ? 'Free public AI capacity is exhausted for this UTC day.' : 'Please wait before using the public AI again.',
       code: quota.code,
-    }, { ...headers, 'Retry-After': String(quota.retryAfter) });
+    }, { ...headers, 'Retry-After': String(quota.retryAfter), ...(requestId ? {'X-ELKA-Request-ID':requestId} : {}) });
     if (publicMode && !staff) {
       if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
-      if (!(multi ? platformRoutes(env, country).length : env.GEMINI_API_KEY) || !env.PUBLIC_SESSION_SECRET || env.PUBLIC_SESSION_SECRET.length < 32 || !env.PUBLIC_QUOTA)
-        return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured' }, headers);
+      const reason = publicReadiness(env, country);
+      if (reason)
+        return json(503, { error: 'Public AI is temporarily unavailable.', code: 'not_configured', reason }, headers);
       const visitor = await visitorKey(request, env.PUBLIC_SESSION_SECRET);
       try {
         if (request.method === 'POST' && url.pathname === '/api/session') {
@@ -368,7 +417,9 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/health') {
-      const h = PAID_ONLY.has(country) ? { verified: false } : await checkHealth(env);
+      const h = PAID_ONLY.has(country) ? { verified: false } : env.GEMINI_FREE_ENABLED === 'false'
+        ? { ok: false, verified: false, model: env.GEMINI_MODEL || DEFAULT_MODEL, reason: 'not_configured' }
+        : await checkHealth(env);
       if (multi) {
         const providers = platformRoutes(env, country).map(route => route.provider);
         return json(200, { ok: providers.length > 0, platform: true, providers, verified: h.verified, model: h.verified ? h.model : '', reason: providers.length ? '' : 'not_configured', provider: 'platform', ollama: { ok: providers.length > 0, model: 'ELKA AI' } }, headers);
@@ -377,13 +428,16 @@ export default {
     }
     if (request.method !== 'POST' || url.pathname !== '/api/agent/chat') return json(404, { error: 'Unknown endpoint' }, headers);
     if (!origin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
-    if (!(multi ? platformRoutes(env, country).length : env.GEMINI_API_KEY)) return json(503, { error: 'Gemini is not configured on the relay.', code: 'not_configured' }, headers);
+    if (!(multi ? platformRoutes(env, country).length : geminiEnabled(env))) return json(503, { error: 'Gemini is not configured on the relay.', code: 'not_configured' }, headers);
     if ((request.headers.get('Content-Type') || '').split(';')[0].trim() !== 'application/json') return json(415, { error: 'Expected JSON' }, headers);
     const size = Number(request.headers.get('Content-Length') || 0);
     if (size > MAX_BODY) return json(413, { error: 'Request too large' }, headers);
 
     const key = customer?.visitor || await visitorKey(request);
-    let limited = !allow(key, Number(env.RATE_PER_MINUTE) || 10, Number(env.RATE_PER_DAY) || 150);
+    // The review's persistent UTC quota is the generation cap, not the local
+    // rolling request counter (which also counts invalid bodies and renewals).
+    const requestDayLimit = env.REVIEW_FINAL_ONLY==='true' && publicMode && multi ? 300 : Number(env.RATE_PER_DAY)||150;
+    let limited = !allow(key, Number(env.RATE_PER_MINUTE) || 10, requestDayLimit);
     if (!limited && env.RATE_LIMITER && env.RATE_LIMITER.limit) {
       try { limited = !(await env.RATE_LIMITER.limit({ key })).success; } catch { /* binding unavailable: keep the in-memory limit */ }
     }
@@ -411,23 +465,24 @@ export default {
     } catch {
       return json(400, { error: 'Invalid assistant request', code: 'invalid_request' }, headers);
     }
+    if (!multi && body.finalOnly !== undefined) return json(400,{error:'Invalid assistant request',code:'invalid_request'},headers);
     if (multi && body.cloudConsent !== 'v14-multi-v1') return json(403, { error: 'Online AI consent is required.', code: 'declined' }, headers);
-    const started = Date.now();
+    const started = Date.now(), requestId = crypto.randomUUID();
     try {
       const reserve = (customer || multi) ? async provider => {
         const quota = await takePublicQuota(env, multi ? provider : 'google', customer?.visitor || key, customer?.session || 'staff');
-        if (!quota.allowed && quota.code === 'provider_quota') throw providerError('provider_quota');
+        if (!quota.allowed && quota.code === 'provider_quota') throw providerError('local_provider_quota');
         if (!quota.allowed) throw Object.assign(new Error(quota.code), { code: quota.code, quota });
       } : null;
-      const out = await (multi ? platformChat(env, body, reserve, country) : geminiChat(env, body, reserve));
-      console.log(JSON.stringify({ ev: 'chat', ok: true, model: out.model, calls: out.message.tool_calls.length, ms: Date.now() - started }));
-      return json(200, out, headers);
+      const out = await (multi ? platformChat(env, body, reserve, country, requestId) : geminiChat(env, body, reserve));
+      console.log(JSON.stringify({ ev: 'chat', requestId, ok: true, model: out.model, calls: out.message.tool_calls.length, ms: Date.now() - started }));
+      return json(200, out, {...headers,'X-ELKA-Request-ID':requestId});
     } catch (e) {
-      if (e?.quota) return quotaReply(e.quota);
+      if (e?.quota) return quotaReply(e.quota,requestId);
       const code = (e && e.code) || (e && e.message === 'unmatched tool result' || e && e.message === 'no customer message' ? 'invalid_request' : 'provider_unavailable');
-      console.log(JSON.stringify({ ev: 'chat', ok: false, code, ms: Date.now() - started }));
+      console.log(JSON.stringify({ ev: 'chat', requestId, ok: false, code:safeCode(code), ms: Date.now() - started }));
       const status = code === 'invalid_request' ? 400 : STATUS[code] || 503;
-      return json(status, { error: multi && code === 'timeout' ? 'The online AI provider took too long to answer.' : MESSAGE[code] || 'Invalid assistant request', code }, code === 'quota' ? { ...headers, 'Retry-After': '60' } : headers);
+      return json(status, { error: (multi && PLATFORM_MESSAGE[code]) || MESSAGE[code] || 'Invalid assistant request', code }, { ...headers, 'X-ELKA-Request-ID':requestId, ...(code === 'quota' ? {'Retry-After':'60'} : {}) });
     }
   },
 };

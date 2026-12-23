@@ -7,7 +7,7 @@ export function alternateProviders(env) {
   const providers = [];
   if (env.GROQ_FREE_ENABLED === 'true' && env.GROQ_API_KEY)
     providers.push({ provider: 'groq', model: env.GROQ_MODEL || 'openai/gpt-oss-120b' });
-  if (env.WORKERS_AI_FREE_ENABLED === 'true' && env.AI?.run)
+  if (env.WORKERS_AI_FREE_ENABLED === 'true' && typeof env.AI?.run === 'function')
     providers.push({ provider: 'workers-ai', model: env.WORKERS_AI_MODEL || '@cf/qwen/qwen3.8-27b' });
   return providers;
 }
@@ -66,7 +66,7 @@ function normalize(raw, names) {
   } catch { throw providerError('invalid_response'); }
 }
 
-export async function alternateChat(env, route, body, privacy, timeout) {
+export function prepareAlternatePayload(route, body, privacy) {
   let messages;
   try { messages = messagesFor(body.messages, privacy.redact, privacy.deepRedact); }
   catch { throw providerError('invalid_request'); }
@@ -78,12 +78,42 @@ export async function alternateChat(env, route, body, privacy, timeout) {
     payload.max_completion_tokens = 1200;
     payload.reasoning_effort = 'low';
   }
-  if (body.tools.length) {
-    payload.tools = body.tools;
-    payload.parallel_tool_calls = false;
+  const supportsBatched = route.provider === 'workers-ai' &&
+    ['@cf/qwen/qwen3.8-27b','@cf/zai-org/glm-4.7-flash'].includes(route.model);
+  if (route.provider === 'workers-ai' && route.model === '@cf/zai-org/glm-4.7-flash') {
+    delete payload.max_tokens;
+    payload.max_completion_tokens = 1200;
+    // Model's documented schema omits reasoning_effort; do not invent it.
   }
-  if (route.provider === 'workers-ai' && new TextEncoder().encode(JSON.stringify(payload)).length > 48000)
-    throw providerError('provider_unavailable');
+  if (body.finalOnly === true) {
+    if (!supportsBatched) throw providerError('invalid_request');
+    payload.tool_choice = 'none';
+  } else if (body.tools.length) {
+    payload.tools = body.tools;
+    payload.parallel_tool_calls = supportsBatched;
+  }
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(payload)).length;
+  if (route.provider === 'workers-ai' && payloadBytes > 48000)
+    throw Object.assign(providerError('request_too_large'), {payloadBytes});
+  return payload;
+}
+// Classify only known structured Cloudflare errors, never expose provider text.
+export function classifyWorkersError(error) {
+  if (error?.code === 'timeout' || error?.name === 'TimeoutError') return 'timeout';
+  const code = String(error?.code ?? error?.internalCode ?? error?.errors?.[0]?.code ?? error?.cause?.code ?? '');
+  const status = Number(error?.status ?? error?.httpStatus ?? error?.statusCode ?? 0);
+  if (code === '3036') return 'provider_quota';
+  if (code === '3040') return 'provider_busy';
+  if (code === '3007' || code === '3008' || status === 408 || status === 504) return 'timeout';
+  if (code === '3006' || status === 413) return 'request_too_large';
+  if (code === '5035') return 'model_paid_only';
+  if (['5007','3042','5028'].includes(code) || status === 404 || status === 410) return 'model_unavailable';
+  if (status === 429) return 'provider_busy';
+  if (status === 400 || status === 403) return 'provider_rejected';
+  return 'provider_unavailable';
+}
+export async function alternateChat(env, route, body, privacy, timeout, prepared) {
+  const payload = prepared || prepareAlternatePayload(route, body, privacy);
   let data;
   if (route.provider === 'groq') {
     let response;
@@ -105,8 +135,10 @@ export async function alternateChat(env, route, body, privacy, timeout) {
       ]);
     } catch (error) {
       // Do not expose provider exception text, which may include prompts.
-      throw providerError(error?.code === 'timeout' ? 'timeout' : error?.status === 429 ? 'quota' : 'provider_unavailable');
+      throw providerError(classifyWorkersError(error));
     } finally { clearTimeout(timer); }
   }
-  return { message: normalize(data, new Set(body.tools.map(t => t.function.name))), model: route.model, provider: route.provider };
+  const message = normalize(data, new Set(body.tools.map(t => t.function.name)));
+  if (body.finalOnly === true && message.tool_calls.length) throw providerError('invalid_response');
+  return { message, model: route.model, provider: route.provider };
 }
