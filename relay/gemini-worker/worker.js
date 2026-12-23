@@ -1,5 +1,5 @@
 import { alternateProviders, alternateChat, prepareAlternatePayload, providerError } from './alternatives.js';
-import { issueSession, verifySession, takePublicQuota } from './public-session.js';
+import { issueSession, verifySession, takePublicQuota, getPublicUsage } from './public-session.js';
 export { PublicQuota } from './public-session.js';
 
 /*
@@ -319,6 +319,8 @@ async function platformChat(env, body, reserve, country, requestId) {
   } else if (body.providerRoute) throw providerError('invalid_request');
   let last;
   let capacityFailure = false;
+  const quotaV2 = env.REVIEW_QUOTA_V2 === 'true';
+  const turnStart = Date.now();
   for (const route of routes) {
     let phase = 'prepare', payloadBytes = 0;
     const routeStart = Date.now();
@@ -329,26 +331,37 @@ async function platformChat(env, body, reserve, country, requestId) {
       phase = 'reserve';
       if (reserve) await reserve(route.provider);
       phase = 'inference';
-      const timeout = route.provider === 'workers-ai' ? 45000 : 16000;
+      const timeout = route.provider === 'workers-ai'
+        ? (quotaV2 ? Math.min(45000, Math.max(1000, 76000 - (Date.now() - turnStart))) : 45000) : 16000;
       const result = route.provider === 'gemini'
         ? await geminiChat(env, body, null, route.model, timeout)
         : await alternateChat(env, route, body, privacy, timeout, payload);
       return { ...result, providerRoute: route.provider + ':' + route.model };
     } catch (error) {
       console.log(JSON.stringify({ev:'platform_error',requestId,provider:route.provider,phase,
-        code:safeCode(error.code),payloadBytes:Number.isSafeInteger(error.payloadBytes)?error.payloadBytes:payloadBytes,tools:body.tools.length,
+        model:route.model,code:safeCode(error.code),payloadBytes:Number.isSafeInteger(error.payloadBytes)?error.payloadBytes:payloadBytes,tools:body.tools.length,
         continuation,ms:Date.now()-routeStart}));
-      if (error.quota || !retryable.has(error.code)) throw error;
+      if (quotaV2) {
+        // Same-account daily allocation cannot be solved by changing models.
+        // Never replay an in-progress tool chain on another model.
+        if (error.code === 'provider_quota' && route.provider === 'workers-ai') {
+          error.provider = route.provider;
+          error.resetAt = (Math.floor(Date.now()/86400000)+1)*86400000;
+          throw error;
+        }
+        if (error.quota || continuation || !['provider_busy','provider_unavailable','model_unavailable','model_paid_only','key_rejected','timeout'].includes(error.code)) throw error;
+        if (Date.now()-turnStart >= 74000) throw error;
+      } else if (error.quota || !retryable.has(error.code)) throw error;
       if (['quota', 'local_provider_quota'].includes(error.code)) capacityFailure = true;
       last = error;
     }
   }
-  if (capacityFailure) throw providerError('quota');
+  if (capacityFailure && !quotaV2) throw providerError('quota');
   throw last || providerError('not_configured');
 }
 const safeCode = code => typeof code === 'string' && /^[a-z_]{1,32}$/.test(code) && (Object.hasOwn(STATUS,code) || ['invalid_request','provider_quota','local_provider_quota','rate','not_configured'].includes(code)) ? code : 'provider_unavailable';
-const STATUS = { quota: 429, provider_quota: 429, timeout: 504, invalid_response: 502, blocked: 422, provider_rejected: 502, key_rejected: 503, model_unavailable: 503, provider_unavailable: 503, provider_busy: 503, model_paid_only: 503, request_too_large: 413 };
-const PLATFORM_MESSAGE = {quota:'The local free AI limit has been reached for this UTC day.',timeout:'The online AI provider took too long.',invalid_response:'The AI provider returned a reply the studio could not verify.',blocked:'The AI provider declined the request.',provider_rejected:'The AI provider could not process this request.',key_rejected:'The configured AI connection was not accepted.',model_unavailable:'The configured AI model is unavailable.',provider_unavailable:'The online AI provider is unavailable.'};
+const STATUS = { local_global_quota:429, local_visitor_quota:429, local_session_rate:429, local_provider_quota:429, provider_rate:429, quota: 429, provider_quota: 429, timeout: 504, invalid_response: 502, blocked: 422, provider_rejected: 502, key_rejected: 503, model_unavailable: 503, provider_unavailable: 503, provider_busy: 503, model_paid_only: 503, request_too_large: 413 };
+const PLATFORM_MESSAGE = {local_global_quota:'ELKA’s shared daily AI request budget is exhausted.',local_visitor_quota:'This reviewer’s daily AI request budget is exhausted.',local_session_rate:'This session reached its minute limit.',local_provider_quota:'ELKA’s daily budget for this provider is exhausted.',provider_rate:'The external provider rate-limited this request.',quota:'The local free AI limit has been reached for this UTC day.',timeout:'The online AI provider took too long.',invalid_response:'The AI provider returned a reply the studio could not verify.',blocked:'The AI provider declined the request.',provider_rejected:'The AI provider could not process this request.',key_rejected:'The configured AI connection was not accepted.',model_unavailable:'The configured AI model is unavailable.',provider_unavailable:'The online AI provider is unavailable.'};
 const MESSAGE = {
   provider_quota: 'The free online AI provider’s daily allocation is exhausted.',
   provider_busy: 'The online AI provider is temporarily at capacity.',
@@ -391,8 +404,9 @@ export default {
     const staff = !!env.ACCESS_CODE && request.headers.get('X-ELKA-Access') === env.ACCESS_CODE;
     let customer = null;
     const quotaReply = (quota, requestId) => json(429, {
-      error: quota.code === 'quota' ? 'Free public AI capacity is exhausted for this UTC day.' : 'Please wait before using the public AI again.',
+      error: PLATFORM_MESSAGE[quota.code] || (quota.code === 'quota' ? 'Free public AI capacity is exhausted for this UTC day.' : 'Please wait before using the public AI again.'),
       code: quota.code,
+      ...(Number.isFinite(quota.resetAt) ? {resetAt:quota.resetAt} : {}),
     }, { ...headers, 'Retry-After': String(quota.retryAfter), ...(requestId ? {'X-ELKA-Request-ID':requestId} : {}) });
     if (publicMode && !staff) {
       if (!origin || !allowedOrigin) return json(403, { error: 'Browser origin required', code: 'origin' }, headers);
@@ -416,12 +430,24 @@ export default {
       return json(401, { error: 'Showroom access code required', code: 'access' }, headers);
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/usage' && env.REVIEW_QUOTA_V2 === 'true') {
+      if (!customer || !origin || !allowedOrigin) return json(403, {error:'Reviewer session required',code:'session'},headers);
+      try {
+        const providers = [...new Set(platformRoutes(env,country).map(r=>r.provider))];
+        const usage = await getPublicUsage(env,customer.visitor,customer.session,providers);
+        const choices = providers.map(provider=>({provider,remaining:usage.providers[provider].remaining,limit:usage.providers[provider].cap,resetAt:usage.providers[provider].resetAt}));
+        return json(200,{scope:'elka',resetAt:usage.resetAt,
+          remaining:Math.min(usage.global.remaining,usage.visitor.remaining,choices.reduce((n,x)=>n+x.remaining,0)),
+          limit:Math.min(usage.global.cap,usage.visitor.cap,choices.reduce((n,x)=>n+x.limit,0)),
+          global:usage.global,visitor:usage.visitor,session:usage.session,providers:choices,providerUsage:'unknown'},headers);
+      } catch { return json(503,{error:'Usage unavailable',code:'provider_unavailable'},headers); }
+    }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       const h = PAID_ONLY.has(country) ? { verified: false } : env.GEMINI_FREE_ENABLED === 'false'
         ? { ok: false, verified: false, model: env.GEMINI_MODEL || DEFAULT_MODEL, reason: 'not_configured' }
         : await checkHealth(env);
       if (multi) {
-        const providers = platformRoutes(env, country).map(route => route.provider);
+        const providers = [...new Set(platformRoutes(env, country).map(route => route.provider))];
         return json(200, { ok: providers.length > 0, platform: true, providers, verified: h.verified, model: h.verified ? h.model : '', reason: providers.length ? '' : 'not_configured', provider: 'platform', ollama: { ok: providers.length > 0, model: 'ELKA AI' } }, headers);
       }
       return json(200, { ok: h.ok, provider: 'gemini', model: h.model, verified: h.verified, reason: h.reason, ollama: { ok: h.ok, model: 'Gemini · ' + h.model } }, headers);
@@ -471,7 +497,7 @@ export default {
     try {
       const reserve = (customer || multi) ? async provider => {
         const quota = await takePublicQuota(env, multi ? provider : 'google', customer?.visitor || key, customer?.session || 'staff');
-        if (!quota.allowed && quota.code === 'provider_quota') throw providerError('local_provider_quota');
+        if (!quota.allowed && quota.code === 'provider_quota' && env.REVIEW_QUOTA_V2 !== 'true') throw providerError('local_provider_quota');
         if (!quota.allowed) throw Object.assign(new Error(quota.code), { code: quota.code, quota });
       } : null;
       const out = await (multi ? platformChat(env, body, reserve, country, requestId) : geminiChat(env, body, reserve));
@@ -482,7 +508,10 @@ export default {
       const code = (e && e.code) || (e && e.message === 'unmatched tool result' || e && e.message === 'no customer message' ? 'invalid_request' : 'provider_unavailable');
       console.log(JSON.stringify({ ev: 'chat', requestId, ok: false, code:safeCode(code), ms: Date.now() - started }));
       const status = code === 'invalid_request' ? 400 : STATUS[code] || 503;
-      return json(status, { error: (multi && PLATFORM_MESSAGE[code]) || MESSAGE[code] || 'Invalid assistant request', code }, { ...headers, 'X-ELKA-Request-ID':requestId, ...(code === 'quota' ? {'Retry-After':'60'} : {}) });
+      return json(status, { error: (multi && PLATFORM_MESSAGE[code]) || MESSAGE[code] || 'Invalid assistant request', code,
+        ...(Number.isFinite(e.resetAt)?{resetAt:e.resetAt}:{}), ...(e.provider?{provider:e.provider}:{}) },
+        { ...headers, 'X-ELKA-Request-ID':requestId,
+          ...(Number.isFinite(e.resetAt)?{'Retry-After':String(Math.max(1,Math.ceil((e.resetAt-Date.now())/1000)))}:code==='quota'?{'Retry-After':'60'}:{}) });
     }
   },
 };

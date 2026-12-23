@@ -4,9 +4,26 @@
 (function (I) {
   const add = (lang, o) => Object.assign(I[lang], o);
   add('en', {
+    'ai15.error.local_session_rate': "The review session reached its short-term request limit. Wait briefly and retry.",
+    'ai15.error.provider_rate': "The external provider is currently rate-limiting requests. Its exact reset time is unknown; try again later.",
+
+    'ai15.usage.heading': "ELKA review usage (requests, not tokens)",
+    'ai15.usage.remaining': "{remaining} of {limit} ELKA requests left",
+    'ai15.usage.reset': "Resets {at} (your local time)",
+    'ai15.usage.loading': "Checking server usage…",
+    'ai15.usage.unknown': "Usage could not be verified",
+    'ai15.usage.providerUnknown': "These are ELKA-managed caps. Shared provider token balances, other apps’ usage and actual upstream remaining quota are unknown.",
+    'ai15.usage.refresh': "Refresh usage",
+    'ai15.usage.paused': "Online AI paused",
+    'ai15.usage.pausedQuota': "Online AI limit reached",
+    'ai15.usage.explicitChoice': "Your design is unchanged. Retry the AI connection or explicitly choose guided design.",
+    'ai15.error.local_global_quota': "ELKA’s total review request allowance has been reached. Check the review usage panel for the next reset.",
+    'ai15.error.local_provider_quota': "ELKA’s request cap for this provider has been reached. Check the next reset in the usage panel.",
+    'ai15.error.local_visitor_quota': "Your review session or visitor allowance has been reached. Retry after the allowance resets.",
+
     'ai15.error.request_too_large': "This request is too large for the available free AI model. Try a shorter description or split it into steps.",
     'ai15.error.provider_busy': "The online AI service is busy. Wait briefly, then retry.",
-    'ai15.error.provider_quota': "The AI provider reached its free usage limit. Try again later or choose guided mode.",
+    'ai15.error.provider_quota': "The external provider reached its free usage limit. The upstream remaining balance and reset time may be unknown. Try later or choose guided mode.",
     'ai15.error.model_paid_only': "The available model would require payment. ELKA has not enabled paid usage. Choose guided design or try later.",
     'ai15.error.review_required': "This review session needs to be authorized again. Reopen the approved review link and retry.",
 
@@ -104,6 +121,23 @@
     'tk.confirmAsk': 'Say yes to apply, or no to keep the current design.', 'tk.left': 'Voice paused because you left the conversation.'
   });
   add('ar', {
+    'ai15.error.local_session_rate': "بلغت جلسة المراجعة حد الطلبات خلال فترة قصيرة. انتظر قليلاً وأعد المحاولة.",
+    'ai15.error.provider_rate': "يحدّ المزود الخارجي من الطلبات حالياً. موعد التجديد الدقيق غير معروف؛ حاول لاحقاً.",
+
+    'ai15.usage.heading': "استخدام نسخة إلكا للمراجعة (الطلبات، وليس الرموز)",
+    'ai15.usage.remaining': "متبقٍ {remaining} من {limit} طلبات إلكا",
+    'ai15.usage.reset': "يتجدد في {at} (التوقيت المحلي لديك)",
+    'ai15.usage.loading': "جارٍ التحقق من الاستخدام على الخادم…",
+    'ai15.usage.unknown': "تعذّر التحقق من الاستخدام",
+    'ai15.usage.providerUnknown': "هذه حدود تديرها إلكا. لا نعرف رصيد الرموز المشترك أو استخدام التطبيقات الأخرى أو الحصة المتبقية فعلياً لدى المزود.",
+    'ai15.usage.refresh': "تحديث الاستخدام",
+    'ai15.usage.paused': "الذكاء الاصطناعي عبر الإنترنت متوقف مؤقتاً",
+    'ai15.usage.pausedQuota': "تم بلوغ حد استخدام الذكاء الاصطناعي عبر الإنترنت",
+    'ai15.usage.explicitChoice': "تصميمك لم يتغير. أعد محاولة اتصال الذكاء الاصطناعي أو اختر التصميم الإرشادي بنفسك.",
+    'ai15.error.local_global_quota': "تم بلوغ إجمالي الطلبات المسموح بها لمراجعة إلكا. تحقق من موعد التجديد في لوحة الاستخدام.",
+    'ai15.error.local_provider_quota': "تم بلوغ حد طلبات إلكا لهذا المزود. تحقق من موعد التجديد في لوحة الاستخدام.",
+    'ai15.error.local_visitor_quota': "تم بلوغ حصة طلبات جلسة المراجعة أو الزائر. أعد المحاولة بعد تجديد الحصة.",
+
     'ai15.error.request_too_large': "الطلب أكبر مما يمكن لنموذج الذكاء الاصطناعي المجاني معالجته. اختصر الوصف أو قسّمه إلى خطوات.",
     'ai15.error.provider_busy': "خدمة الذكاء الاصطناعي مشغولة. انتظر قليلاً ثم أعد المحاولة.",
     'ai15.error.provider_quota': "بلغ مزوّد الذكاء الاصطناعي حد الاستخدام المجاني. حاول لاحقاً أو اختر التصميم الإرشادي.",

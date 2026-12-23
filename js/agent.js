@@ -437,6 +437,8 @@ Rules:
           if ((!p.answered?.dims && !(req.roomLengthCm && req.roomWidthCm)) || ['roomLengthCm','roomWidthCm'].some(k=>k in req && (req[k]<150 || req[k]>1500)) || ('ceilingHeightCm' in req && (req.ceilingHeightCm<200 || req.ceilingHeightCm>450))) return {error:'Confirm room length, width and valid measurements before planning.'};
           if (islandWidthCm !== undefined && (!Number.isInteger(islandWidthCm)||islandWidthCm<120||islandWidthCm>300)) return {error:'Island width must be 120–300 cm.'};
           const updated=Tools.update({...req,projectType:'kitchen'});
+          if(req.budgetJOD!==undefined && p.budget!==Math.round(req.budgetJOD)) return {error:'Confirm the intended customer budget before planning.'};
+          if(req.coffeeStation===true && !p.coffee) return {error:'The requested coffee station could not fit. Confirm an alternative before proceeding.'};
           if (!p.modules.length) Tools.layout({});
           let island;
           if(islandAction) island=Tools.island({action:islandAction});
@@ -453,10 +455,37 @@ Rules:
         }
       });
     }
+    const explainedTools = new Set(['plan_kitchen_design','configure_furniture','update_requirements','set_piece_finish']);
+    if (reviewTurn) for (const tool of tools.filter(x=>explainedTools.has(x.name))) {
+      tool.description += ' For a complete single-tool request, include customerExplanation: a short natural-language explanation of your proposed design choice. Do not say the design was applied, quote prices, measurements, or promise approval; the app will display real validation and estimate after execution. Omit it if another design step is needed.';
+      tool.inputSchema = {...tool.inputSchema, properties:{...tool.inputSchema.properties,customerExplanation:{type:'string',description:'A brief explanation of design intent in the customer’s language, without numbers, prices or success claims.'}}};
+      const execute=tool.execute;
+      tool.execute=({customerExplanation,...inp})=>{
+        const result=execute(inp);
+        if(result?.error||result?.ok===false) return result;
+        if(tool.name==='configure_furniture' && S.fur) {
+          const w=E.W12UI.model();
+          if(w) {
+            const c=S.fur,i=S.project.furniture.findIndex(f=>f.id===c.id);
+            if(i>=0) S.project.furniture[i]=structuredClone(c);
+            result.sizeCm=c.w+'x'+c.h+'x'+c.d;
+            result.drawers=c.drawers;
+            result.piecePriceJOD=E.furnitureLines(c).reduce((a,l)=>a+l.amount,0);
+          }
+        }
+        if(tool.name==='set_piece_finish') {
+          const i=S.project.furniture.findIndex(f=>f.id===S.furEdit);
+          if(i>=0) S.project.furniture[i]=structuredClone(S.fur);
+        }
+        return {...result,engine:{estimateJOD:E.quoteOf(S.project).empty?null:E.total(S.project),
+          checks:Tools.summary().designChecks,modules:S.project.modules.length,
+          furniture:['configure_furniture','set_piece_finish'].includes(tool.name)&&S.fur?.w12?{category:S.fur.cat,sizeCm:[S.fur.w,S.fur.h,S.fur.d],drawers:S.fur.drawers}:null}};
+      };
+    }
     const schema = tools.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.inputSchema } }));
     const summary = gemini ? demoContext(Tools.summary(), reviewTurn) : Tools.summary();
     const context = {...summary,editablePiece:S.fur?.w12?{id:S.fur.id,category:S.fur.cat,material:S.fur.mat,widthMm:S.fur.w12.W,heightMm:S.fur.w12.H,depthMm:S.fur.w12.D,doors:S.fur.w12.doors,selected:S.w12s?.sel,sections:S.fur.w12.sections.map(s=>({id:s.id,widthMm:s.w,items:s.items.map(({id,k,y,n,use})=>({id,k,y,n,use}))}))}:null,modulePositionsCm:S.project.modules.map(({id,type,x,y,w,d,rot,run})=>({id,type,x,y,w,d,rot,wall:run})),roomCm:{length:S.project.room.L,width:S.project.room.W,height:S.project.room.H}};
-    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(context) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Use kitchen_edit for kitchen cabinets by their id. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' + (reviewTurn ? ' PRIVATE REVIEW: at most two tool rounds, then a final textual response on the third call. When enough information is provided, prefer plan_kitchen_design for a whole kitchen or configure_furniture for a whole furniture piece. update_requirements already regenerates the layout when dimensions, layout, appliances or storage change and returns the estimate. Do not repeat layout, estimate or view calls unless necessary. Combine independent tool changes where possible; do not invent measurements or prices. The final response must acknowledge actual tool results, rejected changes and any confirmation required.' : '') }];
+    const msgs = [{ role: 'system', content: sysPrompt() + '\n\nCurrent project: ' + JSON.stringify(context) + ' Use wardrobe_edit for the current editable furniture, including custom pieces. Each operation needs an op field. Use kitchen_edit for kitchen cabinets by their id. Keep requested drawers and locked preferences. Explain tradeoffs in the customer’s language.' + (reviewTurn ? ' PRIVATE REVIEW: at most two tool rounds, then a final textual response on the third call. When enough information is provided, prefer plan_kitchen_design for a whole kitchen or configure_furniture for a whole furniture piece. update_requirements already regenerates the layout when dimensions, layout, appliances or storage change and returns the estimate. For a complete kitchen, complete furniture request, or simple finish-only edit, submit ONE tool call with customerExplanation as described on that tool. The app will validate and display the result, saving a provider call; omit the explanation if further tools are needed. Do not repeat layout, estimate or view calls unless necessary. Combine independent tool changes where possible; do not invent measurements or prices. The final response must acknowledge actual tool results, rejected changes and any confirmation required.' : '') }];
     S.chat.filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.greet && !m.pending && m.src !== 'system').slice(reviewTurn ? -8 : -12).forEach(m => msgs.push({ role: m.role, content: m.text }));
     let proposal = null, providerRoute;
     const progress = stage => { if (msg.pending && msg.progress !== stage) { msg.progress = stage; paintMsg(msg); } };
@@ -467,6 +496,18 @@ Rules:
       proposal=E.beginProposal(text);
       if(E.CAP.local?.cloud && !confirm(S.lang==='ar'?'إرسال المحادثة وتفاصيل التصميم إلى Groq؟':'Send conversation and design details to Groq for this turn?')) throw aiErr('declined');
       let model;
+      const finish=(response,engine)=>{
+        if(reviewTurn&&proposal.rejected.length) throw aiErr('invalid_proposal');
+        progress('finishing');
+        const res=proposal.commit()||{};
+        msg.text=response; msg.chips=dedupe(chips).slice(0,6);
+        if(proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
+        if(res.stale) { msg.note='stale'; msg.chips=[]; }
+        else if(res.refused) { msg.note='refused'; msg.problems=(res.problems||[]).slice(0,3); msg.chips=[]; }
+        else if(res.needsConfirm) { msg.confirm={reasons:res.reasons,before:res.before,after:res.after}; S.aiPending={msgId:msg.id,proposal,text,at:Date.now()}; }
+        else if(res.undoId) msg.aiUndo=res.undoId;
+        if(engine&&!res.stale&&!res.refused) msg.engineResult={...engine,pending:!!res.needsConfirm};
+      };
       for(let i=0;i<(reviewTurn?3:6);i++){
         progress(i === 0 ? 'waiting' : 'checking');
         const red=E.AIP&&E.CAP.local&&E.CAP.local.provider!=='ollama'?E.AIP.redact:(x=>x);
@@ -488,18 +529,30 @@ Rules:
           const results = proposal.run(m.tool_calls, tools);
           if(reviewTurn) results.forEach((result,index)=>{if(m.tool_calls[index]?.id)result.tool_call_id=m.tool_calls[index].id;});
           if (gemini) for (const result of results) result.content = JSON.stringify(demoContext(JSON.parse(result.content), reviewTurn));
+          if(reviewTurn&&i===0&&m.tool_calls.length===1&&!proposal.rejected.length) {
+            const call=m.tool_calls[0].function;
+            const args=typeof call.arguments==='string'?JSON.parse(call.arguments):call.arguments;
+            const explanation=args?.customerExplanation;
+            const result=JSON.parse(results[0].content);
+            // Only finish a fully executed single operation. For furniture require explicit dimensions
+            // and check exact requested drawer count. Requirement edits are restricted to a finish-only change.
+            const safe=call.name==='plan_kitchen_design'&&args.roomLengthCm&&args.roomWidthCm ||
+              call.name==='configure_furniture'&&args.widthCm&&args.heightCm&&args.depthCm&&result.engine?.furniture
+                && result.engine.furniture.sizeCm.every((x,j)=>x===[args.widthCm,args.heightCm,args.depthCm][j])
+                && (args.drawers===undefined||args.drawers===result.engine.furniture.drawers) ||
+              call.name==='set_piece_finish' || call.name==='update_requirements'&&proposal.applied.length===1
+                && Object.keys(args).every(k=>['cabinetMaterial','cabinetColour','countertopMaterial','handle','customerExplanation'].includes(k))
+                && result.updated?.length>0&&result.engine?.modules>0;
+            if(safe&&explainedTools.has(call.name)&&result.engine&&!result.error&&!result.rejected&&typeof explanation==='string'
+              && explanation.trim().length>=12&&explanation.length<=600&&!/[0-9٠-٩]|JOD|\$|approved|guarantee|successfully|I(?:'ve| have) (?:created|designed|completed|applied)|تم التنفيذ|معتمد/i.test(explanation)) {
+              finish(explanation.trim(),result.engine);break;
+            }
+          }
           msgs.push({role:'assistant',content:m.content,tool_calls:m.tool_calls},...results);
           continue;
         }
         if(!m.content.trim()) throw aiErr('invalid_response');
-        progress('finishing');
-        const res=proposal.commit()||{};
-        msg.text=m.content; msg.chips=dedupe(chips).slice(0,6);
-        if(proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
-        if(res.stale) { msg.note='stale'; }
-        else if(res.refused) { msg.note='refused'; msg.problems=(res.problems||[]).slice(0,3); }
-        else if(res.needsConfirm) { msg.confirm={reasons:res.reasons,before:res.before,after:res.after}; S.aiPending={msgId:msg.id,proposal,text,at:Date.now()}; }
-        else if(res.undoId) msg.aiUndo=res.undoId;
+        finish(m.content);
         break;
       }
       if(!msg.text) throw aiErr('too_many_steps');
@@ -516,6 +569,7 @@ Rules:
         msg.src='system';msg.chips=[];msg.why='';msg.provider=null;msg.model='';msg.errorCode=code;
         msg.text=E.AIP?E.AIP.notApplied(code):(S.lang==='ar'?'لم يتم تطبيق الطلب. راجع المقاسات والاتصال ثم أعد المحاولة أو اختر المساعد الإرشادي.':'No proposal applied. Check dimensions and connection, then retry or choose offline guidance.');
         if(proposal&&proposal.rejected.length) msg.rejected=proposal.rejected.slice(0,4);
+        if(reviewTurn) void E.AIP?.refreshUsage?.();
       }
     }
     msg.pending = false;
@@ -548,6 +602,7 @@ Rules:
     }
     const lab = `<span class="tag${m.src === 'claude' || m.src === 'local' ? ' ai' : m.src === 'fallback' ? ' fb' : ''}">${label}</span>${m.why ? `<span class="mute sm"> ${t(m.why)}</span>` : ''}`;
     return `<div class="msg bot" data-mid="${m.id}"><div class="msg-h">${lab}${(E.Voice ? E.Voice.canSpeak() : E.CAP.tts) && m.text && !m.pending ? `<button class="ib sm" data-act="ai-speak" data-mid="${m.id}" aria-label="${t('ai.speak')}">${E.ic('speaker')}</button>` : ''}</div><p class="pre">${m.pending ? `<span class="ai15-progress" role="status" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${t('ai15.progress.' + (['connecting','waiting','checking','finishing'].includes(m.progress) ? m.progress : 'preparing'))}</span></span>` : esc(m.text)}</p>
+      ${m.engineResult ? (()=>{const r=m.engineResult,ar=S.lang==='ar',label=r.pending&&m.confirm?.done!=='applied'?(m.confirm?.done?(ar?'نتيجة مقترح لم يتم تطبيقه':'Proposed result, not applied'):(ar?'نتيجة المقترح قبل التأكيد':'Proposed result, pending confirmation')):(ar?'نتيجة محرك التصميم':'Design engine result');return '<div class="diff"><b>'+esc(label)+'</b><p>'+esc((ar?'تقدير تجريبي غير رسمي: ':'Demonstration estimate, not official ELKA pricing: ')+(r.estimateJOD==null?'—':money(r.estimateJOD)))+'</p>'+(r.modules?'<p>'+esc((ar?'الوحدات: ':'Editable modules: ')+r.modules)+'</p>':'')+(r.furniture?'<p>'+esc((ar?'الأبعاد (سم): ':'Furniture dimensions (cm): ')+r.furniture.sizeCm.join(' × '))+'</p>':'')+'<p>'+esc(ar?'ملاحظات التحقق من التصميم:':'Design validation findings:')+'</p>'+(r.checks?.length?'<ul>'+r.checks.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>'+esc(ar?'لم يرجع المحرك ملاحظات إضافية.':'No additional findings returned by the engine.')+'</p>')+'</div>';})() : ''}
       ${(m.diff || []).length ? `<div class="diff"><b>${t('ai.changes')}</b><ul>${m.diff.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${E.msgCards ? E.msgCards(m) : ''}
       ${(m.chips || []).length ? (E.chipsHTML ? E.chipsHTML(m) : `<div class="chips tight">${m.chips.map(c => `<button class="chip sm" data-act="ai-chip" data-k="${esc(c[0])}" data-v="${esc(c[1])}">${esc(c[2])}</button>`).join('')}</div>`) : ''}</div>`;

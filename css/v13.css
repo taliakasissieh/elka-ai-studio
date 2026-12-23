@@ -106,3 +106,10 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
 .ai15-error p{margin:4px 0 8px;overflow-wrap:anywhere}
 .ai15-error .btn{min-height:44px;white-space:normal;text-align:start}
 @media(prefers-reduced-motion:reduce){.ai15-progress .dots i{animation:none}}
+
+.ai15-usage{margin-block:10px;padding:12px;border:1px solid #c9ad88;border-radius:6px;background:#fbf6ec;color:#3f2d21;overflow-wrap:anywhere}
+.ai15-usage-count{font-weight:600;font-size:17px;margin-block:5px}
+.ai15-usage ul{list-style:none;padding:0;margin-block:8px}
+.ai15-usage li{display:grid;gap:3px;padding-block:6px;border-block-start:1px solid #e6d8c4}
+.ai15-usage li span,.ai15-usage .help{font-size:13px;line-height:1.5}
+.ai15-usage .btn{min-height:44px}

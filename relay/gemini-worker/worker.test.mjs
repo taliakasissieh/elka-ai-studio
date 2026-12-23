@@ -658,3 +658,38 @@ test('a signed Gemini continuation that times out stays on Gemini and preserves 
   assert.equal(calls[0].body.contents.flatMap(item => item.parts).find(part => part.functionCall).thoughtSignature, 'signed-fixture');
   db.close();
 });
+
+test('V15 quota usage is read-only, same-account fallback counts both calls, and account exhaustion is distinct', async () => {
+  const attempts=[];
+  let behavior='busy';
+  const config=env({PUBLIC_SESSIONS:'true',MULTI_PROVIDER_ENABLED:'true', REVIEW_QUOTA_V2:'true', REVIEW_FINAL_ONLY:'true',
+    GEMINI_FREE_ENABLED:'false', GROQ_FREE_ENABLED:'false', WORKERS_AI_FREE_ENABLED:'true',
+    WORKERS_AI_MODEL:'@cf/zai-org/glm-4.7-flash', WORKERS_AI_FALLBACK_MODEL:'@cf/google/gemma-4-26b-a4b-it',
+    PUBLIC_SESSION_SECRET:'test-secret-32-plus-chars-review-quota-v2',
+    PUBLIC_REQUESTS_PER_DAY:'16', PUBLIC_REQUESTS_PER_VISITOR:'16', PUBLIC_WORKERS_AI_PER_DAY:'16',
+    AI:{async run(model){attempts.push(model);if(behavior==='account')throw {code:3036,status:429};
+      if(behavior==='busy' && model.includes('glm'))throw {code:3040,status:429};
+      return {response:'Ready'};}}});
+  const {db,issue}=await quotaFixture(config);
+  try {
+    const {token}=await (await issue('203.0.113.7')).json();
+    const usage=()=>worker.fetch(new Request('https://relay.example/api/usage',{headers:{Origin:ORIGIN,'X-ELKA-Session':token,'CF-Connecting-IP':'203.0.113.7'}}),config);
+    assert.equal((await worker.fetch(new Request('https://relay.example/api/usage',{headers:{Origin:ORIGIN}}),config)).status,401);
+    const initial=await (await usage()).json();assert.equal(initial.remaining,16);assert.equal(initial.providerUsage,'unknown');
+    assert.equal(initial.resetAt,(Math.floor(Date.now()/86400000)+1)*86400000);
+    assert.equal((await (await usage()).json()).remaining,16);assert.equal(attempts.length,0);
+    const send=(messages=convo,extra={})=>worker.fetch(post({messages,tools,cloudConsent:'v14-multi-v1',...extra},{headers:{'X-ELKA-Session':token}}),config);
+    const ok=await send();assert.equal(ok.status,200);const answer=await ok.json();
+    assert.equal(answer.providerRoute,'workers-ai:@cf/google/gemma-4-26b-a4b-it');
+    assert.equal(attempts.length,2);assert.equal((await (await usage()).json()).remaining,14);
+    behavior='account';const denied=await send();const err=await denied.json();
+    assert.equal(denied.status,429);assert.equal(err.code,'provider_quota');assert.equal(err.provider,'workers-ai');assert.equal(err.resetAt,initial.resetAt);
+    assert.equal(attempts.length,3,'must not try second model when shared account quota exhausted');
+    assert.equal((await (await usage()).json()).remaining,13,'existing reservation is retained');
+    // Changing the local cap does not replace/reset the same UTC day rows.
+    config.PUBLIC_REQUESTS_PER_DAY='3';
+    const blocked=await send();const b=await blocked.json();
+    assert.equal(blocked.status,429);assert.equal(b.code,'local_global_quota');assert.equal(b.resetAt,initial.resetAt);
+    assert.equal(attempts.length,3);assert.equal((await (await usage()).json()).remaining,0);
+  }finally{db.close();}
+});
