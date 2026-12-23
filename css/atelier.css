@@ -80,3 +80,34 @@
 .w12 .w12-view{height:clamp(315px,46svh,490px)}
 }
 .cover12 .intro12 h1,.intro12>p{text-shadow:0 2px 15px #21100780}@media(max-width:650px){.cover12:before{background:linear-gradient(0deg,#130d09a6,#1c100985 54%,transparent 88%)}}
+
+
+/* V15: consistent editorial hierarchy and honest, legible image provenance. */
+.home4 .intro12 h1,.home4 .ed-head h2,.home4 .rooms12 span,.home4 .process12 h3,.home4 .swatches12 a{font-family:var(--fd)}
+[dir=rtl] .home4 :is(.intro12 h1,.ed-head h2,.rooms12 span,.process12 h3,.swatches12 a){line-height:1.25;letter-spacing:normal}
+.home4 #hAsk{border:1px solid #e6d8c4;box-shadow:0 14px 42px #10060038;padding:18px 22px}
+.home4 #hAsk textarea:focus-visible,.home4 #hAsk button:focus-visible,.home4 .quick12 button:focus-visible,.home4 .rooms12 a:focus-visible,.home4 .swatches12 a:focus-visible,.hero-toggle12:focus-visible{outline:2px solid #c39762;outline-offset:4px}
+.home4 #hAsk button{white-space:normal;min-width:140px}
+.home4 .quick12{background:#f8f3eb}
+.home4 .quick12 .btn.ghost{padding-inline:12px;min-height:44px;text-align:center;white-space:normal}
+.home4 .ed-head a{min-height:44px;display:inline-flex;align-items:center;gap:8px}
+.home4 .gallery12>small,.home4 .finishes12>small{line-height:1.55;max-width:70ch}
+.hero-meta12{position:absolute;z-index:1;inset-block-start:16px;inset-inline-end:16px;display:flex;align-items:start;gap:8px;max-width:calc(100% - 32px)}
+.hero-meta12 [hidden]{display:none!important}
+.hero-credit12,.hero-toggle12{margin:0;padding:8px 12px;color:#fff9ed;background:#241911dc;border:1px solid #e5d5ba80;font:500 12px/1.4 var(--fb);overflow-wrap:anywhere}
+.hero-credit12{max-width:min(36rem,65vw)}
+.hero-toggle12{flex:none;min-height:44px;cursor:pointer}
+.home4 .rooms12 span{padding-block-start:20%;text-shadow:0 1px 6px #10060099}
+@media(max-width:650px){
+  .home4 .cover12{min-height:clamp(510px,70svh,660px)}
+  .home4 .intro12{padding:78px 5vw 18px}
+  .home4 #hAsk{padding:14px}
+  .home4 #hAsk button{min-width:0;width:100%}
+  .home4 .quick12{display:grid;gap:8px;padding:14px 5vw 18px;text-align:center}
+  .home4 .quick12 .elka-start-types{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
+  .home4 .quick12 .btn.ghost{padding-inline:4px;line-height:1.25}
+  .home4 .rooms12 span{font-size:clamp(18px,5vw,23px)}
+  .hero-meta12{inset-block-start:10px;inset-inline-end:10px;max-width:calc(100% - 20px);gap:6px}
+  .hero-credit12{max-width:100%;padding:6px 9px}
+  .hero-toggle12{padding:6px 9px;min-height:44px}
+}

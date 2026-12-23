@@ -86,7 +86,7 @@
       if (token === autoTok && T.isOpen() && !T.stoppedByUser && !T.micMuted && document.visibilityState !== 'hidden') T.listen(true);
     }, ms);
   }
-  let lastTap = 0;
+  let lastTap = 0, lastTapState = null;
   T.listen = (user, auto) => {
     cancelAuto();
     if (T.state === 'listening' || (E.Agent.busy && E.Agent.busy())) return false;
@@ -98,8 +98,11 @@
   };
   /* the big button: speak, finish speaking, interrupt, or stop waiting — always what the label says */
   T.primary = () => {
-    const now = Date.now(); if (now - lastTap < 350) return; lastTap = now;
-    const s = T.state;
+    const now = Date.now(), s = T.state;
+    // A fast AI reply may start speaking inside the tap debounce window.
+    // A deliberate interruption of that newly speaking turn must still work.
+    if (now - lastTap < 350 && !(s === 'speaking' && lastTapState !== 'speaking')) return;
+    lastTap = now; lastTapState = s;
     if (s === 'speaking') { T.interrupt(); return; }
     if (s === 'listening') { if (T.auto && !(V.heard || '').trim()) { V.stopListening(true); T.auto = false; retryListen(120); } else V.stopListening(); return; }
     if (s === 'thinking' || s === 'processing') { T.stop(); return; }

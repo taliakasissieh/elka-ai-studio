@@ -260,6 +260,20 @@ async function quotaFixture(config) {
   return { db, issue };
 }
 
+test('review login counters are separate and enforce persistent minute limits', async () => {
+  const { takePublicQuota } = await import('./public-session.js');
+  const config = env({ PUBLIC_REQUESTS_PER_DAY: '1' });
+  const { db } = await quotaFixture(config);
+  try {
+    for (let i=0;i<6;i++) assert.equal((await takePublicQuota(config,'review_login','reviewer')).allowed,true);
+    assert.equal((await takePublicQuota(config,'review_login','reviewer')).allowed,false);
+    for (let i=0;i<24;i++) assert.equal((await takePublicQuota(config,'review_login','visitor-'+i)).allowed,true);
+    assert.equal((await takePublicQuota(config,'review_login','extra')).allowed,false);
+    assert.equal((await takePublicQuota(config,'workers-ai','reviewer','session')).allowed,true);
+    assert.equal((await takePublicQuota(config,'workers-ai','reviewer','session')).allowed,false);
+  } finally { db.close(); }
+});
+
 test('public sessions need no showroom code, bind to the browser origin and consume quota before inference', async () => {
   mockFetch(() => reply([{ text: 'مرحباً، كيف أساعدك؟' }]));
   const config = env({ PUBLIC_SESSIONS: 'true', ACCESS_CODE: 'fixture-staff-only', PUBLIC_SESSION_SECRET: 'test-only-signing-key-at-least-32-chars', PUBLIC_REQUESTS_PER_DAY: '1' });
@@ -523,12 +537,26 @@ test('Workers AI tool calls and matching results use the shared ELKA contract', 
   const first = await alternateChat(config, route, { messages: convo, tools }, privacy, 500);
   assert.equal(first.message.tool_calls[0].function.arguments.direction, -1);
   assert.deepEqual(sent[0].tools, tools);
+  assert.equal(sent[0].reasoning_effort, 'low');
+  assert.equal(sent[0].max_completion_tokens, 1200);
+  assert.equal(sent[0].max_tokens, undefined);
   const messages = [...convo, first.message, { role: 'tool', tool_name: 'adjust_price_level', content: '{"ok":true}' }];
   const second = await alternateChat(config, route, { messages, tools }, privacy, 500);
   assert.equal(second.message.content, 'تم تعديل السعر.');
   assert.equal(sent[1].messages.at(-1).tool_call_id, 'cf-1');
   await assert.rejects(alternateChat(config, route, { messages: [...messages.slice(0,-1), { role: 'tool', tool_name: 'wrong', content: '{}' }], tools }, privacy, 500), { code: 'invalid_request' });
   assert.equal(sent.length, 2);
+});
+
+test('Workers AI timeout makes a single bounded request and rejects late output', async () => {
+  const { alternateChat } = await import('./alternatives.js');
+  let requests = 0, finish;
+  const config = { AI: { run() { requests++; return new Promise(resolve => { finish = resolve; }); } } };
+  const route = { provider: 'workers-ai', model: '@cf/qwen/qwen3.8-27b' };
+  await assert.rejects(alternateChat(config, route, { messages: convo, tools },
+    { redact, deepRedact: value => value }, 5), { code: 'timeout' });
+  assert.equal(requests, 1);
+  finish({ response: 'Late reply must not be applied' });
 });
 
 test('a signed Gemini continuation that times out stays on Gemini and preserves its signature', async () => {

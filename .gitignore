@@ -7,3 +7,6 @@ windows/secrets.local.json
 windows/data/
 windows/backups/
 windows/logs/
+
+# generated allowlisted private review assets
+/relay/gemini-worker/review-dist/

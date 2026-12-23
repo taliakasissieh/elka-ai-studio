@@ -28,7 +28,7 @@
   const hash = s => { let h1 = 0x811c9dc5, h2 = 0; for (let i = 0; i < s.length; i++) { h1 ^= s.charCodeAt(i); h1 = Math.imul(h1, 16777619) >>> 0; h2 = (h2 * 31 + s.charCodeAt(i)) >>> 0; } return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 12); };
   /* the revision covers rule VALUES; who confirmed them is a record, not a design change */
   const ruleValues = () => { const r = Object.assign({}, M9.rules()); delete r.confirmedBy; delete r.confirmedAt; delete r.demo; return r; };
-  M9.rev = p => hash(JSON.stringify({ r: p.room, m: (p.modules || []).map(m => [m.id, m.type, m.w, m.d, m.x, m.y, m.rot, m.run, m.pen || 0]), c: [p.cabMat, p.colour, p.counterMat, p.handle], l: p.lighting || {}, rules: ruleValues(), furniture: p.furniture?.length ? p.furniture : undefined }));
+  M9.rev = p => hash(JSON.stringify({ r: p.room, m: (p.modules || []).map(m => [m.id, m.type, m.w, m.d, m.x, m.y, m.rot, m.run, m.pen || 0, ...(m.type === 'hob' && m.oven ? [true] : [])]), c: [p.cabMat, p.colour, p.counterMat, p.handle], l: p.lighting || {}, rules: ruleValues(), furniture: p.furniture?.length ? p.furniture : undefined }));
 
   /* ---------------- cabinet order and codes ---------------- */
   const along = m => { const f = E.fp(m); return m.run === 'N' || m.run === 'S' ? f.x : f.y; };
@@ -52,8 +52,9 @@
     const add = (part, mat, L_, W_, T_, o) => { const id = `${c.code}-${part}`; out.push(Object.assign({ id, cab: c.code, part, mat, L: Math.round(L_), W: Math.round(W_), T: T_, qty: 1, grain: '', edges: '' }, o || {})); };
     const H = c.H, W = c.W, D = c.D, inW = W - 2 * T;
     const noCarcass = ['dw', 'hood', 'filler'].includes(c.type);
+    let doorIndex = 0;
     const doors = (h, y, n) => { n = n || Math.max(1, Math.ceil(W / R.maxDoorW)); const dw = (W - R.doorGap * (n + 1)) / n, dh = h - R.doorGap;
-      for (let i = 0; i < n; i++) { add('DR' + (i + 1), fc, dh, dw, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap + i * (dw + R.doorGap), y, z: D, ex: 'z' });
+      for (let i = 0; i < n; i++) { add('DR' + (++doorIndex), fc, dh, dw, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap + i * (dw + R.doorGap), y, z: D, ex: 'z' });
         const nh = dh <= 900 ? 2 : dh <= 1500 ? 3 : 4; hw.push(['hinge', nh]); hw.push(['handle', 1]); } };
     const drawers = (hs, y) => { let yy = y; hs.forEach((h, i) => { const fh = h - R.doorGap; add('DF' + (i + 1), fc, W - 2 * R.doorGap, fh, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap, y: yy, z: D, ex: 'z' });
         const bw = inW - 2 * R.drawerSideClear, bd = D - 60, bh = Math.max(70, fh - 60);
@@ -64,6 +65,12 @@
     if (c.type === 'dw') { add('DW', fc, H - R.doorGap, W - 2 * R.doorGap, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, note: t('m9.n.dwPanel'), x: R.doorGap, y: 0, z: D }); hw.push(['handle', 1]); ops.push({ kind: 'dishwasher', w: W, h: H, d: D }); return { parts: out, hw, ops }; }
     if (c.type === 'hood') { ops.push({ kind: 'hood', w: W, h: H, d: D }); return { parts: out, hw, ops }; }
     if (c.type === 'filler') { add('FL', fc, H, W, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2', band: R.codes.edgeFront, x: 0, y: 0, z: D }); return { parts: out, hw, ops }; }
+    // An under-counter oven is rendered instead of the normal three drawers.
+    // Until an approved appliance template is specified, do not invent a cut list.
+    if (c.type === 'hob' && c.m.oven) {
+      ops.push({ kind: 'hob', w: W, note: t('m9.n.hobCut') }, { kind: 'undercounterOven', note: t('m9.n.undercounterOven') });
+      return { parts: out, hw, ops };
+    }
     /* carcass */
     const sideL = H, sideW = D;
     add('SL', R.codes.carcass, sideL, sideW, T, { edges: 'L1', band: R.codes.edgeCarcass, x: 0, y: 0, z: 0, sx: T, sy: H, sz: D, ex: 'x-' });
@@ -119,6 +126,9 @@
   M9.check = (p, cabs, R) => { const out = [];
     cabs.forEach(c => { if (c.W < 150 && c.type !== 'filler') out.push({ sev: 'err', cab: c.code, k: 'tooNarrow', v: c.W }); if (c.W > 1200 && !['island', 'fridge'].includes(c.type)) out.push({ sev: 'warn', cab: c.code, k: 'wide', v: c.W });
       if (c.H <= 0) out.push({ sev: 'err', cab: c.code, k: 'height', v: c.H }); });
+    for (const c of cabs) if (c.type === 'hob' && c.m.oven) out.push({ sev: 'err', cab: c.code, k: 'undercounterOven', v: c.code });
+    const ids = new Set();
+    for (const x of M9.parts0(cabs)) { if (ids.has(x.id)) out.push({ sev: 'err', cab: x.cab, k: 'duplicatePanelId', v: x.id }); ids.add(x.id); }
     const oversize = M9.parts0(cabs).filter(x => Math.max(x.L, x.W) > R.sheetL - 2 * R.sheetMargin || Math.min(x.L, x.W) > R.sheetW - 2 * R.sheetMargin);
     oversize.forEach(x => out.push({ sev: 'err', cab: x.cab, k: 'oversize', v: x.id }));
     const v = E.validate ? E.validate(p, 0).filter(x => x.sev === 'err') : []; v.forEach(x => out.push({ sev: 'err', cab: '', k: 'layout', v: E.vmsg ? E.vmsg(x) : x.k }));

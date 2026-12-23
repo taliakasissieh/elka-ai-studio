@@ -31,6 +31,16 @@ def ollama(path, data=None):
         return json.load(response)
 
 
+def local_origin_allowed(host, origin, port, provider, review_origin):
+    hosts = {f"{name}:{port}" for name in ("localhost", "127.0.0.1")}
+    # The managed, private review proxy uses a distinct loopback front port.
+    # Opt in only for the experimental local model, never for public/cloud keys.
+    if provider == "llama_cpp" and review_origin == "http://127.0.0.1:4173":
+        hosts.add("127.0.0.1:4173")
+        return host in hosts and origin in {None, f"http://{host}", review_origin}
+    return host in hosts and origin in {None, f"http://{host}"}
+
+
 class Showroom(SimpleHTTPRequestHandler):
     slots = threading.BoundedSemaphore(2)
 
@@ -92,9 +102,8 @@ class Showroom(SimpleHTTPRequestHandler):
         if self.path != "/api/agent/chat":
             return self.send_json(404, {"error": "Unknown endpoint"})
         host = self.headers.get("Host", "")
-        if host not in {f"{name}:{self.server.server_port}" for name in ("localhost", "127.0.0.1")} or (
-            self.headers.get("Origin") not in {None, f"http://{host}"}
-        ):
+        if not local_origin_allowed(host, self.headers.get("Origin"), self.server.server_port,
+                                    PROVIDER, os.environ.get("ELKA_REVIEW_PROXY_ORIGIN", "")):
             return self.send_json(403, {"error": "Local showroom origin required"})
         if self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"error": "Expected JSON"})

@@ -183,7 +183,11 @@
   const homeHero = () => {
     let photos = (S.settings.media || []).filter(m => m.kind === 'hero' && m.data);
     if (!photos.length) photos = (S.settings.media || []).filter(m => m.kind === 'reference' && m.data && m.source && m.licence);
-    if (photos.length) { const p0 = photos[0], ref = p0.kind === 'reference'; return `<div class="h4-media photo">${photos.map((m, k) => `<img class="h-slide${k === 0 ? ' on' : ''}" src="${esc(m.data)}" alt="${esc((m.caption || {})[S.lang] || '')}">`).join('')}</div><p class="h-cap">${ref ? t('m7.refCap', { s: esc(p0.source), l: esc(p0.licence) }) : esc((p0.caption || {})[S.lang] || '') + (p0.completed ? ' · ' + t('w3.completed') : '')}</p>`; }
+    if (photos.length) {
+      const credit = m => m.kind === 'reference' ? t('m7.refCap', { s: m.source, l: m.licence }) : [(m.caption || {})[S.lang], m.completed ? t('w3.completed') : ''].filter(Boolean).join(' · ');
+      return `<div class="h4-media photo">${photos.map((m, k) => `<img class="h-slide${k === 0 ? ' on' : ''}" src="${esc(m.data)}" alt="${esc((m.caption || {})[S.lang] || '')}" data-credit="${esc(credit(m))}" aria-hidden="${k !== 0}">`).join('')}</div>
+       <div class="hero-meta12"><p class="hero-credit12" id="hero-credit" ${credit(photos[0]) ? '' : 'hidden'}>${esc(credit(photos[0]))}</p>${photos.length > 1 ? `<button type="button" class="hero-toggle12" id="hero-toggle" hidden>${tr('Pause slides','إيقاف الصور مؤقتاً')}</button>` : ''}</div>`;
+    }
     return `<div class="h4-media photo" id="concept-hero"><picture><source media="(max-width:650px)" srcset="tex/portrait.webp"><img class="h-slide on" src="tex/kitchen.webp" fetchpriority="high" alt="${S.lang==='ar'?'مطبخ من الجوز والحجر':'Walnut and stone kitchen'}"></picture><small>${concept()}</small></div>`;
 
   };
@@ -199,7 +203,7 @@
       <form id="hAsk"><label for="h-in">${tr('Describe your space','صِف مساحتك')}</label>
       <div><textarea dir="auto" id="h-in" rows="2" maxlength="600" required placeholder="${tr('A walnut kitchen with a stone island, within 7,000 JOD…','مطبخ جوز مع جزيرة حجرية بميزانية ٧٠٠٠ دينار…')}"></textarea>
       <button type="submit">${tr('Start designing','ابدأ التصميم')} <span aria-hidden="true"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M2 14 14 2M3 2H14V13"/></svg></span></button></div>
-      </form><small id="designMode" role="status" aria-live="polite">${esc(E.AIP?.homeLine?.() || t('ai13.home.off'))}</small> ${E.AIP?.publicCustomerMode?.() ? `<button type="button" class="ai13home-status" data-act="ai13chip" aria-haspopup="dialog">${t('ai14.customer.status')}</button>` : `<a class="ai13home-setup" href="#aisetup">${tr('Gemini setup','إعداد Gemini')}</a>`}</div>
+      </form><small id="designMode" role="status" aria-live="polite">${esc(E.AIP?.homeLine?.() || t('ai13.home.off'))}</small> ${(E.AIP?.publicCustomerMode?.() || E.ENV?.mode === "local") ? `<button type="button" class="ai13home-status" data-act="ai13chip" aria-haspopup="dialog">${t('ai14.customer.status')}</button>` : `<a class="ai13home-setup" href="#aisetup">${tr('Gemini setup','إعداد Gemini')}</a>`}</div>
     </div>
     <div class="quick12"><span>${tr('Start with measurements','ابدأ بالقياسات')}</span><div class="elka-start-types" aria-label="${S.lang === 'ar' ? 'نوع المشروع' : 'Project type'}">
         ${[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['custom','Custom furniture','أثاث مخصص']].map(([id,en,ar]) =>
@@ -225,7 +229,26 @@
       S.chat.push({id:E.uid('c'),role:'user',text:v}); return;
     } E.go('studio'); if (v && E.Agent) setTimeout(() => E.Agent.send(v), 60); });
     const ta = $('#h-in'); ta && ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
-    const sl = $$('.h4-media .h-slide'); if (sl.length > 1 && !E.reducedMotion()) { clearInterval(E._heroT); E._heroT = setInterval(() => { if (!document.body.contains(sl[0])) return clearInterval(E._heroT); const k = sl.findIndex(x => x.classList.contains('on')); sl[k].classList.remove('on'); sl[(k + 1) % sl.length].classList.add('on'); }, 6500); }
+    const sl = $$('.h4-media .h-slide'), toggle = $('#hero-toggle'), credit = $('#hero-credit');
+    clearInterval(E._heroT);
+    if (sl.length > 1 && toggle && !E.reducedMotion()) {
+      let playing = true;
+      const advance = () => {
+        if (!document.body.contains(sl[0])) return clearInterval(E._heroT);
+        const k = sl.findIndex(x => x.classList.contains('on')), next = sl[(k + 1) % sl.length];
+        sl[k].classList.remove('on'); sl[k].setAttribute('aria-hidden', 'true');
+        next.classList.add('on'); next.setAttribute('aria-hidden', 'false');
+        if (credit) { credit.textContent = next.dataset.credit || ''; credit.hidden = !credit.textContent; }
+      };
+      const update = () => {
+        clearInterval(E._heroT);
+        toggle.textContent = playing ? tr('Pause slides','إيقاف الصور مؤقتاً') : tr('Play slides','تشغيل الصور');
+        if (playing) E._heroT = setInterval(advance, 6500);
+      };
+      toggle.hidden = false;
+      toggle.addEventListener('click', () => { playing = !playing; update(); });
+      update();
+    }
     E.providerReady?.then(()=>{const label=$('#designMode'); if(label && E.AIP?.homeLine)label.textContent=E.AIP.homeLine();});
   };
   function reveal() { const els = $$('.reveal:not(.in)'); if (E.reducedMotion() || !('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('in')); return; } const o = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); o.unobserve(en.target); } }), { threshold: 0.08 }); els.forEach(e => o.observe(e)); }

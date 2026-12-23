@@ -32,14 +32,25 @@
 
   /* ================= pronunciation ================= */
   const dinarAr = n => { const r = n % 100; return n === 1 ? 'دينار واحد' : n === 2 ? 'ديناران' : (r >= 3 && r <= 10) ? n + ' دنانير' : (r >= 11 && r <= 99) ? n + ' ديناراً أردنياً' : n + ' دينار أردني'; };
+  // Match explicit JOD currency labels only; keep ordinary measurements and numbers untouched.
+  const jodAmount = /(^|[^\w\d,.+−-])(?:([+−-])\s*)?(?:JOD\s*([\d]+(?:,\d{3})*(?:\.\d+)?)|([\d]+(?:,\d{3})*(?:\.\d+)?)\s*(?:JOD|د\.أ)|د\.أ\s*([\d]+(?:,\d{3})*(?:\.\d+)?))(?![\w\d])/gi;
+  const arabicDinarAmount = raw => {
+    const [whole, decimal = ''] = raw.replace(/,/g, '').split('.');
+    const fraction = decimal.replace(/0+$/, '');
+    const dinars = Number(whole);
+    if (!fraction) return dinarAr(dinars);
+    if (fraction.length > 3) return whole + ' فاصلة ' + decimal.split('').join(' ') + ' دينار أردني';
+    const fils = Number(fraction.padEnd(3, '0'));
+    return (dinars ? dinarAr(dinars) + ' و' : '') + fils + ' فلس';
+  };
   V.prep = (text, lang) => {
     let s = String(text || '').replace(/\s*\n+\s*/g, ' . ').replace(/[•▪◦●]/g, ', ').replace(/\s*·\s*/g, ', ').replace(/ ?— ?/g, ', ').replace(/±/g, '');
     if (lang === 'ar') {
-      s = s.replace(/(?:JOD\s?)?([\d,]+(?:\.\d+)?)\s?(?:د\.أ|JOD)?(?=[\s،.؟!)]|$)/g, (m, n, off, all) => /د\.أ|JOD/.test(m) ? dinarAr(Math.round(+n.replace(/,/g, ''))) : m)
+      s = s.replace(jodAmount, (m, boundary, sign, prefix, suffix, arabicPrefix) => boundary + (sign === '-' || sign === '−' ? 'ناقص ' : sign === '+' ? 'زائد ' : '') + arabicDinarAmount(prefix || suffix || arabicPrefix))
         .replace(/(\d+(?:\.\d+)?)\s?سم/g, '$1 سنتيمتر').replace(/(\d+(?:\.\d+)?)\s?مم/g, '$1 مليمتر').replace(/(\d+(?:\.\d+)?)\s?م(?=[\s،.؟!)]|$)/g, '$1 متر')
         .replace(/(\d)\s?[×x]\s?(\d)/g, '$1 في $2').replace(/ELKA/g, 'إلكا').replace(/(\d),(?=\d{3})/g, '$1').replace(/−/g, 'ناقص ');
     } else {
-      s = s.replace(/(?:([+−-])\s?)?JOD\s?([\d,]+(?:\.\d+)?)/g, (m, sg, n) => { const v = +n.replace(/,/g, ''); return (sg === '−' || sg === '-' ? 'minus ' : '') + n + (v === 1 ? ' Jordanian dinar' : ' Jordanian dinars'); })
+      s = s.replace(jodAmount, (m, boundary, sign, prefix, suffix, arabicPrefix) => { const n = prefix || suffix || arabicPrefix; return boundary + (sign === '-' || sign === '−' ? 'minus ' : sign === '+' ? 'plus ' : '') + n + (Number(n.replace(/,/g, '')) === 1 ? ' Jordanian dinar' : ' Jordanian dinars'); })
         .replace(/(\d+(?:\.\d+)?)\s?cm\b/g, (m, n) => n + (n === '1' ? ' centimetre' : ' centimetres')).replace(/(\d+(?:\.\d+)?)\s?mm\b/g, '$1 millimetres')
         .replace(/(\d+(?:\.\d+)?)\s?m²/g, '$1 square metres').replace(/(\d+(?:\.\d+)?)\s?m\b/g, (m, n) => n + (n === '1' ? ' metre' : ' metres'))
         .replace(/(\d)\s?[×x]\s?(\d)/g, '$1 by $2').replace(/\bELKA\b/g, 'Elka').replace(/\b2020 Design\b/g, 'twenty twenty Design').replace(/\be\.g\./g, 'for example').replace(/&/g, ' and ').replace(/−/g, 'minus ');

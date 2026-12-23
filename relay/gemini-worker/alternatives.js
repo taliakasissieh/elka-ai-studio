@@ -71,6 +71,13 @@ export async function alternateChat(env, route, body, privacy, timeout) {
   try { messages = messagesFor(body.messages, privacy.redact, privacy.deepRedact); }
   catch { throw providerError('invalid_request'); }
   const payload = { messages, max_tokens: 1200 };
+  // Qwen's default xhigh reasoning can dominate latency for routine design
+  // calls. Use its documented low reasoning mode and bounded completion.
+  if (route.provider === 'workers-ai' && route.model === '@cf/qwen/qwen3.8-27b') {
+    delete payload.max_tokens;
+    payload.max_completion_tokens = 1200;
+    payload.reasoning_effort = 'low';
+  }
   if (body.tools.length) {
     payload.tools = body.tools;
     payload.parallel_tool_calls = false;

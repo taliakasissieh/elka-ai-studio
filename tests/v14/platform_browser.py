@@ -67,6 +67,29 @@ def main():
         assert not relay.requests[4].get('providerRoute')
         assert any(msg['content'] == second['text'] for msg in relay.requests[4]['messages'])
 
+        # First-round transport failure must not invoke the guided mutation engine.
+        relay.script({'raw': {'code': 'timeout'}, 'status': 504})
+        failed_first = page.evaluate("text => ELKA.Agent.send(text)", 'Make cabinets walnut')
+        assert failed_first['src'] == 'system' and not failed_first['provider']
+        assert 'unchanged' in failed_first['text']
+        assert page.evaluate('ELKA.S.project.cabMat') == 'm-fumed'
+        assert 'Gemini' not in page.locator('#chatlog .msg.bot:last-child .tag').inner_text()
+        retry_without_connection = page.evaluate("text => ELKA.Agent.send(text)", 'Make cabinets walnut')
+        assert retry_without_connection['src'] == 'system' and 'unchanged' in retry_without_connection['text']
+        assert page.evaluate('ELKA.S.project.cabMat') == 'm-fumed'
+        page.evaluate('ELKA.checkProvider()')
+        page.wait_for_function("ELKA.AIP.state === 'connected'")
+
+        # Reject mismatched provider/model responses before committing draft tool edits.
+        relay.script(
+            {'provider': 'workers-ai', 'model': '@cf/qwen/qwen3.8-27b',
+             'calls': [('update_requirements', {'cabinetMaterial': 'm-walnut'})]},
+            {'provider': 'gemini', 'content': 'incorrect continuation route'},
+        )
+        wrong_route = page.evaluate("text => ELKA.Agent.send(text)", 'Make cabinets walnut')
+        assert wrong_route['src'] == 'system' and not wrong_route['provider']
+        assert page.evaluate('ELKA.S.project.cabMat') == 'm-fumed'
+
         relay.script(
             {'provider': 'groq', 'model': 'openai/gpt-oss-120b',
              'calls': [('update_requirements', {'cabinetMaterial': 'm-walnut'})]},
