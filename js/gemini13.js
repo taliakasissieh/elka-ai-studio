@@ -49,24 +49,73 @@
     if (publicSession?.relay === P.relay() && publicSession.expiresAt > Date.now()) return { 'X-ELKA-Session': publicSession.token };
     return {};
   };
+  // Read only the server-accounted ELKA review counters. Provider-wide token
+  // balances are not available to us; never estimate them from the local caps.
+  let usageGeneration = 0;
+  P.usage = null;
+  P.usageState = 'unknown';
+  const usageCounter = value => value && Number.isSafeInteger(value.limit) && value.limit >= 0 &&
+      Number.isSafeInteger(value.remaining) && value.remaining >= 0 && value.remaining <= value.limit &&
+      Number.isSafeInteger(value.resetAt) && value.resetAt > 0 && value.resetAt <= 8640000000000000;
+  const usageTime = value => new Intl.DateTimeFormat(S.lang === 'ar' ? 'ar-JO' : 'en-GB', {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  }).format(new Date(value));
+  const usageText = () => P.usageState === 'ready' && P.usage ? t('ai15.usage.remaining', P.usage) :
+    t(P.usageState === 'loading' ? 'ai15.usage.loading' : 'ai15.usage.unknown');
+  const usageHtml = () => {
+    const value = P.usageState === 'ready' ? P.usage : null;
+    return `<b>${t('ai15.usage.heading')}</b><p class="ai15-usage-count">${esc(usageText())}</p>${
+      value ? `<p class="help">${esc(t('ai15.usage.reset', { at: usageTime(value.resetAt) }))}</p>
+      <ul>${value.providers.map(row => `<li><b>${esc(({gemini:'Gemini',groq:'Groq','workers-ai':'Cloudflare Workers AI'})[row.provider])}</b>
+        <span>${esc(t('ai15.usage.remaining', row))} · ${esc(t('ai15.usage.reset', { at: usageTime(row.resetAt) }))}</span></li>`).join('')}</ul>` : ''
+    }<p class="help">${t('ai15.usage.providerUnknown')}</p><button type="button" class="btn ghost sm" data-act="ai15usageRefresh">${t('ai15.usage.refresh')}</button>`;
+  };
+  function paintUsage() {
+    document.querySelectorAll('[data-ai15usage]').forEach(el => { el.innerHTML = usageHtml(); });
+    const home = $('#designMode'); if (home) home.textContent = homeLine();
+    paintChips();
+  }
+  P.refreshUsage = async () => {
+    const relay = P.relay(), headers = P.headers();
+    if (!P.reviewMode || !relay || P.credentials(relay) !== 'same-origin') return;
+    const generation = ++usageGeneration;
+    P.usage = null; P.usageState = 'loading'; paintUsage();
+    try {
+      if (!headers['X-ELKA-Session']) throw Error('session');
+      const response = await fetch(relay + '/api/usage', { method: 'GET', cache: 'no-store', credentials: 'same-origin', redirect: 'error', headers, signal: AbortSignal.timeout(9000) });
+      const value = response.ok ? await response.json() : null;
+      if (generation !== usageGeneration) return;
+      if (!value || value.scope !== 'elka' || !usageCounter(value) || value.providerUsage !== 'unknown' ||
+          !Array.isArray(value.providers) || value.providers.length > 3 ||
+          value.providers.some(row => !usageCounter(row) || !['gemini','groq','workers-ai'].includes(row.provider))) throw Error('usage');
+      P.usage = value; P.usageState = 'ready';
+    } catch { if (generation !== usageGeneration) return; P.usage = null; P.usageState = 'unknown'; }
+    paintUsage();
+  };
+  ACT.ai15usageRefresh = () => P.refreshUsage();
+  const usagePanel = () => P.reviewMode ? `<section class="ai15-usage" data-ai15usage aria-live="polite">${usageHtml()}</section>` : '';
+  const quotaCodes = new Set(['quota', 'local_global_quota', 'local_visitor_quota', 'local_provider_quota', 'provider_quota']);
+  const reviewInterrupted = () => P.reviewMode && P.platformInterrupted && !(S.aiModeChosen && S.aiMode === 'guided');
   P.set = (state, extra) => {
     Object.assign(P, { state }, extra || {}); P.log.push({ at: Date.now(), state, reason: P.reason || '' }); if (P.log.length > 40) P.log.shift();
     paintChips(); try { document.dispatchEvent(new CustomEvent('elka:ai-state', { detail: { state } })); } catch (e) { }
   };
   P.label = () => E.CAP.local?.platform || CFG.isolated === true ? 'ELKA AI' : P.provider === 'gemini' ? 'Gemini' : P.provider === 'groq' ? 'Groq' : P.provider === 'ollama' ? t('ai13.showroomAI') : 'Gemini';
   /* every failure is labelled honestly; quota and connection problems fall back to the labelled guided assistant */
-  const FALLBACK = new Set(['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined']);
+  const FALLBACK = new Set(['quota', 'local_global_quota', 'local_visitor_quota', 'local_provider_quota', 'provider_quota', 'local_session_rate', 'provider_rate', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined']);
   P.fallbackFor = code => FALLBACK.has(code);
   P.fail = code => {
-    const quota = code === 'quota';
+    const quota = quotaCodes.has(code);
     if (E.CAP.local?.platform) P.platformInterrupted = true;
     if (code === 'session') publicSession = null;
-    if (code !== 'rate' && code !== 'declined') { if (E.CAP.local && E.CAP.local.relay) E.CAP.local = null; }
-    P.set(quota ? 'quota' : code === 'rate' ? P.state : 'offline', { reason: code });
+    const rate = ['rate', 'local_session_rate', 'provider_rate'].includes(code);
+    if (!rate && code !== 'declined') { if (E.CAP.local && E.CAP.local.relay) E.CAP.local = null; }
+    P.set(quota ? 'quota' : rate ? P.state : 'offline', { reason: code });
     if (!S.aiModeChosen && !E.CAP.local) S.aiMode = 'guided';
     schedule(quota ? 300000 : 60000);
+    void P.refreshUsage();
   };
-  P.ok = () => { P.lastOkAt = Date.now(); if (P.state !== 'connected' && E.CAP.local) P.set('connected', { reason: '' }); };
+  P.ok = () => { P.lastOkAt = Date.now(); if (P.reviewMode) P.platformInterrupted = false; if ((P.state !== 'connected' || P.reason) && E.CAP.local) P.set('connected', { reason: '' }); void P.refreshUsage(); };
   /* personal details are not needed to design furniture and must not reach an external free service */
   P.redact = text => String(text).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email removed]').replace(/(?:\+|00)?\d[\d\s().-]{7,}\d/g, m => (m.replace(/\D/g, '').length >= 9 ? '[number removed]' : m));
   P.notApplied = code => t('ai13.na.' + (['invalid_response', 'blocked', 'invalid_proposal', 'too_many_steps', 'invalid_request'].includes(code) ? code : 'other'));
@@ -122,10 +171,11 @@
     } catch (e) {
       E.CAP.local = null;
       const c = (e && e.code) || 'offline';
-      P.set(c === 'quota' ? 'quota' : 'offline', { reason: c, provider: (e && e.provider) || (relay && CFG.isolated !== true ? 'gemini' : P.provider), checkedAt: Date.now() });
+      P.set(quotaCodes.has(c) ? 'quota' : 'offline', { reason: c, provider: (e && e.provider) || (relay && CFG.isolated !== true ? 'gemini' : P.provider), checkedAt: Date.now() });
       if (!S.aiModeChosen && S.aiMode === 'local') S.aiMode = 'guided';
       schedule(c === 'quota' ? 300000 : 60000);
     }
+    void P.refreshUsage();
     return after();
   };
   function after() {
@@ -135,8 +185,9 @@
   }
   const homeLine = () => {
     if (publicCustomerMode()) {
+      if (reviewInterrupted()) return t(P.state === 'quota' ? 'ai15.usage.pausedQuota' : 'ai15.usage.paused') + ' · ' + usageText();
       if (S.aiModeChosen && S.aiMode === 'guided') return t('ai13.home.off');
-      if (P.state === 'connected' && E.CAP.local) return t('ai14.available');
+      if (P.state === 'connected' && E.CAP.local) return t('ai14.available') + (P.reviewMode ? ' · ' + usageText() : '');
       if (P.state === 'connecting') return t('ai14.customer.connecting');
       return t(P.state === 'quota' ? 'ai14.customer.quota' : 'ai14.customer.guided');
     }
@@ -337,7 +388,8 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   /* ================= compact, honest status ================= */
   const chipInfo = () => {
     const md = A.modeOn(), prov = E.CAP.local && E.CAP.local.provider;
-    if (md === 'local' && E.CAP.local?.platform) return { st: 'on', title: t('ai14.available'), sub: t('ai9.lbl.gen') };
+    if (reviewInterrupted()) return { st: P.state === 'quota' ? 'quota' : 'off', title: t(P.state === 'quota' ? 'ai15.usage.pausedQuota' : 'ai15.usage.paused'), sub: usageText() };
+    if (md === 'local' && E.CAP.local?.platform) return { st: 'on', title: t('ai14.available'), sub: P.reviewMode ? usageText() : t('ai9.lbl.gen') };
     if (md === 'local' && P.state === 'connected') return { st: 'on', title: t('ai13.st.connected', { p: P.label() }), sub: t('ai9.lbl.gen') + (P.model ? ' · ' + esc(P.model) : '') };
     if (md === 'local') return { st: 'on', title: t('ai13.st.connected', { p: prov === 'gemini' ? 'Gemini' : t('ai13.showroomAI') }), sub: t('ai9.lbl.gen') };
     if (md === 'claude') return { st: 'on', title: t('ai13.st.connected', { p: 'Claude' }), sub: t('ai9.lbl.gen') };
@@ -353,12 +405,12 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   E.AI13.chipInfo = chipInfo; E.AI13.paintChips = paintChips;
   const REASONS = ['not_configured', 'key_rejected', 'model_unavailable', 'quota', 'provider_unavailable', 'offline', 'timeout', 'region', 'access', 'session', 'origin', 'local_down', 'rate'];
   ACT.ai13chip = () => {
-    const c = chipInfo(), md = A.modeOn(), can = !!E.CAP.local || !!E.CAP.sample;
-    const why = P.reason && P.state !== 'connected' ? `<p class="help">${publicCustomerMode() ? t(P.reason === 'quota' || P.reason === 'rate' ? 'ai14.customer.quota' : 'ai14.customer.guided') : t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'))}</p>` : '';
+    const c = chipInfo(), md = reviewInterrupted() ? 'paused' : A.modeOn(), can = !!E.CAP.local || !!E.CAP.sample;
+    const why = P.reason && (P.state !== 'connected' || reviewInterrupted()) ? `<p class="help">${P.reviewMode ? t('ai15.error.' + (['quota','local_global_quota','local_visitor_quota','local_provider_quota','provider_quota','local_session_rate','provider_rate','rate','timeout','offline','provider_unavailable','review_required','origin','access','session'].includes(P.reason) ? (P.reason === 'quota' ? 'local_global_quota' : P.reason) : 'other')) : publicCustomerMode() ? t(P.reason === 'quota' || P.reason === 'rate' ? 'ai14.customer.quota' : 'ai14.customer.guided') : t('ai13.reason.' + (REASONS.includes(P.reason) ? P.reason : 'other'))}</p>` : '';
     E.modal(`<h3 class="mdl-t">${t('ai13.sheetT')}</h3><p class="ai13chip st-${c.st} big"><span class="ai13c"><i class="dot"></i><b>${c.title}</b><span class="ai9k">${c.sub}</span></span></p>${why}
-      <p>${md === 'guided' ? t('ai13.about.guided') : publicCustomerMode() && E.CAP.local?.platform ? t('ai14.customer.about') : P.provider === 'gemini' && md === 'local' ? t('ai13.about.gemini') : t('ai13.about.ai')}</p>
+      <p>${md === 'paused' ? t('ai15.usage.explicitChoice') : md === 'guided' ? t('ai13.about.guided') : publicCustomerMode() && E.CAP.local?.platform ? t('ai14.customer.about') : P.provider === 'gemini' && md === 'local' ? t('ai13.about.gemini') : t('ai13.about.ai')}</p>
       <div class="seg ai13seg" role="radiogroup" aria-label="${t('ai.mode')}"><button role="radio" aria-checked="${md !== 'guided'}" class="${md !== 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="ai" ${can ? '' : 'disabled'}>${E.CAP.local ? P.label() : E.CAP.sample ? 'Claude' : publicCustomerMode() ? 'ELKA AI' : 'Gemini'}</button><button role="radio" aria-checked="${md === 'guided'}" class="${md === 'guided' ? 'on' : ''}" data-act="ai13mode" data-v="guided">${t('ai13.st.guided')}</button></div>
-      <p class="help">${t('ai13.limits')}</p>
+      ${usagePanel()}<p class="help">${t('ai13.limits')}</p>
       <div class="row end wrap">${P.relay() || (E.ENV && E.ENV.mode === 'local') ? `<button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button>` : ''}${publicCustomerMode() || (E.ENV?.mode === 'local' && !staffOK()) ? '' : `<a class="btn quiet" href="#aisetup" data-act="mclose">${t('ai13.setup')}</a>`}<button class="btn" data-act="mclose">${t('close')}</button></div>`, 'small');
   };
   ACT.ai13retry = () => { E.closeModal(); E.providerReady = E.checkProvider(); };
@@ -388,9 +440,10 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   E.msgCards = m => {
     let h = mc0 ? mc0(m) : '';
     if (!m.pending && m.src === 'system' && m.errorCode) {
-      const safeCodes = ['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined', 'invalid_response', 'blocked', 'invalid_proposal', 'too_many_steps', 'invalid_request', 'private_project', 'request_too_large', 'provider_busy', 'provider_quota', 'model_paid_only', 'review_required'];
+      const safeCodes = ['quota', 'rate', 'offline', 'timeout', 'provider_unavailable', 'not_configured', 'key_rejected', 'model_unavailable', 'region', 'access', 'session', 'origin', 'declined', 'invalid_response', 'blocked', 'invalid_proposal', 'too_many_steps', 'invalid_request', 'private_project', 'request_too_large', 'provider_busy', 'provider_quota', 'model_paid_only', 'review_required', 'local_global_quota', 'local_visitor_quota', 'local_provider_quota', 'local_session_rate', 'provider_rate'];
       const code = safeCodes.includes(m.errorCode) ? m.errorCode : 'other';
-      h += `<div class="ai15-error" role="status"><b>${t('ai15.error.title')}</b><p>${t('ai15.error.' + code)}</p><small>${esc(code)}${/^[a-f0-9-]{36}$/i.test(m.requestId||'')?' · '+esc(m.requestId):''}</small><button type="button" class="btn ghost sm" data-act="ai13chip" aria-haspopup="dialog">${t('ai15.error.options')}</button></div>`;
+      const copyCode = P.reviewMode && code === 'quota' ? 'local_global_quota' : code;
+      h += `<div class="ai15-error" role="status"><b>${t('ai15.error.title')}</b><p>${t('ai15.error.' + copyCode)}</p><small>${esc(code)}${/^[a-f0-9-]{36}$/i.test(m.requestId||'')?' · '+esc(m.requestId):''}</small><button type="button" class="btn ghost sm" data-act="ai13chip" aria-haspopup="dialog">${t('ai15.error.options')}</button></div>`;
     }
     if (m.rejected && m.rejected.length) h += `<div class="ai13rej"><b>${t('ai13.rejT')}</b><ul>${m.rejected.map(r => `<li>${esc(r.why)}</li>`).join('')}</ul><small>${t('ai13.rejNote')}</small></div>`;
     if (m.note) h += `<p class="ai13note">${t('ai13.note.' + m.note)}${m.problems && m.problems.length ? ': ' + esc(m.problems.join('; ')) : ''}</p>`;
@@ -417,7 +470,7 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
       return `<section class="band ai13setup"><div class="page-h"><h1>${t('ai14.customer.status')}</h1><p class="mute">${t('ai14.customer.auto')}</p></div>
         <div class="panel"><p id="designMode" role="status" aria-live="polite">${esc(homeLine())}</p>
           <div class="row wrap"><a class="btn" href="#studio">${setupText('Open studio', 'افتح الاستوديو')}</a><button class="btn ghost" data-act="ai13retry">${t('ai13.retry')}</button></div>
-          <p class="help">${t('ai13.limits')}</p></div></section>`;
+          ${usagePanel()}<p class="help">${t('ai13.limits')}</p></div></section>`;
     }
     const relay = ls.get('elka.ai13.relay') || '', c = chipInfo(), res = E.AI13.results || [];
     return `<section class="band ai13setup"><div class="page-h"><h1>${t('ai13.setupT')}</h1><p class="mute">${t('ai13.setupSub')}</p></div>

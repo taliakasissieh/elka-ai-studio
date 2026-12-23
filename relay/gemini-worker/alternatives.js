@@ -7,8 +7,16 @@ export function alternateProviders(env) {
   const providers = [];
   if (env.GROQ_FREE_ENABLED === 'true' && env.GROQ_API_KEY)
     providers.push({ provider: 'groq', model: env.GROQ_MODEL || 'openai/gpt-oss-120b' });
-  if (env.WORKERS_AI_FREE_ENABLED === 'true' && typeof env.AI?.run === 'function')
-    providers.push({ provider: 'workers-ai', model: env.WORKERS_AI_MODEL || '@cf/qwen/qwen3.8-27b' });
+  if (env.WORKERS_AI_FREE_ENABLED === 'true' && typeof env.AI?.run === 'function') {
+    const model = env.WORKERS_AI_MODEL || '@cf/qwen/qwen3.8-27b';
+    if (env.REVIEW_QUOTA_V2 !== 'true' || ['@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it'].includes(model))
+      providers.push({ provider: 'workers-ai', model });
+    // Same free account and same durable budget. This is capacity/model failover,
+    // not a second quota. Only explicitly verified free models are allowed.
+    if (env.REVIEW_QUOTA_V2 === 'true' && env.WORKERS_AI_FALLBACK_MODEL === '@cf/google/gemma-4-26b-a4b-it' &&
+        !providers.some(route=>route.provider==='workers-ai' && route.model===env.WORKERS_AI_FALLBACK_MODEL))
+      providers.push({provider:'workers-ai', model:env.WORKERS_AI_FALLBACK_MODEL});
+  }
   return providers;
 }
 
@@ -79,8 +87,8 @@ export function prepareAlternatePayload(route, body, privacy) {
     payload.reasoning_effort = 'low';
   }
   const supportsBatched = route.provider === 'workers-ai' &&
-    ['@cf/qwen/qwen3.8-27b','@cf/zai-org/glm-4.7-flash'].includes(route.model);
-  if (route.provider === 'workers-ai' && route.model === '@cf/zai-org/glm-4.7-flash') {
+    ['@cf/qwen/qwen3.8-27b','@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it'].includes(route.model);
+  if (route.provider === 'workers-ai' && ['@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it'].includes(route.model)) {
     delete payload.max_tokens;
     payload.max_completion_tokens = 1200;
     // Model's documented schema omits reasoning_effort; do not invent it.

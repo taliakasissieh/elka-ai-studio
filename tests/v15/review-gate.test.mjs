@@ -18,9 +18,9 @@ function fixture(){
 const allowed=async env=>{const r=await review.fetch(login(),env);assert.equal(r.status,303);assert.equal(r.headers.get('Location'),'/');const c=r.headers.get('Set-Cookie');assert.match(c,/Max-Age=1800; Path=\/; HttpOnly; Secure; SameSite=Strict/);return c.split(';')[0]};
 test('all unauthenticated assets and APIs denied; login form is the only exception',async()=>{
  const {env,counts}=fixture();
- for(const path of ['/index.html','/js/ai-config.js','/css/elka.css','/tex/ash.jpg','/api/session','/api/health','/api/readiness','/api/agent/chat','/unknown'])assert.equal((await review.fetch(req(path),env)).status,401,path);
+ for(const path of ['/index.html','/js/ai-config.js','/css/elka.css','/tex/ash.jpg','/api/session','/api/health','/api/usage','/api/readiness','/api/agent/chat','/unknown'])assert.equal((await review.fetch(req(path),env)).status,401,path);
  assert.equal((await review.fetch(req('/'),env)).headers.get('Location'),'/review/login');
- const page=await review.fetch(req('/review/login'),env);assert.equal(page.status,200);assert.equal(page.headers.get('Referrer-Policy'),'same-origin');assert.equal(page.headers.get('X-ELKA-Review-Revision'),'v15-ai-reliability-1');assert.ok(!(await page.text()).includes(password));
+ const page=await review.fetch(req('/review/login'),env);assert.equal(page.status,200);assert.equal(page.headers.get('Referrer-Policy'),'same-origin');assert.equal(page.headers.get('X-ELKA-Review-Revision'),'v15-ai-quota-2');assert.ok(!(await page.text()).includes(password));
  assert.equal((await review.fetch(new Request('https://elsewhere.example/'),env)).status,403);
  assert.equal((await review.fetch(req('/'),{...env,V15_REVIEW_PASSWORD:'short'})).status,503);
  assert.deepEqual(counts(),{assetCalls:0,quotaCalls:0,aiCalls:0,rateCalls:0});
