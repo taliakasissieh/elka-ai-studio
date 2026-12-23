@@ -20,14 +20,14 @@ test('all unauthenticated assets and APIs denied; login form is the only excepti
  const {env,counts}=fixture();
  for(const path of ['/index.html','/js/ai-config.js','/css/elka.css','/tex/ash.jpg','/api/session','/api/health','/api/readiness','/api/agent/chat','/unknown'])assert.equal((await review.fetch(req(path),env)).status,401,path);
  assert.equal((await review.fetch(req('/'),env)).headers.get('Location'),'/review/login');
- const page=await review.fetch(req('/review/login'),env);assert.equal(page.status,200);assert.ok(!(await page.text()).includes(password));
+ const page=await review.fetch(req('/review/login'),env);assert.equal(page.status,200);assert.equal(page.headers.get('Referrer-Policy'),'same-origin');assert.ok(!(await page.text()).includes(password));
  assert.equal((await review.fetch(new Request('https://elsewhere.example/'),env)).status,403);
  assert.equal((await review.fetch(req('/'),{...env,V15_REVIEW_PASSWORD:'short'})).status,503);
  assert.deepEqual(counts(),{assetCalls:0,quotaCalls:0,aiCalls:0,rateCalls:0});
 });
 test('correct password produces short-lived signed cookie, rotation rejects it, no cookie reaches asset or API',async()=>{
  const {env,counts}=fixture(), c=await allowed(env);
- const asset=await review.fetch(req('/js/ai-config.js',{headers:{Cookie:c}}),env);assert.equal(asset.status,200);assert.match(asset.headers.get('Cache-Control'),/no-store/);assert.equal(asset.headers.get('Set-Cookie'),null);
+ const asset=await review.fetch(req('/js/ai-config.js',{headers:{Cookie:c}}),env);assert.equal(asset.status,200);assert.equal(asset.headers.get('Referrer-Policy'),'same-origin');assert.match(asset.headers.get('Cache-Control'),/no-store/);assert.equal(asset.headers.get('Set-Cookie'),null);
  assert.equal((await review.fetch(req('/api/health',{headers:{Cookie:c,'Sec-Fetch-Site':'same-origin'}}),env)).status,401); // downstream requires its own public-session token
  assert.equal((await review.fetch(req('/js/ai-config.js',{headers:{Cookie:c+'; '+c}}),env)).status,401);
  const tampered=c.slice(0,-1)+(c.endsWith('0')?'1':'0');assert.equal((await review.fetch(req('/js/ai-config.js',{headers:{Cookie:tampered}}),env)).status,401);
@@ -41,6 +41,7 @@ test('correct password produces short-lived signed cookie, rotation rejects it, 
 test('login CSRF, body bound, duplicates, wrong password and unavailable/exhausted limit fail closed',async()=>{
  const {env,counts}=fixture();
  assert.equal((await review.fetch(login(password,'https://wrong.example'),env)).status,403);
+ assert.equal((await review.fetch(login(password,'null'),env)).status,403);
  assert.equal((await review.fetch(req('/review/login',{method:'POST',body:new URLSearchParams({password})}),env)).status,403);
  assert.equal((await review.fetch(login('wrong'),env)).status,401);
  assert.equal((await review.fetch(req('/review/login',{method:'POST',headers:{Origin:host,'Content-Type':'application/x-www-form-urlencoded'},body:'password='+ 'x'.repeat(5000)}),env)).status,400);
