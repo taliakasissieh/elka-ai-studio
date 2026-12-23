@@ -5,7 +5,8 @@ export { PublicQuota } from './worker.js';
 export const REVIEW_ORIGIN = 'https://elka-gemini-v15.talia-kasissieh.workers.dev';
 const COOKIE = '__Host-elka-review', TTL = 1800, MAX_LOGIN = 4096;
 const enc = new TextEncoder();
-const fixedHeaders = {'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow'};
+// Native same-origin form POSTs need their real Origin; no cross-origin referrer is sent.
+const fixedHeaders = {'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow'};
 const error = (status, code) => Response.json({error:'V15 review access required',code}, {status,headers:fixedHeaders});
 function privateResponse(response) {
   const headers = new Headers(response.headers);

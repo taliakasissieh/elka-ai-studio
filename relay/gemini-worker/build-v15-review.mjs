@@ -45,5 +45,5 @@ writeFileSync(join(output,'index.html'),html);
 for (const [, path] of html.matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)) {
   if (!lstatSync(join(output,path)).isFile()) throw new Error('Missing review asset: ' + path);
 }
-writeFileSync(join(output,'_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n/js/ai-config.js\n  Cache-Control: no-store\n');
+writeFileSync(join(output,'_headers'), '/*\n  X-Robots-Tag: noindex, nofollow\n  Referrer-Policy: same-origin\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n/js/ai-config.js\n  Cache-Control: no-store\n');
 console.log('V15 review assets built. Deploy only after isolated Worker password gate is verified.');

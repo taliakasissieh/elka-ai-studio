@@ -17,6 +17,7 @@ assert.equal(await normalizeReviewRequest(post).text(),'{"test":true}');
 execFileSync(process.execPath,['relay/gemini-worker/build-v15-review.mjs']);
 const dist='relay/gemini-worker/review-dist/';
 for(const forbidden of ['.git','.env','relay','tests','windows','showroom','gemini-check.html','ELKA-V10-website-only.zip']) assert.ok(!existsSync(dist+forbidden),forbidden);
+assert.match(readFileSync(dist+'_headers','utf8'),/Referrer-Policy: same-origin/);
 assert.match(readFileSync(dist+'index.html','utf8'),/method="post" action="\/review\/logout"/);
 assert.ok(existsSync(dist+'index.html'));assert.ok(existsSync(dist+'js/gemini13.js'));
 assert.ok(readdirSync(dist).every(x=>['index.html','js','css','tex','_headers'].includes(x)||/\.(?:jpe?g|png|webp|avif|svg)$/.test(x)));
