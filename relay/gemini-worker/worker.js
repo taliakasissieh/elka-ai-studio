@@ -1,4 +1,4 @@
-import { alternateProviders, alternateChat, prepareAlternatePayload, providerError } from './alternatives.js';
+import { alternateProviders, alternateChat, prepareAlternatePayload, providerError, safeResponseReason } from './alternatives.js';
 import { issueSession, verifySession, takePublicQuota, getPublicUsage } from './public-session.js';
 export { PublicQuota } from './public-session.js';
 
@@ -346,16 +346,19 @@ async function platformChat(env, body, reserve, country, requestId) {
   let capacityFailure = false;
   const quotaV2 = env.REVIEW_QUOTA_V2 === 'true';
   const turnStart = Date.now();
-  for (const route of routes) {
+  let attempts = 0, retryRoute = null;
+  for (let routeIndex=0; routeIndex<routes.length; routeIndex++) {
+    const route=routes[routeIndex], recovery=route===retryRoute;
     let phase = 'prepare', payloadBytes = 0;
     const routeStart = Date.now();
     try {
       const privacy = { redact, deepRedact };
-      const payload = route.provider === 'gemini' ? null : prepareAlternatePayload(route, body, privacy);
+      const payload = route.provider === 'gemini' ? null : prepareAlternatePayload(route, body, privacy, recovery);
       if (payload) payloadBytes = new TextEncoder().encode(JSON.stringify(payload)).length;
       phase = 'reserve';
       if (reserve) await reserve(route.provider);
       phase = 'inference';
+      attempts++;
       const timeout = route.provider === 'workers-ai'
         ? (quotaV2 ? Math.min(45000, Math.max(1000, 76000 - (Date.now() - turnStart))) : 45000) : 16000;
       const result = route.provider === 'gemini'
@@ -365,7 +368,7 @@ async function platformChat(env, body, reserve, country, requestId) {
     } catch (error) {
       console.log(JSON.stringify({ev:'platform_error',requestId,provider:route.provider,phase,
         model:route.model,code:safeCode(error.code),payloadBytes:Number.isSafeInteger(error.payloadBytes)?error.payloadBytes:payloadBytes,tools:body.tools.length,
-        continuation,ms:Date.now()-routeStart}));
+        continuation,attempt:attempts,recovery,responseReason:safeResponseReason(error.responseReason),ms:Date.now()-routeStart}));
       if (quotaV2) {
         // Same-account daily allocation cannot be solved by changing models.
         // Never replay an in-progress tool chain on another model.
@@ -374,7 +377,15 @@ async function platformChat(env, body, reserve, country, requestId) {
           error.resetAt = (Math.floor(Date.now()/86400000)+1)*86400000;
           throw error;
         }
-        if (error.quota || continuation || !['provider_busy','provider_unavailable','model_unavailable','model_paid_only','key_rejected','timeout'].includes(error.code)) throw error;
+        // Recover only before any tool chain has started. At most two
+        // inference reservations total, with no replay across model routes
+        // after a tool result or after a refusal. Never bypass durable quota.
+        const recoverable = ['missing_message','invalid_content','empty_reply','invalid_calls','unknown_tool','invalid_tool_id','duplicate_tool_id','invalid_arguments','argument_schema','truncated'].includes(error.responseReason);
+        if (!error.quota && !continuation && attempts===1 && route.provider==='workers-ai' &&
+            error.code==='invalid_response' && recoverable && Date.now()-turnStart<60000) {
+          retryRoute=route; routes.splice(routeIndex+1,0,route); continue;
+        }
+        if (error.quota || continuation || attempts>=2 || !['provider_busy','provider_unavailable','model_unavailable','model_paid_only','key_rejected','timeout'].includes(error.code)) throw error;
         if (Date.now()-turnStart >= 74000) throw error;
       } else if (error.quota || !retryable.has(error.code)) throw error;
       if (['quota', 'local_provider_quota'].includes(error.code)) capacityFailure = true;
@@ -534,7 +545,7 @@ export default {
       console.log(JSON.stringify({ ev: 'chat', requestId, ok: false, code:safeCode(code), ms: Date.now() - started }));
       const status = code === 'invalid_request' ? 400 : STATUS[code] || 503;
       return json(status, { error: (multi && PLATFORM_MESSAGE[code]) || MESSAGE[code] || 'Invalid assistant request', code,
-        ...(Number.isFinite(e.resetAt)?{resetAt:e.resetAt}:{}), ...(e.provider?{provider:e.provider}:{}) },
+        ...(Number.isFinite(e.resetAt)?{resetAt:e.resetAt}:{}), ...(e.provider?{provider:e.provider}:{}), ...(safeResponseReason(e.responseReason)?{reason:safeResponseReason(e.responseReason)}:{}) },
         { ...headers, 'X-ELKA-Request-ID':requestId,
           ...(Number.isFinite(e.resetAt)?{'Retry-After':String(Math.max(1,Math.ceil((e.resetAt-Date.now())/1000)))}:code==='quota'?{'Retry-After':'60'}:{}) });
     }

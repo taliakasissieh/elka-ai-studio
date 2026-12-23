@@ -756,6 +756,76 @@ test('V15 GLM/Gemma normalize only known structured operation/profile arrays to 
   }
   // Do not silently coerce unrelated, invalid enum/numeric arguments.
   const wrong={REVIEW_QUOTA_V2:'true',AI:{async run(){return {tool_calls:[{name:'adjust_price_level',arguments:{direction:['-1']}}]};}}};
-  const response=await alternateChat(wrong,{provider:'workers-ai',model:fixtures[0].model},{messages:convo,tools:definitions},privacy,100);
-  assert.deepEqual(response.message.tool_calls[0].function.arguments.direction,['-1']);
+  await assert.rejects(alternateChat(wrong,{provider:'workers-ai',model:fixtures[0].model},{messages:convo,tools:definitions},privacy,100),
+    {code:'invalid_response',responseReason:'argument_schema'});
+});
+
+test('V15 provider response recovery reserves each attempt, rejects invalid arguments, never replays a continuation',async()=>{
+  const sent=[];
+  let behavior='recover';
+  const config=env({PUBLIC_SESSIONS:'true',MULTI_PROVIDER_ENABLED:'true',REVIEW_QUOTA_V2:'true',REVIEW_FINAL_ONLY:'true',
+    GEMINI_FREE_ENABLED:'false',GROQ_FREE_ENABLED:'false',WORKERS_AI_FREE_ENABLED:'true',
+    WORKERS_AI_MODEL:'@cf/zai-org/glm-4.7-flash',WORKERS_AI_FALLBACK_MODEL:'@cf/google/gemma-4-26b-a4b-it',
+    PUBLIC_SESSION_SECRET:'fixture-secret-schema-recovery-only',PUBLIC_REQUESTS_PER_DAY:'8',
+    PUBLIC_REQUESTS_PER_VISITOR:'8',PUBLIC_WORKERS_AI_PER_DAY:'8',RATE_PER_MINUTE:'30',
+    AI:{async run(model,payload){
+      sent.push({model,payload});
+      if(behavior==='recover'&&sent.length===2) return {choices:[{message:{content:null,tool_calls:[{function:{name:'adjust_price_level',arguments:'{"direction":-1}'}}]}}]};
+      if(behavior==='refusal')return {choices:[{finish_reason:'content_filter',message:{refusal:'private prompt'}}]};
+      return {choices:[{message:{content:null,tool_calls:[{function:{name:'adjust_price_level',arguments:'{"direction":"private prompt"}'}}]}}]};
+    }}});
+  const {db,issue}=await quotaFixture(config);
+  try {
+    let {token}=await (await issue('203.0.113.7')).json();
+    const send=(messages=convo,extra={})=>worker.fetch(post({messages,tools,cloudConsent:'v14-multi-v1',...extra},{headers:{'X-ELKA-Session':token}}),config);
+    const usage=()=>worker.fetch(new Request('https://relay.example/api/usage',{headers:{Origin:ORIGIN,'X-ELKA-Session':token,'CF-Connecting-IP':'203.0.113.7'}}),config);
+    const first=await send();assert.equal(first.status,200);const out=await first.json();
+    assert.equal(sent.length,2);assert.equal(sent[0].model,sent[1].model);
+    assert.deepEqual(sent[1].payload.chat_template_kwargs,{enable_thinking:false});
+    assert.equal((await (await usage()).json()).remaining,6);
+    assert.equal(out.message.tool_calls[0].function.arguments.direction,-1);
+    const messages=[...convo,out.message,{role:'tool',tool_name:'adjust_price_level',tool_call_id:out.message.tool_calls[0].id,content:'{"ok":true}'}];
+    const failed=await send(messages,{providerRoute:out.providerRoute});
+    assert.equal(failed.status,502);const detail=await failed.text();assert.equal(JSON.parse(detail).reason,'argument_schema');
+    assert.ok(!detail.includes('private prompt'));assert.equal(sent.length,3);
+    assert.equal((await (await usage()).json()).remaining,5);
+    behavior='bad';
+    const exhaustedRetry=await send();assert.equal(exhaustedRetry.status,502);
+    assert.equal(sent.length,5,'only one retry; no second model after malformed output');
+    assert.equal((await (await usage()).json()).remaining,3);
+    behavior='refusal';const refused=await send();assert.equal(refused.status,422);
+    assert.equal((await refused.json()).reason,'refusal');assert.equal(sent.length,6);
+    assert.equal((await (await usage()).json()).remaining,2);
+    // A retry must not run when the first attempt exhausted the shared budget.
+    behavior='bad';config.PUBLIC_REQUESTS_PER_DAY='7';
+    ({token}=await (await issue('203.0.113.7')).json());
+    const budget=await send();assert.equal(budget.status,429);
+    assert.equal((await budget.json()).code,'local_global_quota');assert.equal(sent.length,7);
+  } finally{db.close();}
+});
+
+test('V15 detects distinct response shape failures and makes fresh IDs for flat tool calls',async()=>{
+  const {alternateChat}=await import('./alternatives.js');
+  const route={provider:'workers-ai',model:'@cf/google/gemma-4-26b-a4b-it'};
+  const privacy={redact,deepRedact:v=>v};
+  const call={name:'adjust_price_level',arguments:{direction:-1}};
+  const fixtures=[
+    [null,'missing_message'],[{choices:[]},'missing_message'],
+    [{response:{text:'bad'}},'invalid_content'],[{response:''},'empty_reply'],
+    [{tool_calls:{}},'invalid_calls'],[{tool_calls:[{name:'unknown',arguments:{}}]},'unknown_tool'],
+    [{tool_calls:[{...call,id:''}]},'invalid_tool_id'],[{tool_calls:[{...call,id:'repeat'},{...call,id:'repeat'}]},'duplicate_tool_id'],
+    [{tool_calls:[{...call,arguments:'{"direction":'}]},'invalid_arguments'],
+    [{choices:[{finish_reason:'length',message:{content:'partial final'}}]},'truncated']
+  ];
+  for(const [raw,reason] of fixtures){
+    await assert.rejects(alternateChat({REVIEW_QUOTA_V2:'true',AI:{async run(){return raw;}}},route,{messages:convo,tools},privacy,100),
+      {code:'invalid_response',responseReason:reason});
+  }
+  const config={REVIEW_QUOTA_V2:'true',AI:{async run(){return {tool_calls:[call]};}}};
+  const first=await alternateChat(config,route,{messages:convo,tools},privacy,100);
+  const continuation=[...convo,first.message,{role:'tool',tool_name:call.name,content:'{}'}];
+  const second=await alternateChat(config,route,{messages:continuation,tools},privacy,100);
+  assert.notEqual(first.message.tool_calls[0].id,second.message.tool_calls[0].id);
+  const textParts=await alternateChat({REVIEW_QUOTA_V2:'true',AI:{async run(){return {choices:[{message:{content:[{type:'text',text:'Complete'}]}}]};}}},route,{messages:convo,tools},privacy,100);
+  assert.equal(textParts.message.content,'Complete');
 });

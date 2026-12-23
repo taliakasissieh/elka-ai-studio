@@ -113,3 +113,20 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
 .ai15-usage li{display:grid;gap:3px;padding-block:6px;border-block-start:1px solid #e6d8c4}
 .ai15-usage li span,.ai15-usage .help{font-size:13px;line-height:1.5}
 .ai15-usage .btn{min-height:44px}
+
+.ai15-budget{margin-block:10px;padding:12px;border:1px solid #c9ad88;border-inline-start:4px solid #b99560;border-radius:6px;background:#fbf6ec;color:#3f2d21;overflow-wrap:anywhere;line-height:1.45}
+.ai15-budget.over{border-inline-start-color:#a2552f}
+.ai15-budget.within{border-inline-start-color:#4f7a43}
+.ai15-budget-own{font-size:13px;margin-block:4px 8px}
+.ai15-budget dl{display:grid;gap:4px;margin:8px 0}
+.ai15-budget dl>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding-block:4px;border-block-end:1px solid #e6d8c4}
+.ai15-budget dd{font-weight:600;margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ai15-budget .gap{font-weight:600}
+.ai15-budget.over .gap{color:#914020}
+.ai15-budget.within .gap{color:#365b2d}
+.ai15-budget-locks{display:flex;gap:5px;flex-wrap:wrap;list-style:none;padding:0;margin:4px 0 8px}
+.ai15-budget-locks li{border:1px solid #c9ad88;border-radius:4px;padding:3px 6px;background:#fffdf8;font-size:13px}
+.ai15-budget-alts ol{padding-inline-start:20px;margin-block:6px}
+.ai15-budget-alts li{margin-block:5px}
+.ai15-budget-alts ul{padding-inline-start:17px;font-size:13px}
+.ai15-budget .help{margin:8px 0 0;line-height:1.55}

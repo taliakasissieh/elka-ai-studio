@@ -55,33 +55,66 @@ function messagesFor(messages, redact, deepRedact) {
   return out;
 }
 
-function normalize(raw, schemas, review) {
-  const result = raw?.choices?.[0]?.message || raw;
-  const content = result?.content ?? result?.response ?? '';
+// Fixed reason vocabulary only: never put model text, arguments, IDs or
+// provider exceptions in the diagnostic log or browser response.
+const RESPONSE_REASONS = new Set(['missing_message','invalid_content','empty_reply','invalid_calls','unknown_tool','invalid_tool_id','duplicate_tool_id','invalid_arguments','argument_schema','truncated','refusal','unexpected_final_tool']);
+export const safeResponseReason = reason => RESPONSE_REASONS.has(reason) ? reason : undefined;
+function responseError(reason, code = 'invalid_response') {
+  return Object.assign(providerError(code), {responseReason:reason});
+}
+function matchesArguments(v,schema,depth=0) {
+  if (depth>8 || !schema || (schema.enum && !schema.enum.includes(v))) return false;
+  if (schema.type==='object') return object(v) && (schema.required||[]).every(key=>Object.hasOwn(v,key)) &&
+    Object.entries(v).every(([key,value])=>Object.hasOwn(schema.properties||{},key)&&matchesArguments(value,schema.properties[key],depth+1));
+  if (schema.type==='array') return Array.isArray(v) && v.length<=512 && v.every(item=>matchesArguments(item,schema.items,depth+1));
+  if (schema.type==='number') return Number.isFinite(v);
+  if (schema.type==='integer') return Number.isInteger(v);
+  if (schema.type==='boolean') return typeof v==='boolean';
+  return schema.type==='string' && typeof v==='string' && v.length<=4000;
+}
+function normalize(raw, schemas, review, previousIds = new Set()) {
+  const choice = raw?.choices?.[0];
+  if (choice?.finish_reason === 'content_filter' || choice?.message?.refusal) throw responseError('refusal','blocked');
+  // A length-limited response can omit the end of an edit or explanation,
+  // even if its prefix happens to look like valid JSON.
+  if (review && choice?.finish_reason === 'length') throw responseError('truncated');
+  if (!object(raw) || (Object.hasOwn(raw,'choices') && (!Array.isArray(raw.choices) || !object(choice?.message))))
+    throw responseError('missing_message');
+  const result = choice?.message || raw;
+  let content = result?.content ?? result?.response ?? '';
+  // Preserve only complete text parts. Never turn a reasoning/refusal/image
+  // block into a customer-facing design explanation.
+  if (review && Array.isArray(content) && content.every(part=>object(part)&&part.type==='text'&&typeof part.text==='string'))
+    content=content.map(part=>part.text).join('');
   const calls = result?.tool_calls ?? [];
-  if (typeof content !== 'string' || content.length > 16000 || !Array.isArray(calls) || calls.length > 12 || (!content.trim() && !calls.length))
-    throw providerError('invalid_response');
-  const ids = new Set();
-  try {
-    const tool_calls = calls.map((call, index) => {
-      const fn = call.function || call;
-      const id = call.id || 'elka_tool_' + index;
-      if (!schemas.has(fn.name) || typeof id !== 'string' || !id || ids.has(id)) throw providerError('invalid_response');
-      ids.add(id);
-      const parsed = args(fn.arguments ?? {});
-      // Legacy UI tool contracts encode operation/profile arrays as strings.
-      // Accept their equivalent structured array only for these exact fields;
-      // the browser still validates each operation and all design constraints.
-      const field = {kitchen_edit:'ops',wardrobe_edit:'ops',wardrobe_plan:'profiles'}[fn.name];
-      if (review && field && Object.hasOwn(parsed,field) && Array.isArray(parsed[field]) &&
-          schemas.get(fn.name)?.properties?.[field]?.type === 'string') parsed[field] = JSON.stringify(parsed[field]);
-      return { id, type: 'function', function: { name: fn.name, arguments: parsed } };
-    });
-    return { role: 'assistant', content, tool_calls };
-  } catch { throw providerError('invalid_response'); }
+  if (typeof content !== 'string' || content.length > 16000) throw responseError('invalid_content');
+  if (!Array.isArray(calls) || calls.length > 12) throw responseError('invalid_calls');
+  if (!calls.length && (choice?.finish_reason === 'tool_calls' || !content.trim())) throw responseError('empty_reply');
+  const ids = new Set(previousIds);
+  const tool_calls = calls.map((call, index) => {
+    if (!object(call)) throw responseError('invalid_calls');
+    const fn = call.function || call;
+    if (!object(fn) || !schemas.has(fn.name)) throw responseError('unknown_tool');
+    // Workers AI legacy flat tool calls omit IDs. Use a fresh unique value
+    // rather than elka_tool_0 on every round of a continuation.
+    const id = call.id ?? (review ? 'elka_tool_'+crypto.randomUUID() : 'elka_tool_'+index);
+    if (typeof id !== 'string' || !id || id.length > 256) throw responseError('invalid_tool_id');
+    if (ids.has(id)) throw responseError('duplicate_tool_id');
+    ids.add(id);
+    let parsed;
+    try { parsed = args(fn.arguments ?? {}); }
+    catch { throw responseError('invalid_arguments'); }
+    const fields = {kitchen_edit:'ops',wardrobe_edit:'ops',wardrobe_plan:'profiles'};
+    const field = Object.hasOwn(fields,fn.name) && fields[fn.name];
+    if (review && field && Object.hasOwn(parsed,field) && Array.isArray(parsed[field]) &&
+        schemas.get(fn.name)?.properties?.[field]?.type === 'string') parsed[field] = JSON.stringify(parsed[field]);
+    if (review && !matchesArguments(parsed,schemas.get(fn.name))) throw responseError('argument_schema');
+    return { id, type: 'function', function: { name: fn.name, arguments: parsed } };
+  });
+  return { role: 'assistant', content, tool_calls };
 }
 
-export function prepareAlternatePayload(route, body, privacy) {
+export function prepareAlternatePayload(route, body, privacy, recovery = false) {
   let messages;
   try { messages = messagesFor(body.messages, privacy.redact, privacy.deepRedact); }
   catch { throw providerError('invalid_request'); }
@@ -98,7 +131,9 @@ export function prepareAlternatePayload(route, body, privacy) {
   if (route.provider === 'workers-ai' && ['@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it'].includes(route.model)) {
     delete payload.max_tokens;
     payload.max_completion_tokens = 1200;
-    // Model's documented schema omits reasoning_effort; do not invent it.
+    // Both model chat templates support disabling thinking. Only use it on
+    // the bounded recovery attempt, to leave time for a complete tool reply.
+    if (recovery) payload.chat_template_kwargs = {enable_thinking:false};
   }
   if (body.finalOnly === true) {
     if (!supportsBatched) throw providerError('invalid_request');
@@ -153,7 +188,9 @@ export async function alternateChat(env, route, body, privacy, timeout, prepared
       throw providerError(classifyWorkersError(error));
     } finally { clearTimeout(timer); }
   }
-  const message = normalize(data, new Map(body.tools.map(t => [t.function.name,t.function.parameters])), env.REVIEW_QUOTA_V2 === 'true' && route.provider === 'workers-ai');
-  if (body.finalOnly === true && message.tool_calls.length) throw providerError('invalid_response');
+  const review = env.REVIEW_QUOTA_V2 === 'true' && route.provider === 'workers-ai';
+  const previousIds = new Set(review ? body.messages.flatMap(m=>(m.tool_calls || []).map(c=>c.id)) : []);
+  const message = normalize(data, new Map(body.tools.map(t => [t.function.name,t.function.parameters])), review, previousIds);
+  if (body.finalOnly === true && message.tool_calls.length) throw responseError('unexpected_final_tool');
   return { message, model: route.model, provider: route.provider };
 }

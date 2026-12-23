@@ -538,8 +538,27 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     maps(fab, fabK); maps(stone, o.stone || 'marble'); maps(linen, 'linen'); maps(brass, 'brass'); if (leg !== wood && legK !== 'black') maps(leg, legK === 'steel' ? 'steel' : 'brass'); maps(fl, 'floor'); maps(wl, 'wall');
     const span = Math.max(W, D) + 3; B.box(fl, ID, 0, -0.01, 0, span * 2, 0.02, span * 2); B.box(wl, ID, 0, 2.2, -D / 2 - (kind === 'bookcase' || kind === 'w12' ? 0.01 : 0.35), span * 2, 4.4, 0.05);
     const AOS = 512, ext = span, acv = document.createElement('canvas'); acv.width = acv.height = AOS; const x2 = acv.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, AOS, AOS); x2.fillStyle = '#000';
-    const PX = v => (v + ext) / (ext * 2) * AOS; for (let k = 8; k >= 0; k--) { x2.globalAlpha = 0.12; x2.fillRect(PX(-W / 2) - k * 1.6, PX(-D / 2) - k * 1.6, PX(W / 2) - PX(-W / 2) + k * 3.2, PX(D / 2) - PX(-D / 2) + k * 3.2); } x2.globalAlpha = 1;
-    const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, 0, 0], sp = Math.max(W, D) + 1.5, lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, 1, 30), M4.look([dir[0] * 12, dir[1] * 12, dir[2] * 12], ctr, [0, 1, 0]));
+    const PX = v => (v + ext) / (ext * 2) * AOS;
+    const contact = (cx, cz, w, d, alpha, blur) => { for (let k = 8; k >= 0; k--) {
+      const pad = k * blur;
+      x2.globalAlpha = alpha;
+      x2.fillRect(PX(cx - w / 2) - pad, PX(cz - d / 2) - pad, PX(cx + w / 2) - PX(cx - w / 2) + 2 * pad, PX(cz + d / 2) - PX(cz - d / 2) + 2 * pad);
+    } };
+    // Leg-supported editable furniture needs contact near the feet, not a solid floor shadow
+    // beneath the whole carcass. Directional shadows still follow the actual geometry.
+    if (kind === 'w12' && o.w12?.legs > 0) {
+      contact(0, 0, W, D, 0.025, 1.3);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const carcassDepth = D - (o.w12.doors === 'hinged' || o.w12.doors === 'glass' ? 0.019 : 0);
+        contact(sx * Math.max(0, W / 2 - 0.05), -D / 2 + carcassDepth / 2 + sz * Math.max(0, carcassDepth / 2 - 0.05), 0.035, 0.035, 0.13, 0.55);
+      }
+    } else contact(0, 0, W, D, 0.12, 1.6);
+    x2.globalAlpha = 1;
+    // Fit the sun camera to the product, using the existing finite shadow map more efficiently.
+    // The floor and wall do not cast; the extra margin includes fittings and opened fronts.
+    const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, H / 2, 0], sp = Math.hypot(W, D, H) / 2 + 0.9;
+    const dist = Math.max(8, sp + 2), eye = ctr.map((x,i) => x + dir[i] * dist);
+    const lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, Math.max(0.1, dist - sp), dist + sp), M4.look(eye, ctr, [0, 1, 0]));
     const plp = new Float32Array([0, -10, 0, 0, -10, 0, 0, -10, 0, 0, -10, 0]), plc = new Float32Array(12);
     (L12 || []).slice(0, 4).forEach((l, i) => { plp.set(l.slice(0, 3), i * 3); plc.set(l.slice(3, 6), i * 3); });
     const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.45, 1.26, 1.02], sky: [0.43, 0.45, 0.48], ground: [0.24, 0.19, 0.15] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.noAO ? null : G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], env: envTex, envI: MP.envI || 1, hideFor: () => ({}) };
@@ -591,8 +610,21 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     /* automatic framing: fit everything that was designed, not just the room */
     function frameBox() { const sc = G && G.scene; if (!sc) return null; const b = sc.bbox || { x0: 0, x1: room.L, z0: 0, z1: room.W, y1: 2.2 }; return b; }
     function autoAng() { const lay = (G && G.scene && G.scene.layout) || ''; return lay === 'U' ? [0, 0.88] : lay === 'galley' ? [Math.PI / 2, 0.85] : [Math.PI / 4, 1.08]; }
+    function productFrame(b, th, ph, asp, fov) {
+      const tx = (b.x0 + b.x1) / 2, ty = b.y1 / 2, tz = (b.z0 + b.z1) / 2;
+      const dir = [Math.sin(ph) * Math.sin(th), Math.cos(ph), Math.sin(ph) * Math.cos(th)];
+      const right = V.norm(V.cross([0, 1, 0], dir)), up = V.cross(dir, right);
+      const vTan = Math.tan(fov / 2) * 0.88, hTan = vTan * Math.max(0.1, asp);
+      let r = 0;
+      for (const x of [b.x0, b.x1]) for (const y of [0, b.y1]) for (const z of [b.z0, b.z1]) {
+        const q = [x - tx, y - ty, z - tz];
+        r = Math.max(r, V.dot(q, dir) + Math.max(Math.abs(V.dot(q, right)) / hTan, Math.abs(V.dot(q, up)) / vTan));
+      }
+      return {tx,ty,tz,r:E.clamp(r + 0.1, 1.2, 30),th,ph};
+    }
     function framed(th, ph) { const b = frameBox(), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, rad = Math.hypot(b.x1 - b.x0, b.z1 - b.z0, b.y1) / 2 + 0.25;
       const asp = G && G.cv.height ? G.cv.width / G.cv.height : 1.5, fov = view.fov || 0.72, f = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * asp));
+      if (curKind !== 'kitchen') return productFrame(b, th, ph, asp, fov);
       return { tx: cx, ty: Math.min(1.1, b.y1 / 2), tz: cz, r: E.clamp(rad / Math.sin(f / 2) * 0.92, 2, 30), th: th, ph: ph }; }
     /* first-person walkthrough: eye height 1.6 m, collisions with cabinets and walls */
     const EYE = 1.6;
@@ -629,19 +661,33 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     let adapt = 1, slow = 0, lastF = 0, ema = 16;
     /* adaptive resolution: frame intervals are measured only while the view is moving; sustained slow frames lower the resolution one step (never below 1x) */
     function pace() { const now = performance.now(), d = now - lastF; lastF = now; if (d > 120 || quality !== 'auto') return; ema = ema * 0.85 + d * 0.15; if (ema > 40) { if (++slow > 24 && adapt > 0.62) { adapt = Math.max(0.6, adapt * 0.8); slow = 0; ema = 20; size(); } } else slow = Math.max(0, slow - 1); }
-    const dprNow = () => { const dev = window.devicePixelRatio || 1; return quality === 'lite' ? 1 : quality === 'high' ? Math.min(2, dev) : Math.max(1, Math.min(2, dev) * adapt); };
-    function size() { if (!G || !host) return; const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const dpr = dprNow(); G.cv.width = Math.round(w * dpr); G.cv.height = Math.round(h * dpr); G.cv.style.width = w + 'px'; G.cv.style.height = h + 'px'; render(); }
+    // Retina phone previews can be sharper than 2x without paying for a full 3x tablet buffer.
+    // Cap total pixels so the same renderer remains practical on large iPads and desktops.
+    function pixelRatio(mode, device, w, h, adaptive = 1) {
+      if (mode === 'lite') return Math.min(1, Math.sqrt(1800000 / Math.max(1, w * h)));
+      const high = mode === 'high', target = Math.min(high ? 3 : 2.5, Math.max(1, device || 1));
+      return Math.min(Math.max(1, target * (high ? 1 : adaptive)), Math.sqrt((high ? 3200000 : 1800000) / Math.max(1, w * h)));
+    }
+    const dprNow = () => pixelRatio(quality, window.devicePixelRatio || 1, host?.clientWidth || 1, host?.clientHeight || 1, adapt);
+    function size() { if (!G || !host) return; const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const dpr = dprNow(), sw = Math.max(1, Math.floor(w * dpr)), sh = Math.max(1, Math.floor(h * dpr));
+      const aspectChanged = Math.abs(G.cv.width / Math.max(1, G.cv.height) - sw / sh) > 0.015;
+      if (G.cv.width !== sw) G.cv.width = sw;
+      if (G.cv.height !== sh) G.cv.height = sh;
+      // Keep the automatic product camera framed after responsive/orientation changes;
+      // manual orbit/zoom stays under the customer's control.
+      if (aspectChanged && G.scene && curKind !== 'kitchen' && !userView && !view.walk) Object.assign(view, framed(view.th, view.ph));
+      G.cv.style.width = w + 'px'; G.cv.style.height = h + 'px'; render(); }
     function mount(el) { if (!init()) return false; host = el; if (G.cv.parentNode !== el) el.appendChild(G.cv); if (ro) ro.disconnect(); ro = new ResizeObserver(size); ro.observe(el); size(); return true; }
     function build(p) {
       if (!init()) return;
-      const t0 = performance.now(); lastP = p; if (curKind !== 'kitchen') userView = false; curKind = 'kitchen'; G.setScene(buildKitchen(G, p)); room = G.scene.room;
+      const t0 = performance.now(); lastP = p; if (curKind !== 'kitchen') { userView = false; view.walk = false; view.fov = 0.72; } curKind = 'kitchen'; G.setScene(buildKitchen(G, p)); room = G.scene.room;
       G.openD = G.openD || 0; G.openW = G.openW || 0;
       if (view.walk) { if (blocked(view.ex, view.ez)) { const sp = standPoint(); view.ex = sp.ex; view.ez = sp.ez; } }
       else if (!userView) Object.assign(view, framed(...autoAng())); else { view.tx = room.L / 2; view.tz = room.W / 2; view.ty = 0.95; }
       E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length, buildMs: Math.round(performance.now() - t0), shadows: G.shadowOK, renderer: G.rendererName };
       render(); selfCheck();
     }
-    function render() { if (!G || !G.ok || !host || !G.scene) return; const t0 = performance.now(); G.draw(view, G.cv.width, G.cv.height, bg()); pace(); if (E.K3D.stats) { E.K3D.stats.frameMs = Math.round(performance.now() - t0); E.K3D.stats.dpr = +dprNow().toFixed(2); E.K3D.stats.canvas = [G.cv.width, G.cv.height]; E.K3D.stats.shadowMap = G.SS; E.K3D.stats.aniso = G.aniso; } }
+    function render() { if (!G || !G.ok || !host || !G.scene) return; const t0 = performance.now(); G.draw(view, G.cv.width, G.cv.height, bg()); pace(); if (E.K3D.stats) { E.K3D.stats.frameMs = Math.round(performance.now() - t0); E.K3D.stats.dpr = +dprNow().toFixed(2); E.K3D.stats.canvas = [G.cv.width, G.cv.height]; E.K3D.stats.shadowMap = G.SS; E.K3D.stats.aniso = G.aniso; E.K3D.stats.antialias = !!G.gl.getContextAttributes()?.antialias; } }
     /* on-device verification: read back pixels and confirm real geometry was drawn */
     function selfCheck() {
       if (!G || !G.ok || !G.cv.width) return null;
@@ -728,7 +774,7 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       G.cv.addEventListener('pointerdown', e => { st = { x: e.clientX, y: e.clientY, t: performance.now(), n: (st && performance.now() - st.t < 50) ? 2 : 1 }; });
       G.cv.addEventListener('pointerup', e => { if (!st || view.walk) return; const moved = Math.hypot(e.clientX - st.x, e.clientY - st.y), dt = performance.now() - st.t; if (moved < 7 && dt < 450 && tapCb) { const hit = pickAt(e.clientX, e.clientY); tapCb(hit, e); } st = null; }); }
     function showProduct(kind, o) { if (!init()) return false; const fresh = curKind !== kind; curKind = kind; lastProd = [kind, o || {}]; G.setScene(buildProduct(G, kind, o || {})); room = G.scene.room;
-      if (fresh || !userView) { userView = false; const b = G.scene.bbox || {}; Object.assign(view, framed(0.32, 1.39)); view.r *= 1.12; if (b.y1) view.ty = b.y1 * 0.48; } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
+      if (fresh || !userView) { userView = false; view.walk = false; view.fov = 0.72; Object.assign(view, framed(0.32, 1.39)); } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
     return { mount, build, render, preset, setGroup, groupOpen, closeAll, openAll, pickAt, pickRay, rayAt, showProduct, project, cam: () => G && G.lastCam, scene: () => G && G.scene, onTap: f => { tapCb = f; bindTap(); }, kind: () => curKind, refresh: () => { if (curKind === 'kitchen') { if (lastP && G && G.ok) build(lastP); } else if (lastProd) showProduct(lastProd[0], lastProd[1]); }, snapshot, thumb, still, productThumb, selfCheck, available: () => init(), failed: () => failed, view,
       walk: on => setWalk(on == null ? !view.walk : on), isWalk: () => !!view.walk, move: (f, sd) => move(f, sd || 0), turn: a => { view.yaw += a; req(); },
       rebuild: () => { if (lastP && G && G.ok) build(lastP); }, open, openState: () => ({ doors: !!(G && G.openD > 0.5), drawers: !!(G && G.openW > 0.5) }), quality: setQuality, getQuality: () => quality, frame: () => preset('auto') };

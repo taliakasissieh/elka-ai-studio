@@ -41,6 +41,8 @@ def main():
         relay.script(item(calls=[('plan_kitchen_design',req)]))
         r=send(page,'Design a modern 5 by 4 metre kitchen with 270 cm ceiling, straight walnut cabinets, high storage, fridge, hob, oven, hood, plinth and inside lighting, 180 cm island, budget 7000 JOD.',True)
         assert r['src']=='local' and r.get('engineResult'),r
+        if r.get('confirm'):
+            n=len(relay.requests); page.locator('.ai13confirm.live [data-act=ai13apply]').click(); page.wait_for_function('!ELKA.S.aiPending'); assert len(relay.requests)==n
         assert page.evaluate("""()=>{const p=ELKA.S.project;return p.style==='modern'&&p.storage==='high'&&p.layout==='straight'&&p.cabMat==='m-walnut'&&p.appliances.oven&&p.lighting.plinth&&p.lighting.inside&&p.modules.some(m=>m.type==='island'&&m.w===180)}"""),r
         assert r['engineResult']['estimateJOD']==page.evaluate('ELKA.total(ELKA.S.project)'),r
         audit(relay)
