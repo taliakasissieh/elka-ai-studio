@@ -76,19 +76,50 @@ STYLE: warm, confident and brief — under 110 words unless asked for detail. Pl
     const out = (r && typeof r === 'object') ? Object.assign({}, r) : { result: r }; if (E.Mfg && (S.project.modules || []).length) out.revision = E.Mfg.rev(S.project); return out; };
   AI.log = [];
   /* called by agent.js to build the tool list: drop retired tools, add V9 tools, wrap design-changing tools */
-  function argumentsMatch(value, schema) {
-    if (schema.enum && !schema.enum.includes(value)) return false;
+  // The schema is application-owned, but an accidental non-array enum (for
+  // example an inspiration map) must fail closed rather than crash Safari.
+  const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  const record = value => !!value && typeof value === 'object' &&
+    !Array.isArray(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+  const safeKey = key => !['__proto__','prototype','constructor'].includes(key);
+  const scalar = (value, type) => type === 'number' ? Number.isFinite(value) :
+    type === 'integer' ? Number.isSafeInteger(value) :
+    type === 'string' ? typeof value === 'string' && value.length <= 4000 :
+    type === 'boolean' ? typeof value === 'boolean' : false;
+  function schemaValid(schema, depth = 0) {
+    if (depth > 12 || !record(schema) || !['object','array','number','integer','string','boolean'].includes(schema.type)) return false;
+    if (own(schema,'enum') && (!Array.isArray(schema.enum) || !schema.enum.length ||
+        schema.enum.some(value => !scalar(value,schema.type)) || new Set(schema.enum).size !== schema.enum.length)) return false;
     if (schema.type === 'object') {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-      const properties = schema.properties || {};
-      return (schema.required || []).every(key => Object.hasOwn(value, key))
-        && Object.entries(value).every(([key, field]) => Object.hasOwn(properties, key) && argumentsMatch(field, properties[key]));
+      const properties = schema.properties;
+      if (!record(properties) || !Object.entries(properties).every(([key, field]) => safeKey(key) && schemaValid(field,depth+1))) return false;
+      if (own(schema,'required') && (!Array.isArray(schema.required) ||
+          new Set(schema.required).size !== schema.required.length ||
+          schema.required.some(key => typeof key !== 'string' || !own(properties,key)))) return false;
+    } else if (schema.type === 'array') {
+      if (!schemaValid(schema.items,depth+1)) return false;
+      if (['minItems','maxItems'].some(key=>own(schema,key)&&(!Number.isSafeInteger(schema[key])||schema[key]<0||schema[key]>100))) return false;
+      if (own(schema,'minimum')||own(schema,'maximum')) return false;
     }
-    if (schema.type === 'number') return Number.isFinite(value);
-    if (schema.type === 'string') return typeof value === 'string' && value.length <= 4000;
-    if (schema.type === 'boolean') return typeof value === 'boolean';
-    return false;
+    if (['minimum','maximum'].some(key=>own(schema,key)&&(!['number','integer'].includes(schema.type)||!Number.isFinite(schema[key])))) return false;
+    if (own(schema,'minimum')&&own(schema,'maximum')&&schema.minimum>schema.maximum) return false;
+    if (own(schema,'minItems')&&own(schema,'maxItems')&&schema.minItems>schema.maxItems) return false;
+    return true;
   }
+  function matchValid(value,schema,depth=0) {
+    if(depth>12 || own(schema,'enum') && !schema.enum.includes(value)) return false;
+    if (schema.type==='object') {
+      if(!record(value)) return false;
+      return (schema.required||[]).every(key=>own(value,key)) &&
+        Object.entries(value).every(([key,field])=>safeKey(key)&&own(schema.properties,key)&&matchValid(field,schema.properties[key],depth+1));
+    }
+    if (schema.type==='array') return Array.isArray(value)&&value.length<=100&&
+      (!own(schema,'minItems')||value.length>=schema.minItems)&&(!own(schema,'maxItems')||value.length<=schema.maxItems)&&
+      value.every(field=>matchValid(field,schema.items,depth+1));
+    return scalar(value,schema.type)&&(!own(schema,'minimum')||value>=schema.minimum)&&(!own(schema,'maximum')||value<=schema.maximum);
+  }
+  function argumentsMatch(value,schema) { return schemaValid(schema)&&matchValid(value,schema); }
+  AI.schemaValid = schemaValid;
   AI.matches = argumentsMatch;
   AI.tools = (list, chips) => list.filter(tool => tool.name !== 'design_software_status')
     .concat(AI.extraTools(chips)).map(tool => {

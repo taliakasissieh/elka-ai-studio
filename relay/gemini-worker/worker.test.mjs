@@ -693,3 +693,69 @@ test('V15 quota usage is read-only, same-account fallback counts both calls, and
     assert.equal(attempts.length,3);assert.equal((await (await usage()).json()).remaining,0);
   }finally{db.close();}
 });
+
+test('V15 review rejects malformed recursive schemas before generation reservation', async () => {
+  let attempted=0;
+  mockFetch(()=>{throw new Error('No external provider permitted');});
+  const config=env({PUBLIC_SESSIONS:'true',MULTI_PROVIDER_ENABLED:'true',REVIEW_QUOTA_V2:'true',REVIEW_FINAL_ONLY:'true',
+    GEMINI_FREE_ENABLED:'false',GROQ_FREE_ENABLED:'false',WORKERS_AI_FREE_ENABLED:'true',
+    WORKERS_AI_MODEL:'@cf/zai-org/glm-4.7-flash', PUBLIC_SESSION_SECRET:'fixture-secret-for-schema-checks-only',
+    PUBLIC_REQUESTS_PER_DAY:'3',PUBLIC_REQUESTS_PER_VISITOR:'3',PUBLIC_WORKERS_AI_PER_DAY:'3',RATE_PER_MINUTE:'30',
+    AI:{async run(){attempted++;return {response:'Ready'};}}});
+  const {db,issue}=await quotaFixture(config);
+  try {
+    const {token}=await (await issue('203.0.113.7')).json();
+    const send=(definitions)=>worker.fetch(post({messages:convo,tools:definitions,cloudConsent:'v14-multi-v1'},{headers:{'X-ELKA-Session':token}}),config);
+    const usage=()=>worker.fetch(new Request('https://relay.example/api/usage',{headers:{Origin:ORIGIN,'X-ELKA-Session':token,'CF-Connecting-IP':'203.0.113.7'}}),config);
+    const schemas=[
+      {type:'string',enum:{modern:'Modern',classic:'Classic'}},
+      {type:'string',enum:'modern'},
+      {type:'string',enum:[]},
+      {type:'string',enum:['modern',1]},
+      {type:'number',enum:[1,'-1']},
+      {type:'object',properties:{a:{type:'string'}},required:'a'},
+      {type:'object',properties:{a:{type:'string'}},required:['b']},
+      {type:'object',properties:{a:{type:'string'}},required:['a','a']},
+      {type:'object',properties:[]},
+      {type:'object',properties:{nested:{type:'string',enum:{a:1}}}},
+      {type:'array',items:{type:'string',enum:null}}
+    ];
+    for(const property of schemas){
+      const defs=[{type:'function',function:{name:'fixture',parameters:{type:'object',properties:{spec:property}}}}];
+      const r=await send(defs);assert.equal(r.status,400,JSON.stringify(property));
+      assert.equal((await r.json()).code,'invalid_request');
+    }
+    assert.equal(attempted,0);assert.equal(calls.length,0);
+    assert.equal((await (await usage()).json()).remaining,3);
+    const valid=await send(tools);assert.equal(valid.status,200);assert.equal(attempted,1);
+    assert.equal((await (await usage()).json()).remaining,2);
+  }finally{db.close();}
+});
+
+test('V15 GLM/Gemma normalize only known structured operation/profile arrays to the legacy string contract', async()=>{
+  const {alternateChat}=await import('./alternatives.js');
+  const operations=[{op:'remove',id:'c1'}], profiles=[{who:'adult',items:{shirts:10}}];
+  const definitions=[
+    ...tools,
+    ...['kitchen_edit','wardrobe_edit','wardrobe_plan'].map(name=>{
+      const field=name==='wardrobe_plan'?'profiles':'ops';
+      return {type:'function',function:{name,parameters:{type:'object',properties:{[field]:{type:'string'}},required:[field]}}};
+    })
+  ];
+  const fixtures=[
+    {model:'@cf/zai-org/glm-4.7-flash',raw:{choices:[{message:{content:null,tool_calls:[{id:'glm-1',function:{name:'kitchen_edit',arguments:JSON.stringify({ops:operations})}}]}}]},field:'ops',expect:operations},
+    {model:'@cf/google/gemma-4-26b-a4b-it',raw:{response:'',tool_calls:[{name:'wardrobe_plan',arguments:{profiles}}]},field:'profiles',expect:profiles},
+    {model:'@cf/google/gemma-4-26b-a4b-it',raw:{choices:[{message:{tool_calls:[{id:'gemma-1',function:{name:'wardrobe_edit',arguments:{ops:JSON.stringify(operations)}}}]}}]},field:'ops',expect:operations}
+  ];
+  const privacy={redact,deepRedact:v=>v};
+  for(const {model,raw,field,expect} of fixtures){
+    const config={REVIEW_QUOTA_V2:'true',AI:{async run(){return raw;}}};
+    const out=await alternateChat(config,{provider:'workers-ai',model},{messages:convo,tools:definitions},privacy,100);
+    const parsed=out.message.tool_calls[0].function.arguments;
+    assert.equal(typeof parsed[field],'string');assert.deepEqual(JSON.parse(parsed[field]),expect);
+  }
+  // Do not silently coerce unrelated, invalid enum/numeric arguments.
+  const wrong={REVIEW_QUOTA_V2:'true',AI:{async run(){return {tool_calls:[{name:'adjust_price_level',arguments:{direction:['-1']}}]};}}};
+  const response=await alternateChat(wrong,{provider:'workers-ai',model:fixtures[0].model},{messages:convo,tools:definitions},privacy,100);
+  assert.deepEqual(response.message.tool_calls[0].function.arguments.direction,['-1']);
+});

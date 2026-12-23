@@ -242,7 +242,7 @@
   const PCOLS = [['walnut', '#5a3823'], ['oak', '#b48a5c'], ['ivory', '#efe7d8'], ['cream', '#dccfb8'], ['taupe', '#9a8a77'], ['olive', '#4f5544'], ['charcoal', '#2d2b28'], ['white', '#f5f3ef']];
   const TIMES = ['asap', 'm1', 'm3', 'm6', 'exploring'];
   const BUDGETS = [[3000, 'b1'], [6000, 'b2'], [10000, 'b3'], [15000, 'b4'], [22000, 'b5']];
-  E.STYLES = STYLES; E.PTYPES = PTYPES;
+  E.DESIGN_STYLES = Object.freeze(STYLES.slice()); E.PTYPES = PTYPES;
   const miniPlan = p => `<div class="qplan" id="qplan">${E.planSVG(Object.assign({}, p, { modules: [] }), { px: 340, label: t('k.plan') })}</div>`;
   function stepHTML(st) {
     const p = S.project, k = st.k; let b = '';

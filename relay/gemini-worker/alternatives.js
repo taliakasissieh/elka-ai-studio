@@ -55,7 +55,7 @@ function messagesFor(messages, redact, deepRedact) {
   return out;
 }
 
-function normalize(raw, names) {
+function normalize(raw, schemas, review) {
   const result = raw?.choices?.[0]?.message || raw;
   const content = result?.content ?? result?.response ?? '';
   const calls = result?.tool_calls ?? [];
@@ -66,9 +66,16 @@ function normalize(raw, names) {
     const tool_calls = calls.map((call, index) => {
       const fn = call.function || call;
       const id = call.id || 'elka_tool_' + index;
-      if (!names.has(fn.name) || typeof id !== 'string' || !id || ids.has(id)) throw providerError('invalid_response');
+      if (!schemas.has(fn.name) || typeof id !== 'string' || !id || ids.has(id)) throw providerError('invalid_response');
       ids.add(id);
-      return { id, type: 'function', function: { name: fn.name, arguments: args(fn.arguments ?? {}) } };
+      const parsed = args(fn.arguments ?? {});
+      // Legacy UI tool contracts encode operation/profile arrays as strings.
+      // Accept their equivalent structured array only for these exact fields;
+      // the browser still validates each operation and all design constraints.
+      const field = {kitchen_edit:'ops',wardrobe_edit:'ops',wardrobe_plan:'profiles'}[fn.name];
+      if (review && field && Object.hasOwn(parsed,field) && Array.isArray(parsed[field]) &&
+          schemas.get(fn.name)?.properties?.[field]?.type === 'string') parsed[field] = JSON.stringify(parsed[field]);
+      return { id, type: 'function', function: { name: fn.name, arguments: parsed } };
     });
     return { role: 'assistant', content, tool_calls };
   } catch { throw providerError('invalid_response'); }
@@ -146,7 +153,7 @@ export async function alternateChat(env, route, body, privacy, timeout, prepared
       throw providerError(classifyWorkersError(error));
     } finally { clearTimeout(timer); }
   }
-  const message = normalize(data, new Set(body.tools.map(t => t.function.name)));
+  const message = normalize(data, new Map(body.tools.map(t => [t.function.name,t.function.parameters])), env.REVIEW_QUOTA_V2 === 'true' && route.provider === 'workers-ai');
   if (body.finalOnly === true && message.tool_calls.length) throw providerError('invalid_response');
   return { message, model: route.model, provider: route.provider };
 }
