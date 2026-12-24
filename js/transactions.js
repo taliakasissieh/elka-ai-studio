@@ -55,7 +55,7 @@
   const keys=['project','fur','furEdit','w12s','undo','redo','sel','k3'];
   const state=()=>Object.fromEntries(keys.map(k=>[k,S[k]]));
   E.aiState=()=>structuredClone(state());
-  const version=()=>JSON.stringify([S.session,S.project,S.fur,S.furEdit]);
+  const version=()=>JSON.stringify([S.aiContextEpoch||0,S.session,S.project,S.fur,S.furEdit]);
   E.aiVersion=version;
   const ids=w=>w?.sections.flatMap(s=>[s.id,...s.items.map(i=>i.id)])||[];
   const total=p=>{try{const q=E.quoteOf(p);return q.empty?0:q.total}catch(e){return 0}};
@@ -117,6 +117,7 @@
               if(!result||result.error||result.ok===false||result.rolledBack||result.refused) return refuse((result&&(result.error||result.refused||(result.problems||[]).join('; ')))||'The change was refused by the design rules',result&&typeof result==='object'?{details:result}:null);
               if(f.name==='undo_last_ai_change') undid=result.undone;
               if(f.name==='fit_to_budget')reviewRequestedFit=true;
+              if(['configure_furniture','set_piece_finish','wardrobe_edit'].includes(f.name)&&Object.hasOwn(a,'material'))reviewFields.add('cabMat');
               if(['update_requirements','plan_kitchen_design'].includes(f.name)){
                 const map={cabinetMaterial:'cabMat',cabinetColour:'colour',countertopMaterial:'counterMat',handle:'handle',lighting:'lighting'};
                 for(const k of Object.keys(map)) if(Object.hasOwn(a,k)) reviewFields.add(map[k]);
@@ -156,11 +157,15 @@
         }else if(p.budget!==starting.budget&&parsed?.budget!==p.budget){
           return {refused:true,problems:['The customer did not change their budget']};
         }
+        const standalone=!p.modules.length&&p.furniture?.length===1;
+        if(standalone&&p.req?.materials?.cabMat?.locked&&p.furniture[0].mat!==p.req.materials.cabMat.id)return {refused:true,problems:['Furniture finish differs from the customer’s stated requirement']};
         const target=Number(p.budget)||null,before=total(starting),proposed=quote.total;
         const targetFromRequest=Number(parsed?.target)||null;
-        const costTarget=targetFromRequest?Math.min(targetFromRequest,target||Infinity):target||(parsed?.wantsFit&&before>0?before-1:null);
+        const lowerCost=(parsed?.wantsPriceReduction||parsed?.wantsFit&&!target)&&!parsed?.budget&&!targetFromRequest&&before>1;
+        const costTarget=Math.min(target||Infinity,targetFromRequest||Infinity,lowerCost?before-1:Infinity);
+        const isCostGoal=lowerCost&&costTarget===before-1&&(!target||costTarget<target);
         let evaluated=null,changes=[];
-        if(isKitchen&&costTarget>0&&E.Opt?.reviewBudget&&proposed>costTarget&&(prop.changed()||reviewRequestedFit)){
+        if((isKitchen||standalone)&&Number.isFinite(costTarget)&&costTarget>0&&E.Opt?.reviewBudget&&proposed>costTarget&&(prop.changed()||reviewRequestedFit)){
           const explicitFields=[];
           if(/handle|grip|مقبض|مسكة|مقابض/i.test(text||'')&&reviewFields.has('handle'))explicitFields.push('handle');
           if(/light|led|pendant|إضاءة|اضاءة|إنارة|انارة/i.test(text||'')&&reviewFields.has('lighting'))explicitFields.push('lighting');
@@ -168,8 +173,9 @@
           // A named selection from this turn remains an explicit preference.
           if(parsed?.cab?.locked)explicitFields.push('cabMat');
           if(parsed?.top?.locked)explicitFields.push('counterMat');
+          if(standalone){if(reviewFields.has('cabMat'))explicitFields.push('cabMat');if(/handle|grip|مقبض|مسكة|مقابض/i.test(text||''))explicitFields.push('handle');if(/colou?r|paint|لون|دهان/i.test(text||''))explicitFields.push('colour');}
           evaluated=E.Opt.reviewBudget(p,{targetJOD:costTarget,explicitFields});
-          if(evaluated?.candidate&&evaluated.changed&&evaluated.afterJOD<proposed &&
+          if(isKitchen&&evaluated?.candidate&&evaluated.changed&&evaluated.afterJOD<proposed &&
             (parsed?.wantsFit||parsed?.budget||!starting.modules.length)){
             const candidate=evaluated.candidate;
             const geometry=x=>JSON.stringify([x.room,x.modules,x.furniture,x.appliances,x.layout,x.islandOn]);
@@ -180,24 +186,29 @@
             }
           }
         }
-        const estimate=total(p),gap=costTarget>0?Math.max(0,estimate-costTarget):0;
-        if(costTarget>0 && (prop.changed() || reviewRequestedFit || options.forceApproval) && gap>0 &&
+        const estimate=total(p),gap=Number.isFinite(costTarget)&&costTarget>0?Math.max(0,estimate-costTarget):0;
+        if(Number.isFinite(costTarget)&&costTarget>0 && (prop.changed() || reviewRequestedFit || options.forceApproval) && gap>0 &&
            (!before||estimate>before||parsed?.wantsFit||parsed?.budget)) reviewReasons.push('budget');
         if(options.forceApproval)reviewReasons.push('incomplete_reply');
         const optionsSafe=(evaluated?.alternatives||[]).filter(x=>x.estimateJOD<estimate).map(x=>({estimateJOD:x.estimateJOD,savingsJOD:estimate-x.estimateJOD,changes:x.changes}));
         const relaxed=gap>0&&isKitchen&&E.Opt?.budgetTradeoffs?E.Opt.budgetTradeoffs(p,costTarget):[];
         const alternatives=[...optionsSafe,...relaxed].slice(0,3);
         const locked= evaluated?.locked || Object.keys(p.locks||{}).filter(k=>p.locks[k]);
-        reviewBudget=costTarget>0?{targetJOD:costTarget,estimateJOD:estimate,gapJOD:gap,beforeJOD:before,proposedJOD:proposed,
+        reviewBudget=Number.isFinite(costTarget)&&costTarget>0?{targetJOD:costTarget,costGoal:!!isCostGoal,customerBudgetJOD:target,estimateJOD:estimate,gapJOD:gap,beforeJOD:before,proposedJOD:proposed,
           alternatives,minimumJOD:Number.isFinite(evaluated?.afterJOD)&&(evaluated.changed||evaluated.fits||evaluated.conflicts?.[0]?.startsWith('No lower-cost'))?evaluated.afterJOD:null,
           locked,changes,requiresApproval:reviewReasons.length>0}:null;
-        const piece=draft.fur?.w12?{category:draft.fur.cat,sizeCm:[draft.fur.w,draft.fur.h,draft.fur.d],drawers:draft.fur.drawers}:null;
+        const c=draft.fur?.w12&&draft.furEdit===draft.fur.id&&p.furniture.some(f=>f.id===draft.fur.id)?draft.fur:null;
+        if(c&&applied.some(name=>['wardrobe_edit','set_piece_finish'].includes(name))&&parsed?.cab?.locked&&parsed.cab.id!==c.mat)
+          return {refused:true,problems:['The furniture finish differs from the customer’s stated requirement']};
+        const piece=c?{category:c.cat,sizeCm:[c.w12.W/10,c.w12.H/10,c.w12.D/10],sizeMm:[c.w12.W,c.w12.H,c.w12.D],material:c.mat,
+          drawers:c.drawers,pieceGoodsJOD:E.furnitureLines(c).reduce((a,l)=>a+l.amount,0)}:null;
         return {engine:{estimateJOD:estimate,budgetJOD:target,checks:E.validate(p,estimate).filter(v=>v.sev!=='ok').map(v=>E.vmsg(v)).slice(0,12),
           modules:p.modules.length,furniture:piece},budget:reviewBudget};
       },
       // What the customer should confirm before this proposal changes the live design.
       reasons(){
         const out=[],p=draft.project,live=S.project;
+        if(p.id!==live.id)out.push('layout');
         const roomOrModules=JSON.stringify(p.room)!==JSON.stringify(live.room)||JSON.stringify(p.modules)!==JSON.stringify(live.modules);
         // fewer units of any kind (a regenerated layout gets new ids, so count by type)
         const count=ms=>ms.filter(m=>m.type!=='filler').reduce((o,m)=>(o[m.type]=(o[m.type]||0)+1,o),{});
@@ -228,7 +239,7 @@
           // safety net: never more design errors than the live design has (a reopened saved design keeps its own state)
           const bad=kErr(p);
           if(bad.length&&p.id===S.project.id&&bad.length>kErr(S.project).length) return {refused:true,problems:bad.slice(0,3).map(v=>{try{return E.vmsg(v)}catch(e){return v.k}})};
-          draft.undo=[...S.undo.slice(-39),JSON.stringify(S.project.modules)]; draft.redo=[];
+          draft.undo=p.id===S.project.id?[...S.undo.slice(-39),JSON.stringify(S.project.modules)]:[]; draft.redo=[];
         }
         const original=S.fur?.w12;
         if(original && draft.fur?.w12 && text){
@@ -239,10 +250,11 @@
         const r=prop.reasons();
         if(r.list.length && !confirmed) return {needsConfirm:true,reasons:r.list,before:r.before,after:r.after};
         const before=E.aiState();
-        const did=prop.changed();
+        const did=prop.changed(), switching=S.project.id!==draft.project.id;
         Object.assign(S,draft);
+        if(switching)E.resetAIProjectContext();
         let undoId=null;
-        if(did && E.AIUndo){ if(undid) E.AIUndo.drop(undid); undoId=E.AIUndo.push(text||'',before); }
+        if(did && !switching && E.AIUndo){ if(undid) E.AIUndo.drop(undid); undoId=E.AIUndo.push(text||'',before); }
         if(E.W12UI.active()) E.W12UI.paint(true);
         if(view) E.AI9.view(view);
         if(inspection) requestAnimationFrame(()=>{

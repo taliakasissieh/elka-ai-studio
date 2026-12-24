@@ -36,10 +36,12 @@
     job.push({ k: 'room', status: 'manual', text: t('cv.j.room') }); job.push({ k: 'positions', status: 'manual', text: t('cv.j.positions') });
     mdl.runs.tops.forEach(w => job.push({ k: 'countertop', id: w.id, status: 'manual', text: t('cv.j.top', { id: w.id, l: w.L, d: w.D, n: w.cutouts.length }) }));
     (p.room.doors || []).concat(p.room.windows || []).forEach((o, i) => job.push({ k: 'opening', status: 'manual', text: t('cv.j.opening', { w: o.wall, pos: Math.round((o.pos || 0) * 10), wd: Math.round((o.w || 90) * 10) }) }));
+    const furniturePresent=!!p.furniture?.length;
+    if(furniturePresent)job.push({k:'furniture',status:'manual',text:t('cv.j.furniture')});
     if (p.lighting && Object.values(p.lighting).some(Boolean)) job.push({ k: 'lighting', status: 'manual', text: t('cv.j.lighting') });
     job.push({ k: 'ord', status: 'off', text: t('cv.j.ord') }); job.push({ k: 'ordx', status: 'off', text: t('cv.j.ordx') });
     const n = s => items.filter(x => x.status === s).length;
-    return { rev: mdl.rev, ref: p.ref, items, job, counts: { ready: n('ready'), demo: n('demo'), blocked: n('blocked'), total: items.length }, readyToTest: items.length > 0 && n('blocked') === 0 && n('demo') === 0, demoRules: M9.isDemoRules() }; };
+    return { rev: mdl.rev, ref: p.ref, items, job, counts: { ready: n('ready'), demo: n('demo'), blocked: n('blocked'), total: items.length }, readyToTest: !furniturePresent && items.length > 0 && n('blocked') === 0 && n('demo') === 0, demoRules: M9.isDemoRules() }; };
   const csv = rows => rows.map(r => r.map(v => /[",\n]/.test(String(v == null ? '' : v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v == null ? '' : v)).join(',')).join('\n') + '\n';
   const matName = (k, p) => { const x = map().materials[k]; if (!x || !x.name) return ''; return x.name.replace('{fronts}', L(E.mat(p.cabMat).name)).replace('{top}', p.counterMat && E.mat(p.counterMat) ? L(E.mat(p.counterMat).name) : ''); };
   /* the documented ELKA order CSV (columns are ELKA's; the factory maps them once in CABINET VISION's Custom Order Import) */

@@ -1,4 +1,4 @@
-import { alternateProviders, alternateChat, prepareAlternatePayload, providerError, safeResponseReason } from './alternatives.js';
+import { alternateProviders, alternateChat, prepareAlternatePayload, providerError, safeResponseReason, matchesArguments } from './alternatives.js';
 import { issueSession, verifySession, takePublicQuota, getPublicUsage } from './public-session.js';
 export { PublicQuota } from './public-session.js';
 
@@ -119,6 +119,7 @@ export function validateRequest(body, review = false) {
   // Validate the entire tool round before reserving quota or contacting any
   // provider. A result must belong to the preceding assistant tool call.
   let pending = [];
+  const reviewIds = new Set(), reviewCalls = [], reviewSchemas = new Map();
   let seenCustomer = false;
   for (const m of messages) {
     if (!isObject(m) || !['system', 'user', 'assistant', 'tool'].includes(m.role) || typeof m.content !== 'string' || m.content.length > MAX_TEXT) throw new Error('message');
@@ -126,12 +127,19 @@ export function validateRequest(body, review = false) {
     if (m.role === 'user' && m.content.trim()) seenCustomer = true;
     if (m.tool_calls != null) {
       if (m.role !== 'assistant' || !Array.isArray(m.tool_calls) || m.tool_calls.length > MAX_CALLS) throw new Error('tool_calls');
-      for (const c of m.tool_calls) if (!isObject(c) || !isObject(c.function) || !NAME.test(c.function.name || '')) throw new Error('tool_call');
+      for (const c of m.tool_calls) {
+        if (!isObject(c) || !isObject(c.function) || !NAME.test(c.function.name || '')) throw new Error('tool_call');
+        if (review) {
+          if (typeof c.id !== 'string' || !c.id || c.id.length > 256 || reviewIds.has(c.id)) throw new Error('tool_call_id');
+          reviewIds.add(c.id); reviewCalls.push(c);
+        }
+      }
       if (m.tool_calls.length && !seenCustomer) throw new Error('tool_call');
       pending = m.tool_calls.slice();
     }
     if (m.role === 'tool') {
       const call = pending.shift();
+      if (review && (!call || m.tool_call_id !== call.id || m.tool_name !== call.function.name)) throw new Error('unmatched tool result');
       if (!call || (m.tool_name != null && m.tool_name !== call.function.name) ||
           (m.tool_call_id != null && m.tool_call_id !== call.id)) throw new Error('unmatched tool result');
     }
@@ -143,7 +151,15 @@ export function validateRequest(body, review = false) {
     if (review) {
       if (t.type !== 'function' || f.parameters?.type !== 'object') throw new Error('tool schema');
       validateReviewSchema(f.parameters);
+      if (reviewSchemas.has(f.name)) throw new Error('duplicate tool');
+      reviewSchemas.set(f.name,f.parameters);
     }
+  }
+  if (review) for (const call of reviewCalls) {
+    const raw=call.function.arguments;
+    let parsed;
+    try { parsed=typeof raw==='string'?JSON.parse(raw):raw; } catch { throw new Error('tool arguments'); }
+    if (!reviewSchemas.has(call.function.name) || !matchesArguments(parsed,reviewSchemas.get(call.function.name))) throw new Error('tool arguments');
   }
 }
 

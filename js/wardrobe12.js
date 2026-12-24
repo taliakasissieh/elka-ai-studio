@@ -129,7 +129,7 @@
     const ih = W.innerH(w), free = w.W - (secs.length + 1) * w.t, tot = secs.reduce((x, y) => x + y[1], 0);
     w.sections = secs.map(([k, f, o]) => ({ id: uid('sec'), w: R5(free * f / tot), kind: k, items: [], o: o || {} })); W.fitWidths(w); w.sections.forEach(se => { se.items = secLayout(w, se.kind, ih, se.w, se.o); delete se.o; }); w.planWhy = why; return w; };
   /* keep the legacy configurator fields (used by existing pricing, summaries and exports) in step with the model */
-  W.syncLegacy = (c, w) => { c.w = Math.round(w.W / 10); c.h = Math.round(w.H / 10); c.d = Math.round(w.D / 10); c.sections = w.sections.length; c.doors = w.doors; c.led = !!w.light; c.handle = W.normalizeHandle(w.handle);
+  W.syncLegacy = (c, w) => { c.w = w.W / 10; c.h = w.H / 10; c.d = w.D / 10; c.sections = w.sections.length; c.doors = w.doors; c.led = !!w.light; c.handle = W.normalizeHandle(w.handle);
     c.drawers = w.sections.reduce((a, s) => a + s.items.filter(i => i.k === 'drawers').reduce((b, i) => b + (i.n || 0), 0), 0);
     c.shelves = Math.round(w.sections.reduce((a, s) => a + s.items.filter(i => i.k === 'shelf').length, 0) / Math.max(1, w.sections.length));
     c.rail = w.sections.some(s => s.items.some(i => i.k === 'rail')); c.shoe = w.sections.some(s => s.items.some(i => i.k === 'shoe')); c.mirror = !!w.mirror; return c; };

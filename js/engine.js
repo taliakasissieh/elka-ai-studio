@@ -319,18 +319,20 @@
   E.newFurniture = cat => { const c = E.FCATS[cat] || E.FCATS.custom; return { id: E.uid('f'), cat, w: c.w, h: c.h, d: c.d, sections: c.sections, doors: c.doors, drawers: c.drawers, shelves: c.shelves, rail: c.rail, shoe: false, led: false, mat: 'm-walnut', colour: '', handle: 'h-profile' }; };
   E.furnitureLines = function (c) {
     const R = E.cfg.rules, F = R.f, m = E.mat(c.mat) || E.cfg.mats[0], f = m.factor || 1, hd = E.handle(c.handle), b = lineBook();
-    const area = r2(c.w * c.h / 1e4), depthF = 0.6 + 0.4 * (c.d / 60), tag = c.id.slice(-4);
+    const [width,height,depth]=c.w12&&[c.w12.W,c.w12.H,c.w12.D].every(v=>Number.isFinite(v)&&v>0)?[c.w12.W/10,c.w12.H/10,c.w12.D/10]:[c.w,c.h,c.d];
+    const area = r2(width * height / 1e4), depthF = 0.6 + 0.4 * (depth / 60), tag = c.id.slice(-4);
     const nm = Lbl(E.FNAME[c.cat].en, E.FNAME[c.cat].ar);
     if (c.cat === 'office') {
-      b.add('desk' + tag, Lbl('Desk top and frame, ' + m.name.en, 'سطح المكتب والهيكل، ' + m.name.ar), r2(c.w / 100), 'lm', F.desk * f);
+      b.add('desk' + tag, Lbl('Desk top and frame, ' + m.name.en, 'سطح المكتب والهيكل، ' + m.name.ar), r2(width / 100), 'lm', F.desk * f);
     } else b.add('car' + tag, Lbl(nm.en + ' carcass, ' + m.name.en, 'هيكل ' + nm.ar + '، ' + m.name.ar), area, 'm2', r2(F.carcassM2 * f * depthF));
-    const drawerArea = c.drawers * (c.w / Math.max(1, c.sections)) * 22 / 1e4;
+    const drawerArea = c.drawers * (width / Math.max(1, c.sections)) * 22 / 1e4;
     const doorArea = Math.max(0, area - drawerArea);
     if (c.doors === 'hinged' || c.doors === 'sliding') b.add('door' + tag, Lbl('Doors, ' + m.name.en, 'أبواب، ' + m.name.ar), r2(doorArea), 'm2', F.doorM2 * f);
     if (c.doors === 'glass') b.add('glass' + tag, Lbl('Glass doors in slim frames', 'أبواب زجاجية بإطار رفيع'), r2(doorArea), 'm2', F.glassM2);
     if (c.doors === 'sliding') b.add('slide' + tag, Lbl('Soft-close sliding track', 'سكة أبواب منزلقة هادئة'), Math.max(1, Math.ceil(c.sections / 2)), 'pc', F.slidingKit);
     if (c.drawers) b.add('drw' + tag, Lbl('Soft-close drawers', 'أدراج هادئة الإغلاق'), c.drawers, 'pc', R.drawer);
-    if (c.shelves && c.cat !== 'office') b.add('sh' + tag, Lbl('Adjustable shelves', 'رفوف قابلة للتعديل'), c.shelves * c.sections, 'pc', F.shelf);
+    const shelfCount = Array.isArray(c.w12?.sections) && c.w12.sections.every(s=>Array.isArray(s.items)) ? c.w12.sections.reduce((n,s)=>n+s.items.filter(i=>i.k==='shelf').length,0) : c.shelves * c.sections;
+    if (shelfCount && c.cat !== 'office') b.add('sh' + tag, Lbl('Adjustable shelves', 'رفوف قابلة للتعديل'), shelfCount, 'pc', F.shelf);
     if (c.rail) b.add('rail' + tag, Lbl('Hanging rails', 'قضبان تعليق'), Math.max(1, Math.round(c.sections / 2)), 'pc', F.rail);
     if (c.shoe) b.add('shoe' + tag, Lbl('Pull-out shoe rack', 'رف أحذية منزلق'), 1, 'pc', 65);
     if (c.led) b.add('led' + tag, Lbl('LED section lighting', 'إضاءة LED للأقسام'), c.sections, 'pc', F.led);
@@ -348,7 +350,7 @@
   E.buildQuote = function (p, opt) {
     opt = opt || {}; const R = E.cfg.rules, sections = [];
     if (p.modules && p.modules.length && opt.kitchen !== false) sections.push({ key: 'kitchen', title: Lbl('Kitchen', 'المطبخ'), lines: E.kitchenLines(p) });
-    (p.furniture || []).forEach(c => sections.push({ key: c.id, title: Lbl(E.FNAME[c.cat].en + ' ' + c.w + '×' + c.h + '×' + c.d + ' cm', E.FNAME[c.cat].ar + ' ' + c.w + '×' + c.h + '×' + c.d + ' سم'), lines: E.furnitureLines(c) }));
+    (p.furniture || []).forEach(c => {const dims=c.w12&&[c.w12.W,c.w12.H,c.w12.D].every(v=>Number.isFinite(v)&&v>0)?[c.w12.W/10,c.w12.H/10,c.w12.D/10]:[c.w,c.h,c.d]; sections.push({ key: c.id, title: Lbl(E.FNAME[c.cat].en + ' ' + dims.join('×') + ' cm', E.FNAME[c.cat].ar + ' ' + dims.join('×') + ' سم'), lines: E.furnitureLines(c) });});
     const ex = lineBook();
     (p.extras || []).forEach(x => { const pr = E.prod(x.pid); if (pr) ex.add('x-' + pr.id, pr.name, x.qty || 1, pr.unit === 'lm' ? 'lm' : 'pc', pr.price); });
     const exl = ex.lines(); if (exl.length) sections.push({ key: 'extras', title: Lbl('Selected products', 'منتجات مختارة'), lines: exl });

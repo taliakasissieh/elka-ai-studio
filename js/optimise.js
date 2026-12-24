@@ -64,6 +64,7 @@
   };
   /* Pure, exact-price budget review. A result is an offer, not a live edit. */
   O.reviewBudget = (p, opts = {}) => {
+    if (!p.modules?.length && p.furniture?.length) return O.reviewFurnitureBudget(p,opts);
     const beforeJOD = E.total(p), targetJOD = Number(opts.targetJOD ?? p.budget);
     const base = { beforeJOD, targetJOD, afterJOD: beforeJOD, gapJOD: Math.max(0, beforeJOD-targetJOD), fits: false, changed: false, changes: [], conflicts: [], candidate: null, cfg: null };
     if (!Number.isFinite(targetJOD) || targetJOD <= 0 || !Number.isFinite(beforeJOD) || E.quoteOf(p).empty) return {...base, conflicts:['No valid budget or priced design.']};
@@ -95,6 +96,37 @@
     const best=rows[0];
     if(!best)return {...base,conflicts:['No lower-cost catalogued combination preserves the protected choices and current layout.']};
     return {...base,afterJOD:best.total,gapJOD:Math.max(0,best.total-targetJOD),fits:best.total<=targetJOD,changed:true,changes:best.changes,candidate:Object.assign(E.clone(p),best.cfg),cfg:best.cfg,locked:[...lock],conflicts:best.total>targetJOD?['The lowest-priced catalogued combination preserving the protected choices and layout remains above target.']:[],alternatives:rows.slice(0,3).map(({total,changes,cfg})=>({totalJOD:total,estimateJOD:total,savingsJOD:beforeJOD-total,changes,cfg})),requiresApproval:true};
+  };
+  // Exact catalogue comparison for a single standalone furniture piece. Only
+  // finish and hardware may vary, never panel geometry or internal storage.
+  O.reviewFurnitureBudget=(p,opts={})=>{
+    const targetJOD=Number(opts.targetJOD??p.budget),beforeJOD=E.total(p);
+    const base={targetJOD,beforeJOD,afterJOD:beforeJOD,gapJOD:Math.max(0,beforeJOD-targetJOD),fits:false,changed:false,changes:[],conflicts:[],candidate:null,cfg:null,alternatives:[]};
+    const fail=s=>({...base,conflicts:[s]});
+    if(!Number.isFinite(targetJOD)||targetJOD<=0||!Number.isFinite(beforeJOD)||E.quoteOf(p).empty)return fail('No valid budget or priced design.');
+    if(p.modules?.length||p.furniture?.length!==1)return fail('Select a single furniture piece before reviewing its budget.');
+    const f=p.furniture[0];
+    if(f.w12&&(!E.W12||E.W12.errors(f.w12).length||E.W12.normalizeHandle(f.w12.handle)!==f.handle))return fail('Resolve existing furniture model errors before reviewing its budget.');
+    const lock=new Set([...Object.keys(p.locks||{}).filter(k=>p.locks[k]),...Object.entries(p.req?.materials||{}).filter(([,v])=>v?.locked).map(([k])=>k),...(opts.explicitFields||[]),...(opts.lockedFields||[])]);
+    base.locked=[...lock]; const req=p.req?.materials?.cabMat;
+    if(req?.locked&&req.id!==f.mat)return fail('Apply the requested locked furniture finish before pricing alternatives.');
+    if(beforeJOD<=targetJOD)return {...base,fits:true,gapJOD:0,candidate:E.clone(p)};
+    const finishLocked=lock.has('cabMat')||lock.has('mat')||lock.has('furniture')||lock.has('colour'),handleLocked=lock.has('handle')||lock.has('furniture');
+    const mats=[...new Set([f.mat,...(finishLocked?[]:E.cfg.mats.filter(m=>m.use?.includes('cab')&&!['m-glass','m-metal'].includes(m.id)&&Number.isFinite(m.factor)&&m.factor>0).map(m=>m.id))])];
+    const handles=[...new Set([f.handle,...(handleLocked?[]:E.HANDLES.filter(h=>Number.isFinite(h.price)&&h.price>=0).map(h=>h.id))])];
+    if(mats.length*handles.length>1000)return fail('Catalogue too large for a complete bounded price search.');
+    const rows=[];
+    for(const mat of mats)for(const handle of handles){
+      const q=E.clone(p),c=q.furniture[0],changes=[];
+      if(mat!==f.mat){c.mat=mat;changes.push({field:'cabMat',from:f.mat,to:mat,pieceId:f.id});if(E.mat(mat).paint&&!c.colour){c.colour='ivory';changes.push({field:'colour',from:f.colour||'',to:'ivory',pieceId:f.id});}}
+      if(handle!==f.handle){c.handle=handle;if(c.w12){const r=E.W12.apply(c.w12,{op:'set',handle});if(!r.ok||E.W12.errors(r.model).length||JSON.stringify(E.W12.panels(r.model))!==JSON.stringify(E.W12.panels(c.w12)))continue;c.w12=r.model;}changes.push({field:'handle',from:f.handle,to:handle,pieceId:f.id});}
+      if(!changes.length)continue;
+      const price=E.total(q);if(!Number.isFinite(price)||price>=beforeJOD)continue;
+      rows.push({estimateJOD:price,changes,candidate:q});
+      rows.sort((a,b)=>a.estimateJOD-b.estimateJOD||a.changes.length-b.changes.length);if(rows.length>3)rows.pop();
+    }
+    const best=rows[0];if(!best)return fail('No lower-cost catalogued finish or handle preserves the protected furniture choices.');
+    return {...base,afterJOD:best.estimateJOD,gapJOD:Math.max(0,best.estimateJOD-targetJOD),fits:best.estimateJOD<=targetJOD,changed:true,candidate:best.candidate,changes:best.changes,alternatives:rows.map(a=>({estimateJOD:a.estimateJOD,totalJOD:a.estimateJOD,savingsJOD:beforeJOD-a.estimateJOD,changes:a.changes})),requiresApproval:true,conflicts:best.estimateJOD>targetJOD?['The lowest-priced catalogued finish and handle preserving this furniture layout remains above target.']:[]};
   };
   // Optional, explicitly labelled trade-offs. These never become a candidate
   // automatically: the customer must request the changed requirement in a new turn.

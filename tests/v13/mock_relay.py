@@ -2,7 +2,6 @@
 Nothing here calls Google: every model reply is scripted by the test. Used to check the studio's side of the
 contract (validation, transactions, confirmation, undo, labels, fallbacks, voice) — not Gemini's intelligence."""
 import json
-import re
 import time
 
 RELAY = 'https://relay.elka.test'
@@ -21,8 +20,18 @@ def init_script(consent=True):
 def context(body):
     """The project context the studio sent in the system message."""
     sysmsg = body['messages'][0]['content']
-    m = re.search(r'Current project: (\{.*\}) Use wardrobe_edit', sysmsg, re.S)
-    return json.loads(m.group(1)) if m else {}
+    # V15 puts the accepted project at the end of the system message.
+    # Older builds include a following instruction; raw_decode handles both.
+    for marker in ('Current accepted project: ', 'Current project: '):
+        offset = sysmsg.rfind(marker)
+        if offset >= 0:
+            try:
+                value, _ = json.JSONDecoder().raw_decode(sysmsg[offset+len(marker):].lstrip())
+                if isinstance(value, dict):
+                    return value
+            except ValueError:
+                pass
+    return {}
 
 
 class Relay:

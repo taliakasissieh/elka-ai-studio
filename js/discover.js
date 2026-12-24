@@ -177,7 +177,7 @@
     ['ex2', { L: 460, W: 300, layout: 'galley', islandOn: false, cabMat: 'm-lacquer', colour: 'ivory', counterMat: 'm-marble', handle: 'h-knob', style: 'classic', hidden: { fridge: true }, lighting: {} }],
     ['ex3', { L: 560, W: 480, layout: 'U', islandOn: false, cabMat: 'm-fumed', counterMat: 'm-granite', handle: 'h-bar', style: 'minimal', hidden: { fridge: true, hood: true }, coffee: true, lighting: { plinth: true } }]];
   const exProject = o => { const p = E.newProject(); Object.assign(p.room, { L: o.L, W: o.W, H: 270 }); Object.assign(p, o, { draft: false, example: true }); p.answered = { type: true, style: true, materials: true }; p.modules = E.generateLayout(p); return p; };
-  ACT.exopen = el => { const ex = EXAMPLES.find(x => x[0] === el.dataset.v); if (!ex) return; S.project = exProject(ex[1]); S.chat = []; E.Agent && E.Agent.greet(); S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'guided', text: t('g4.exampleMsg') }); S.k3 = true; E.go('studio'); };
+  ACT.exopen = el => { const ex = EXAMPLES.find(x => x[0] === el.dataset.v); if (!ex) return; E.resetAIProjectContext(); S.fur=null; S.furEdit=null; S.w12s=null; S.undo=[]; S.redo=[]; S.sel=null; S.project = exProject(ex[1]); S.chat = []; E.Agent && E.Agent.greet(); S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'guided', text: t('g4.exampleMsg') }); S.k3 = true; E.go('studio'); };
 
   const MATS = ['walnut', 'oak', 'marble', 'quartz', 'boucle', 'brass'];
   const homeHero = () => {
