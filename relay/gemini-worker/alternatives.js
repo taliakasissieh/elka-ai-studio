@@ -62,7 +62,7 @@ export const safeResponseReason = reason => RESPONSE_REASONS.has(reason) ? reaso
 function responseError(reason, code = 'invalid_response') {
   return Object.assign(providerError(code), {responseReason:reason});
 }
-function matchesArguments(v,schema,depth=0) {
+export function matchesArguments(v,schema,depth=0) {
   if (depth>8 || !schema || (schema.enum && !schema.enum.includes(v))) return false;
   if (schema.type==='object') return object(v) && (schema.required||[]).every(key=>Object.hasOwn(v,key)) &&
     Object.entries(v).every(([key,value])=>Object.hasOwn(schema.properties||{},key)&&matchesArguments(value,schema.properties[key],depth+1));
@@ -90,15 +90,21 @@ function normalize(raw, schemas, review, previousIds = new Set()) {
   if (typeof content !== 'string' || content.length > 16000) throw responseError('invalid_content');
   if (!Array.isArray(calls) || calls.length > 12) throw responseError('invalid_calls');
   if (!calls.length && (choice?.finish_reason === 'tool_calls' || !content.trim())) throw responseError('empty_reply');
-  const ids = new Set(previousIds);
+  const ids = new Set(previousIds), suppliedIds = new Set();
   const tool_calls = calls.map((call, index) => {
     if (!object(call)) throw responseError('invalid_calls');
     const fn = call.function || call;
     if (!object(fn) || !schemas.has(fn.name)) throw responseError('unknown_tool');
     // Workers AI legacy flat tool calls omit IDs. Use a fresh unique value
     // rather than elka_tool_0 on every round of a continuation.
-    const id = call.id ?? (review ? 'elka_tool_'+crypto.randomUUID() : 'elka_tool_'+index);
+    let id = call.id ?? (review ? 'elka_tool_'+crypto.randomUUID() : 'elka_tool_'+index);
     if (typeof id !== 'string' || !id || id.length > 256) throw responseError('invalid_tool_id');
+    // Duplicate IDs within one returned batch are ambiguous and unsafe.
+    // Some providers reuse a local ID in a later batch; the completed
+    // earlier calls are already resolved, so namespace only that new ID.
+    if (suppliedIds.has(id)) throw responseError('duplicate_tool_id');
+    suppliedIds.add(id);
+    if (review && previousIds.has(id)) id = 'elka_tool_'+crypto.randomUUID();
     if (ids.has(id)) throw responseError('duplicate_tool_id');
     ids.add(id);
     let parsed;

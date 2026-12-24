@@ -44,7 +44,7 @@
   /* ---------- example project, always labelled ---------- */
   E.loadExample = () => {
     const p = E.newProject(); Object.assign(p.room, { L: 480, W: 420, H: 270 }); Object.assign(p, { draft: false, example: true, style: 'contemporary', cabMat: 'm-walnut', counterMat: 'm-quartz', handle: 'h-profile', layout: 'L', islandOn: true, hidden: { fridge: true, hood: true }, lighting: { plinth: true, pendants: true } });
-    p.answered = { type: true, style: true, materials: true }; p.modules = E.generateLayout(p); S.project = p; S.chat = []; if (E.Agent) E.Agent.greet();
+    p.answered = { type: true, style: true, materials: true }; p.modules = E.generateLayout(p); E.resetAIProjectContext(); S.fur=null;S.furEdit=null;S.w12s=null;S.sel=null;S.undo=[];S.redo=[]; S.project = p; S.chat = []; if (E.Agent) E.Agent.greet();
     S.chat.push({ id: E.uid('c'), role: 'assistant', src: 'guided', text: t('g4.exampleMsg') }); E.go('studio');
   };
   ACT.example = () => E.loadExample();
@@ -107,7 +107,7 @@
 
   const msgById = id => S.chat.find(c => c.id === id);
   ACT.cardkeep = el => { const m = msgById(el.dataset.id); if (m) { m.kept = true; E.Agent.paint(); } };
-  ACT.cardundo = el => { const m = msgById(el.dataset.id), live = m && CP[m.id]; if (!live || !live.a) return; const hist = S.project.history; S.project = E.migrateProject(E.clone(live.a)); S.project.history = hist; m.undone = true; E.Hist.push(t('g4.undoneH')); E.Agent.paint(); E.Studio && E.Studio.refresh(true); };
+  ACT.cardundo = el => { const m = msgById(el.dataset.id), live = m && CP[m.id]; if (!live || !live.a || live.a.id!==S.project.id) return; const hist = S.project.history; S.project = E.migrateProject(E.clone(live.a)); S.project.history = hist; m.undone = true; E.Hist.push(t('g4.undoneH')); E.Agent.paint(); E.Studio && E.Studio.refresh(true); };
   ACT.propapply = el => { const m = msgById(el.dataset.id), live = m && CP[m.id]; if (!live) return; const p = S.project; E.Hist.ensureBase(); E.pushUndo(); Object.assign(p, { layout: live.prop.layout, modules: live.prop.modules, islandOn: !!live.prop.islandOn, manual: false }); m.done = 'apply'; E.Hist.push(t('lay.' + p.layout)); E.Agent.paint(); E.Studio && E.Studio.refresh(true); };
   ACT.propkeep = el => { const m = msgById(el.dataset.id); if (m) { m.done = 'keep'; E.Agent.paint(); } };
   ACT.pview3 = el => { if (E.openProduct) E.openProduct(el.dataset.id); else E.go('collection'); };

@@ -132,11 +132,28 @@
   };
   E.waLink = (text, toCompany) => { const n = (S.settings.company.whatsapp || '').replace(/[^\d]/g, ''); if (toCompany && !n) return ''; return 'https://wa.me/' + (toCompany ? n : '') + '?text=' + encodeURIComponent(text); };
   E.snapshotProject = () => E.clone(S.project);
+  // A project switch invalidates pending and in-flight work, even when reopening
+  // an identical saved snapshot. Never carry an undo or voice turn across projects.
+  E.resetAIProjectContext = () => {
+    S.aiContextEpoch=(S.aiContextEpoch||0)+1;
+    const p=S.aiPending,m=p&&S.chat.find(x=>x.id===p.msgId);
+    if(m?.confirm)m.confirm.done='superseded';
+    S.aiPending=null;
+    if(E.AIUndo){E.AIUndo.stack=[];E.AIUndo.redo=[];}
+    E._ai13u=null; E._card=null; E._products=null;
+    if(E._cardP)for(const id of Object.keys(E._cardP))delete E._cardP[id];
+    if(E.Talk){E.Talk.suppress=false;E.Talk.auto=false;E.Talk.stoppedByUser=true;E.Talk.interrupted=false;}
+    if(S.vx)S.vx.loop=false;
+    if(E.Voice){E.Voice.setMode?.('text');E.Voice.stopListening?.(true);E.Voice.stopSpeaking?.();E.Voice.lastSpoken=null;E.Voice.fs=null;E.Voice.spokenIds?.clear();}
+  };
+  E.persistAIChat = () => S.chat.filter(m=>!m.pending&&!m.greet&&['assistant','user'].includes(m.role))
+    .map(({id,role,text,src,confirm})=>({id,role,text:confirm&&confirm.done!=='applied'
+      ? text+'\n'+t('ai13.done.'+(confirm.done||'superseded')) : text,src}));
   E.saveDesign = (silent) => {
     const p = S.project, q = E.quoteOf(p);
     const rec = { id: 'd-' + p.id, kind: 'design', status: 'saved', session: S.session, created: p.created, customerName: custName(p), phone: p.customer.contact ? p.customer.phone : '', type: p.type, style: p.style, cabMat: p.cabMat, budget: p.budget, total: q.total, project: E.snapshotProject() };
     if (!S.kiosk) {
-      rec.dialogue = S.chat.filter(m=>!m.pending && !m.greet && ['assistant','user'].includes(m.role)).map(({id,role,text,src})=>({id,role,text,src}));
+      rec.dialogue = E.persistAIChat();
       rec.editor = E.clone({fur:S.fur,furEdit:S.furEdit,undo:S.undo,redo:S.redo,w12s:S.w12s});
     }
     Store.put(rec); if (!silent) E.toast(t('saved.design')); return rec;
@@ -477,7 +494,7 @@
     return `<section class="band studio"><div class="page-h row between wrap"><div><h1>${t('k.title')}</h1><p class="mute">${t('k.sub')}</p></div>
       <div class="seg" role="tablist"><button role="tab" class="${!S.k3 ? 'on' : ''}" data-act="k2d" aria-selected="${!S.k3}">${t('k.2d')}</button><button role="tab" class="${S.k3 ? 'on' : ''}" data-act="k3d" aria-selected="${S.k3}">${t('k.3d')}</button></div></div>
       <div class="studio-grid"><div class="canvas-col">
-        <div class="canvas-box"><div class="cv-tools">${S.k3 ? `<button class="ib" data-act="k3p" data-v="in" aria-label="${t('k.zoomIn')}">${ic('plus')}</button><button class="ib" data-act="k3p" data-v="out" aria-label="${t('k.zoomOut')}"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="chip sm" data-act="k3p" data-v="corner">${t('k.vCorner')}</button><button class="chip sm" data-act="k3p" data-v="front">${t('k.vFront')}</button><button class="chip sm" data-act="k3p" data-v="top">${t('k.vTop')}</button>` : `<button class="ib" data-act="kundo" aria-label="${t('undo')}" ${S.undo.length ? '' : 'disabled'}>${ic('undo')}</button><button class="chip sm" data-act="kregen">${t('k.regen')}</button>`}</div>
+        <div class="canvas-box"><div class="cv-tools">${S.k3 ? `<button class="ib" data-act="k3p" data-v="in" aria-label="${t('k.zoomIn')}">${ic('plus')}</button><button class="ib" data-act="k3p" data-v="out" aria-label="${t('k.zoomOut')}"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button class="chip sm" data-act="k3p" data-v="corner">${t('k.vCorner')}</button><button class="chip sm" data-act="k3p" data-v="front">${t('k.vFront')}</button><button class="chip sm" data-act="k3p" data-v="top">${t('k.vTop')}</button>` : `<button class="ib" data-act="kundo" aria-label="${t('undo')}" ${S.undo.length ? '' : 'disabled'}>${ic('undo')}</button><button class="ib" data-act="kredo" aria-label="${t('ws.redo')}" ${S.redo.length ? '' : 'disabled'}>${ic('redo')}</button><button class="chip sm" data-act="kregen">${t('k.regen')}</button>`}</div>
           <div class="fig plan${S.k3 ? ' hide' : ''}" id="plan2d"></div><div class="fig v3d${S.k3 ? '' : ' hide'}" id="v3d"></div>
           <span class="cv-note">${S.k3 ? t('k.3dnote') : t('k.2dnote')}</span></div>
         <div id="kSel"></div><div id="kWarn" class="warns"></div></div>
@@ -502,6 +519,8 @@
     if (!E.inStudio()) return; if (controls) { E.render(); return; }
     const p = S.project, q = E.quoteOf(p), v = E.validate(p, q.total);
     drawPlan();
+    document.querySelectorAll('[data-act=kundo]').forEach(b=>b.disabled=!S.undo.length);
+    document.querySelectorAll('[data-act=kredo]').forEach(b=>b.disabled=!S.redo.length);
     const m = p.modules.find(x => x.id === S.sel), ks = $('#kSel');
     if (ks) ks.innerHTML = m ? `<div class="selbar"><h3 class="sel-title">${t('k.customize')}</h3><b>${t('mod.' + m.type)} · ${m.w} cm</b>
       <label class="fld inline"><span>${t('k.width')}</span><select data-sel="w">${(m.type === 'island' ? [120, 140, 160, 180, 200, 220, 240, 260, 280, 300] : [30, 40, 45, 50, 60, 80, 90, 100, 120]).map(w => `<option${w === m.w ? ' selected' : ''}>${w}</option>`).join('')}</select></label>
@@ -528,6 +547,7 @@
     let drag = null;
     pl.addEventListener('pointerdown', e => {
       const g = e.target.closest('g.mod'); const svg = pl.querySelector('svg'); if (!svg) return;
+      const lib=E.KLibrary?.selected();if(lib){const pt=E.KLibrary.point(svg,e);if(pt)E.KLibrary.place(lib,pt.x,pt.y);e.preventDefault();return;}
       if (!g) { if (S.sel) { S.sel = null; E.kRefresh(false); } return; }
       const id = g.dataset.id, m = S.project.modules.find(x => x.id === id); if (!m) return;
       if (S.sel !== id) { S.sel = id; E.kRefresh(false); }
@@ -702,12 +722,12 @@ Rules: never estimate measurements or dimensions from photos (say an ELKA design
         <div class="row wrap">${r.project ? `<button class="btn quiet sm" data-act="recopen" data-id="${r.id}">${t('open')}</button>` : ''}<button class="ib" data-act="recdel" data-id="${r.id}" aria-label="${t('remove')}">${ic('trash')}</button></div></article>`).join('')}</div>` : `<p class="empty">${t('d.none')}</p>`}
       <p class="help">${t('d.storage.' + Store.mode)}</p></section>`;
   };
-  ACT.recopen = el => { const r = S.records.find(x => x.id === el.dataset.id); if (r && r.project) { S.project = E.migrateProject ? E.migrateProject(E.clone(r.project)) : E.clone(r.project); S.sel = null; S.undo = []; S.redo = []; S.w12s=null; S.fur=null; S.furEdit=null;
+  ACT.recopen = el => { const r = S.records.find(x => x.id === el.dataset.id); if (r && r.project) { E.resetAIProjectContext(); S.project = E.migrateProject ? E.migrateProject(E.clone(r.project)) : E.clone(r.project); S.sel = null; S.undo = []; S.redo = []; S.w12s=null; S.fur=null; S.furEdit=null;
     S.chat=E.clone(r.dialogue||[]);
     if (r.editor) for(const key of ['fur','furEdit','undo','redo','w12s']) if(r.editor[key]!=null) S[key]=E.clone(r.editor[key]);
     E.toast(t('d.loaded')); E.go(isKitchen(S.project) ? 'kitchen' : 'furniture'); } };
   ACT.recdel = el => E.confirm(t('d.delQ'), t('remove'), () => { Store.del(el.dataset.id); E.render(); }, true);
-  ACT.newproj = () => E.confirm(t('d.newQ'), t('d.new'), () => { S.project = E.newProject(); S.undo = []; S.sel = null; S.stepK = 'consent'; E.render(); });
+  ACT.newproj = () => E.confirm(t('d.newQ'), t('d.new'), () => { E.resetAIProjectContext(); S.project = E.newProject(); S.chat=[]; S.undo = []; S.redo=[]; S.fur=null; S.furEdit=null; S.w12s=null; S.sel = null; S.stepK = 'consent'; E.render(); });
 
   /* ================= QUOTATION ================= */
   E.quoteDoc = (p, q, meta) => {
@@ -775,7 +795,7 @@ Rules: never estimate measurements or dimensions from photos (say an ELKA design
     on(v) { S.kiosk = v; document.body.classList.toggle('kiosk', v); if (v) { try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); r && r.catch && r.catch(() => { }); } catch (e) { } this.poke(); } else { clearTimeout(this.t1); clearInterval(this.t2); $('#idle').hidden = true; } E.render(); },
     poke() { if (!S.kiosk) return; clearTimeout(this.t1); clearInterval(this.t2); const ov = $('#idle'); if (ov && !ov.hidden && ov.dataset.mode === 'warn') ov.hidden = true; this.t1 = setTimeout(() => this.warn(), (S.settings.kioskTimeout || 90) * 1000); },
     warn() { const ov = $('#idle'); this.left = 20; ov.dataset.mode = 'warn'; ov.hidden = false; const draw = () => { ov.innerHTML = `<div class="idle-card"><h2>${t('ki.still')}</h2><p>${t('ki.reset', { n: this.left })}</p><button class="btn big" data-act="kistay">${t('ki.stay')}</button></div>`; }; draw(); this.t2 = setInterval(() => { this.left--; if (this.left <= 0) { clearInterval(this.t2); this.reset(); } else draw(); }, 1000); },
-    reset() { S.project = E.newProject(); S.chat = []; S.photos.forEach(p => { try { URL.revokeObjectURL(p.url); } catch (e) { } }); S.photos = []; S.analysis = null; S.session = E.uid('s'); S.undo = []; S.sel = null; S.fur = null; S.furEdit=null; S.w12s=null; S.redo=[]; S.favs = []; S.compare = []; S.stepK = 'consent'; S.staff.authed = false; S.records = []; if (Store.mode === 'server') { Store.api('/auth/logout', { method: 'POST' }).catch(() => { }); Store.srvLoad(); } E.closeModal(); this.attract(); E.go('welcome'); },
+    reset() { E.resetAIProjectContext(); S.project = E.newProject(); S.chat = []; S.photos.forEach(p => { try { URL.revokeObjectURL(p.url); } catch (e) { } }); S.photos = []; S.analysis = null; S.session = E.uid('s'); S.undo = []; S.sel = null; S.fur = null; S.furEdit=null; S.w12s=null; S.redo=[]; S.favs = []; S.compare = []; S.stepK = 'consent'; S.staff.authed = false; S.records = []; if (Store.mode === 'server') { Store.api('/auth/logout', { method: 'POST' }).catch(() => { }); Store.srvLoad(); } E.closeModal(); this.attract(); E.go('welcome'); },
     attract() { const ov = $('#idle'); ov.dataset.mode = 'attract'; ov.hidden = false; ov.innerHTML = `<div class="attract">${heroSVG()}<div class="attract-c">${E.logoHTML(true)}<h1>${t('w.title')}</h1><p>${t('w.lead')}</p><div class="row wrap center"><button class="btn big" data-act="kistart" data-l="en" lang="en">Touch to begin</button><button class="btn big ghost" data-act="kistart" data-l="ar" lang="ar">المس للبدء</button></div></div></div>`; }
   };
   ACT.kistay = () => { $('#idle').hidden = true; Kiosk.poke(); };
@@ -862,7 +882,7 @@ Rules: never estimate measurements or dimensions from photos (say an ELKA design
       try{
         if(S.kiosk||!S.project) return sessionStorage.removeItem(draftKey);
         const {project,session,fur,furEdit,undo,redo,w12s}=S;
-        const chat=S.chat.filter(m=>!m.pending).map(({id,role,text,src})=>({id,role,text,src}));
+        const chat=E.persistAIChat();
         sessionStorage.setItem(draftKey,JSON.stringify({project,session,fur,furEdit,undo,redo,w12s,chat}));
       }catch{}
     });

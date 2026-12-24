@@ -130,3 +130,11 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
 .ai15-budget-alts li{margin-block:5px}
 .ai15-budget-alts ul{padding-inline-start:17px;font-size:13px}
 .ai15-budget .help{margin:8px 0 0;line-height:1.55}
+
+/* Parametric component library */
+#elkaComponentLibrary input,#elkaComponentLibrary select{width:100%;margin-block:3px 8px;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.elka-lib-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;max-height:460px;overflow:auto;overscroll-behavior:contain}
+.elka-lib-card{display:flex;align-items:center;gap:7px;text-align:start;color:var(--ink);border:1px solid var(--line);border-radius:9px;min-height:76px;padding:8px;background:var(--bg);cursor:grab}
+.elka-lib-card[hidden]{display:none!important}.elka-lib-card:focus-visible{outline:2px solid var(--champ);outline-offset:2px}
+.elka-lib-card svg{width:42px;height:52px;flex:0 0 42px;color:var(--champ)}
+.elka-lib-card span,.elka-lib-card small{display:block}.elka-lib-card small{font-size:.76rem;color:var(--mute)}

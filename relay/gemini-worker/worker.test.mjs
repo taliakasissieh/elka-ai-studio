@@ -829,3 +829,55 @@ test('V15 detects distinct response shape failures and makes fresh IDs for flat 
   const textParts=await alternateChat({REVIEW_QUOTA_V2:'true',AI:{async run(){return {choices:[{message:{content:[{type:'text',text:'Complete'}]}}]};}}},route,{messages:convo,tools},privacy,100);
   assert.equal(textParts.message.content,'Complete');
 });
+
+test('V15 reused provider IDs are safely namespaced across rounds, never within a batch',async()=>{
+  const {alternateChat}=await import('./alternatives.js');
+  const route={provider:'workers-ai',model:'@cf/zai-org/glm-4.7-flash'};
+  const sent=[];
+  const call={id:'call_0',function:{name:'adjust_price_level',arguments:'{"direction":-1}'}};
+  let duplicate=false;
+  const config={REVIEW_QUOTA_V2:'true',AI:{async run(model,payload){
+    sent.push(payload);
+    return sent.length===3?{choices:[{message:{content:'Final estimate'}}]}:
+      {choices:[{message:{content:null,tool_calls:duplicate?[call,call]:[call]}}]};
+  }}};
+  const privacy={redact,deepRedact:v=>v};
+  const result=id=>({role:'tool',tool_name:'adjust_price_level',tool_call_id:id,content:'{"ok":true}'});
+  const first=await alternateChat(config,route,{messages:convo,tools},privacy,100);
+  const id1=first.message.tool_calls[0].id;
+  const continued=[...convo,first.message,result(id1)];
+  const second=await alternateChat(config,route,{messages:continued,tools},privacy,100);
+  const id2=second.message.tool_calls[0].id;
+  assert.equal(id1,'call_0');assert.notEqual(id1,id2);
+  assert.equal(second.message.tool_calls[0].function.arguments.direction,-1);
+  const finalMessages=[...continued,second.message,result(id2)];
+  const final=await alternateChat(config,route,{messages:finalMessages,tools,finalOnly:true},privacy,100);
+  assert.equal(final.message.content,'Final estimate');
+  assert.deepEqual(sent[2].messages.filter(m=>m.role==='tool').map(m=>m.tool_call_id),[id1,id2]);
+  assert.deepEqual(sent[2].messages.filter(m=>m.tool_calls?.length).flatMap(m=>m.tool_calls.map(c=>c.id)),[id1,id2]);
+  duplicate=true;
+  await assert.rejects(alternateChat(config,route,{messages:continued,tools},privacy,100),
+    {code:'invalid_response',responseReason:'duplicate_tool_id'});
+});
+
+test('V15 rejects duplicate incoming continuation IDs before reserving any inference',async()=>{
+  const {validateRequest}=await import('./worker.js');
+  const a={role:'assistant',content:'',tool_calls:[{id:'a',function:{name:'adjust_price_level',arguments:{direction:-1}}}]};
+  const r={role:'tool',tool_name:'adjust_price_level',tool_call_id:'a',content:'{"ok":true}'};
+  assert.doesNotThrow(()=>validateRequest({messages:[...convo,a,r],tools},true));
+  assert.throws(()=>validateRequest({messages:[...convo,a,r,a,r],tools},true),/tool_call_id/);
+  let attempts=0;
+  const config=env({PUBLIC_SESSIONS:'true',MULTI_PROVIDER_ENABLED:'true',REVIEW_QUOTA_V2:'true',REVIEW_FINAL_ONLY:'true',
+    GEMINI_FREE_ENABLED:'false',GROQ_FREE_ENABLED:'false',WORKERS_AI_FREE_ENABLED:'true',
+    WORKERS_AI_MODEL:'@cf/zai-org/glm-4.7-flash', PUBLIC_SESSION_SECRET:'fixture-secret-reused-id-check-only',
+    PUBLIC_REQUESTS_PER_DAY:'3',PUBLIC_REQUESTS_PER_VISITOR:'3',PUBLIC_WORKERS_AI_PER_DAY:'3',
+    AI:{async run(){attempts++;return {response:'Ready'};}}});
+  const {db,issue}=await quotaFixture(config);
+  try{
+    const {token}=await (await issue('203.0.113.7')).json();
+    const response=await worker.fetch(post({messages:[...convo,a,r,a,r],tools,cloudConsent:'v14-multi-v1',providerRoute:'workers-ai:@cf/zai-org/glm-4.7-flash'},{headers:{'X-ELKA-Session':token}}),config);
+    assert.equal(response.status,400);assert.equal((await response.json()).code,'invalid_request');assert.equal(attempts,0);
+    const usage=await worker.fetch(new Request('https://relay.example/api/usage',{headers:{Origin:ORIGIN,'X-ELKA-Session':token,'CF-Connecting-IP':'203.0.113.7'}}),config);
+    assert.equal((await usage.json()).remaining,3);
+  }finally{db.close();}
+});

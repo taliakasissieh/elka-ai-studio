@@ -20,7 +20,7 @@ test('all unauthenticated assets and APIs denied; login form is the only excepti
  const {env,counts}=fixture();
  for(const path of ['/index.html','/js/ai-config.js','/css/elka.css','/tex/ash.jpg','/api/session','/api/health','/api/usage','/api/readiness','/api/agent/chat','/unknown'])assert.equal((await review.fetch(req(path),env)).status,401,path);
  assert.equal((await review.fetch(req('/'),env)).headers.get('Location'),'/review/login');
- const page=await review.fetch(req('/review/login'),env);assert.equal(page.status,200);assert.equal(page.headers.get('Referrer-Policy'),'same-origin');assert.equal(page.headers.get('X-ELKA-Review-Revision'),'v15-ai-multiturn-4');assert.ok(!(await page.text()).includes(password));
+ const page=await review.fetch(req('/review/login'),env);assert.equal(page.status,200);assert.equal(page.headers.get('Referrer-Policy'),'same-origin');assert.equal(page.headers.get('X-ELKA-Review-Revision'),'v15-studio-library-8');assert.ok(!(await page.text()).includes(password));
  assert.equal((await review.fetch(new Request('https://elsewhere.example/'),env)).status,403);
  assert.equal((await review.fetch(req('/'),{...env,V15_REVIEW_PASSWORD:'short'})).status,503);
  assert.deepEqual(counts(),{assetCalls:0,quotaCalls:0,aiCalls:0,rateCalls:0});
@@ -72,4 +72,34 @@ test('authenticated worker chain preserves session, provider and adult consent g
  } finally {Date.now=original;}
  assert.equal(counts().aiCalls,0);
  assert.equal(counts().assetCalls,0);
+});
+
+test('authenticated malformed tool history and duplicate declarations use no model reservation',async()=>{
+ const {env}=fixture();let reserved=0,ai=0;
+ Object.assign(env,{REVIEW_QUOTA_V2:'true',REVIEW_FINAL_ONLY:'true',WORKERS_AI_MODEL:'@cf/zai-org/glm-4.7-flash',
+   AI:{async run(){ai++;return {response:'Validated fixture response'};}},
+   PUBLIC_QUOTA:{idFromName(n){return n},get(){return {fetch(_url,options){const op=JSON.parse(options.body).operation;if(op==='workers-ai')reserved++;return Response.json({allowed:true});}}}}});
+ const c=await allowed(env), visitor='203.0.113.7', headers={Cookie:c,Origin:host,'CF-Connecting-IP':visitor,'Content-Type':'application/json'};
+ const session=await review.fetch(req('/api/session',{method:'POST',headers}),env);assert.equal(session.status,200);
+ const {token}=await session.json();headers['X-ELKA-Session']=token;
+ const declaration={type:'function',function:{name:'resize',description:'Fixture only',parameters:{type:'object',properties:{width:{type:'integer'}},required:['width']}}};
+ const a={id:'fixture-1',type:'function',function:{name:'resize',arguments:{width:2605}}}, b={id:'fixture-2',type:'function',function:{name:'resize',arguments:'{"width":2600}'}};
+ const result=call=>({role:'tool',tool_name:call.function.name,tool_call_id:call.id,content:'{"ok":true}'});
+ const messages=[{role:'user',content:'Fixture only'},{role:'assistant',content:'',tool_calls:[a,b]},result(a),result(b)];
+ const send=(m=messages,tools=[declaration],h=headers)=>review.fetch(req('/api/agent/chat',{method:'POST',headers:h,body:JSON.stringify({messages:m,tools,providerRoute:'workers-ai:@cf/zai-org/glm-4.7-flash',cloudConsent:'v14-multi-v1',finalOnly:true})}),env);
+ assert.equal((await send(messages,[declaration],{...headers,'CF-Connecting-IP':'203.0.113.8'})).status,401);
+ const noCookie={...headers};delete noCookie.Cookie;assert.equal((await send(messages,[declaration],noCookie)).status,401);
+ const missing={...result(b)};delete missing.tool_call_id;
+ const wrongName={...result(b),tool_name:'different'};
+ const wrongArg={...b,function:{name:'resize',arguments:{width:'2600'}}};
+ const unknown={...b,function:{name:'different',arguments:{width:2600}}};
+ for(const [m,t] of [
+   [[...messages.slice(0,-1),missing],[declaration]],
+   [[...messages.slice(0,-1),wrongName],[declaration]],
+   [[messages[0],{...messages[1],tool_calls:[a,wrongArg]},result(a),result(wrongArg)],[declaration]],
+   [[messages[0],{...messages[1],tool_calls:[a,unknown]},result(a),result(unknown)],[declaration]],
+   [messages,[declaration,declaration]]
+ ]){const response=await send(m,t);assert.equal(response.status,400);assert.equal((await response.json()).code,'invalid_request');}
+ assert.equal(reserved,0);assert.equal(ai,0);
+ const valid=await send();assert.equal(valid.status,200);assert.equal(reserved,1);assert.equal(ai,1);
 });

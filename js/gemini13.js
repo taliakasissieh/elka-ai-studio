@@ -226,9 +226,12 @@
   const send0 = A.send;
   A.send = async (txt, opts) => {
     const ta = $('#ai-in'), text = String(txt != null ? txt : (ta ? ta.value : '')).trim().slice(0, 800);
+    if(S.aiPending&&!S.chat.some(x=>x.id===S.aiPending.msgId&&x.confirm&&!x.confirm.done))dropPending('superseded');
     if (S.aiPending && text && !(opts && opts.force) && (YES.test(text) || NO.test(text))) { if (ta && txt == null) ta.value = ''; return resolvePending(YES.test(text), text); }
     if (S.aiPending && text) dropPending('superseded');
+    const epoch=S.aiContextEpoch||0;
     if (P.state === 'connecting' && E.providerReady) await Promise.race([E.providerReady, sleep(9000)]);
+    if((S.aiContextEpoch||0)!==epoch)return null;
     // After an online turn fails, never silently interpret another design
     // request as guided mode. The user may retry or explicitly choose guidance.
     if (text && P.platformInterrupted && !E.CAP.local &&
@@ -244,6 +247,7 @@
     if (text && !(opts && opts.force) && A.modeOn() === 'local' && P.needsConsent()) {
       if (ta && txt == null) ta.value = '';
       const ok = await P.ensureConsent();
+      if((S.aiContextEpoch||0)!==epoch)return null;
       return send0(text, ok ? opts : Object.assign({}, opts, { force: 'guided' }));
     }
     return send0(txt, opts);
@@ -253,13 +257,15 @@
   const reasonText = (r, c) => r.map(k => t('ai13.why.c.' + k, { a: money(c.before || 0), b: money(c.after || 0) })).join(' ');
   function dropPending(why) { const p = S.aiPending; if (!p) return; S.aiPending = null; const m = S.chat.find(x => x.id === p.msgId); if (m && m.confirm) m.confirm.done = why; }
   function resolvePending(yes, text) {
-    const p = S.aiPending, before = A.snap(S.project); S.aiPending = null;
+    const p=S.aiPending; if(!p || !S.chat.some(x=>x.id===p.msgId&&x.confirm&&!x.confirm.done)){S.aiPending=null;return Promise.resolve(null);}
+    const before = A.snap(S.project); S.aiPending = null;
     S.chat.push({ id: E.uid('c'), role: 'user', text });
     const src = S.chat.find(x => x.id === p.msgId);
     let reply;
     if (!yes) { if (src && src.confirm) src.confirm.done = 'kept'; reply = { id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.kept') }; }
     else {
-      const r = p.proposal.commit({ confirmed: true }) || {};
+      const oldId=S.project.id; const r = p.proposal.commit({ confirmed: true }) || {};
+      if(r.applied && oldId!==S.project.id){const saved=S.records.find(x=>x.project?.id===S.project.id);S.chat=E.clone(saved?.dialogue||[]);}
       if (src && src.confirm) src.confirm.done = r.applied ? 'applied' : 'failed';
       if (r.stale) reply = { id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.stale') };
       else if (r.refused) reply = { id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.refusedNow', { p: (r.problems || []).join('; ') }) };
@@ -279,15 +285,15 @@
   const U = E.AIUndo = { stack: [], redo: [] };
   const sig = () => JSON.stringify([S.project, S.fur, S.furEdit], (k, v) => k === 'history' || k === 'updated' || k === 'req' ? undefined : v);
   U.push = (label, before) => { const id = E.uid('u'); U.stack.push({ id, label: String(label || '').slice(0, 80), before, after: sig() }); if (U.stack.length > 12) U.stack.shift(); U.redo = []; return id; };
-  U.top = () => U.stack[U.stack.length - 1] || null;
+  U.top = () => {const e=U.stack.at(-1);return e?.before?.project?.id===S.project.id?e:null;};
   U.drop = id => { U.stack = U.stack.filter(x => x.id !== id); };
   function restore(st) { Object.assign(S, structuredClone(st)); S.aiPending = null; refreshAll(); }
   function refreshAll() { if (E.W12UI && E.W12UI.active()) E.W12UI.paint(true); if (E.Studio) E.Studio.refresh(true); else E.render(); A.paint(); }
   U.undo = id => {
     const e = U.top(); if (!e || (id && e.id !== id)) return { error: 'Only the most recent AI change can be undone.' };
-    const now = E.aiState(), afterSig = sig(); restore(e.before); U.stack.pop(); U.redo.push({ id: e.id, label: e.label, state: now, sig: afterSig }); return { ok: true, undone: e.label };
+    const now = E.aiState(), afterSig = sig(); restore(e.before); U.stack.pop(); U.redo.push({ id: e.id, label: e.label, state: now, sig: afterSig, expected: sig() }); return { ok: true, undone: e.label };
   };
-  U.redoLast = () => { const r = U.redo.pop(); if (!r) return { error: 'Nothing to redo.' }; const before = E.aiState(); restore(r.state); U.stack.push({ id: r.id, label: r.label, before, after: sig() }); return { ok: true, redone: r.label }; };
+  U.redoLast = () => { const r = U.redo.at(-1); if (!r || r.state?.project?.id!==S.project.id || sig()!==r.expected) return { error: 'The current design changed, so this redo is no longer available.' }; U.redo.pop(); const before = E.aiState(); restore(r.state); U.stack.push({ id: r.id, label: r.label, before, after: sig() }); return { ok: true, redone: r.label }; };
   ACT.ai13undo = el => {
     const e = U.top(); if (!e || e.id !== el.dataset.id) return;
     const go = () => { const before = A.snap(S.project); U.undo(e.id); const m = { id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.undone'), aiRedo: e.id }; m.diff = A.diff(before, A.snap(S.project)); S.chat.push(m); if (E.Hist && m.diff.length) E.Hist.push(t('ai13.undoL')); refreshAll(); };
@@ -295,7 +301,7 @@
     go();
   };
   ACT.ai13undogo = () => { E.closeModal(); const f = E._ai13u; E._ai13u = null; if (f) f(); };
-  ACT.ai13redo = el => { if (!U.redo.length || U.redo[U.redo.length - 1].id !== el.dataset.id) return; const before = A.snap(S.project); U.redoLast(); const m = { id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.redone') }; m.diff = A.diff(before, A.snap(S.project)); S.chat.push(m); refreshAll(); };
+  ACT.ai13redo = el => { if (!U.redo.length || U.redo[U.redo.length - 1].id !== el.dataset.id) return; const before = A.snap(S.project); const r=U.redoLast(); if(!r.ok){E.toast(S.lang==='ar'?'تغيّر التصميم؛ لا يمكن إعادة هذا التعديل.':'Design changed; this AI redo is no longer available.');return;} const m = { id: E.uid('c'), role: 'assistant', src: 'system', text: t('ai13.redone') }; m.diff = A.diff(before, A.snap(S.project)); S.chat.push(m); refreshAll(); };
 
   /* ================= extra tools: kitchen geometry, saved designs, undo ================= */
   const KTYPES = ['base', 'drawer', 'sink', 'dw', 'hob', 'corner', 'filler', 'tall', 'fridge', 'oven', 'wall', 'glass', 'hood', 'coffee'];
@@ -376,7 +382,7 @@
             return { ok: true, opened: ref, summary: A.Tools.summary() }; } },
         { name: 'save_design', description: 'Save the current design to My designs after the changes are applied.', inputSchema: { type: 'object', properties: {} }, execute: () => ({ ok: true }) },
         { name: 'undo_last_ai_change', description: 'Undo the most recent design change made by the assistant (the customer asked to go back).', inputSchema: { type: 'object', properties: {} },
-          execute: () => { const e = U.top(); if (!e) return { ok: false, error: 'There is no assistant change to undo.' }; Object.assign(S, structuredClone(e.before)); return { ok: true, undone: e.id, label: e.label }; } }
+          execute: () => { const e = U.top(); if (!e) return { ok: false, error: 'There is no assistant change to undo.' }; if(sig()!==e.after)return {ok:false,error:'The design changed after this AI action; automatic undo would discard later edits.'}; Object.assign(S, structuredClone(e.before)); return { ok: true, undone: e.id, label: e.label }; } }
       );
     }
   };
@@ -452,20 +458,23 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
   const validJod = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   const budgetAmount = value => validJod(value) ? esc(money(value)) : '—';
   const preferenceFields = {
-    cabMat:'cabinet', cabinetMaterial:'cabinet', counterMat:'counter', countertopMaterial:'counter',
+    cabMat:'cabinet', cabinetMaterial:'cabinet', mat:'furnitureFinish', furniture:'furnitureDesign', counterMat:'counter', countertopMaterial:'counter',
     handle:'handle', colour:'colour', cabinetColour:'colour', layout:'layout', island:'island',
     islandWanted:'island', islandMin:'islandSize', islandSize:'islandSize', islandLengthCm:'islandSize',
     storage:'storage', style:'style', drawers:'drawers', appliances:'appliances', room:'room',
     roomLengthCm:'room', roomWidthCm:'room', ceilingHeightCm:'room', noIsland:'noIsland',
     'lighting.plinth':'plinth', 'lighting.inside':'interiorLight', 'lighting.pendants':'pendants'
   };
-  const preferenceLabel = key => t('ai15.budget.field.' + (Object.hasOwn(preferenceFields,key) ? preferenceFields[key] : 'other'));
+  const preferenceLabel = (key, furniture = false) => {
+    const kind = Object.hasOwn(preferenceFields,key) ? preferenceFields[key] : 'other';
+    return t('ai15.budget.field.' + (furniture && kind==='cabinet' ? 'furnitureFinish' : furniture && kind==='colour' ? 'furnitureColour' : kind));
+  };
   const preferenceValue = (field, value) => {
     const kind = Object.hasOwn(preferenceFields,field) ? preferenceFields[field] : 'other';
     if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
     if (typeof value === 'number' && Number.isFinite(value)) return kind === 'islandSize' || kind === 'room' ? value + ' cm' : String(value);
-    if (typeof value !== 'string') return '—';
-    if (kind === 'cabinet' || kind === 'counter') { const m = E.MATERIALS?.find(x => x.id === value); if (m) return E.L(m.name); }
+    if (typeof value !== 'string' || !value) return '—';
+    if (kind === 'cabinet' || kind === 'counter' || kind === 'furnitureFinish') { const m = E.MATERIALS?.find(x => x.id === value); if (m) return E.L(m.name); }
     if (kind === 'handle') { const h = E.HANDLES?.find(x => x.id === value); if (h) return E.L(h.name); }
     if (kind === 'colour') { const c = E.COLOURS?.find(x => x.id === value); if (c) return E.L(c.name); }
     if (kind === 'layout' && ['L','U','straight','galley','island','peninsula'].includes(value)) return t('lay.'+value);
@@ -480,20 +489,23 @@ VOICE: replies may be read aloud: keep them short (2–4 sentences), natural, wi
     const heading = t(unapplied ? 'ai15.budget.proposed' : 'ai15.budget.actual');
     const over = validJod(b.gapJOD) && b.gapJOD > 0;
     const within = validJod(b.gapJOD) && b.gapJOD === 0 && b.estimateJOD <= b.targetJOD;
-    const locked = Array.isArray(b.locked) ? [...new Set(b.locked.filter(k=>typeof k === 'string').map(preferenceLabel))] : [];
+    const furniture = (m.engineResult?.furniture && !m.engineResult.modules) ||
+      (Array.isArray(b.alternatives) && b.alternatives.some(a=>Array.isArray(a?.changes)&&a.changes.some(c=>c?.pieceId)));
+    const locked = Array.isArray(b.locked) ? [...new Set(b.locked.filter(k=>typeof k === 'string').map(k=>preferenceLabel(k,furniture)))] : [];
     const selected = Array.isArray(b.changes) ? b.changes.filter(c=>c&&typeof c.field==='string').slice(0,10) : [];
-    const changeLine = c => `<li>${esc(preferenceLabel(c.field))}: ${esc(preferenceValue(c.field,c.from))} → ${esc(preferenceValue(c.field,c.to))}</li>`;
+    const changeLine = c => `<li>${esc(preferenceLabel(c.field,!!c.pieceId||furniture))}: ${esc(preferenceValue(c.field,c.from))} → ${esc(preferenceValue(c.field,c.to))}</li>`;
     const alternatives = Array.isArray(b.alternatives) ? b.alternatives.filter(a=>a && validJod(a.estimateJOD) && Array.isArray(a.changes) && a.changes.length).slice(0,3) : [];
     return `<section class="ai15-budget ${over ? 'over' : within ? 'within' : ''}" aria-label="${esc(heading)}">
       <b>${heading}</b><p class="ai15-budget-own">${t('ai15.budget.demonstration')}</p>
-      <dl><div><dt>${t('ai15.budget.target')}</dt><dd>${budgetAmount(b.targetJOD)}</dd></div>
+      <dl><div><dt>${t(b.costGoal?'ai15.budget.costTarget':'ai15.budget.target')}</dt><dd>${budgetAmount(b.targetJOD)}</dd></div>
       <div><dt>${t('ai15.budget.estimate')}</dt><dd>${budgetAmount(b.estimateJOD)}</dd></div>
       ${livePending && validJod(b.beforeJOD) && b.beforeJOD>0 ? `<div><dt>${t('ai15.budget.current')}</dt><dd>${budgetAmount(b.beforeJOD)}</dd></div>` : ''}
-      ${over ? `<div class="gap"><dt>${t('ai15.budget.over')}</dt><dd>${budgetAmount(b.gapJOD)}</dd></div>` : within ? `<div class="gap"><dt>${t('ai15.budget.within')}</dt><dd>✓</dd></div>` : ''}
+      ${b.costGoal&&validJod(b.customerBudgetJOD)?`<div><dt>${t('ai15.budget.target')}</dt><dd>${budgetAmount(b.customerBudgetJOD)}</dd></div>`:''}
+      ${over ? `<div class="gap"><dt>${t(b.costGoal?'ai15.budget.costOver':'ai15.budget.over')}</dt><dd>${budgetAmount(b.gapJOD)}</dd></div>` : within ? `<div class="gap"><dt>${t(b.costGoal?'ai15.budget.costWithin':'ai15.budget.within')}</dt><dd>✓</dd></div>` : ''}
       ${validJod(b.minimumJOD) && over ? `<div><dt>${t('ai15.budget.minimum')}</dt><dd>${budgetAmount(b.minimumJOD)}</dd></div>` : ''}</dl>
       ${locked.length ? `<p><b>${t('ai15.budget.locked')}</b></p><ul class="ai15-budget-locks">${locked.map(k=>`<li>${esc(k)}</li>`).join('')}</ul>` : ''}
       ${selected.length ? `<div class="ai15-budget-alts"><b>${t(unapplied ? 'ai15.budget.selectedProposed' : 'ai15.budget.selectedApplied')}</b><ul>${selected.map(changeLine).join('')}</ul></div>` : ''}
-      ${alternatives.length ? `<div class="ai15-budget-alts"><b>${t('ai15.budget.alternatives')}</b><ol>${alternatives.map(a=>`<li><b>${budgetAmount(a.estimateJOD)}</b>${validJod(a.savingsJOD) && a.savingsJOD>0 ? ` <span>${esc(t('ai15.budget.savings',{amount:money(a.savingsJOD)}))}</span>` : ''}<ul>${a.changes.filter(c=>c&&typeof c.field==='string').slice(0,8).map(changeLine).join('')}</ul>${a.requiresRelaxation?'<p class="help">'+esc(S.lang==='ar'?'يتطلب تغيير اختيار سابق بموافقتك.':'Requires your approval to change a stated preference.')+'</p>':''}</li>`).join('')}</ol><p class="help">${t('ai15.budget.altHint')}</p></div>` : over ? `<p class="help">${t('ai15.budget.noCandidate')}</p>` : ''}
+      ${alternatives.length ? `<div class="ai15-budget-alts"><b>${t('ai15.budget.alternatives')}</b><ol>${alternatives.map(a=>`<li><b>${budgetAmount(a.estimateJOD)}</b>${validJod(a.savingsJOD) && a.savingsJOD>0 ? ` <span>${esc(t('ai15.budget.savings',{amount:money(a.savingsJOD)}))}</span>` : ''}<ul>${a.changes.filter(c=>c&&typeof c.field==='string').slice(0,8).map(changeLine).join('')}</ul>${a.requiresRelaxation?'<p class="help">'+esc(S.lang==='ar'?'يتطلب تغيير اختيار سابق بموافقتك.':'Requires your approval to change a stated preference.')+'</p>':''}</li>`).join('')}</ol><p class="help">${t('ai15.budget.altHint')}</p>${livePending ? `<p class="help">${t('ai15.budget.altConfirmHint')}</p>` : ''}</div>` : over ? `<p class="help">${t('ai15.budget.noCandidate')}</p>` : ''}
     </section>`;
   };
   const mc0 = E.msgCards;

@@ -188,7 +188,7 @@
     while (cut) { f.said += cut.length; const sp = V.prep(cut.trim(), f.lang); if (sp) f.q.push(sp); const r2 = text.slice(f.said).match(/^[\s\S]*?[.!?؟](?=\s|$)/); cut = r2 ? r2[0] : done ? text.slice(f.said) : ''; if (!text.slice(f.said)) break; }
     pump(); if (done) f.done = true; };
   function pump() { const f = V.fs; if (!f || f.busy || f.tok !== V.token) return; if (!f.q.length) { if (f.done) { V.fs = null; V.speakingId = null; V.afterSpeak(); } return; }
-    f.busy = true; V.parts = f.q.slice(); V.set('speaking'); devSpeak([f.q.shift()], f.lang, f.tok).then(() => { f.busy = false; pump(); }).catch(() => { f.busy = false; V.fs = null; V.set('ready'); }); }
+    f.busy = true; V.parts = f.q.slice(); V.set('speaking'); devSpeak([f.q.shift()], f.lang, f.tok).then(() => { if(V.fs!==f||f.tok!==V.token)return; f.busy = false; pump(); }).catch(() => { if(V.fs!==f||f.tok!==V.token)return; f.busy = false; V.fs = null; V.set('ready'); }); }
   /* auto-speak only after the visitor has touched the page (Safari and Chrome block sound before that) */
   const autoOn = () => !S.vx.muted && (S.vx.auto != null ? S.vx.auto : (V.mode !== 'text' && VS().autoSpeak));
   V.spokenIds = new Set();
@@ -269,7 +269,7 @@
     let ac; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { V.set('nomic'); return; }
     V.set('listening'); let stream; ac.resume().catch(()=>{});
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-    catch (e) { ac.close(); V.set('nomic'); V.note(t('vo.err.micDenied')); return; }
+    catch (e) { ac.close(); if(sess!==V.sess)return; V.set('nomic'); V.note(t('vo.err.micDenied')); return; }
     if(sess!==V.sess || V.state!=='listening'){stream.getTracks().forEach(t=>t.stop()); ac.close(); return;}
     const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), bufs = []; let noise = 0.01, n = 0, voiced = 0, quietMs = 0;
     proc.onaudioprocess = e => { const d = e.inputBuffer.getChannelData(0); bufs.push(new Float32Array(d)); let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; const rms = Math.sqrt(s / d.length);
@@ -303,9 +303,9 @@
     if (VS().autoLang && isAr(txt) && S.lang !== 'ar') { E.setLang('ar'); V.note(t('vo.switchedAr')); }
     else if (VS().autoLang && !/[؀-ۿ]/.test(txt) && /[a-z]{3,}/i.test(txt) && S.lang === 'ar' && txt.split(/\s+/).length > 2) { E.setLang('en'); V.note(t('vo.switchedEn')); }
     if (V.mode === 'text' && !V.sendNow) { const ta = $('#w12-in') || $('#ai-in'); if (ta) { ta.value = (ta.value ? ta.value + ' ' : '') + txt; ta.focus(); } V.set('ready'); return; }
-    V.set('processing'); const n0 = S.chat.length;
-    try { const m = await E.Agent.send(txt); if (!m) { V.set('ready'); return; } if (V.mode === 'voice') paintTranscript(); }
-    catch (e) { V.set('ready'); V.note(t('vo.err.reply')); }
+    V.set('processing'); const n0 = S.chat.length,epoch=S.aiContextEpoch||0;
+    try { const m = await E.Agent.send(txt); if((S.aiContextEpoch||0)!==epoch)return; if (!m) { V.set('ready'); return; } if (V.mode === 'voice') paintTranscript(); }
+    catch (e) { if((S.aiContextEpoch||0)!==epoch)return; V.set('ready'); V.note(t('vo.err.reply')); }
     if (S.chat.length === n0) V.set('ready');
   };
 
@@ -470,7 +470,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { S.vx.loop=false; V.stopListening(true); } });
 
   /* replies created by buttons (chips, keep or undo, options) are spoken the same way */
-  ['ai-chip', 'cardundo', 'cardkeep', 'propapply', 'propkeep', 'o4apply', 'styleapply', 'vgo'].forEach(k => { const f = ACT[k]; if (!f) return; ACT[k] = (el, ev) => { const n0 = S.chat.length; const r = f(el, ev); const done = () => { if (S.chat.length > n0) { const m = S.chat[S.chat.length - 1]; if (m.role === 'assistant') V.onReply(m); } };
+  ['ai-chip', 'cardundo', 'cardkeep', 'propapply', 'propkeep', 'o4apply', 'styleapply', 'vgo'].forEach(k => { const f = ACT[k]; if (!f) return; ACT[k] = (el, ev) => { const n0 = S.chat.length,epoch=S.aiContextEpoch||0; const r = f(el, ev); const done = () => { if ((S.aiContextEpoch||0)===epoch&&S.chat.length > n0) { const m = S.chat[S.chat.length - 1]; if (m.role === 'assistant') V.onReply(m); } };
     if (r && r.then) r.then(done); else setTimeout(done, 0); return r; }; });
 
   /* ---------- kiosk: a new visitor starts with nothing from the previous one ---------- */

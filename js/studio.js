@@ -18,7 +18,7 @@
       p.history.push({ id: E.uid('h'), at: Date.now(), label: String(label || '').slice(0, 70), total: tot, p: snapOf(p) }); if (p.history.length > 12) p.history.splice(1, 1); },
     get(id) { return (S.project.history || []).find(h => h.id === id); }
   };
-  ACT.hrestore = el => { const h = E.Hist.get(el.dataset.id); if (!h) return; if (E.closeModal) E.closeModal(); const hist = S.project.history; S.project = E.migrateProject(E.clone(h.p)); S.project.history = hist; S.undo = []; S.redo = []; S.sel = null; E.Hist.push(t('h3.restored', { v: h.start ? t('h3.start') : h.label })); E.toast(t('h3.restoredT')); E.Studio.refresh(true); };
+  ACT.hrestore = el => { const h = E.Hist.get(el.dataset.id); if (!h) return; if (E.closeModal) E.closeModal(); const hist = S.project.history; E.resetAIProjectContext(); S.fur=null; S.furEdit=null; S.w12s=null; S.project = E.migrateProject(E.clone(h.p)); S.project.history = hist; S.undo = []; S.redo = []; S.sel = null; E.Hist.push(t('h3.restored', { v: h.start ? t('h3.start') : h.label })); E.toast(t('h3.restoredT')); E.Studio.refresh(true); };
   ACT.hcompare = el => {
     const h = E.Hist.get(el.dataset.id); if (!h) return; const a = h.p, b = S.project, A = E.Agent, d = A ? A.diff(A.snap(a), A.snap(b)) : [];
     const card = (p, lab, tot) => `<figure class="cmp3"><figcaption><b>${esc(lab)}</b><span>${tot ? money(tot) : '—'}</span></figcaption>${isK(p) && p.modules.length ? E.planSVG(p, { mini: true, px: 340 }) : ''}</figure>`;
@@ -91,15 +91,17 @@
       <div class="seg sm" role="tablist"><button role="tab" class="${!k3 ? 'on' : ''}" data-act="k2d" aria-selected="${!k3}">${ic('plan')}${t('k.2d')}</button><button role="tab" class="${k3 ? 'on' : ''}" data-act="k3d" aria-selected="${k3}">${ic('cube')}${t('k.3d')}</button></div>
       <span class="sep"></span>
       <button class="ib" data-act="kundo" aria-label="${t('ws.undo')}" title="${t('ws.undo')}" ${S.undo.length ? '' : 'disabled'}>${ic('undo')}</button>
+      <button class="ib" data-act="kredo" aria-label="${t('ws.redo')}" title="${t('ws.redo')}" ${S.redo.length ? '' : 'disabled'}>${ic('redo')}</button>
       ${k3 ? `<span class="sep"></span><div class="seg sm k3views" role="group" aria-label="${t('p3.views')}">${[['auto', 'p3.vAuto'], ['front', 'k.vFront'], ['top', 'k.vTop'], ['eye', 'p3.vEye']].map(([v, l]) => `<button data-act="k3p" data-v="${v}" class="${(v === 'eye') === walk && v === 'eye' ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
         <button class="pro-only ib${walk ? ' on2' : ''}" data-act="k3walk" aria-pressed="${walk}" aria-label="${t('p3.walk')}" title="${t('p3.walk')}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M8 12l3-4 4 2 2 3M11 8l-1 5"/></svg></button>
         <button class="pro-only ib${od.doors ? ' on2' : ''}" data-act="k3open" data-v="doors" aria-pressed="${od.doors}" aria-label="${t('p3.doors')}" title="${t('p3.doors')}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h9v18H4zM13 5l6 2v12l-6 2"/><path d="M10 12h.01"/></svg></button>
         <button class="pro-only ib${od.drawers ? ' on2' : ''}" data-act="k3open" data-v="drawers" aria-pressed="${od.drawers}" aria-label="${t('p3.drawers')}" title="${t('p3.drawers')}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM5 10v10h14V10M10 7h4M10 15h4"/></svg></button>
         <button class="pro-only ib${S.k3light === 'evening' ? ' on2' : ''}" data-act="wslight" aria-pressed="${S.k3light === 'evening'}" aria-label="${t(S.k3light === 'evening' ? 'ws.day' : 'ws.evening')}" title="${t(S.k3light === 'evening' ? 'ws.day' : 'ws.evening')}">${ic(S.k3light === 'evening' ? 'sun' : 'moon')}</button>
         ` : ''}
+      <button class="chip sm" data-act="libopen">${S.lang==='ar'?'المكتبة':'Library'}</button>
+      ${E.KLibrary?.hint()||''}
       <span class="grow"></span>
       <details class="ws-more"><summary class="ib" aria-label="${t('ws6.more')}" title="${t('ws6.more')}">${ic('more')}</summary><div class="ws-more-m" role="menu">
-        <button role="menuitem" data-act="kredo" ${S.redo.length ? '' : 'disabled'}>${ic('redo')}${t('ws.redo')}</button>
         <button role="menuitem" class="pro-only" data-act="kregen">${ic('refresh')}${t('ws.regen')}</button>
         <button role="menuitem" data-act="wsshot">${ic('camera')}${t('ws.shot')}</button>
         <button role="menuitem" data-act="pro7" aria-pressed="${!!S.pro}">${ic('sliders')}${t('pro7.on')}<span class="sw7${S.pro ? ' on' : ''}" aria-hidden="true"></span></button>
@@ -130,7 +132,8 @@
         <h4>${t('s.storage')}</h4><div class="chips tight">${['low', 'medium', 'high'].map(v => chipB(t('sto.' + v), 'ksto', { v }, p.storage === v)).join('')}</div></details>
       <details class="ctl"><summary>${t('ws.cabinets')}</summary><p class="sm">${t('ws.runs', { b: ltr(lm('base') + ' m'), w: ltr(lm('wall') + ' m'), t: p.modules.filter(m => E.MOD[m.type].level === 'tall').length, d: drawers })}</p>
         <div class="sched3">${Object.entries(counts).sort().map(([k, n]) => `<span><b>${esc(k)}</b>${n > 1 ? ' × ' + n : ''}</span>`).join('')}</div>
-        <h4>${t('k.add')}</h4><div class="chips tight">${['base', 'drawer', 'tall', 'wall', 'glass', 'coffee', 'island'].map(a => `<button class="chip sm" data-act="kadd" data-v="${a}">${ic('plus')}${t('mod.' + a)}</button>`).join('')}</div><p class="help">${t('k.addHelp')}</p></details>
+</details>
+      ${E.KLibrary?.html(p)||''}
       <details class="ctl" open><summary>${t('k.checks')}</summary><div id="kWarn" class="warns"></div></details>
       <div class="ws-acts"><button class="btn" data-act="ksave">${t('k.save')}</button><a class="btn ghost" href="#options">${t('g.c.options')}</a><a class="btn ghost" href="#quote">${t('k.quote')}</a><button class="btn ghost" data-act="kspec">${ic('download')}${t('k.spec')}</button><a class="btn quiet" href="#designer">${t('k.designer')}</a></div>`;
   }
@@ -251,8 +254,27 @@
     if (S.k3) { const u = E.K3D.snapshot(); if (!u) { E.toast(t('ws.shotFail')); return; } const bin = atob(u.split(',')[1]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); E.saveFile(name, new Blob([a], { type: 'image/jpeg' })); }
     else { const svg = E.planSVG(p, { px: 1600, label: t('k.plan') }).replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"').replace(/var\(--[a-z0-9-]+\)/g, v => ({ 'var(--floor)': '#f3ede2', 'var(--wallc)': '#2b2724', 'var(--ink)': '#1f1c19', 'var(--mute)': '#665d53', 'var(--line-strong)': '#8a7a66', 'var(--champ)': '#b08d5b', 'var(--appl)': '#3b3936', 'var(--on-appl)': '#e9e4da', 'var(--on-wal)': '#f6efe2', 'var(--glass)': '#cfe2ea', 'var(--grid)': '#e7ddcc', 'var(--bg)': '#f6f1e7', 'var(--err)': '#9c2e22' })[v] || '#888'); E.saveFile(name, svg); }
   };
-  ACT.kredo = () => { const s = S.redo.pop(); if (!s) return; S.undo.push(JSON.stringify(S.project.modules)); S.project.modules = JSON.parse(s); S.sel = null; E.Studio.refresh(true); };
-  const undo0 = ACT.kundo; ACT.kundo = el => { if (!E.inStudio()) return undo0 && undo0(el); const s = S.undo.pop(); if (!s) return; S.redo.push(JSON.stringify(S.project.modules)); S.project.modules = JSON.parse(s); S.sel = null; E.Studio.refresh(true); };
+  // A single cabinet geometry history handler owns both stacks.
+  function travelKitchen(from, to) {
+    const stack=S[from]||[], other=S[to]||(S[to]=[]);
+    if (!stack.length || E.Agent?.busy?.()) return false;
+    const next=JSON.parse(stack[stack.length-1]);
+    if (!Array.isArray(next)) return false;
+    stack.pop(); other.push(JSON.stringify(S.project.modules)); if(other.length>40)other.shift();
+    S.project.modules=next; S.project.manual=true; S.sel=null;
+    // A pending proposal belongs to the pre-history state, not the restored design.
+    if(S.aiPending){const m=S.chat.find(x=>x.id===S.aiPending.msgId);if(m?.confirm)m.confirm.done='superseded';S.aiPending=null;E.Agent?.paint?.();}
+    if(E.inStudio()&&$('.ws'))E.Studio.refresh(true);else{E.kRefresh();E.render();}
+    return true;
+  }
+  ACT.kundo=()=>travelKitchen('undo','redo');
+  ACT.kredo=()=>travelKitchen('redo','undo');
+  document.addEventListener('keydown',e=>{
+    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.defaultPrevented||e.target?.closest?.('input,textarea,select,[contenteditable=true]')||document.querySelector('#modal:not([hidden]),#vo:not([hidden])')||!E.inStudio()||!isK(S.project)||E.W12UI?.active?.())return;
+    const key=e.key.toLowerCase(), redo=key==='y'||(key==='z'&&e.shiftKey);
+    if(key!=='z'&&key!=='y')return;
+    if((redo?ACT.kredo():ACT.kundo()))e.preventDefault();
+  });
   /* controls that used to re-render the whole page now refresh in place, so the conversation stays put */
   const inPlace = (name, fn) => { const f0 = ACT[name]; ACT[name] = el => { if (!E.inStudio()) return f0 && f0(el); fn(el); E.Hist.push(el.textContent.trim()); E.Studio.refresh(true); }; };
   inPlace('kappl', el => { const p = S.project, v = el.dataset.v; p.appliances[v] = !p.appliances[v]; p.answered.appliances = true; E.regen(); });

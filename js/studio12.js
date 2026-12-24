@@ -214,7 +214,10 @@
     const f = $('#w12cmd'); f && f.addEventListener('submit', async e => { e.preventDefault(); await E.providerReady; const i = $('#w12-in'); if(!i)return; const v = (i.value || '').trim(); if (!v) return; i.value = ''; if(E.AI9.pick()==="local"){ E.Agent.send(v).then(m=>{if(m&&active()){st().msg={text:m.text};paint(true)}});return; } const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
     const host = $('#w12v'); host && host.addEventListener('pointerdown', dragStart, true); };
   /* the older configurator controls (size sliders, door chips, LED) write legacy fields: fold them into the model */
-  function reconcile() { const c = S.fur, w = model(); if (!w) return; const want = { W: c.w * 10, H: c.h * 10, D: c.d * 10 };
+  function reconcile() { const c = S.fur, w = model(); if (!w) return; // Old saved records rounded legacy cm values. Never let that stale
+    // representation silently resize the authoritative millimetre model.
+    const mm=(legacy,exact)=>legacy===Math.round(exact/10)?exact:Math.round(legacy*10);
+    const want = { W: mm(c.w,w.W), H: mm(c.h,w.H), D: mm(c.d,w.D) };
     if (want.W !== w.W || want.H !== w.H || want.D !== w.D) { const r = W.apply(w, { op: 'setSize', W: want.W, H: want.H, D: want.D }, ctx()); if (r.ok) c.w12 = r.model; else { st().msg = { bad: true, text: refusal(r, {}) }; } }
     if (c.doors !== c.w12.doors && ['hinged', 'sliding', 'glass', 'open'].includes(c.doors)) c.w12.doors = c.doors; if (!!c.led !== !!c.w12.light) c.w12.light = !!c.led;
     /* the quick steppers and toggles of the earlier configurator become model operations */
@@ -390,7 +393,7 @@
     if (/(open|show|افتح|ورجيني).*(this|هذه|هاي|هاد).*(cabinet|unit|خزانة|وحدة)|(inside|داخل).*(this|هذه|هاي).*(cabinet|خزانة)/.test(s)) { if (!g) return say(t('w12.r.pickCab')); E.K3D.setGroup(g, true); return say(t('w12.cabOpen')); }
     return null; }
   const kGroup = id => { const sc = E.K3D && E.K3D.scene(); const p = sc && sc.kind === 'kitchen' && (sc.picks || []).find(x => x.id === id); return p ? p.gi : null; };
-  if (E.Design && E.Design.build) { const b0 = E.Design.build; E.Design.build = function (p) { const d = b0.apply(this, arguments); try { const pieces = (p.furniture || []).filter(f => f.w12).map(f => ({ id: f.id, category: f.cat, material: f.mat, model: f.w12, panelsMm: W.panels(f.w12), checks: W.validate(f.w12).map(v => ({ severity: v.sev, code: v.code })) })); if (pieces.length) d.furniturePieces = pieces; } catch (e) { } return d; }; }
+  if (E.Design && E.Design.build) { const b0 = E.Design.build; E.Design.build = function (p) { const d = b0.apply(this, arguments); try { const pieces = (d.native.project.furniture || []).filter(f => f.w12).map(f => ({ id: f.id, category: f.cat, material: f.mat, model: f.w12, panelsMm: W.panels(f.w12), checks: W.validate(f.w12).map(v => ({ severity: v.sev, code: v.code })) })); if (pieces.length) d.furniturePieces = pieces; } catch (e) { } return d; }; }
   const vc0 = E.VCmd && E.VCmd.handle;
   if (E.VCmd) E.VCmd.handle = (text, md) => { const r = E.W12UI.command(text); if (r) { if (active()) setTimeout(() => paint(false), 30); return r; } return vc0(text, md); };
   /* kitchen 3D: floating inspector for the tapped cabinet */
@@ -407,13 +410,10 @@
   ACT.k12showall = () => { S.hide3d = []; E.kRefresh(); };
   ACT.k12x = () => { S.sel = null; E.kRefresh(false); };
   ACT.k12closeall = () => E.K3D.closeAll();
-  /* redo for the kitchen plan (undo existed; V12 adds the other direction) */
-  const ku0 = ACT.kundo; ACT.kundo = el => { if (S.undo.length) (S.redo = S.redo || []).push(JSON.stringify(S.project.modules)); return ku0(el); };
-  ACT.kredo = () => { const r = (S.redo || []).pop(); if (!r) return; S.undo.push(JSON.stringify(S.project.modules)); S.project.modules = JSON.parse(r); S.sel = null; E.kRefresh(); E.render(); };
   const kr0 = E.kRefresh; E.kRefresh = function (rb) { const out = kr0.apply(this, arguments); if (S.k3 && E.K3D && E.K3D.onTap) { E.K3D.onTap(hit => { if (E.K3D.kind() !== 'kitchen') return; S.sel = hit && hit.kind === 'module' ? hit.id : null; kr0(false); kPanel(); }); kPanel(); extraTools(); } return out; };
   function kHint() { const host = $('#v3d'); if (!host || S.k12hintOff || host.querySelector('.w12-hint')) return; host.insertAdjacentHTML('beforeend', `<div class="w12-hint k12hint" role="note"><span>${t('k12.hint')}</span><button class="ib" data-act="k12hintx" aria-label="${t('close')}">×</button></div>`); }
   ACT.k12hintx = () => { S.k12hintOff = true; const h = $('.k12hint'); if (h) h.remove(); };
-  function extraTools() { kHint(); const tb = $('.ws-tool'); if (!tb || tb.querySelector('[data-act="kredo"]')) return; const u = tb.querySelector('[data-act="kundo"]'); if (u) u.insertAdjacentHTML('afterend', `<button class="ib" data-act="kredo" aria-label="${t('w12.redo')}" title="${t('w12.redo')}" ${(S.redo || []).length ? '' : 'disabled'}>↷</button>`);
+  function extraTools() { kHint(); const tb = $('.ws-tool'); if (!tb) return;
     const vw = tb.querySelector('.k3views'); if (vw && !vw.querySelector('[data-v="side"]')) { vw.insertAdjacentHTML('beforeend', `<button data-act="k3p" data-v="side">${t('w12.vSide')}</button>`); vw.insertAdjacentHTML('afterend', `<button class="btn sm ghost" data-act="k3p" data-v="auto">${t('w12.reset')}</button><button class="btn sm ghost" data-act="k12closeall">${t('w12.closeAll')}</button>${(S.hide3d || []).length ? `<button class="btn sm ghost" data-act="k12showall">${t('w12.showAll', { n: S.hide3d.length })}</button>` : ''}`); } }
 
   /* ---------------- AI tools: the assistant edits the same model through the same validated operations ---------------- */
