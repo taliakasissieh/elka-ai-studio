@@ -266,6 +266,21 @@
       lines() { return [...m.values()].map(l => Object.assign(l, { amount: r0(l.qty * l.rate) })); }
     };
   }
+  // One provisional front/runner configuration for the drawing, quote and cut list.
+  E.kitchenFrontConfig = (m,p,R=E.Mfg?.rules?.()||{}) => {
+    const w=Math.round(m.w*10), limit=Math.max(150,Number(R.maxDoorW)||600), islandMax=Math.max(150,Number(R.islandUnitMax)||900);
+    const n=Math.max(1,m.w>=80?2:1,Math.ceil(w/limit)), banks=Math.max(1,Math.floor(w/600),Math.ceil(w/islandMax));
+    const type=m.type, config={leaves:n,banks:1,doors:0,drawers:0};
+    if(type==='island'){config.banks=banks;config.drawers=3*banks;}
+    else if(type==='drawer')config.drawers=3;
+    else if(type==='hob')config.drawers=m.oven?0:2;
+    else if(['base','sink','corner','wall','glass'].includes(type))config.doors=n;
+    else if(['tall','coffee'].includes(type))config.doors=2*n;
+    else if(type==='oven'){config.doors=n;config.drawers=1;}
+    else if(type==='fridge')config.doors=p.hidden?.fridge?2:n;
+    else if(type==='dw')config.doors=1;
+    return config;
+  };
   E.kitchenLines = function (p) {
     const R = E.cfg.rules, cab = E.mat(p.cabMat) || E.cfg.mats[0], top = E.mat(p.counterMat), hd = E.handle(p.handle), f = cab.factor || 1, b = lineBook();
     const cn = cab.name, tn = top ? top.name : Lbl('Countertop', 'سطح العمل');
@@ -282,11 +297,7 @@
       if (t === 'island') b.add('island', Lbl((m.pen ? 'Peninsula' : 'Island') + ', ' + cn.en, (m.pen ? 'بار متصل' : 'جزيرة') + '، ' + cn.ar), w, 'lm', R.islandLm * f);
       if (t === 'corner') b.add('cmech', Lbl('Corner carousel mechanism', 'آلية زاوية دوّارة'), 1, 'pc', R.cornerMech);
       if (t === 'filler') b.add('filler', Lbl('Filler panels', 'ألواح تعبئة'), 1, 'pc', R.filler);
-      // fronts & drawers
-      if (t === 'drawer') drawers += 3; else if (t === 'hob') drawers += 2;
-      else if (t === 'island') drawers += 3 * Math.max(1, Math.floor(m.w / 60));
-      else if (['base', 'sink', 'corner', 'wall', 'glass'].includes(t)) fronts += m.w >= 80 ? 2 : 1;
-      else if (['tall', 'oven', 'coffee'].includes(t)) fronts += 2; else if (t === 'fridge' || t === 'dw') fronts += 1;
+      const config=E.kitchenFrontConfig(m,p); fronts+=config.doors; drawers+=config.drawers;
       if (['base', 'drawer', 'sink', 'hob', 'corner', 'dw', 'filler'].includes(t)) area += w * 0.62;
       if (t === 'island') area += w * (m.d + 5) / 100;
       if (t === 'sink' || t === 'hob') cut++;

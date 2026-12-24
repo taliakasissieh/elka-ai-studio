@@ -114,7 +114,19 @@
     p.modules = []; return p;
   };
   E.regen = (why) => { const p = S.project; if (p.manual && why !== 'force') { const out = p.modules.some(m => { const f = E.fp(m); return f.x < 0 || f.y < 0 || f.x + f.w > p.room.L + 1 || f.y + f.h > p.room.W + 1; }); if (!out) { E.toast(t('k.manualKept')); return; } } pushUndo(); p.modules = E.generateLayout(p); p.manual = false; S.sel = null; };
-  const pushUndo = E.pushUndo = () => { S.undo.push(JSON.stringify(S.project.modules)); if (S.undo.length > 40) S.undo.shift(); S.redo = []; };
+  const kitchenFields=['room','layout','style','cabMat','colour','counterMat','handle','storage','extraTall','budget','appliances','supplyAppliances','hidden','lighting','coffee','islandOn','answered','req','locks','draft'];
+  E.kitchenHistorySnapshot=(p=S.project,full=false)=>JSON.stringify({v:2,id:p.id,modules:p.modules,manual:!!p.manual,...(full?{fields:Object.fromEntries(kitchenFields.filter(k=>Object.hasOwn(p,k)).map(k=>[k,p[k]]))}: {})});
+  E.kitchenHistoryRestore=(raw,p=S.project)=>{
+    let value;try{value=JSON.parse(raw);}catch{return false;}
+    if(Array.isArray(value)){p.modules=value;p.manual=true;return true;} // old geometry-only saved entries
+    if(value?.v!==2||value.id!==p.id||!Array.isArray(value.modules)||typeof value.manual!=='boolean')return false;
+    if(value.fields&&(!value.fields.room||!Number.isFinite(value.fields.room.L)||!Number.isFinite(value.fields.room.W)))return false;
+    if(value.fields)for(const k of kitchenFields){if(Object.hasOwn(value.fields,k))p[k]=value.fields[k];else delete p[k];}
+    p.modules=value.modules;p.manual=value.manual;return true;
+  };
+  const pushUndo = E.pushUndo = (before) => { if(S._historyBatch)return;S.undo.push(typeof before==='string'?before:E.kitchenHistorySnapshot()); if (S.undo.length > 40) S.undo.shift(); S.redo = [];document.querySelectorAll('[data-act=kundo]').forEach(b=>b.disabled=false);document.querySelectorAll('[data-act=kredo]').forEach(b=>b.disabled=true); };
+  E.historyKitchenEdit=fn=>{const p=S.project;if(!['kitchen','full'].includes(p.type))return fn();const id=p.id,before=E.kitchenHistorySnapshot(p,true);S._historyBatch=(S._historyBatch||0)+1;try{return fn();}finally{S._historyBatch--;if(!S._historyBatch&&S.project.id===id&&before!==E.kitchenHistorySnapshot(S.project,true))pushUndo(before);}};
+
   const isKitchen = p => p.type === 'kitchen' || p.type === 'full';
   E.hasDesign = p => (p.modules && p.modules.length && isKitchen(p)) || (p.furniture || []).length || (p.extras || []).length;
   E.quoteOf = p => E.buildQuote(isKitchen(p) ? p : Object.assign({}, p, { modules: [] }));
@@ -135,7 +147,7 @@
   // A project switch invalidates pending and in-flight work, even when reopening
   // an identical saved snapshot. Never carry an undo or voice turn across projects.
   E.resetAIProjectContext = () => {
-    S.aiContextEpoch=(S.aiContextEpoch||0)+1;
+    S.aiContextEpoch=(S.aiContextEpoch||0)+1;S.libPlacement=null;
     const p=S.aiPending,m=p&&S.chat.find(x=>x.id===p.msgId);
     if(m?.confirm)m.confirm.done='superseded';
     S.aiPending=null;
@@ -363,9 +375,9 @@
   ACT.qmulti = el => { const p = S.project, a = p[el.dataset.f], v = el.dataset.v, i = a.indexOf(v); if (i >= 0) a.splice(i, 1); else a.push(v); el.classList.toggle('on'); el.setAttribute('aria-pressed', i < 0); p.answered[S.stepK] = true; };
   ACT.qappl = el => { const p = S.project, v = el.dataset.v; p.appliances[v] = !p.appliances[v]; el.classList.toggle('on', p.appliances[v]); p.answered.appliances = true; };
   ACT.qbud = el => { const i = $('#q-budget'); if (i) i.value = el.dataset.v; $$('.chip', el.parentNode).forEach(c => c.classList.toggle('on', c === el)); };
-  ACT.setmat = el => { const p = S.project, f = el.dataset.f; p[f] = el.dataset.v; if (f === 'cabMat') { const m = E.mat(p.cabMat); if (m && m.paint && !p.colour) p.colour = 'ivory'; } p.answered.materials = true; if (E.inStudio()) { E.kRefresh(true); if (E.Studio) E.Studio.refresh(true); } else E.render(); };
-  ACT['op-add'] = el => { const p = S.project, kind = el.dataset.kind, list = p.room[kind]; list.push(kind === 'doors' ? { wall: 'E', pos: 20, w: 90 } : { wall: 'W', pos: 100, w: 120 }); fitOpenings(p); E.regen(); p.answered[kind] = true; afterRoomChange(); };
-  ACT['op-del'] = el => { const p = S.project, kind = el.dataset.kind; p.room[kind].splice(+el.dataset.i, 1); E.regen(); p.answered[kind] = true; afterRoomChange(); };
+  ACT.setmat = el => E.historyKitchenEdit(()=>{ const p = S.project, f = el.dataset.f; p[f] = el.dataset.v; if (f === 'cabMat') { const m = E.mat(p.cabMat); if (m && m.paint && !p.colour) p.colour = 'ivory'; } p.answered.materials = true; if (E.inStudio()) { E.kRefresh(true); if (E.Studio) E.Studio.refresh(true); } else E.render(); });
+  ACT['op-add'] = el => E.historyKitchenEdit(()=>{ const p = S.project, kind = el.dataset.kind, list = p.room[kind]; list.push(kind === 'doors' ? { wall: 'E', pos: 20, w: 90 } : { wall: 'W', pos: 100, w: 120 }); fitOpenings(p); E.regen(); p.answered[kind] = true; afterRoomChange(); });
+  ACT['op-del'] = el => E.historyKitchenEdit(()=>{ const p = S.project, kind = el.dataset.kind; p.room[kind].splice(+el.dataset.i, 1); E.regen(); p.answered[kind] = true; afterRoomChange(); });
   function afterRoomChange() { if (E.inStudio()) E.kRefresh(true, true); else E.render(); }
   E.afterRoomChange = afterRoomChange;
   ACT['photo-del'] = el => { const i = S.photos.findIndex(p => p.id === el.dataset.id); if (i >= 0) { try { URL.revokeObjectURL(S.photos[i].url); } catch (e) { } S.photos.splice(i, 1); } E.render(); };
@@ -808,9 +820,9 @@ Rules: never estimate measurements or dimensions from photos (say an ELKA design
     const el = e.target, p = S.project;
     if (el.dataset.upload === 'photos') { [...el.files].slice(0, 12 - S.photos.length).forEach(f => { if (!/^image\//.test(f.type) || f.size > 25e6) { E.toast(t('err.image')); return; } S.photos.push({ id: E.uid('ph'), url: URL.createObjectURL(f), name: f.name.slice(0, 40), kind: 'room', file: f }); }); p.answered.photos = true; E.render(); return; }
     if (el.dataset.photo) { const ph = S.photos.find(x => x.id === el.dataset.photo); if (ph) ph.kind = el.value; return; }
-    if (el.dataset.op) { const o = p.room[el.dataset.op][+el.dataset.i]; if (!o) return; const f = el.dataset.f; o[f] = f === 'wall' ? el.value : Math.round(E.num(el.value, o[f])); E.fitOpenings(p); p.answered[el.dataset.op] = true; E.regen(); afterRoomChange(); return; }
-    if (el.dataset.room) { const f = el.dataset.room; if (f === 'plumbing') p.room.plumbing = el.value; else { const lim = { L: [150, 1500], W: [150, 1500], H: [200, 450] }[f]; p.room[f] = E.clamp(Math.round(E.num(el.value, p.room[f])), lim[0], lim[1]); E.fitOpenings(p); p.answered[f === 'H' ? 'ceiling' : 'dims'] = true; } E.regen(); afterRoomChange(); return; }
-    if (el.dataset.pf) { p[el.dataset.pf] = el.type === 'checkbox' ? el.checked : el.value; E.kRefresh(false); return; }
+    if (el.dataset.op) { E.historyKitchenEdit(()=>{ const o = p.room[el.dataset.op][+el.dataset.i]; if (!o) return; const f = el.dataset.f; o[f] = f === 'wall' ? el.value : Math.round(E.num(el.value, o[f])); E.fitOpenings(p); p.answered[el.dataset.op] = true; E.regen(); afterRoomChange(); });return; }
+    if (el.dataset.room) { E.historyKitchenEdit(()=>{ const f = el.dataset.room; if (f === 'plumbing') p.room.plumbing = el.value; else { const lim = { L: [150, 1500], W: [150, 1500], H: [200, 450] }[f]; p.room[f] = E.clamp(Math.round(E.num(el.value, p.room[f])), lim[0], lim[1]); E.fitOpenings(p); p.answered[f === 'H' ? 'ceiling' : 'dims'] = true; } E.regen(); afterRoomChange(); });return; }
+    if (el.dataset.pf) { E.historyKitchenEdit(()=>{ p[el.dataset.pf] = el.type === 'checkbox' ? el.checked : el.value; E.kRefresh(false); });return; }
     if (el.dataset.sel === 'w') {
       const m = p.modules.find(x => x.id === S.sel);
       if (!m) return;

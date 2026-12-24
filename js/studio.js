@@ -90,15 +90,13 @@
     return `<div class="ws-tool" role="toolbar" aria-label="${t('ws.tools')}">
       <div class="seg sm" role="tablist"><button role="tab" class="${!k3 ? 'on' : ''}" data-act="k2d" aria-selected="${!k3}">${ic('plan')}${t('k.2d')}</button><button role="tab" class="${k3 ? 'on' : ''}" data-act="k3d" aria-selected="${k3}">${ic('cube')}${t('k.3d')}</button></div>
       <span class="sep"></span>
-      <button class="ib" data-act="kundo" aria-label="${t('ws.undo')}" title="${t('ws.undo')}" ${S.undo.length ? '' : 'disabled'}>${ic('undo')}</button>
-      <button class="ib" data-act="kredo" aria-label="${t('ws.redo')}" title="${t('ws.redo')}" ${S.redo.length ? '' : 'disabled'}>${ic('redo')}</button>
+
       ${k3 ? `<span class="sep"></span><div class="seg sm k3views" role="group" aria-label="${t('p3.views')}">${[['auto', 'p3.vAuto'], ['front', 'k.vFront'], ['top', 'k.vTop'], ['eye', 'p3.vEye']].map(([v, l]) => `<button data-act="k3p" data-v="${v}" class="${(v === 'eye') === walk && v === 'eye' ? 'on' : ''}">${t(l)}</button>`).join('')}</div>
         <button class="pro-only ib${walk ? ' on2' : ''}" data-act="k3walk" aria-pressed="${walk}" aria-label="${t('p3.walk')}" title="${t('p3.walk')}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M8 12l3-4 4 2 2 3M11 8l-1 5"/></svg></button>
         <button class="pro-only ib${od.doors ? ' on2' : ''}" data-act="k3open" data-v="doors" aria-pressed="${od.doors}" aria-label="${t('p3.doors')}" title="${t('p3.doors')}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h9v18H4zM13 5l6 2v12l-6 2"/><path d="M10 12h.01"/></svg></button>
         <button class="pro-only ib${od.drawers ? ' on2' : ''}" data-act="k3open" data-v="drawers" aria-pressed="${od.drawers}" aria-label="${t('p3.drawers')}" title="${t('p3.drawers')}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3zM5 10v10h14V10M10 7h4M10 15h4"/></svg></button>
         <button class="pro-only ib${S.k3light === 'evening' ? ' on2' : ''}" data-act="wslight" aria-pressed="${S.k3light === 'evening'}" aria-label="${t(S.k3light === 'evening' ? 'ws.day' : 'ws.evening')}" title="${t(S.k3light === 'evening' ? 'ws.day' : 'ws.evening')}">${ic(S.k3light === 'evening' ? 'sun' : 'moon')}</button>
         ` : ''}
-      <button class="chip sm" data-act="libopen">${S.lang==='ar'?'المكتبة':'Library'}</button>
       ${E.KLibrary?.hint()||''}
       <span class="grow"></span>
       <details class="ws-more"><summary class="ib" aria-label="${t('ws6.more')}" title="${t('ws6.more')}">${ic('more')}</summary><div class="ws-more-m" role="menu">
@@ -159,6 +157,13 @@
   const sumLine = () => { const p = S.project; if (!isK(p) || (E.isDraft && E.isDraft(p))) return ''; const isl = p.modules.find(m => m.type === 'island'); return `${t('lay.' + p.layout)}${isl ? ' + ' + (isl.pen ? t('ws.peninsula') : t('mod.island')) : ''} · ${esc(L(E.mat(p.cabMat).name))}${E.mat(p.counterMat) ? ' · ' + esc(L(E.mat(p.counterMat).name)) : ''} · ${E.ltr((p.room.L / 100).toFixed(2) + ' × ' + (p.room.W / 100).toFixed(2) + ' m')}`; };
 
   /* ---------- the view ---------- */
+  function workspaceBar(){
+    const p=S.project,ready=isK(p)&&!E.isDraft(p),l=(en,ar)=>S.lang==='ar'?ar:en;
+    return `<div class="ws15-access" id="ws15Access"><div class="ws15-brand"><b>ELKA STUDIO</b><small>V15 · ${l('Workspace 2','مساحة العمل ٢')}</small></div><div class="ws15-actions">
+      <button type="button" class="btn sm ws15-mode" data-act="pro7" aria-pressed="${!!S.pro}">${S.pro?l('Designer mode','وضع المصمم'):l('Customer mode','وضع العميل')}</button>
+      ${ready?`<button class="btn sm" data-act="libopen">${l('Editable library','مكتبة قابلة للتعديل')}</button><button class="btn ghost sm" data-act="kundo" ${S.undo.length?'':'disabled'}>↶ ${t('ws.undo')}</button><button class="btn ghost sm" data-act="kredo" ${S.redo.length?'':'disabled'}>↷ ${t('ws.redo')}</button>`:`<a class="btn sm" href="#collection">${l('Priced collection','المجموعة المسعّرة')}</a>`}
+      </div></div>`;
+  }
   E.views.studio = () => {
     const p = E.migrateProject(S.project);
     if (p.draft && p.modules.length) p.draft = false; if (E.isDraft(p) && p.answered.dims) { p.draft = false; E.regen('force'); }
@@ -169,6 +174,7 @@
     const lt = (k) => `<button role="tab" aria-selected="${S.wsLeft === k}" class="${S.wsLeft === k ? 'on' : ''}" data-act="wsleft" data-v="${k}">${t('ws.left.' + k)}${k === 'hist' && (p.history || []).length > 1 ? ` <span class="cnt">${p.history.length - 1}</span>` : ''}</button>`;
     return `<section class="ws" data-draft="${E.isDraft(p) ? 1 : 0}" data-tab="${S.wsTab}" data-left="${S.wsPane.left ? 1 : 0}" data-right="${S.wsPane.right ? 1 : 0}"${S.wsMax ? ' data-max="1"' : ''}>
       <header class="ws-head"><div class="ws-title"><h1>${t('ws.title')}</h1><span class="ref">${esc(p.ref)}</span>${p.example ? `<span class="tag ex">${t('g4.exampleBadge')}</span>` : ''}</div><div class="ws-est" id="wsEst" aria-live="polite">${estHead()}</div>${modeSeg()}</header>
+      ${workspaceBar()}
       <div class="ws-tabs" role="tablist" aria-label="${t('ws.title')}">${tab('chat', 'chat')}${tab('design', 'plan')}${tab('details', 'sliders')}</div>
       <div class="ws-grid">
         <section class="ws-left" id="wsp-chat" role="tabpanel" aria-labelledby="wst-chat">
@@ -219,7 +225,7 @@
       if (!E.inStudio() || !$('.ws')) return;
       const sd = $('#wsSide'), open = sd ? [...sd.querySelectorAll('details.ctl')].map(d => d.open) : [];
       if (sd) { const sc = sd.parentElement ? sd.parentElement.scrollTop : 0; sd.innerHTML = sideHTML(); [...sd.querySelectorAll('details.ctl')].forEach((d, i) => { if (open[i] != null) d.open = open[i]; }); if (sd.parentElement) sd.parentElement.scrollTop = sc; }
-      const tb = $('.ws-tool'); if (tb) tb.outerHTML = toolsHTML();
+      const tb = $('.ws-tool'); if (tb) tb.outerHTML = toolsHTML();const access=$('#ws15Access');if(access)access.outerHTML=workspaceBar();
       if (isK(S.project)) E.kRefresh(changed !== false); else { const ke = $('#kEst'); if (ke) ke.innerHTML = estCardFurn(); }
       const set = (id, h) => { const el = $(id); if (el) el.innerHTML = h; };
       const ws = $('.ws'); if (ws && ((E.isDraft(S.project) ? 1 : 0) !== +(ws.dataset.draft || 0))) { E.render(); return; }
@@ -258,10 +264,10 @@
   function travelKitchen(from, to) {
     const stack=S[from]||[], other=S[to]||(S[to]=[]);
     if (!stack.length || E.Agent?.busy?.()) return false;
-    const next=JSON.parse(stack[stack.length-1]);
-    if (!Array.isArray(next)) return false;
-    stack.pop(); other.push(JSON.stringify(S.project.modules)); if(other.length>40)other.shift();
-    S.project.modules=next; S.project.manual=true; S.sel=null;
+    const before=E.kitchenHistorySnapshot(S.project,true);
+    if(!E.kitchenHistoryRestore(stack[stack.length-1]))return false;
+    stack.pop();other.push(before);if(other.length>40)other.shift();S.sel=null;
+    S.aiContextEpoch=(S.aiContextEpoch||0)+1;S.libPlacement=null;
     // A pending proposal belongs to the pre-history state, not the restored design.
     if(S.aiPending){const m=S.chat.find(x=>x.id===S.aiPending.msgId);if(m?.confirm)m.confirm.done='superseded';S.aiPending=null;E.Agent?.paint?.();}
     if(E.inStudio()&&$('.ws'))E.Studio.refresh(true);else{E.kRefresh();E.render();}
@@ -276,7 +282,7 @@
     if((redo?ACT.kredo():ACT.kundo()))e.preventDefault();
   });
   /* controls that used to re-render the whole page now refresh in place, so the conversation stays put */
-  const inPlace = (name, fn) => { const f0 = ACT[name]; ACT[name] = el => { if (!E.inStudio()) return f0 && f0(el); fn(el); E.Hist.push(el.textContent.trim()); E.Studio.refresh(true); }; };
+  const inPlace = (name, fn) => { const f0 = ACT[name]; ACT[name] = el => { if (!E.inStudio()) return f0 && f0(el); E.historyKitchenEdit(()=>fn(el)); E.Hist.push(el.textContent.trim()); E.Studio.refresh(true); }; };
   inPlace('kappl', el => { const p = S.project, v = el.dataset.v; p.appliances[v] = !p.appliances[v]; p.answered.appliances = true; E.regen(); });
   inPlace('ksto', el => { S.project.storage = el.dataset.v; S.project.answered.storage = true; E.regen(); });
   inPlace('klay', el => { const p = S.project; p.layout = el.dataset.v; if (!['straight', 'L', 'galley'].includes(p.layout)) p.islandOn = false; E.regen('force'); });

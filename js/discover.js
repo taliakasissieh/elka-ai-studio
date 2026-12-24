@@ -197,6 +197,7 @@
     ['Review with ELKA','راجع مع إلكا','Save your estimate and bring the design to our team for measurements and a final quote.','احفظ التكلفة التقديرية وراجع القياسات والسعر النهائي مع فريقنا.']
   ];
   E.views.welcome = () => `<section class="home4">
+    <section class="ws15-release"><b>V15 · ${tr('Workspace 2','مساحة العمل ٢')}</b><p>${tr('Open the professional workspace to edit cabinets, plan your room and review the estimate.','افتح مساحة العمل الاحترافية لتعديل الخزائن وتخطيط الغرفة ومراجعة السعر التقديري.')}</p><a class="btn sm" href="#studio">${tr('Open studio','افتح الاستوديو')}</a></section>
     <div class="cover12">${homeHero()}
       <div class="intro12"><p>ELKA.WOODWORKS &nbsp; / &nbsp; ${tr('AMMAN, JORDAN','عمّان، الأردن')}</p>
       <h1>${t('w3.title')}</h1>

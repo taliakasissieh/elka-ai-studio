@@ -371,15 +371,15 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         const cd = 0.6, zc = d / 2 - cd / 2;
         B.box(M.plinth, tf, 0, 0.05, zc - 0.04, w - 0.08, 0.1, cd - 0.08);
         B.box(M.side, tf, 0, 0.46, zc - 0.02, w - 0.04, 0.72, cd - 0.04, [0]); B.anim(4, tf, 0, 0); B.box(M.gap, tf, 0, 0.46, z0 - FT - 0.006, w - 0.05, 0.716, 0.006); B.anim(0);
-        const units = Math.max(1, Math.floor(m.w / 60)), uw = (w - 0.06) / units;
+        const units = E.kitchenFrontConfig(m,p).banks, uw = (w - 0.06) / units;
         for (let u = 0; u < units; u++) { const cx = -w / 2 + 0.03 + uw * u + uw / 2; let y = 0.1; [0.18, 0.24, 0.3].forEach(h => { const tf2 = tf; B.anim(2, tf, 0, z0, 0.38); B.box(M.front, tf2, cx, y + h / 2, z0 - FT / 2, uw - 0.004, h - 0.004, FT); if (hd.id !== 'h-push' && hd.id !== 'h-profile') { B.box(M.handle, tf2, cx, y + h - 0.05, z0 + 0.03, Math.min(0.3, uw * 0.5), 0.011, 0.011); } B.box(M.side, tf, cx, y + 0.02 + (h - 0.07) / 2, z0 - FT - 0.006 - (cd - 0.12) / 2, uw - 0.05, h - 0.07, cd - 0.12, [4]); B.anim(0); y += h; }); }
         const backFace = d / 2 - cd;
         if (fluted) { const n = Math.round((w - 0.06) / 0.03); for (let i = 0; i < n; i++) B.cyl(M.flute, tf, -w / 2 + 0.03 + (i + 0.5) * (w - 0.06) / n, 0.46, backFace - 0.004, 0.0165, 0.72, 8); }
         else B.box(M.front, tf, 0, 0.46, backFace - 0.01, w - 0.06, 0.72, 0.02);
         B.box(M.front, tf, -w / 2 + 0.015, 0.43, 0, 0.03, 0.86, d); B.box(M.front, tf, w / 2 - 0.015, 0.43, 0, 0.03, 0.86, d);
         B.box(M.top, tf, 0, 0.88, 0, w + 0.04, 0.04, d + 0.06);
-        if (!m.pen) { const n = Math.max(1, Math.floor(m.w / 65)); for (let i = 0; i < n; i++) { const sx = -w / 2 + (w / n) * (i + 0.5); const sz = -d / 2 - 0.14; B.rbox(M.fabric, tf, sx, 0.665, sz, 0.4, 0.075, 0.38, 0.034, 3); B.rbox(M.fabric, tf, sx, 0.79, sz - 0.17, 0.38, 0.2, 0.055, 0.025, 3); B.cyl(M.steel, tf, sx, 0.32, sz, 0.016, 0.62, 10); B.cyl(M.steel, tf, sx, 0.012, sz, 0.19, 0.016, 20); B.cyl(M.steel, tf, sx, 0.24, sz, 0.14, 0.01, 20); stools.push([tf.x + sx * tf.c + sz * tf.s, tf.z - sx * tf.s + sz * tf.c]); }
-          const np = Math.max(2, Math.min(3, Math.round(m.w / 90))); for (let i = 0; i < np; i++) { const px = -w / 2 + (w / np) * (i + 0.5), py = Math.min(R.H - 0.65, 1.75); B.cyl(M.plinth, tf, px, (py + R.H) / 2, 0, 0.004, R.H - py, 6); B.sphere(M.shade, tf, px, py, 0, 0.13); B.box(M.bulb, tf, px, py - 0.12, 0, 0.1, 0.012, 0.1); pend.push([tf.x + px * tf.c, py - 0.2, tf.z - px * tf.s]); } }
+        if (!m.pen) { const n = Math.max(1, Math.floor(m.w / 65)); for (let i = 0; i < n; i++) { const sx = -w / 2 + (w / n) * (i + 0.5); const sz = -d / 2 - 0.14; B.rbox(M.fabric, tf, sx, 0.665, sz, 0.4, 0.075, 0.38, 0.034, 3); B.rbox(M.fabric, tf, sx, 0.79, sz - 0.17, 0.38, 0.2, 0.055, 0.025, 3); B.cyl(M.steel, tf, sx, 0.32, sz, 0.016, 0.62, 10); B.cyl(M.steel, tf, sx, 0.012, sz, 0.19, 0.016, 20); B.cyl(M.steel, tf, sx, 0.24, sz, 0.14, 0.01, 20); stools.push([tf.x + sx * tf.c + sz * tf.s, tf.z - sx * tf.s + sz * tf.c]); } }
+        if(LT.pendants&&p.modules.find(v=>v.type==='island')===m){const np = Math.max(2, Math.round(m.w / 70)); for (let i = 0; i < np; i++) { const px = -w / 2 + (w / np) * (i + 0.5), py = Math.min(R.H - 0.65, 1.75); B.cyl(M.plinth, tf, px, (py + R.H) / 2, 0, 0.004, R.H - py, 6); B.sphere(M.shade, tf, px, py, 0, 0.13); B.box(M.bulb, tf, px, py - 0.12, 0, 0.1, 0.012, 0.1); pend.push([tf.x + px * tf.c, py - 0.2, tf.z - px * tf.s]); } }
         return;
       }
       if (lv === 'base') {
@@ -394,7 +394,7 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         else if (t === 'hob') { if (m.oven) { B.box(M.oven, tf, 0, 0.47, z0 - 0.01, w - 0.01, 0.6, 0.02); B.box(M.steel, tf, 0, 0.72, z0 + 0.03, w * 0.7, 0.014, 0.014); panel(0, 0.135, w - gapM * 2, 0.07, M.front, 'flat'); } else drawers(0.1, [0.28, topY - 0.38]); }
         else if (t === 'filler') B.box(M.front, tf, 0, 0.46, z0 - FT / 2, w - 0.002, 0.72, FT);
         else if (t === 'dw') { panel(0, (0.1 + topY) / 2, w - gapM * 2, topY - 0.1 - gapM * 2, M.front, styleDoor); handle(0, topY - 0.06, true, 0.3); }
-        else doors(0.1, topY, m.w >= 80 ? 2 : 1, M.front, false);
+        else doors(0.1, topY, E.kitchenFrontConfig(m,p).leaves, M.front, false);
         B.box(M.top, tf, 0, 0.84, 0.01, w, 0.04, d + 0.02);
         if (LT.plinth) B.box(M.led, tf, 0, 0.012, z0 - 0.09, w - 0.02, 0.006, 0.01);
         if (t === 'sink') { B.box(M.steel, tf, 0, 0.862, 0.02, w * 0.66, 0.004, d * 0.6); B.box(M.black, tf, 0, 0.8585, 0.02, w * 0.6, 0.002, d * 0.52); B.cyl(M.steel, tf, 0, 0.97, -d / 2 + 0.07, 0.016, 0.22, 12); B.box(M.steel, tf, 0, 1.08, -d / 2 + 0.16, 0.024, 0.024, 0.2); B.box(M.steel, tf, 0, 1.04, -d / 2 + 0.255, 0.022, 0.07, 0.022); }
@@ -407,21 +407,21 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         B.box(M.plinth, tf, 0, 0.05, -0.04, w - 0.004, 0.1, d - 0.08); B.box(M.side, tf, 0, 0.1 + (th - 0.1) / 2, -0.025, w - 0.002, th - 0.1, d - 0.07, topen ? [0] : null);
         if (topen) for (let y = 0.5; y < th - 0.2; y += 0.38) B.box(M.side, tf, 0, y, -0.04, w - 0.04, 0.018, d - 0.14);
         B.anim(topen ? 3 : 0, tf, 0, 0); B.box(M.gap, tf, 0, 0.1 + (th - 0.1) / 2, z0 - FT - 0.004, w - 0.004, th - 0.104, 0.006); B.anim(0);
-        if (t === 'oven') { panel(0, 0.25, w - gapM * 2, 0.3, M.front, 'flat'); B.box(M.oven, tf, 0, 0.71, z0 - 0.01, w - 0.01, 0.58, 0.02); B.box(M.steel, tf, 0, 0.94, z0 + 0.03, w * 0.7, 0.014, 0.014); B.box(M.black, tf, 0, 1.22, z0 - 0.01, w - 0.01, 0.38, 0.02); B.box(M.steel, tf, 0, 1.22, z0 + 0.005, w - 0.05, 0.3, 0.004); B.box(M.black, tf, 0, 1.22, z0 + 0.008, w - 0.08, 0.26, 0.004); panel(0, 1.41 + (th - 1.41) / 2, w - gapM * 2, th - 1.41 - gapM * 2, M.front, styleDoor); }
+        if (t === 'oven') { drawers(0.1,[0.3]); B.box(M.oven, tf, 0, 0.71, z0 - 0.01, w - 0.01, 0.58, 0.02); B.box(M.steel, tf, 0, 0.94, z0 + 0.03, w * 0.7, 0.014, 0.014); B.box(M.black, tf, 0, 1.22, z0 - 0.01, w - 0.01, 0.38, 0.02); B.box(M.steel, tf, 0, 1.22, z0 + 0.005, w - 0.05, 0.3, 0.004); B.box(M.black, tf, 0, 1.22, z0 + 0.008, w - 0.08, 0.26, 0.004); doors(1.41,th,E.kitchenFrontConfig(m,p).leaves,M.front,true); }
         else if (t === 'fridge' && !HID.fridge) {
           /* freestanding-look fridge in a tall housing: brushed steel doors, bar handles, panel above */
           const top = Math.min(1.9, th - 0.25); B.box(M.steel, tf, 0, 0.1 + (0.86 - 0.1) / 2, z0 - 0.004, w - 0.03, 0.86 - 0.1 - 0.006, 0.03); B.box(M.steel, tf, 0, 0.86 + (top - 0.86) / 2, z0 - 0.004, w - 0.03, top - 0.86 - 0.006, 0.03);
           B.box(M.black, tf, 0, 0.86, z0 + 0.012, w - 0.03, 0.004, 0.004); B.box(M.black, tf, w / 2 - 0.06, 0.6, z0 + 0.03, 0.02, 0.34, 0.03); B.box(M.black, tf, w / 2 - 0.06, 1.2, z0 + 0.03, 0.02, 0.5, 0.03);
-          panel(0, top + (th - top) / 2, w - gapM * 2, th - top - gapM * 2, M.front, styleDoor);
+          doors(top,th,E.kitchenFrontConfig(m,p).leaves,M.front,true);
         } else if (t === 'coffee') {
           /* coffee station: open niche with a machine, pocket doors drawn open, drawers below, cupboard above */
-          const n0 = 0.92, n1 = 1.5; doors(0.1, n0 - 0.02, 1, M.front, false); panel(0, n1 + (th - n1) / 2, w - gapM * 2, th - n1 - gapM * 2, M.front, styleDoor); handle(w / 2 - 0.05, n1 + 0.12, false, 0.3);
+          const n0 = 0.92, n1 = 1.5; doors(0.1,n0-0.02,E.kitchenFrontConfig(m,p).leaves,M.front,false);doors(n1,th,E.kitchenFrontConfig(m,p).leaves,M.front,true);
           B.box(M.splash, tf, 0, (n0 + n1) / 2, -d / 2 + 0.03, w - 0.04, n1 - n0, 0.01); B.box(M.top, tf, 0, n0, z0 - 0.26, w - 0.03, 0.03, 0.5);
           B.box(M.black, tf, -0.06, n0 + 0.2, z0 - 0.3, 0.26, 0.36, 0.34); B.box(M.steel, tf, -0.06, n0 + 0.13, z0 - 0.12, 0.2, 0.03, 0.04); B.cyl(M.steel, tf, 0.16, n0 + 0.06, z0 - 0.2, 0.035, 0.09, 12);
           B.box(M.front, tf, -w / 2 + 0.012, (n0 + n1) / 2, z0 - 0.03, 0.018, n1 - n0 - 0.01, 0.06); B.box(M.front, tf, w / 2 - 0.012, (n0 + n1) / 2, z0 - 0.03, 0.018, n1 - n0 - 0.01, 0.06);
-          B.box(M.led, tf, 0, n1 - 0.012, z0 - 0.2, w - 0.08, 0.004, 0.012); led.push([tf.x + (z0 - 0.2) * tf.s, n1 - 0.05, tf.z + (z0 - 0.2) * tf.c]);
+          if(LT.inside){B.box(M.led, tf, 0, n1 - 0.012, z0 - 0.2, w - 0.08, 0.004, 0.012); led.push([tf.x + (z0 - 0.2) * tf.s, n1 - 0.05, tf.z + (z0 - 0.2) * tf.c]);}
         }
-        else { const cut = t === 'fridge' ? 0.82 : 1.42; if (t === 'tall') B.anim(1, tf, -w / 2 + gapM, z0); panel(0, 0.1 + (cut - 0.1) / 2, w - gapM * 2, cut - 0.1 - gapM * 2, M.front, styleDoor); panel(0, cut + (th - cut) / 2, w - gapM * 2, th - cut - gapM * 2, M.front, styleDoor); handle(w / 2 - 0.05, cut - 0.25, false, 0.4); handle(w / 2 - 0.05, cut + 0.3, false, 0.4); B.anim(0); }
+        else { const cut=t==='fridge'?0.1+Math.min(1.78,th-.4):0.1+(th-.1)*.64,n=t==='fridge'?1:E.kitchenFrontConfig(m,p).leaves;doors(.1,cut,n,M.front,false);doors(cut,th,n,M.front,true); }
         if (LT.plinth) B.box(M.led, tf, 0, 0.012, z0 - 0.09, w - 0.02, 0.006, 0.01);
       } else if (t === 'hood' && HID.hood) {
         /* concealed hood: a wall cabinet front with a slim steel visor */
@@ -431,7 +431,7 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       } else {
         B.box(M.side, tf, 0, 1.45 + wallH / 2, -0.02, w - 0.002, wallH, d - 0.045, [0]); B.box(M.side, tf, 0, 1.45 + wallH / 2, -0.03, w - 0.04, 0.018, d - 0.09);
         B.anim(3, tf, 0, 0); B.box(M.gap, tf, 0, 1.45 + wallH / 2, z0 - FT - 0.004, w - 0.004, wallH - 0.004, 0.006); B.anim(0);
-        const n = m.w >= 80 ? 2 : 1, ww = w / n;
+        const n = E.kitchenFrontConfig(m,p).leaves, ww = w / n;
         for (let i = 0; i < n; i++) { const cx = -w / 2 + ww * i + ww / 2, left = n === 1 || i === 0; B.anim(left ? 1 : -1, tf, left ? cx - ww / 2 + gapM : cx + ww / 2 - gapM, z0); if (t === 'glass') { B.box(M.frame, tf, cx, 1.45 + wallH / 2, z0 - 0.012, ww - 0.006, wallH - 0.006, 0.012); B.box(M.bronze, tf, cx, 1.45 + wallH / 2, z0 - 0.004, ww - 0.05, wallH - 0.05, 0.006); } else panel(cx, 1.45 + wallH / 2, ww - gapM * 2, wallH - gapM * 2, M.front, styleDoor); handle(n === 1 ? w / 2 - 0.05 : (i === 0 ? cx + ww / 2 - 0.05 : cx - ww / 2 + 0.05), 1.45 + 0.12, false, 0.18); B.anim(0); }
         B.box(M.led, tf, 0, 1.447, z0 - 0.05, w - 0.04, 0.004, 0.012);
         led.push([tf.x + 0 * tf.c + (z0 - 0.1) * tf.s, 1.38, tf.z - 0 * tf.s + (z0 - 0.1) * tf.c]);
