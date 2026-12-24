@@ -404,7 +404,7 @@
       <span class="w12-nudge">${[['−5', -5], ['+5', 5]].map(([l, d]) => `<button class="ib" data-act="k12nudge" data-d="${d}" aria-label="${t('w12.nudge')} ${l} cm">${d < 0 ? '◀' : '▶'}5</button>`).join('')}</span>
       <button class="ib" data-act="krot" aria-label="${t('k.rotate')}">⟳</button><button class="ib" data-act="kdup" aria-label="${t('k.dup')}">⧉</button><button class="ib" data-act="k12hide" aria-label="${t('w12.hide')}">◌</button><button class="ib danger" data-act="kdel" aria-label="${t('remove')}">✕</button><button class="ib" data-act="k12x" aria-label="${t('close')}">×</button>`; }
   ACT.k12open = () => { const g = kGroup(S.sel); if (g) { E.K3D.setGroup(g, !E.K3D.groupOpen(g)); setTimeout(kPanel, 640); } };
-  ACT.k12nudge = el => { const m = S.project.modules.find(x => x.id === S.sel); if (!m) return; const d = +el.dataset.d, a = (m.rot || 0) % 360; S.undo.push(JSON.stringify(S.project.modules)); S.redo = [];
+  ACT.k12nudge = el => { const m = S.project.modules.find(x => x.id === S.sel); if (!m) return; const d = +el.dataset.d, a = (m.rot || 0) % 360; E.pushUndo();
     if (a === 90 || a === 270) m.y += (a === 90 ? -d : d); else m.x += (a === 180 ? -d : d); S.project.manual = true; E.kRefresh(); E.toast && E.toast(t('w12.nudged', { d: (d > 0 ? '+' : '−') + Math.abs(d) + ' cm' })); };
   ACT.k12hide = () => { S.hide3d = (S.hide3d || []).concat(S.sel); E.kRefresh(); E.toast && E.toast(t('w12.hiddenK')); };
   ACT.k12showall = () => { S.hide3d = []; E.kRefresh(); };

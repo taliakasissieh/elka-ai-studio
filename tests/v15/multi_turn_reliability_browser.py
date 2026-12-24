@@ -34,6 +34,7 @@ def kitchen(browser):
     approve(page,r,relay,before)
     assert page.evaluate("ELKA.S.project.budget===7000 && ELKA.S.project.room.L===500 && ELKA.S.project.room.W===400 && ELKA.S.project.cabMat==='m-walnut' && ELKA.S.project.modules.length>5 && ELKA.S.project.modules.some(m=>m.type==='island'&&!m.pen&&m.w===180)"),r
     assert estimate==page.evaluate('ELKA.total(ELKA.S.project)'),r
+    assert r['engineResult']['quality']==page.evaluate('ELKA.designQuality(ELKA.S.project)'),r
     assert len(relay.requests)==1
     geometry=page.evaluate('JSON.stringify(ELKA.S.project.modules)');before=snap(page)
     relay.script(item(calls=[('update_requirements',{'cabinetMaterial':'m-oak'}),('fit_to_budget',{'targetJOD':7000,'customerExplanation':'Light oak retains the layout while the pricing engine evaluates savings.'})]))
@@ -44,6 +45,13 @@ def kitchen(browser):
     assert page.evaluate('JSON.stringify(ELKA.S.project.modules)')==geometry,r
     assert page.evaluate('ELKA.total(ELKA.S.project)')<estimate,r
     assert r['engineResult']['estimateJOD']==page.evaluate('ELKA.total(ELKA.S.project)'),r
+    assert len(relay.requests)==2
+    # Material-only AI edit shares the same kitchen toolbar history, costs no inference.
+    oak=page.evaluate("ELKA.kitchenHistorySnapshot(ELKA.S.project,true)")
+    assert page.evaluate("ELKA.ACT.kundo()")
+    assert page.evaluate("ELKA.S.project.cabMat==='m-walnut'")
+    assert page.evaluate("ELKA.ACT.kredo()")
+    assert page.evaluate("ELKA.kitchenHistorySnapshot(ELKA.S.project,true)")==oak
     assert len(relay.requests)==2
     updated=page.evaluate('ELKA.total(ELKA.S.project)');print('PRICE',estimate,'to',updated)
     # An impossible enum and a malformed follow-up must leave live geometry intact.

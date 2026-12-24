@@ -203,7 +203,7 @@
         const piece=c?{category:c.cat,sizeCm:[c.w12.W/10,c.w12.H/10,c.w12.D/10],sizeMm:[c.w12.W,c.w12.H,c.w12.D],material:c.mat,
           drawers:c.drawers,pieceGoodsJOD:E.furnitureLines(c).reduce((a,l)=>a+l.amount,0)}:null;
         return {engine:{estimateJOD:estimate,budgetJOD:target,checks:E.validate(p,estimate).filter(v=>v.sev!=='ok').map(v=>E.vmsg(v)).slice(0,12),
-          modules:p.modules.length,furniture:piece},budget:reviewBudget};
+          modules:p.modules.length,furniture:piece,quality:E.designQuality?.(p)||null},budget:reviewBudget};
       },
       // What the customer should confirm before this proposal changes the live design.
       reasons(){
@@ -213,6 +213,7 @@
         // fewer units of any kind (a regenerated layout gets new ids, so count by type)
         const count=ms=>ms.filter(m=>m.type!=='filler').reduce((o,m)=>(o[m.type]=(o[m.type]||0)+1,o),{});
         if(roomOrModules){const a=count(live.modules),b=count(p.modules); if(Object.keys(a).some(k=>(b[k]||0)<a[k])) out.push('removes');}
+        if(p.id===S.project.id&&['kitchen','full'].includes(p.type)&&['kitchen','full'].includes(S.project.type)&&E.kitchenHistorySnapshot(p,true)!==E.kitchenHistorySnapshot(S.project,true)){draft.undo=[...S.undo.slice(-39),E.kitchenHistorySnapshot(S.project,true)];draft.redo=[];}
         const original=S.fur?.w12;
         if(original && draft.fur?.w12){
           const drawers=w=>w.sections.flatMap(s=>s.items).filter(i=>i.k==='drawers').reduce((n,i)=>n+(i.n||1),0);
@@ -239,7 +240,7 @@
           // safety net: never more design errors than the live design has (a reopened saved design keeps its own state)
           const bad=kErr(p);
           if(bad.length&&p.id===S.project.id&&bad.length>kErr(S.project).length) return {refused:true,problems:bad.slice(0,3).map(v=>{try{return E.vmsg(v)}catch(e){return v.k}})};
-          draft.undo=p.id===S.project.id?[...S.undo.slice(-39),JSON.stringify(S.project.modules)]:[]; draft.redo=[];
+
         }
         const original=S.fur?.w12;
         if(original && draft.fur?.w12 && text){

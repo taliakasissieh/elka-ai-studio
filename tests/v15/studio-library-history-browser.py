@@ -6,9 +6,9 @@ from workers_ai_transaction_browser import setup
 def run(b, lang):
     relay,ctx,page=setup(b)
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.evaluate("""lang=>{const E=ELKA,S=E.S,p=S.project;S.lang=lang; p.type='kitchen'; p.draft=false;p.room={L:500,W:400,H:270,doors:[],windows:[],plumbing:'unknown'};p.answered.dims=true;p.modules=[{id:'baseline',type:'base',w:60,d:60,x:0,y:0,rot:0,run:'N'}];p.manual=true;S.undo=[];S.redo=[];S.k3=false;S.wsTab='design';E.render()}""",lang)
+    page.evaluate("""lang=>{const E=ELKA,S=E.S,p=S.project;S.lang=lang; p.type='kitchen'; p.draft=false;p.room={L:500,W:400,H:270,doors:[],windows:[],plumbing:'unknown'};p.answered.dims=true;p.modules=[{id:'baseline',type:'base',w:60,d:60,x:0,y:0,rot:0,run:'N'}];p.manual=false;S.undo=[];S.redo=[];S.k3=false;S.wsTab='design';E.render()}""",lang)
     page.wait_for_selector('#plan2d svg')
-    def state():return page.evaluate("JSON.stringify([ELKA.S.project.modules,ELKA.total(ELKA.S.project),ELKA.Mfg.rev(ELKA.S.project)])")
+    def state():return page.evaluate("JSON.stringify([ELKA.S.project.modules,ELKA.total(ELKA.S.project),ELKA.Mfg.rev(ELKA.S.project),ELKA.S.project.manual])")
     def choose(code):
         page.locator('[data-act=libopen]').click()
         page.locator('[data-lib-search]').fill(code)
@@ -20,19 +20,28 @@ def run(b, lang):
         pos=page.evaluate("""([x,y])=>{const svg=document.querySelector('#plan2d svg'),p=svg.createSVGPoint();p.x=x;p.y=y;const q=p.matrixTransform(svg.getScreenCTM());return {x:q.x,y:q.y}}""",[x,y])
         page.touchscreen.tap(pos['x'],pos['y'])
     def depth(a,c):assert page.evaluate('[ELKA.S.undo.length,ELKA.S.redo.length]')==[a,c]
-    A=state();choose('B-60');tap(150,10);B=state();assert B!=A;depth(1,0)
+    A=state();assert page.locator("#ws15Access").is_visible();choose('B-60');tap(150,10);B=state();assert B!=A;depth(1,0)
     choose('D-60');tap(270,10);C=state();assert C!=B;depth(2,0)
     assert page.evaluate("ELKA.S.project.modules.length===3 && new Set(ELKA.S.project.modules.map(m=>m.id)).size===3 && ELKA.S.project.extras.length===0")
     choose('B-60');tap(150,10);assert state()==C;depth(2,0)
     page.locator('[data-act=libcancel]').click()
-    assert page.locator('.ws-tool [data-act=kredo]').count()==1
-    page.locator('.ws-tool [data-act=kundo]').click();assert state()==B;depth(1,1)
-    page.locator('.ws-tool [data-act=kundo]').click();assert state()==A;depth(0,2)
-    page.locator('.ws-tool [data-act=kredo]').click();assert state()==B;depth(1,1)
-    page.locator('.ws-tool [data-act=kredo]').click();assert state()==C;depth(2,0)
-    page.locator('.ws-tool [data-act=kundo]').click();assert state()==B
+    assert page.locator('#ws15Access [data-act=kredo]').count()==1
+    page.locator('#ws15Access [data-act=kundo]').click();assert state()==B;depth(1,1)
+    page.locator('#ws15Access [data-act=kundo]').click();assert state()==A;depth(0,2)
+    page.locator('#ws15Access [data-act=kredo]').click();assert state()==B;depth(1,1)
+    page.locator('#ws15Access [data-act=kredo]').click();assert state()==C;depth(2,0)
+    page.locator('#ws15Access [data-act=kundo]').click();assert state()==B
     choose('B-80');tap(300,10);assert state()!=B and state()!=C;depth(2,0)
-    assert page.locator('.ws-tool [data-act=kredo]').is_disabled()
+    assert page.locator('#ws15Access [data-act=kredo]').is_disabled()
+    # A room edit is one complete revision, not old cabinets with new room dimensions.
+    prior=page.evaluate("ELKA.kitchenHistorySnapshot(ELKA.S.project,true)")
+    page.evaluate("()=>{const el=document.querySelector('[data-room=L]');el.value='550';el.dispatchEvent(new Event('change',{bubbles:true}))}")
+    changed=page.evaluate("ELKA.kitchenHistorySnapshot(ELKA.S.project,true)")
+    assert changed!=prior and page.evaluate('ELKA.S.project.room.L')==550
+    page.locator('#ws15Access [data-act=kundo]').click()
+    assert page.evaluate("ELKA.kitchenHistorySnapshot(ELKA.S.project,true)")==prior
+    page.locator('#ws15Access [data-act=kredo]').click()
+    assert page.evaluate("ELKA.kitchenHistorySnapshot(ELKA.S.project,true)")==changed
     result=page.evaluate("()=>{const E=ELKA,S=E.S,U=E.AIUndo; U.stack=[];U.redo=[];const before=E.aiState();S.project.cabMat='m-walnut';U.push('fixture AI finish',before);S.project.modules[0].w=70;const tools=[];E.AI13.addTools(tools,[]);const r=tools.find(t=>t.name==='undo_last_ai_change').execute({});return {r,width:S.project.modules[0].w}}")
     assert result['r']['ok'] is False and result['width']==70,result
     result=page.evaluate("()=>{const E=ELKA,S=E.S,U=E.AIUndo;U.stack=[];U.redo=[];const before=E.aiState();S.project.cabMat='m-oak';const id=U.push('fixture AI finish',before);const u=U.undo(id);const r=U.redoLast();return {u,r,mat:S.project.cabMat}}")
