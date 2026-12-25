@@ -165,3 +165,22 @@ const unknown=designSpeechSummary(cooking,{estimate:{...cookingQuote,excludedIte
 assert.match(unknown,/Refrigerator supply excluded: 1/);
 assert.match(unknown,/Other excluded items: 1/);
 console.log('PASS: distinct appliance exclusions, unknown appliance not mislabeled as refrigerator.');
+
+// The actual wardrobe front, not the catalogue's default hinge label, drives
+// both the spoken inventory and incomplete-price warning.
+let slidingProject=newProject('wardrobe');
+slidingProject=applyEdit(slidingProject,{op:'update',id:slidingProject.pieces[0].id,patch:{interior:{front:'sliding'}}});
+slidingProject=applyEdit(slidingProject,{op:'update',id:slidingProject.pieces[1].id,patch:{interior:{front:'sliding-mirror'}}});
+const slidingQuote=estimate(slidingProject),slidingEn=designSpeechSummary(slidingProject,{lang:'en',estimate:slidingQuote}),slidingAr=designSpeechSummary(slidingProject,{lang:'ar',estimate:slidingQuote});
+assert.equal(slidingQuote.unquotedFronts.length,2);
+assert.match(slidingEn,/Model contents: Sliding-door wardrobe: 1, Mirrored sliding-door wardrobe: 1/);
+assert.doesNotMatch(slidingEn,/Hinged wardrobe: /);
+assert.match(slidingEn,/Illustrative priced subtotal:/);
+assert.match(slidingEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(slidingEn,/Full budget fit cannot be confirmed/);
+assert.match(slidingAr,/خزانة ملابس بأبواب سحّابة: ١/);
+assert.match(slidingAr,/خزانة ملابس بأبواب سحّابة مرايا: ١/);
+assert.match(slidingAr,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+assert.match(slidingAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+for(const piece of slidingProject.pieces)assert.ok(!slidingEn.includes(piece.id));
+console.log('PASS: actual sliding and mirror wardrobe counts, truthful bilingual priced subtotal, supplier/factory surcharge excluded, private IDs omitted.');

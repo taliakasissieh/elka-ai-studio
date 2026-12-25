@@ -1,7 +1,7 @@
 // Bilingual metadata for the canonical cabinet interior model; no model mutation.
 const ar=lang=>/^ar(?:[-_]|$)/i.test(String(lang||''));
 const tr=(lang,en,a)=>ar(lang)?a:en;
-const FRONT={hinged:['Hinged doors','درف مفصلية'],open:['Open front (no doors)','واجهة مفتوحة (بدون درف)'],glass:['Glass doors','درف زجاجية']};
+const FRONT={hinged:['Hinged doors','درف مفصلية'],open:['Open front (no doors)','واجهة مفتوحة (بدون درف)'],glass:['Glass doors','درف زجاجية'],sliding:['Sliding wood doors','درف خشبية سحّابة'],'sliding-mirror':['Sliding mirror doors','درف مرايا سحّابة']};
 const HANG={none:['No hanging rail','بدون تعليق'],short:['Short hanging space','تعليق قصير'],long:['Long hanging space','تعليق طويل']};
 export function cabinetInteriorLabels(lang='en'){
   const t=(en,a)=>tr(lang,en,a),options=obj=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,t(...v)]));
@@ -17,6 +17,7 @@ export function cabinetInteriorSummary(piece,lang='en'){
   const i=piece?.interior,L=cabinetInteriorLabels(lang);
   // Do not invent values for legacy, absent, or corrupt interior data. The model
   // normalizer owns defaults, and the renderer must use the same normalized piece.
+  if(i&&['sliding','sliding-mirror'].includes(i.front)&&(piece.type!=='wardrobe'||piece.w<1200||piece.d<600||i.drawers!==0||!Number.isFinite(piece.w)||!Number.isFinite(piece.d)))return null;
   if(!i||!Object.hasOwn(FRONT,i.front)||!Object.hasOwn(HANG,i.hanging)||!Number.isInteger(i.shelves)||i.shelves<0||i.shelves>12||!Number.isInteger(i.drawers)||i.drawers<0||i.drawers>6||i.panelMm!==18)return null;
   const n=new Intl.NumberFormat(ar(lang)?'ar-JO':'en-JO',{maximumFractionDigits:0});
   const parts=[L.front+': '+L.frontOptions[i.front],L.shelves+': '+n.format(i.shelves),L.drawers+': '+n.format(i.drawers),L.hanging+': '+L.hangingOptions[i.hanging],L.panelMm+': '+n.format(i.panelMm)];

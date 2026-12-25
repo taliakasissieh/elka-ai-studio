@@ -211,7 +211,11 @@ def showroom(browser,origin):
             page.locator('#viewport').wait_for(state='visible')
             saved=base.save(page)['project'];expected[kind]=saved
             assert saved['kind']==kind and saved['pieces']
-            result=page.evaluate("""async p=>{const {planOptions}=await import('/planner.mjs');const {estimate,validate}=await import('/model.mjs');return {options:planOptions({kind:p.kind,w:p.room.w,d:p.room.d,h:p.room.h,style:'luxury'}),quote:estimate(p),errors:validate(p)}}""",saved)
+            result=page.evaluate("""async v=>{const p=v.project,{planOptions}=await import('/planner.mjs');const {estimate,validate}=await import('/model.mjs');return {options:planOptions({kind:p.kind,w:p.room.w,d:p.room.d,h:p.room.h,style:'luxury',...(v.front?{frontPreference:v.front}:{})}),quote:estimate(p),errors:validate(p)}}""",{'project':saved,'front':card.get_attribute('data-front-example')})
+            if kind=='wardrobe':
+                assert card.get_attribute('data-front-example')=='sliding-mirror'
+                assert result['quote']['unquotedFronts'] and card.locator('[data-unquoted-fronts=true]').count()==1
+                assert all(x['interior']['front']=='sliding-mirror' for x in saved['pieces'] if x['type']=='wardrobe')
             assert not result['errors']
             assert any(base.fingerprint(o['project'])==base.fingerprint(saved) for o in result['options'])
             page.locator('#home').click()

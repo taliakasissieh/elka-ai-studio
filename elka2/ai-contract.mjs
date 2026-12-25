@@ -1,6 +1,6 @@
 // ELKA 2.0 pure model-tool contract, used by the isolated consent-gated
 // server planner. This module does not contact any provider.
-import {CATALOG,FINISHES,validate,estimate,bounds,interiorFor,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
+import {CATALOG,FINISHES,validate,estimate,bounds,interiorFor,SLIDING_FRONTS,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
 import {projectRevision,validateProposal,INTERIOR_TYPES,prepareLayoutValidation} from './ai.mjs';
 
 const fail=msg=>{throw new Error('Invalid model proposal: '+msg);};
@@ -14,7 +14,7 @@ const integer={type:'integer'};
 const dimensions={w:integer,d:integer,h:integer};
 const obj=(properties,required=[])=>({type:'object',properties,required});
 const interior=obj({
-  front:{type:'string',enum:['hinged','open','glass']},
+  front:{type:'string',enum:['hinged','open','glass',...SLIDING_FRONTS]},
   shelves:{type:'integer',enum:Array.from({length:13},(_,i)=>i)},
   drawers:{type:'integer',enum:Array.from({length:7},(_,i)=>i)},
   hanging:{type:'string',enum:['none','short','long']},
@@ -43,12 +43,12 @@ const programme={
   entryway:{essential:{landingSurface:['console']},optional:{seating:['bench'],storage:['dresser','display','sideboard']},intent:'Create an uncluttered landing zone with useful storage and optional seating, leaving door access free.'}
 };
 function designSummary(kind,pieces,room,clearances=[]){
-  const typeCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0};
+  const typeCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0,slidingFrontUnits:0,slidingMirrorFrontUnits:0};
   let floorEnvelope=0;
   for(const piece of pieces){
     typeCounts[piece.type]=(typeCounts[piece.type]??0)+1;
     const i=INTERIOR_TYPES.includes(piece.type)?interiorFor(piece):null;
-    if(i){storage.shelves+=i.shelves;storage.drawers+=i.drawers;storage.longHangingBays+=Number(i.hanging==='long');storage.shortHangingBays+=Number(i.hanging==='short');storage.openFrontUnits+=Number(i.front==='open');storage.glassFrontUnits+=Number(i.front==='glass');}
+    if(i){storage.shelves+=i.shelves;storage.drawers+=i.drawers;storage.longHangingBays+=Number(i.hanging==='long');storage.shortHangingBays+=Number(i.hanging==='short');storage.openFrontUnits+=Number(i.front==='open');storage.glassFrontUnits+=Number(i.front==='glass');storage.slidingFrontUnits+=Number(i.front==='sliding');storage.slidingMirrorFrontUnits+=Number(i.front==='sliding-mirror');}
     if((piece.y??0)===0&&piece.type!=='wall'){const b=bounds(piece);floorEnvelope+=b.w*b.d;}
   }
   const p=programme[kind],hasAny=types=>types.some(t=>typeCounts[t]>0);
@@ -110,34 +110,37 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     ['type','w','d','h','x','z','rotation','finish']);
   const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
-    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries; compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries; compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
     parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},clarification:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
   const currentEstimate=estimate(snapshot);
+  const currentUnquoted=(currentEstimate.unquotedFronts??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],front:x.front,reason:x.reason}));
+  const quoteIncomplete=currentUnquoted.length>0;
   const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm}))},pieces:snapshot.pieces.map((p,i)=>({
     id:ids[i],type:p.type,...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
-  })),catalogue:CATALOG.map(({type,w,d,h,category,rate,priceStatus})=>({type,category,w,d,h,baselineDemoRateJOD:rate,...(priceStatus?{priceStatus}:{}),supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type)})),finishes:Object.keys(FINISHES),finishPriceMultipliers:FINISHES,
+  })),catalogue:CATALOG.map(({type,w,d,h,category,rate,priceStatus})=>({type,category,w,d,h,baselineDemoRateJOD:rate,...(priceStatus?{priceStatus}:{}),supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type),...(type==='wardrobe'?{slidingFronts:{supported:SLIDING_FRONTS,minWidthMm:1200,minDepthMm:600,drawers:0,panelMm:18,priceStatus:'unquoted-sliding-front'}}:{})})),finishes:Object.keys(FINISHES),finishPriceMultipliers:FINISHES,
     ...(focus?{designContext:{
       ...(own(focus,'budgetJOD')?{targetBudgetJOD:focus.budgetJOD,currentPricedScopeGapJOD:gap(currentEstimate.total,focus.budgetJOD),
-        currentPricedScopeWithinTarget:currentEstimate.total<=focus.budgetJOD,
-        budgetInstruction:'Active budget is a priced-scope target, not permission to remove functionality or a full appliance/installation quotation. Compare actual component estimates and keep the layout unless explicitly authorized.'}:{}),
+        currentPricedScopeWithinTarget:quoteIncomplete?null:currentEstimate.total<=focus.budgetJOD,
+        ...(quoteIncomplete?{quoteIncomplete:true,pricedSubtotalUnderTarget:currentEstimate.total<=focus.budgetJOD,unquotedSlidingFronts:currentUnquoted}:{}),
+        budgetInstruction:'Active budget is a priced-scope target, not permission to remove functionality or a full appliance/installation quotation. Compare actual component estimates and keep the layout unless explicitly authorized. A sliding/front surcharge is unquoted; if present, subtotal gap is only a lower bound and budget fit is unknown.'}:{}),
       ...(own(focus,'selectedComponentIndex')?{selectedComponent:'component-'+(focus.selectedComponentIndex+1),
         selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
     }}:{}),
     currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
       pricedSubtotalJOD:currentEstimate.total,applianceSupplyExcluded:currentEstimate.excludedItems?.map(x=>x.type)||[],
-      componentAmountsJOD:currentEstimate.items.map((x,i)=>[ids[i],x.amount])},
+      componentAmountsJOD:currentEstimate.items.map((x,i)=>[ids[i],x.amount]),...(quoteIncomplete?{quoteIncomplete:true,unquotedSlidingFronts:currentUnquoted}:{})},
     designPolicy:DESIGN_POLICY,roomProgramme:programme[snapshot.kind]?.intent??'Use the measured project and explicit requested functional zones; do not invent unsupported components.',
     allowRoomChange,allowRemove,...(candidates.length?{
-      layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,...(c.storageIntent?{storageIntent:c.storageIntent}:{}),
+      layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,...(c.storageIntent?{storageIntent:c.storageIntent}:{}),...(c.frontPreference?{frontPreference:c.frontPreference}:{}),
         geometry:c.geometryKey,palette:c.palette,...(c.style==='warm'?{pricedSubtotalJOD:c.baseEstimate.total}:{warmPaletteReferenceSubtotalJOD:c.baseEstimate.total}),
-        ...(focus&&own(focus,'budgetJOD')?{warmPaletteReferenceGapJOD:gap(c.baseEstimate.total,focus.budgetJOD)}:{}),
-        applianceSupplyExcluded:c.baseEstimate.excludedItems?.map(x=>x.type)||[]})),
+        ...(focus&&own(focus,'budgetJOD')?{warmPaletteReferenceGapJOD:gap(c.baseEstimate.total,focus.budgetJOD),...(c.baseEstimate.unquotedFronts?.length?{warmPaletteReferenceGapIsLowerBound:true,budgetFitKnown:false}:{})}:{}),
+        applianceSupplyExcluded:c.baseEstimate.excludedItems?.map(x=>x.type)||[],...(c.baseEstimate.unquotedFronts?.length?{quoteIncomplete:true,unquotedSlidingFronts:c.baseEstimate.unquotedFronts.map(x=>({component:c.componentAliases.find(a=>a.piece.id===x.id)?.alias,front:x.front,reason:x.reason}))}:{})})),
       layoutGeometries:candidates.filter(c=>c.style==='warm').map(c=>({id:c.geometryKey,program:designSummary(snapshot.kind,c.componentAliases.map(a=>a.piece),snapshot.room,c.clearances),clearances:c.clearances.map(a=>[a.side,a.gapMm,a.planningMinimumMm]),
         components:c.componentAliases.map(({alias,piece:p})=>[alias,p.type,p.x,p.z,p.w,p.d,p.h,p.rotation,p.finish,p.y??0,
           p.interior?[p.interior.front,p.interior.shelves,p.interior.drawers,p.interior.hanging,p.interior.panelMm]:null,
           p.worktop?[p.worktop.material,p.worktop.thicknessMm]:null])})),
       layoutComponentColumns:['alias','type','x','z','w','d','h','rotation','warmFinish','y','interior [front,shelves,drawers,hanging,panelMm]','worktop [material,thicknessMm]'],
-      layoutInstruction:'Each layout candidate uses its specified geometry and palette mapping over the warmFinish column. Use only selected-piece-N aliases within that chosen geometry. Unpriced appliance supply is excluded from the provisional subtotal. Alternate palette amounts are warm-palette references only; the exact selected palette and refinements are priced by the engine after model response.'
+      layoutInstruction:'Each layout candidate uses its specified geometry and palette mapping over the warmFinish column. Use only selected-piece-N aliases within that chosen geometry. Unpriced appliance supply and sliding-front scopes are excluded from provisional subtotals; budget fit is unknown when unquoted fronts are present. Choose a sliding frontPreference only for an explicit front request and preserve that preference in all wardrobe refinements. Alternate palette amounts are warm-palette references only; the exact selected palette and refinements are priced by the engine after model response.'
     }: {})};
   const read=(response,currentProject=snapshot)=>{
     if(projectRevision(currentProject)!==revision)fail('project changed while the proposal was running');

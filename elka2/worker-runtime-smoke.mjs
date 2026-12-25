@@ -37,6 +37,17 @@ try{
  const clarification={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[],explanation:'',clarification:question}}}]}};
  const ask=await call('resolve',{...followup,result:clarification});assert.equal(ask.status,200);const asked=await ask.json();
  assert.deepEqual(asked.clarification,{question});assert.ok(!Object.hasOwn(asked,'envelope')&&!Object.hasOwn(asked,'review'));
+ // Actual measured mirrored sliding layout proposal in the local Planner;
+ // supplier surcharge stays unquoted and the model has no raw component IDs.
+ const wardrobe={...newProject('wardrobe'),pieces:[]};
+ const wardInput={project:wardrobe,baseRevision:projectRevision(wardrobe),scope,designContext:{budgetJOD:7000}};
+ const wp=await call('prepare',wardInput);assert.equal(wp.status,200);const wc=await wp.json();
+ const mirrored=wc.context.layoutCandidates.find(c=>c.style==='warm'&&c.frontPreference==='sliding-mirror');assert.ok(mirrored);assert.equal(mirrored.budgetFitKnown,false);
+ const mirrorResult={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:mirrored.id,edits:[],explanation:'Coordinated mirrored wardrobe banks'}}}]}};
+ const wr=await call('resolve',{...wardInput,result:mirrorResult});assert.equal(wr.status,200);const wv=await wr.json();
+ const wa=approveProposal(wardrobe,wv.envelope,wv.review);assert.deepEqual(validate(wa.project),[]);assert.deepEqual(estimate(wa.project),wv.review.estimate);
+ assert.ok(wa.project.pieces.filter(p=>p.type==='wardrobe').every(p=>p.interior.front==='sliding-mirror'&&p.interior.drawers===0));
+ assert.ok(wv.review.estimate.unquotedFronts.length>0);
  assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);
@@ -47,5 +58,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus mirrored wardrobe; no provider call.');
 }finally{await mf.dispose();}

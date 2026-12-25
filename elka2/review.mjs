@@ -1,6 +1,6 @@
 import { bounds, validate, estimate } from './model.mjs';
 import {featureZone} from './room-features.mjs';
-import {cabinetOperationClearance} from './cabinet-operation.mjs';
+import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
 export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400});
 const overlap1=(a,n,b,m)=>a<b+m&&b<a+n;
 const overlapXZ=(a,b)=>overlap1(a.x,a.w,b.x,b.w)&&overlap1(a.z,a.d,b.z,b.d);
@@ -57,9 +57,9 @@ export function reviewProject(project,budget,site={}){
  }
  // Check the same full illustrative opening state as the cabinet viewer.
  // Group multiple leaves on the same obstruction so the review stays readable.
- const operation=cabinetOperationClearance(project,p.id,{door:1,drawer:1});
+ const opPlan=cabinetOperationPlan(p),operationWarnings=opPlan.doorMode==='sliding'?opPlan.doors.flatMap(leaf=>cabinetOperationClearance(project,p.id,{door:1,drawer:0,doorParts:[leaf.part]}).warnings):cabinetOperationClearance(project,p.id,{door:1,drawer:1}).warnings;
  const grouped=new Map();
- for(const w of operation.warnings){const key=w.code+'|'+w.targetId;if(!grouped.has(key))grouped.set(key,{warning:w,parts:[]});grouped.get(key).parts.push(w.part);}
+ for(const w of operationWarnings){const key=w.code+'|'+w.targetId;if(!grouped.has(key))grouped.set(key,{warning:w,parts:[]});grouped.get(key).parts.push(w.part);}
  for(const {warning:w,parts} of grouped.values())add('warning',w.code,p.id+' — '+w.detail,p.id+' — '+w.detailAr,{pieceId:p.id,nearestId:w.targetId,parts:[...new Set(parts)],targetType:w.targetType,approximate:true});
  if(p.type==='island'){const others=pieces.filter(q=>q.id!==p.id&&overlap1(y,p.h,elevation(q),q.h)).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>q.physical===true&&overlap1(y,p.h,q.y,q.h)));const d=distances(b,room,others);for(const [direction,{mm,nearestId}] of Object.entries(d)){clearances.push({pieceId:p.id,direction,mm,nearestId});const short=mm<REVIEW_THRESHOLDS.islandAisleMm,comfort=mm<REVIEW_THRESHOLDS.islandComfortMm;add(short?'warning':'info','ISLAND_CLEARANCE',p.id+' '+directions[direction][0]+': '+mm+' mm to nearest wall/component'+(short?' — below 900 mm concept aisle target.':comfort?' — check comfort for multiple users.':' — meets 1000 mm closed-furniture concept target; operation checked separately.'),p.id+' '+directions[direction][1]+': '+mm+' ملم إلى أقرب جدار أو وحدة'+(short?' — أقل من هدف الممر التصوري 900 ملم.':comfort?' — تحقق من راحة الاستخدام المتعدد.':' — يحقق هدف الخلوص التصوري 1000 ملم والأثاث مغلق؛ الحركة مفحوصة بصورة منفصلة.'),{pieceId:p.id,direction,valueMm:mm,thresholdMm:REVIEW_THRESHOLDS.islandAisleMm,nearestId});}
   // A valid doorway reserve is unobstructed floor, not an extra wall. Report
@@ -70,7 +70,12 @@ export function reviewProject(project,budget,site={}){
   }
  }
  }
- const q=estimate(project);if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');if(Number.isFinite(budget)&&budget>0){const delta=Math.round((q.total-budget)*100)/100;add(delta>0?'warning':'info',delta>0?'BUDGET_OVER':'BUDGET_WITHIN','Demonstration estimate '+q.total+' JOD; target '+budget+' JOD'+(delta>0?' — '+delta+' JOD above target.':' — within target.'),'التقدير التجريبي '+q.total+' د.أ؛ الميزانية '+budget+' د.أ'+(delta>0?' — أعلى من الهدف بـ '+delta+' د.أ.':' — ضمن الهدف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta)});}
+ const q=estimate(project);if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');
+ const unquoted=q.unquotedFronts?.length>0;if(unquoted)add('warning','UNQUOTED_SLIDING_FRONTS','Sliding track, mechanism and front finish/mirror surcharge require a separate supplier quote. The baseline reference estimate is incomplete; factory mirror/track safety and hardware must be verified.','تتطلب تكلفة مسار السحب والآلية وتشطيب الدرف أو المرايا عرض سعر منفصلاً من المورد. التقدير المرجعي غير مكتمل؛ يلزم التحقق من سلامة المرايا والمسار والإكسسوارات لدى المصنع.');
+ if(Number.isFinite(budget)&&budget>0){const delta=Math.round((q.total-budget)*100)/100;
+ if(unquoted){add('warning',delta>0?'BUDGET_OVER':'BUDGET_INCOMPLETE','Baseline priced reference '+q.total+' JOD; target '+budget+' JOD. '+(delta>0?'Already above target by '+delta+' JOD before unquoted charges.':'Total budget compliance cannot be confirmed until sliding/front surcharges are quoted.'),'المرجع السعري '+q.total+' د.أ؛ الميزانية '+budget+' د.أ. '+(delta>0?'يتجاوز الميزانية بالفعل بـ '+delta+' د.أ قبل التكاليف غير المسعّرة.':'لا يمكن تأكيد توافق الإجمالي مع الميزانية حتى تسعير تكاليف السحب والدرف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta),completePrice:false});}
+ else add(delta>0?'warning':'info',delta>0?'BUDGET_OVER':'BUDGET_WITHIN','Demonstration estimate '+q.total+' JOD; target '+budget+' JOD'+(delta>0?' — '+delta+' JOD above target.':' — within target.'),'التقدير التجريبي '+q.total+' د.أ؛ الميزانية '+budget+' د.أ'+(delta>0?' — أعلى من الهدف بـ '+delta+' د.أ.':' — ضمن الهدف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta)});
+ }
  add('info','UNVERIFIED_SITE','Concept review only: confirm site openings, door swings, services, measurements and local requirements before installation.','مراجعة تصورية فقط: تحقق ميدانياً من الفتحات وحركة الأبواب والخدمات والقياسات والمتطلبات المحلية قبل التركيب.');
  add('info','PRELIMINARY_MANUFACTURING','No factory or native Cabinet Vision approval; price and panel information are preliminary.','لا يوجد اعتماد مصنع أو تحقق من استيراد Cabinet Vision الأصلي؛ الأسعار والألواح أولية.');
  return {checks,counts:counts(),clearances,estimate:q,limitations,provisional:true};

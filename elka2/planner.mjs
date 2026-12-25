@@ -6,12 +6,13 @@ const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','ch
 const types=new Map(CATALOG.map(c=>[c.type,c]));
 const invalid=()=>{throw new Error('Enter a supported room type, style and whole millimetre dimensions.');};
 function validateBrief(b){
-  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent','features'].includes(k))||
+  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent','features','frontPreference'].includes(k))||
     !['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(b.kind)||!Object.hasOwn(styles,b.style)||
     !['w','d','h'].every(k=>Number.isSafeInteger(b[k]))||
     b.w<1000||b.w>20000||b.d<1000||b.d>20000||b.h<1800||b.h>6000||
     (b.budget!==undefined&&(!Number.isFinite(b.budget)||b.budget<=0||b.budget>100000000))||
     (b.storageIntent!==undefined&&(!['wardrobe','dressing'].includes(b.kind)||!['balanced','hanging-shelves','drawer-rich'].includes(b.storageIntent))))invalid();
+  if(b.frontPreference!==undefined&&(!['wardrobe','dressing'].includes(b.kind)||!['sliding','sliding-mirror'].includes(b.frontPreference)||b.storageIntent==='drawer-rich'))throw new Error('Sliding wardrobe fronts require the hanging/shelves or balanced storage programme, without exposed drawers.');
   if(b.features!==undefined){const issues=validateRoomFeatures({w:b.w,d:b.d,h:b.h,features:b.features},[]);if(issues.length)throw new Error('Measured room openings: '+issues.join('; '));}
 }
 const item=(type,x,z,opts={})=>{const c=types.get(type);return {type,x,z,w:c.w,d:c.d,h:c.h,rotation:0,...(type==='wall'?{y:1450}:{}),...opts};};
@@ -42,6 +43,7 @@ function clearances(p,component,min=1000){
   }
   return Object.entries(g).map(([side,gapMm])=>({component:component.id,side,gapMm,planningMinimumMm:min,meetsPlanningMinimum:gapMm>=min}));
 }
+const quoteBudgetFit=(q,budget)=>budget===null?null:q.total>budget?false:q.unquotedFronts?.length?null:true;
 function build(brief,id,label,labelAr,description,descriptionAr,components,reviewFn){
   try{
     const palette=styles[brief.style];
@@ -62,7 +64,7 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
     const review=reviewFn(p);
     if(!review)return null;
     return {id,label,labelAr,description,descriptionAr,project:p,estimate:price,
-      review:{...review,storageCount:p.pieces.filter(c=>['base','drawer','wall','tall','island','wardrobe','shelving','sideboard','tv','bedside','desk','dresser','display','media-wall','console','vanity','oven-tower'].includes(c.type)).length,storage:storageMetrics(p),excludedItems:price.excludedItems||[],budgetScope:price.excludedItems?.length?'priced-components-only':'priced-components',worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],withinBudget:budget===null?null:price.total<=budget,
+      review:{...review,storageCount:p.pieces.filter(c=>['base','drawer','wall','tall','island','wardrobe','shelving','sideboard','tv','bedside','desk','dresser','display','media-wall','console','vanity','oven-tower'].includes(c.type)).length,storage:storageMetrics(p),excludedItems:price.excludedItems||[],budgetScope:price.unquotedFronts?.length?'incomplete-baseline-reference':price.excludedItems?.length?'priced-components-only':'priced-components',...(price.unquotedFronts?.length?{unquotedFronts:price.unquotedFronts}:{}),worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],withinBudget:quoteBudgetFit(price,budget),
         budgetJOD:budget,aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100),
         factoryApproved:false,provisional:true,notice:'Planning clearances are concept checks only. Door/window openings, services, installation, appliance access and actual manufacturing require designer review.',
         noticeAr:'المسافات التخطيطية مبدئية فقط. يجب على المصمم التحقق من الفتحات والخدمات والتركيب والأجهزة والتصنيع.'}};
@@ -187,12 +189,12 @@ function wardrobe(b){
   const h=Math.min(2400,b.h-50),intent=b.storageIntent||'balanced';
   const tower=(x,z,hanging,opts={})=>{
     const c=item('wardrobe',x,z,{h,...opts}),base=interiorFor(c);
-    const drawers=intent==='drawer-rich'?(hanging==='short'?3:1):intent==='hanging-shelves'?0:base.drawers;
+    const drawers=b.frontPreference?0:intent==='drawer-rich'?(hanging==='short'?3:1):intent==='hanging-shelves'?0:base.drawers;
     const max=hanging==='long'?1:2;
-    const selected=cabinet(c,{front:intent==='hanging-shelves'?'open':b.style==='luxury'?'glass':'hinged',hanging,drawers,shelves:max});
+    const selected=cabinet(c,{front:b.frontPreference??(intent==='hanging-shelves'?'open':b.style==='luxury'?'glass':'hinged'),hanging,drawers,shelves:max});
     // Lower the shelf count only when required to maintain the selected
     // hanging type and requested drawer preference; do not fake capacity.
-    return selected||cabinet(c,{front:intent==='hanging-shelves'?'open':'hinged',hanging,drawers,shelves:0});
+    return selected||cabinet(c,{front:b.frontPreference??(intent==='hanging-shelves'?'open':'hinged'),hanging,drawers,shelves:0});
   };
   const bank=[tower(0,0,'long')];
   if(b.w>=2100)bank.push(cabinet(item('shelving',1200,0,{h:Math.min(2200,b.h-50),accent:true}),{front:'open',drawers:0,shelves:5}));
@@ -203,7 +205,8 @@ function wardrobe(b){
     const m=storageMetrics(p);
     if(intent==='hanging-shelves'&&(m.drawers!==0||!m.longHanging||!m.shelves))return null;
     if(intent==='drawer-rich'&&!m.drawers)return null;
-    return {clearances,topology,storageCount:p.pieces.length,storageIntent:intent};
+    if(b.frontPreference&&p.pieces.some(c=>c.type==='wardrobe'&&interiorFor(c)?.front!==b.frontPreference))return null;
+    return {clearances,topology,storageCount:p.pieces.length,storageIntent:intent,...(b.frontPreference?{frontPreference:b.frontPreference}:{})};
   };
   const dressing=b.kind==='dressing'&&intent!=='hanging-shelves'&&types.has('vanity')&&b.w>=3400&&b.d>=2800;
   const vanity=dressing?item('vanity',b.w-500,900,{rotation:270,accent:true}):null;
@@ -223,7 +226,9 @@ function wardrobe(b){
     if(opposite)out.push(build(b,'double','Opposing wardrobe banks','خزائن متقابلة','Opposing banks distinguish long and short hanging across a measured passage.','صفا خزائن للتعليق الطويل والقصير مع ممر محسوب.',[...bank,opposite,...(oppositeVanity?[oppositeVanity,oppositeChair]:[]),...(centralBench?[centralBench]:[])],
       p=>accept(p,'opposing-banks',centralBench?[pass(Math.floor((p.room.d-1650)/2),900),pass(p.room.d-1650-Math.floor((p.room.d-1650)/2),900)]:[pass(p.room.d-(oppositeChair?1650:1200),900)])));
   }
-  return out.filter(Boolean);
+  const options=out.filter(Boolean);
+  if(b.frontPreference){for(const o of options){const mirror=b.frontPreference==='sliding-mirror';o.label+=mirror?' · Mirrored sliding fronts':' · Sliding timber fronts';o.labelAr+=mirror?' · درف سحّابة مرايا':' · درف خشبية سحّابة';o.project.name=o.label.slice(0,100);o.description+=' Two overlapping tracks with no exposed wardrobe drawers. Track, mechanism and front finish surcharge are unquoted; the baseline is not the full price.';o.descriptionAr+=' مساران متداخلان دون أدراج خارجية بالخزانة. تكلفة المسار والآلية وتشطيب الدرف غير مسعّرة؛ السعر المرجعي ليس الإجمالي.';}}
+  return options;
 }
 function bedroom(b){
   const out=[];
@@ -373,7 +378,7 @@ function orientCandidate(o,brief,angle){
  return {...o,id:angle?o.id+'-r'+angle:o.id,label,labelAr,project:p,estimate:estimateNow,
   review:{...o.review,orientationDegrees:angle,measuredFeatures:brief.features.length,
    clearances:o.review.clearances.map(c=>({...c,side:directional[angle][c.side]??c.side})),
-   excludedItems:estimateNow.excludedItems||[],withinBudget:budget===null?null:estimateNow.total<=budget,
+   excludedItems:estimateNow.excludedItems||[],withinBudget:quoteBudgetFit(estimateNow,budget),...(estimateNow.unquotedFronts?.length?{unquotedFronts:estimateNow.unquotedFronts}:{}),
    aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((estimateNow.total-budget)*100)/100),
    notice:'Measured openings and doorway reserve checked against editable furniture. Concept aisle checks only; actual opening operation, services, installation, appliance access and factory approval require designer review.',
    noticeAr:'تم فحص الفتحات المقاسة ومساحة المدخل مقابل الأثاث القابل للتعديل. فحوصات الممرات مبدئية؛ يجب مراجعة حركة الأبواب والخدمات والتركيب والأجهزة والتصنيع مع المصمم.'}};
@@ -479,7 +484,7 @@ function measuredGalleyIsland(galley,brief){
   project:p,estimate:price,
   review:{...galley.review,topology:'galley-with-island',clearances:aisles,storageCount:galley.review.storageCount+1,storage:storageMetrics(p),kitchenCompleteness:kitchenCompleteness(p),
    excludedItems:price.excludedItems||[],worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],
-   withinBudget:budget===null?null:price.total<=budget,aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100)}};
+   withinBudget:quoteBudgetFit(price,budget),aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100)}};
 }
 export function planOptions(brief){
   validateBrief(brief);

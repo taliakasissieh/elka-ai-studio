@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import worker,{createHandler,ELKA2Quota,ELKA2Planner,CONSENT} from './server.mjs';
-import {newProject,estimate} from './model.mjs';
+import {newProject,estimate,applyEdit,interiorFor} from './model.mjs';
 import {projectRevision,approveProposal} from './ai.mjs';
 const ORIGIN='https://elka2-review.example.workers.dev', PASSWORD='fixture-password-not-real-1234567890';
 function fixture(){
@@ -19,7 +19,11 @@ function fixture(){
       assert.equal(request.headers.get('Cookie'),null);assert.equal(request.headers.get('Authorization'),null);
       if(plannerBehaviour===path)throw Error('PRIVATE INTERNAL DATA');
       if(plannerBehaviour==='tamper'+path)return Response.json({revision:'wrong'});
-      return planner.fetch(request);
+      const response=await planner.fetch(request);
+      if(plannerBehaviour==='strip-front-quote'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.estimate.unquotedFronts;return Response.json(data);
+      }
+      return response;
    }})},ELKA2_RATE_LIMITER:{async limit(){return {success:true};}},ELKA2_ASSETS:{async fetch(req){assert.equal(req.headers.get('cookie'),null);return new Response('Protected fixture asset '+new URL(req.url).pathname,{headers:{'Set-Cookie':'must-not-forward=1','Cache-Control':'public','Content-Type':new URL(req.url).pathname==='/'?'text/html':'text/javascript'}});}}};
  const calls=[];let behaviour='valid';
  const h=createHandler({fixtureProvider:async(model,payload)=>{
@@ -40,6 +44,13 @@ function fixture(){
      const context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
      return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
        edits:[{op:'update',id:context.designContext.selectedComponent,patch:{finish:'oak'}}],explanation:'Oak creates a warmer appearance on this selected unit.'
+     }}}]}};
+   }
+   if(behaviour==='sliding'){
+     const context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
+     return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
+       edits:[{op:'update',id:'component-1',patch:{interior:{...context.pieces[0].interior,front:'sliding-mirror',drawers:0}}}],
+       explanation:'Mirrored sliding leaves retain the existing wardrobe storage layout.'
      }}}]}};
    }
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
@@ -266,5 +277,44 @@ test('mixed clarification and edits fail closed after the single reserved attemp
    const r=await f.req('/api/elka2/proposal',body(newProject('kitchen')),a),j=await r.json();
    assert.equal(r.status,502);assert.equal(j.code,'invalid_response');assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
    assert.equal(j.clarification,undefined);assert.equal(j.proposal,undefined);
+ }finally{f.db.close();}
+});
+
+test('isolated authenticated fixture supports actual mirrored sliding front and carries unquoted scope through review and follow-up',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p=newProject('wardrobe'),before=projectRevision(p);
+   p.pieces[0].id='private-wardrobe-id';const b={...body(p),prompt:'Convert selected wardrobe to mirrored sliding doors.',designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+   f.behave('sliding');
+   const response=await f.req('/api/elka2/proposal',b,a),j=await response.json();
+   assert.equal(response.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   assert.equal(interiorFor(j.review.project.pieces[0]).front,'sliding-mirror');
+   assert.equal(j.review.estimate.unquotedFronts[0].id,p.pieces[0].id);
+   assert.equal(j.review.estimate.items[0].frontPriceStatus,'unquoted-sliding-front');
+   assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   const approved=approveProposal(p,j.proposal,j.review).project;
+   f.behave('selected');
+   const next=await f.req('/api/elka2/proposal',{...body(approved),prompt:'Change the selected wardrobe finish to oak.',designContext:b.designContext},a),n=await next.json();
+   assert.equal(next.status,200);assert.equal(n.remaining,1);
+   const ctx=JSON.parse(f.calls[1].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(ctx.designContext.currentPricedScopeWithinTarget,null);assert.equal(ctx.designContext.quoteIncomplete,true);
+   assert.equal(ctx.currentDesign.unquotedSlidingFronts[0].component,'component-1');
+   assert.ok(!JSON.stringify(f.calls[1].payload).includes('private-wardrobe-id'));
+   assert.equal(n.review.project.pieces[0].finish,'oak');assert.equal(interiorFor(n.review.project.pieces[0]).front,'sliding-mirror');
+   assert.deepEqual(n.review.estimate,estimate(n.review.project));assert.ok(n.review.estimate.unquotedFronts.length);
+   assert.equal(f.calls.length,2);assert.equal(interiorFor(p.pieces[0]).front,'hinged');
+ }finally{f.db.close();}
+});
+test('unsafe drawer conversion and stripped unquoted quote fail closed after one reserved attempt each',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p=newProject('wardrobe');
+   const drawer=applyEdit(p,{op:'update',id:p.pieces[0].id,patch:{interior:{...interiorFor(p.pieces[0]),drawers:1,shelves:1}}});
+   f.behave('sliding');
+   const blocked=await f.req('/api/elka2/proposal',{...body(drawer),prompt:'Change this to a sliding mirror.'},a),bad=await blocked.json();
+   assert.equal(blocked.status,502);assert.equal(bad.code,'invalid_response');assert.equal(bad.remaining,2);
+   assert.equal(interiorFor(drawer.pieces[0]).drawers,1);
+   f.plannerBehave('strip-front-quote');
+   const stripped=await f.req('/api/elka2/proposal',{...body(p),prompt:'Change this to a sliding mirror.'},a),j=await stripped.json();
+   assert.equal(stripped.status,503);assert.equal(j.code,'planner_unavailable');assert.equal(j.remaining,1);assert.equal(j.proposal,undefined);
+   assert.equal(f.calls.length,2);
  }finally{f.db.close();}
 });

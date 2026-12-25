@@ -70,7 +70,7 @@ export function mountShowroom({newProject,planOptions,renderPreview,onChoose,onP
    if(id==='custom'){project=newProject(id);option={label,labelAr,description:labelDesc,descriptionAr:labelDescAr};}
    else{
     // Generous showroom demonstration dimensions, not assumed customer measurements.
-    const [w,d,h]=rooms[id];const options=planOptions({kind:id,w,d,h,style:'luxury'});
+    const [w,d,h]=rooms[id];const options=planOptions({kind:id,w,d,h,style:'luxury',...(id==='wardrobe'?{frontPreference:'sliding-mirror'}:{})});
     if(!Array.isArray(options))continue;
     const valid=options.filter(modelExists);
     option=preferred.map(k=>valid.find(v=>v.id===k)).find(Boolean)||valid.sort((a,b)=>b.project.pieces.length-a.project.pieces.length)[0];
@@ -79,7 +79,7 @@ export function mountShowroom({newProject,planOptions,renderPreview,onChoose,onP
   }catch{continue}
   if(!project||!Array.isArray(project.pieces))continue;
   const article=el('article','showroom-card'),frame=el('figure','showroom-render'),body=el('div','showroom-card-body'),kicker=el('p','showroom-kicker'),title=el('h3','showroom-title'),description=el('p','showroom-description'),modelMeta=el('div','showroom-model-meta'),choose=el('button','showroom-choose');
-  article.id='collection-'+id;article.dataset.collectionKind=id;article.dataset.sampleOpening=String(option.sampleOpening===true);
+  article.id='collection-'+id;article.dataset.collectionKind=id;article.dataset.sampleOpening=String(option.sampleOpening===true);if(id==='wardrobe')article.dataset.frontExample='sliding-mirror';
   choose.type='button';choose.dataset.showroomKind=id;choose.addEventListener('click',()=>onChoose(structuredClone(project),null));
   const view=el('button','showroom-preview-btn');view.type='button';view.dataset.showroomPreview=id;view.hidden=!project.pieces.length||typeof onPreview!=='function';view.addEventListener('click',()=>onPreview(structuredClone(project),{en:option.label,ar:option.labelAr}));
   const enhance=el('button','showroom-enhance-btn');enhance.type='button';enhance.hidden=true;enhance.dataset.showroomEnhance=id;enhance.addEventListener('click',()=>schedule(entriesByFrame.get(frame),true));
@@ -101,7 +101,7 @@ export function mountShowroom({newProject,planOptions,renderPreview,onChoose,onP
    if(e.state!=='blank'){
     const count=el('span','showroom-piece-count',e.project.pieces.length+' '+tr('editable pieces','قطع قابلة للتعديل'));
     const dims=el('span','showroom-dimensions',[e.project.room.w,e.project.room.d,e.project.room.h].join(' × ')+' '+tr('mm','مم'));dims.dir='ltr';e.modelMeta.append(count,dims);if(e.option.sampleOpening)e.modelMeta.append(el('small','showroom-sample-opening',tr('Fictional room example · sample editable window; supply and installation excluded.','مثال لغرفة افتراضية · نافذة نموذجية قابلة للتعديل؛ التوريد والتركيب مستثنيان.')));
-    if(Number.isFinite(e.option.estimate?.total)){const price=el('span','showroom-price');price.append(el('small','',tr('Illustrative estimate','تقدير إرشادي')),el('strong','',money(e.option.estimate.total)));e.modelMeta.append(price);if(e.option.estimate?.excludedItems?.length)e.modelMeta.append(el('small','showroom-exclusions',tr('Appliance supply excluded','توريد الأجهزة مستثنى')))}
+    if(Number.isFinite(e.option.estimate?.total)){const price=el('span','showroom-price');price.append(el('small','',e.option.estimate.unquotedFronts?.length?tr('Incomplete baseline estimate','تقدير مرجعي غير مكتمل'):tr('Illustrative estimate','تقدير إرشادي')),el('strong','',money(e.option.estimate.total)));e.modelMeta.append(price);if(e.option.estimate.unquotedFronts?.length){const note=el('small','showroom-exclusions',tr('Sliding track, mirror/front finish and hardware surcharge unquoted; not the total price.','تكلفة مسار السحب والمرايا أو التشطيب والإكسسوارات غير مسعّرة؛ ليس السعر الإجمالي.'));note.dataset.unquotedFronts='true';e.modelMeta.append(note);}if(e.option.estimate?.excludedItems?.length)e.modelMeta.append(el('small','showroom-exclusions',tr('Appliance supply excluded','توريد الأجهزة مستثنى')))}
    }else e.modelMeta.append(el('span','',tr('No furniture or estimate until components are added.','لا أثاث أو تقدير حتى إضافة القطع.')));
    e.view.textContent=tr('View the full room render','اعرض الغرفة كاملة');e.view.setAttribute('aria-label',tr('View 3D render: ','اعرض التصوّر ثلاثي الأبعاد: ')+tr(e.option.label,e.option.labelAr||e.option.label));
    e.choose.textContent=e.state==='blank'?tr('Open blank workspace','افتح مساحة عمل فارغة'):tr('Open editable room','افتح الغرفة القابلة للتعديل');paintPreview(e);

@@ -42,3 +42,20 @@ test('operation obstruction card identifies actual measured opening without expo
   assert.match(list.children[0].textContent,/Door 1.*window clearance/);assert.doesNotMatch(list.children[0].textContent,/private-opening-id/);
  }finally{globalThis.document=savedDoc}
 });
+test('sliding wardrobe uses exclusive panel radio and exact one-leaf travel',async()=>{
+ const savedDoc=globalThis.document;globalThis.document={createElement:t=>new Element(t)};
+ try{
+  let project=newProject('custom');project=applyEdit(project,{op:'add',piece:{id:'mirror',type:'wardrobe',x:0,z:0,w:1200,h:2400,d:600,interior:{front:'sliding-mirror',drawers:0,shelves:2,hanging:'long',panelMm:18}}});
+  const piece=project.pieces[0],original=JSON.stringify({project,quote:estimate(project),bom:bom(project)}),calls=[];
+  const ui=mountOperationControls({project,piece,capabilities:cabinetOperationPlan(piece),onOperation:async(id,state)=>{calls.push(structuredClone(state));return {state,warnings:[]}}});
+  const get=id=>findAll(ui,x=>x.id===id)[0],part=id=>findAll(ui,x=>x.dataset.operationPart===id)[0];
+  assert.equal(ui.dataset.doorMode,'sliding');assert.equal(part('door-1').type,'radio');assert.equal(part('door-1').name,part('door-2').name);
+  assert.equal(part('door-1').checked,true);assert.equal(part('door-2').checked,false);assert.equal(get('open-drawers'),undefined);
+  get('open-doors').events.click();await settle();assert.deepEqual(calls.at(-1).doorParts,['door-1']);
+  let t=cabinetOperationPlan(piece,calls.at(-1)).transforms;assert.equal(t['door-1'].kind,'slide');assert.ok(!t['door-2']);
+  part('door-2').checked=true;part('door-2').events.change();await settle();assert.deepEqual(calls.at(-1).doorParts,['door-2']);assert.equal(part('door-1').checked,false);
+  t=cabinetOperationPlan(piece,calls.at(-1)).transforms;assert.equal(t['door-2'].kind,'slide');assert.ok(!t['door-1']);
+  get('close-doors').events.click();await settle();assert.equal(calls.at(-1).door,0);
+  assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),original);
+ }finally{globalThis.document=savedDoc}
+});

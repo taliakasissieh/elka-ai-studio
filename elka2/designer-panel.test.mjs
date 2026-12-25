@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,snapshotDesignContext} from './designer-panel.mjs';
-import {newProject,applyEdit,estimate} from './model.mjs';
+import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {projectRevision,validateProposal,approveProposal} from './ai.mjs';
 class Node {
@@ -288,3 +288,55 @@ questionMode='mixed';await ask('Mixed response');
 assert.equal(byClass(questionPanel,'designer-review').hidden,true);
 assert.equal(questionApplies,0);assert.equal(projectRevision(questionProject),questionInitial);
 console.log('PASS: structured test clarification, no edits or approval, one bounded follow-up context separate from applied-only history, cancel and selection clear it, mixed proposal refused.');
+
+// Existing sliding/mirror front proposals must not disguise the missing quote.
+let slideProject=newProject('wardrobe');
+slideProject=applyEdit(slideProject,{op:'update',id:slideProject.pieces[0].id,patch:{interior:{front:'sliding-mirror'}}});
+let slideBudget=10000,slideLang='en';
+const slidePanel=mountDesignerPanel({root:doc,getProject:()=>slideProject,getLanguage:()=>slideLang,
+ getDesignContext:()=>({budgetJOD:slideBudget,selectedId:slideProject.pieces[0].id}),testOnly:true,service:{
+ status:async()=>status('fixture',3),proposal:async()=>response(slideProject,2)
+ }});
+assert.match(byClass(slidePanel,'designer-context').textContent,/Mirrored sliding-door wardrobe/);
+await slidePanel.refreshStatus();byClass(slidePanel,'designer-prompt').value='Change selected wardrobe finish';await byClass(slidePanel,'designer-form').submit();
+assert.equal(byClass(slidePanel,'designer-review').hidden,false);
+assert.match(byClass(slidePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(slidePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(slidePanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+assert.match(byClass(slidePanel,'designer-review-note').textContent,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+slideLang='ar';slidePanel.setLanguage();
+assert.match(byClass(slidePanel,'designer-context').textContent,/خزانة ملابس بأبواب سحّابة مرايا/);
+assert.match(byClass(slidePanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.match(byClass(slidePanel,'designer-review-note').textContent,/يلزم تسعير المورد والمصنع/);
+await byClass(slidePanel,'designer-discard').click();slideLang='en';slideBudget=1;slidePanel.refresh();
+byClass(slidePanel,'designer-prompt').value='Change selected wardrobe finish';await byClass(slidePanel,'designer-form').submit();
+assert.match(byClass(slidePanel,'designer-budget-note').textContent,/Priced scope over target by/);
+assert.match(byClass(slidePanel,'designer-review-note').textContent,/Full budget fit cannot be confirmed/);
+console.log('PASS: sliding-mirror proposal selected label and actual priced subtotal, under-target not full fit, over-target gap, bilingual unquoted supplier/factory warning.');
+
+
+// A synthetic structured model response actually changes a hinged wardrobe to
+// mirrored sliding front. This exercises the same validated proposal/approval
+// path but is explicitly not live inference.
+let conversion=newProject('wardrobe'),conversionId=conversion.pieces[0].id,conversionBefore=projectRevision(conversion),conversionCandidate,conversionApplied=0;
+const conversionPanel=mountDesignerPanel({root:doc,getProject:()=>conversion,getDesignContext:()=>({budgetJOD:10000,selectedId:conversionId}),testOnly:true,
+ service:{status:async()=>status(),proposal:async request=>{
+  const c=proposalContract(request.project,request.scope,request.designContext);
+  const current=request.project.pieces[0],interior={...interiorFor(current),front:'sliding-mirror'};
+  const r=c.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
+    edits:[{op:'update',id:'component-1',patch:{interior}}],explanation:'Mirrored sliding fronts preserve the measured storage layout.'
+  }}}]}},request.project);
+  conversionCandidate=projectRevision(r.review.project);
+  assert.equal(r.review.estimate.unquotedFronts.length,1);
+  return {source:'fixture',model:'test-model',remaining:2,proposal:r.envelope,review:r.review};
+ }},onPreview:async candidate=>{assert.equal(projectRevision(candidate),conversionCandidate);return true;},
+ onApply:(proposal,review)=>{conversionApplied++;conversion=approveProposal(conversion,proposal,review).project;return true;}});
+await conversionPanel.refreshStatus();byClass(conversionPanel,'designer-prompt').value='Change the selected wardrobe to mirrored sliding doors';await byClass(conversionPanel,'designer-form').submit();
+assert.equal(projectRevision(conversion),conversionBefore);assert.equal(byClass(conversionPanel,'designer-review').hidden,false);
+assert.match(byClass(conversionPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(conversionPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.equal(byClass(conversionPanel,'designer-apply').disabled,true);
+await byClass(conversionPanel,'designer-preview').click();await byClass(conversionPanel,'designer-apply').click();
+assert.equal(conversionApplied,1);assert.equal(interiorFor(conversion.pieces[0]).front,'sliding-mirror');
+assert.equal(projectRevision(conversion),conversionCandidate);
+console.log('PASS: synthetic model proposal converts actual hinged wardrobe to mirrored sliding, requires preview and approval, unquoted surcharge preserved in estimate.');

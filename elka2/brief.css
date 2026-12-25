@@ -180,3 +180,7 @@
 .brief-scope-alert{margin:0 0 12px;padding:11px 14px;border-inline-start:4px solid #a3522a;background:#f7e4cd;color:#693b23;font-size:13px;line-height:1.5;font-weight:600}
 .brief-scope-alert.brief-budget-alert{border-inline-start-color:#85633c;background:#f5ebd9;color:#5c4227}
 .brief-alternative-warning{font-size:11px;color:#92451f;line-height:1.35}
+
+.brief-front-notice{margin:3px 0 8px;color:#765337;background:#f6ead9;border-inline-start:3px solid #b08b61;padding:8px 10px;font-size:12px;line-height:1.5}
+.brief-front-notice[hidden]{display:none!important}
+.brief-front-notice[data-error=true]{background:#f8e1d2;color:#8b3525;border-inline-start-color:#a44d35;font-weight:650}

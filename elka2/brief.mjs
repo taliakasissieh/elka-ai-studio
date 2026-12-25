@@ -38,9 +38,10 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   const kind=document.createElement('select');kind.name='kind';kind.id='brief-kind';
   const styles=document.createElement('select');styles.name='style';styles.id='brief-style';
   const storage=document.createElement('select');storage.name='storageIntent';storage.id='brief-storage';
+  const front=document.createElement('select');front.name='frontPreference';front.id='brief-front-preference';
   const dims=['w','d','h'].map((name,i)=>{const input=document.createElement('input');Object.assign(input,{type:'number',name,id:'brief-'+['width','depth','height'][i],required:true,min:i===2?1800:1000,max:i===2?6000:20000,step:1,inputMode:'numeric',value:String(defaults[supported[0][0]][i])});return labelWrap(input)});
   const budget=document.createElement('input');Object.assign(budget,{name:'budget',id:'brief-budget',type:'number',min:'1',max:'1000000',step:'1',inputMode:'numeric'});
-  const kindField=labelWrap(kind),styleField=labelWrap(styles),storageField=labelWrap(storage),budgetField=labelWrap(budget);
+  const kindField=labelWrap(kind),styleField=labelWrap(styles),storageField=labelWrap(storage),frontField=labelWrap(front),budgetField=labelWrap(budget);
   const action=el('button','brief-submit');action.type='submit';action.id='brief-generate';
   const fields=el('div','brief-fields brief-guided-fields');
   // Three concise measured design stages, not a disguised AI prompt.
@@ -55,7 +56,7 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
     const text=el('span','brief-palette-label');button.append(swatches,text);
     button.addEventListener('click',()=>{if(styles.value===id)return;styles.value=id;styles.dispatchEvent(new Event('input',{bubbles:true}));});palette.append(button);return{button,text,en,ar,id};
   });
-  roomStep.panel.append(kindField.l,roomDescription,storageField.l);
+  const frontNote=el('p','brief-front-notice');frontNote.setAttribute('role','status');roomStep.panel.append(kindField.l,roomDescription,storageField.l,frontField.l,frontNote);
   const sizes=el('div','brief-measurements');sizes.append(...dims.map(v=>v.l));measureStep.panel.append(sizes,footprint);
   moodStep.panel.append(styleField.l,palette,budgetField.l);
   fields.append(roomStep.panel,measureStep.panel,moodStep.panel);
@@ -72,6 +73,7 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   const note=el('p','brief-disclaimer');
   results.id='brief-results';root.append(head,form,status,results,note);
   const setOptions=(select,values)=>{const prev=select.value;select.replaceChildren(...values.map(([id,en,ar])=>{const n=el('option',null,tr(en,ar));n.value=id;return n}));if(values.some(v=>v[0]===prev))select.value=prev};
+  function refreshFrontNote(){const active=['wardrobe','dressing'].includes(kind.value)&&front.value!=='auto',conflict=active&&storage.value==='drawer-rich';frontNote.hidden=!active;frontNote.dataset.error=String(conflict);frontNote.textContent=conflict?tr('Extra exposed drawers conflict with sliding fronts. Choose balanced or hanging and shelves only, or choose automatic fronts.','الأدراج الخارجية الإضافية تتعارض مع الدرف السحّابة. اختر التعليق والرفوف المتوازنة أو التعليق والرفوف فقط أو الدرف التلقائية.'):tr('Sliding options use no exposed wardrobe drawers. Tracks, hardware and mirror/finish surcharge require a separate quote.','خيارات السحب دون أدراج خارجية بالخزانة. تحتاج تكلفة المسارات والإكسسوارات والمرايا أو التشطيب إلى عرض سعر منفصل.');}
   function labels(){
     root.dir=isAr()?'rtl':'ltr';
     eyebrow.textContent=tr('THE ELKA DESIGN ATELIER · 01','استوديو تصميم إلكا · ٠١');
@@ -85,6 +87,10 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
     storageField.t.textContent=tr('Storage needs','احتياجات التخزين');
     setOptions(storage,[['balanced','Balanced hanging and shelves','تعليق ورفوف متوازنة'],['hanging-shelves','Hanging and shelves only (no drawers)','تعليق ورفوف فقط (بدون أدراج)'],['drawer-rich','Extra drawers and hanging','أدراج إضافية وتعليق']]);
     storageField.l.hidden=!['wardrobe','dressing'].includes(kind.value);storageField.l.style.display=storageField.l.hidden?'none':'';
+    frontField.t.textContent=tr('Wardrobe fronts','درف الخزائن');
+    setOptions(front,[['auto','Automatic by design style','تلقائي حسب الطابع'],['sliding','Sliding timber doors','درف خشبية سحّابة'],['sliding-mirror','Mirrored sliding doors','درف سحّابة مرايا']]);
+    frontField.l.hidden=storageField.l.hidden;frontField.l.style.display=frontField.l.hidden?'none':'';
+    refreshFrontNote();
     budgetField.t.textContent=tr('Budget (JOD, optional)','الميزانية (دينار، اختياري)');
     budget.placeholder=tr('e.g. 7000','مثلاً ٧٠٠٠');hint.textContent=tr('All measurements in millimetres. Review your design before editing.','جميع القياسات بالمليمتر. راجع التصميم قبل تعديله.');
     action.textContent=loading?tr('Preparing alternatives…','يجري إعداد البدائل…'):tr('Compare room designs','قارن تصاميم الغرف');
@@ -156,8 +162,9 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
     {
       const card=el('article','brief-card brief-featured'),top=el('div','brief-card-top'),tag=el('p','brief-option-number',index===recommendedIndex?tr('Suggested layout','التقسيم المقترح'):tr('Selected alternative','الخيار المختار')),name=el('h3','brief-option-title',isAr()?(o.labelAr||o.label||o.id):(o.label||o.id));
       card.dataset.selectedOption=String(o.id??index);top.append(tag,name);card.append(top);
-      const scope=kitchenScope(o),selectedPrice=amount(o.estimate),budgetGap=lastBrief?.budget!=null&&selectedPrice!=null?selectedPrice-lastBrief.budget:null;
+      const scope=kitchenScope(o),incomplete=o.estimate?.unquotedFronts?.length>0,selectedPrice=amount(o.estimate),budgetGap=lastBrief?.budget!=null&&selectedPrice!=null?selectedPrice-lastBrief.budget:null;
       if(scope){const compromise=el('p','brief-scope-alert',tr('Partial kitchen — missing: ','مطبخ جزئي — ينقصه: ')+scope+tr('. This is not a complete working kitchen.','. هذا ليس مطبخاً متكاملاً صالحاً للعمل.'));compromise.dataset.partialKitchen='true';card.append(compromise);}
+      if(incomplete){const u=el('p','brief-scope-alert',tr('Incomplete baseline estimate — sliding track, hardware and mirror/finish surcharge require a separate supplier quote. Total budget fit cannot be confirmed.','تقدير مرجعي غير مكتمل — تكلفة مسار السحب والإكسسوارات والمرايا أو التشطيب تحتاج عرض سعر منفصلاً؛ لا يمكن تأكيد توافق الإجمالي مع الميزانية.'));u.dataset.unquotedFronts='true';card.append(u);}
       if(budgetGap>0){const gap=el('p','brief-scope-alert brief-budget-alert',(lastBrief.kind==='kitchen'?tr('Priced furniture and worktop scope is over budget by ','تجاوزت تكلفة الأثاث وأسطح العمل الميزانية بمقدار '):tr('Illustrative furniture estimate is over budget by ','تجاوز تقدير الأثاث الإرشادي الميزانية بمقدار '))+money(budgetGap)+tr('. Review the estimate before selecting.','. راجع التقدير قبل الاختيار.'));gap.dataset.budgetGap='true';card.append(gap);}
       card.append(previewFor(o,index));
       const primaryActions=el('div','brief-primary-actions');
@@ -171,7 +178,7 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
         const altName=el('strong','',isAr()?(alt.labelAr||alt.label||alt.id):(alt.label||alt.id));const altPrice=amount(alt.estimate);
         const missing=kitchenScope(alt);
         pick.append(el('small','',missing?tr('Partial compromise','حل جزئي'):n===recommendedIndex?tr('Suggested','مقترح'):tr('Alternative','بديل')+' '+String(n+1)),altName,el('span','',altPrice==null?tr('Estimate unavailable','التقدير غير متاح'):money(altPrice)));
-        if(missing)pick.append(el('small','brief-alternative-warning',tr('Missing: ','ينقصه: ')+missing));
+        if(missing)pick.append(el('small','brief-alternative-warning',tr('Missing: ','ينقصه: ')+missing));if(alt.estimate?.unquotedFronts?.length)pick.append(el('small','brief-alternative-warning',tr('Front surcharge unquoted','تكلفة الدرف غير مسعّرة')));
         pick.addEventListener('click',event=>{if(n===selectedIndex)return;selectedIndex=n;drawResults();const selected=results.querySelector('[data-select-option][aria-pressed=true]');selected?.focus({preventScroll:true});if(event.detail===0)selected?.scrollIntoView({block:'nearest',behavior:'auto'});else results.querySelector('.brief-featured')?.scrollIntoView({block:'start',behavior:'auto'});});
         selectors.append(pick);
       }
@@ -180,9 +187,9 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
       const graphic=miniature(o.project,tr);if(graphic){const plan=el('details','brief-plan');plan.open=card.querySelector('.brief-render')?.dataset.previewState==='unavailable';plan.append(el('summary','',tr('Measured floor plan','مخطط أرضي بالقياسات')),graphic);details.append(plan);}
       details.append(el('p','brief-option-description',isAr()?(o.descriptionAr||o.description||''):(o.description||'')));
       const price=amount(o.estimate),priceBox=el('div','brief-price');
-      priceBox.append(el('span','',tr('Illustrative estimate','تقدير إرشادي')),el('strong','',price==null?tr('Not available','غير متاح'):money(price)));
+      priceBox.append(el('span','',incomplete?tr('Incomplete baseline estimate','تقدير مرجعي غير مكتمل'):tr('Illustrative estimate','تقدير إرشادي')),el('strong','',price==null?tr('Not available','غير متاح'):money(price)));
       const excludes=Array.isArray(o.estimate?.excludedItems)&&o.estimate.excludedItems.length>0;
-      if(price!=null&&lastBrief?.budget!=null){const gap=price-lastBrief.budget;priceBox.append(el('small',gap>0?'brief-over':'brief-within',gap>0?tr('Priced scope over budget by ','تجاوزت العناصر المسعّرة الميزانية بمقدار ')+money(gap):excludes?tr('Priced scope within budget; excluded items still need a quote','العناصر المسعّرة ضمن الميزانية؛ والعناصر المستثناة تحتاج إلى تسعير'):tr('Within stated budget','ضمن الميزانية المحددة')))}
+      if(price!=null&&lastBrief?.budget!=null){const gap=price-lastBrief.budget;priceBox.append(el('small',gap>0?'brief-over':incomplete?'brief-over':'brief-within',gap>0?tr('Priced scope over budget by ','تجاوزت العناصر المسعّرة الميزانية بمقدار ')+money(gap):incomplete?tr('Total budget fit unconfirmed; sliding fronts require a quote','لا يمكن تأكيد توافق الإجمالي مع الميزانية؛ الدرف السحّابة تحتاج عرض سعر'):excludes?tr('Priced scope within budget; excluded items still need a quote','العناصر المسعّرة ضمن الميزانية؛ والعناصر المستثناة تحتاج إلى تسعير'):tr('Within stated budget','ضمن الميزانية المحددة')))}
       if(excludes)priceBox.append(el('small','brief-review-notice',tr('Furniture and worktop pricing only. Refrigerator, oven, cooktop and dishwasher supply excluded; appliance spaces are illustrative allowances, and cabinet-only items do not include the appliance.','الأسعار للأثاث وأسطح العمل فقط. توريد الثلاجة والفرن وسطح الطهي وغسالة الصحون مستثنى؛ أماكن الأجهزة توضيحية، والعناصر الخاصة بالخزائن لا تشمل الأجهزة.')));
       details.append(priceBox);
       const review=o.review;
@@ -201,13 +208,13 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   function resetResults(){request++;previewCache=new Map();loading=false;lastBrief=null;options=[];selectedIndex=recommendedIndex=0;results.replaceChildren();status.textContent='';action.disabled=false;labels();}
   kind.addEventListener('change',()=>{const values=defaults[kind.value];if(values)dims.forEach(({input},i)=>input.value=String(values[i]));openings.refreshRoom();resetResults();});
   for(const {input} of dims)input.addEventListener('input',()=>{openings.refreshRoom();refreshFootprint()});
-  styles.addEventListener('input',refreshPalette);
-  for(const f of [...dims.map(v=>v.input),styles,storage,budget])f.addEventListener('input',()=>{if(lastBrief||loading)resetResults()});
+  styles.addEventListener('input',refreshPalette);front.addEventListener('input',refreshFrontNote);storage.addEventListener('input',refreshFrontNote);
+  for(const f of [...dims.map(v=>v.input),styles,storage,front,budget])f.addEventListener('input',()=>{if(lastBrief||loading)resetResults()});
   const noFit=brief=>brief?.features?.length?tr('No layout fits these dimensions and measured openings without conflict. Check the measurements and reserved door access, or allow more space.','لا يوجد تقسيم متوافق مع القياسات والفتحات المقاسة دون تعارض. تحقق من القياسات ومساحة دخول الأبواب المحجوزة أو أتح مساحة أكبر.'):tr('No layout fits these dimensions. Check room measurements or allow more space.','لا يوجد تقسيم يناسب هذه القياسات. تحقق من القياسات أو أتح مساحة أكبر.');
   form.addEventListener('submit',async e=>{
-    e.preventDefault();if(loading||!openings.validate()||!form.reportValidity())return;
+    e.preventDefault();if(loading||!openings.validate()||!form.reportValidity())return;if(!frontField.l.hidden&&front.value!=='auto'&&storage.value==='drawer-rich'){refreshFrontNote();status.textContent=frontNote.textContent;return;}
     const measuredFeatures=openings.getFeatures();
-    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(['wardrobe','dressing'].includes(kind.value)?{storageIntent:storage.value}:{}),...(budget.value.trim()?{budget:Number(budget.value)}:{}),...(measuredFeatures.length?{features:measuredFeatures}:{})};
+    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(['wardrobe','dressing'].includes(kind.value)?{storageIntent:storage.value,...(front.value!=='auto'?{frontPreference:front.value}:{})}:{}),...(budget.value.trim()?{budget:Number(budget.value)}:{}),...(measuredFeatures.length?{features:measuredFeatures}:{})};
     const id=++request;previewCache=new Map();loading=true;action.disabled=true;status.textContent=tr('Preparing measured alternatives…','يجري إعداد البدائل وفق القياسات…');labels();results.replaceChildren();
     try{
       const proposed=await planOptions(brief);if(id!==request)return;

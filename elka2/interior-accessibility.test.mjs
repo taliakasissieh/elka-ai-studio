@@ -13,3 +13,11 @@ assert.equal(applyCabinetInteriorAccessibility({root,piece:{type:'bed'},lang:'en
 assert.equal(JSON.stringify(p),snapshot);
 assert.equal(cabinetInteriorLabels('en').frontOptions.open,'Open front (no doors)');
 console.log('PASS: canonical interior counts, Arabic labels and digits, invalid/missing metadata rejected, inspected selection ARIA, no mutation.');
+const mirror={...p,w:1200,d:600,interior:{...p.interior,front:'sliding-mirror',drawers:0}};
+assert.match(cabinetInteriorSummary(mirror,'en'),/Sliding mirror doors/);assert.match(cabinetInteriorSummary(mirror,'ar'),/درف مرايا سحّابة/);
+assert.match(cabinetInteriorSummary({...mirror,interior:{...mirror.interior,front:'sliding'}},'en'),/Sliding wood doors/);
+assert.equal(cabinetInteriorSummary({...mirror,type:'base'},'en'),null);
+assert.equal(cabinetInteriorSummary({...mirror,w:1199},'en'),null);
+assert.equal(cabinetInteriorSummary({...mirror,d:599},'en'),null);
+assert.equal(cabinetInteriorSummary({...mirror,interior:{...mirror.interior,drawers:1}},'en'),null);
+console.log('PASS: sliding wood and mirror bilingual labels, wardrobe-only dimensions and no exposed drawer checks.');

@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG } from './model.mjs';
+import { CATALOG, interiorFor } from './model.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
 
@@ -27,10 +27,45 @@ export function designKindLabel(kind,lang='en'){
   const ar=localeFor(lang)==='ar-JO';
   return Object.hasOwn(DESIGN_KINDS,kind)?DESIGN_KINDS[kind][ar?1:0]:(ar?'تصميم':'Design');
 }
+const WARDROBE_FRONTS=Object.freeze({
+  hinged:['Hinged wardrobe','خزانة ملابس بأبواب مفصلية'],
+  open:['Open wardrobe','خزانة ملابس مفتوحة'],
+  glass:['Glass-front wardrobe','خزانة ملابس بأبواب زجاجية'],
+  sliding:['Sliding-door wardrobe','خزانة ملابس بأبواب سحّابة'],
+  'sliding-mirror':['Mirrored sliding-door wardrobe','خزانة ملابس بأبواب سحّابة مرايا']
+});
+export function pieceDisplayLabel(piece,lang='en'){
+  const ar=localeFor(lang)==='ar-JO', item=CATALOG.find(x=>x.type===piece?.type);
+  if(!item)return '';
+  if(piece.type==='wardrobe'){
+    const front=interiorFor(piece)?.front;
+    if(Object.hasOwn(WARDROBE_FRONTS,front))return WARDROBE_FRONTS[front][ar?1:0];
+    return ar?'خزانة ملابس':'Wardrobe';
+  }
+  return ar?item.labelAr:item.label;
+}
+export function slidingFrontCounts(project){
+  const counts={sliding:0,mirror:0};
+  for(const piece of Array.isArray(project?.pieces)?project.pieces:[]){
+    if(piece?.type!=='wardrobe')continue;
+    const front=interiorFor(piece)?.front;
+    if(front==='sliding')counts.sliding++;
+    if(front==='sliding-mirror')counts.mirror++;
+  }
+  return counts;
+}
+export function unquotedSlidingFrontNote(project,lang='en'){
+  const {sliding,mirror}=slidingFrontCounts(project),ar=localeFor(lang)==='ar-JO';
+  if(!sliding&&!mirror)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const count=sliding+mirror;
+  return ar?`تسعير ${n.format(count)} من خزائن الأبواب السحّابة يعتمد على السعر الأساسي المكافئ للخزائن المفصلية؛ لا يشمل مسارات وآليات السحب أو فرق تكلفة التشطيب والمرايا، ويلزم تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Pricing for ${n.format(count)} sliding-door wardrobe${count===1?'':'s'} uses the equivalent hinged baseline. Sliding tracks, mechanisms and mirror or finish surcharges are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
 function actualInventory(pieces,lang,n) {
-  const ar=localeFor(lang)==='ar-JO', byType=new Map(CATALOG.map(x=>[x.type,x])),counts=new Map();
-  for(const piece of pieces){if(byType.has(piece?.type))counts.set(piece.type,(counts.get(piece.type)||0)+1);}
-  const named=[...counts].map(([type,count])=>{const item=byType.get(type),label=ar?item.labelAr:item.label;return label+': '+n.format(count);});
+  const ar=localeFor(lang)==='ar-JO',counts=new Map();
+  for(const piece of pieces){const label=pieceDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
+  const named=[...counts].map(([label,count])=>label+': '+n.format(count));
   const known=[...counts.values()].reduce((a,b)=>a+b,0),other=pieces.length-known;
   if(other>0)named.push((ar?'قطع أخرى':'Other components')+': '+n.format(other));
   return named.length?(ar?' العناصر في النموذج: ':' Model contents: ')+named.join(ar?'، ':', ')+'.':(ar?' لا توجد قطع أثاث في النموذج.':' No furniture components in this model.');
@@ -53,13 +88,15 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   text += actualInventory(pieces,lang,n);
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
+  const slidingNote=unquotedSlidingFrontNote(project,lang);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
     const dinar = Math.floor(milli / 1000), fils = milli % 1000;
-    if (ar) text += ` التقدير الإرشادي: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
-    else text += ` Illustrative estimate: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
+    if (ar) text += ` ${slidingNote?'المجموع الجزئي الإرشادي للعناصر المسعّرة':'التقدير الإرشادي'}: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
+    else text += ` ${slidingNote?'Illustrative priced subtotal':'Illustrative estimate'}: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
   } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
+  if(slidingNote)text += ' '+slidingNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

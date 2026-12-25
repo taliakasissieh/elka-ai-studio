@@ -1,6 +1,6 @@
 // Concept view-only cabinet operation. Derived exclusively from the canonical interior plan.
 // Hinge axes and drawer travel are illustrative; no manufacturing/hardware safety certification.
-import {interiorPlan,bounds} from './model.mjs';
+import {interiorPlan,bounds,SLIDING_FRONTS} from './model.mjs';
 import {featureZone} from './room-features.mjs';
 const fraction=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
 const selected=(parts,part)=>parts===undefined||Array.isArray(parts)&&parts.includes(part);
@@ -8,9 +8,14 @@ const note='Illustrative 90° hinge motion and up to 75% of actual drawer depth;
 const noteAr='حركة مفصلية توضيحية حتى ٩٠° وسحب حتى ٧٥٪ من عمق الدرج الفعلي؛ يجب مراجعة المفصلات والسكك والخلوص مع المصنع.';
 export function cabinetOperationPlan(piece,state={}){
  const p=interiorPlan(piece),doors=[],drawers=[],transforms={};
- if(!p||p.issues.length)return {supported:false,doors,drawers,transforms,note,noteAr};
+ if(!p||p.issues.length)return {supported:false,doors,drawers,transforms,doorMode:'none',selectedDoorPart:null,note,noteAr};
  const leaf=p.boxes.filter(b=>/^door-\d+$/.test(b.part)).sort((a,b)=>a.x-b.x);
- for(let i=0;i<leaf.length;i++){
+ const sliding=SLIDING_FRONTS.includes(p.config.front);let selectedDoorPart=null;
+ if(sliding){
+  const requested=state?.doorParts;selectedDoorPart=requested===undefined?leaf[0]?.part??null:Array.isArray(requested)?requested.find(part=>leaf.some(b=>b.part===part))??null:null;
+  for(let i=0;i<leaf.length;i++){const b=leaf[i],other=leaf[1-i],maxSlideMm=other.x-b.x;doors.push({part:b.part,mechanism:'sliding',track:b.track,maxSlideMm});
+   const amount=b.part===selectedDoorPart?fraction(state?.door):0;if(amount)transforms[b.part]={kind:'slide',dx:maxSlideMm*amount};}
+ }else for(let i=0;i<leaf.length;i++){
   const b=leaf[i],hinge=i%2?'right':'left',dir=hinge==='left'?-1:1;
   const d={part:b.part,hinge,pivotX:b.x+dir*b.w/2,pivotZ:b.z+b.d/2,maxAngleRadians:dir*Math.PI/2};
   doors.push(d);
@@ -23,7 +28,7 @@ export function cabinetOperationPlan(piece,state={}){
   const amount=selected(state?.drawerParts,b.part)?fraction(state?.drawer):0;
   if(amount){const t={kind:'translate',dz:maxExtensionMm*amount};transforms[b.part]={...t};transforms[frontPart]={...t};}
  }
- return {supported:doors.length+drawers.length>0,doors,drawers,transforms,note,noteAr};
+ return {supported:doors.length+drawers.length>0,doors,drawers,transforms,doorMode:sliding?'sliding':doors.length?'hinged':'none',selectedDoorPart,note:sliding?'Illustrative one-leaf sliding travel on separate internal tracks; actual track, mirror thickness and hardware require factory verification.':note,noteAr:sliding?'حركة انزلاقية توضيحية لدرفة واحدة على مسارين منفصلين؛ يلزم التحقق من المسارات وسماكة المرآة والملحقات مع المصنع.':noteAr};
 }
 // Right-angle transforms are exact: avoid floating-point pseudo-overlaps at
 // cabinet seams. A rotating panel's swept broad-phase bounds use analytical
@@ -39,6 +44,7 @@ const corners=box=>[[box.x-box.w/2,box.z-box.d/2],[box.x+box.w/2,box.z-box.d/2],
 function polygonAt(f,box,t,u){
  return corners(box).map(([x,z])=>{
   if(t.kind==='translate')return f.world(x,z+t.dz*u);
+  if(t.kind==='slide')return f.world(x+t.dx*u,z);
   const a=t.angleRadians*u,dx=x-t.pivotX,dz=z-t.pivotZ,ca=Math.cos(a),sa=Math.sin(a);
   return f.world(t.pivotX+dx*ca+dz*sa,t.pivotZ-dx*sa+dz*ca);
  });
@@ -73,7 +79,7 @@ function sweepMayOverlap(f,box,t,target,from=0,to=1,depth=0){
  if(!overlap(sweptBounds(f,box,t,from,to),target))return false;
  // Drawer translation is axis-aligned in this cardinal room model; its swept
  // rectangle is exact. Door arc needs a narrow-phase SAT and interval pruning.
- if(t.kind==='translate')return true;
+ if(t.kind==='translate'||t.kind==='slide')return true;
  const mid=(from+to)/2;
  if([from,mid,to].some(u=>polygonOverlaps(polygonAt(f,box,t,u),target)))return true;
  // At most 8 subdivisions (≤0.36° for a full swing); unresolved contact is

@@ -2,7 +2,7 @@
 // No fetch, provider configuration, credentials, login, or microphone lives here.
 // The owner/minor preview mounts without a service and performs zero requests.
 import { validateClarification } from './ai-contract.mjs';
-import { CATALOG } from './model.mjs';
+import { pieceDisplayLabel, unquotedSlidingFrontNote } from './voice.mjs';
 import { projectRevision, validateProposal, approveProposal } from './ai.mjs';
 const ar=lang=>/^ar(?:[-_]|$)/i.test(String(lang||''));
 const tr=(lang,en,a)=>ar(lang)?a:en;
@@ -120,8 +120,8 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   function contextText(project,context){
     const bits=[];
     const p=project?.pieces?.[context.selectedComponentIndex];
-    const item=CATALOG.find(item=>item.type===p?.type);
-    if(item){const n=new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});bits.push(t('Selected furniture: ','القطعة المحددة: ')+(ar(lang())?item.labelAr:item.label)+t(' · width/depth/height ',' · العرض/العمق/الارتفاع ')+[p.w,p.d,p.h].map(x=>n.format(x)).join(' × ')+t(' mm',' مم'));}
+    const item=pieceDisplayLabel(p,lang());
+    if(item){const n=new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});bits.push(t('Selected furniture: ','القطعة المحددة: ')+item+t(' · width/depth/height ',' · العرض/العمق/الارتفاع ')+[p.w,p.d,p.h].map(x=>n.format(x)).join(' × ')+t(' mm',' مم'));}
     if(context.budgetJOD!=null)bits.push(t('Target budget: ','الميزانية المستهدفة: ')+money(context.budgetJOD));
     return bits.join(' · ');
   }
@@ -158,12 +158,14 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       if(pending.envelope.layout)layoutNote.textContent=pending.source===SOURCE_TEST?t('Test-selected measured layout — not live AI. The room planner constructed the exact editable furniture model.','توزيع مقاس اختاره الاختبار — ليس ذكاءً اصطناعياً مباشراً. أنشأ مخطط الغرفة نموذج الأثاث الفعلي القابل للتعديل.'):t('Model-selected measured layout. The room planner constructed the exact editable furniture model; review all proposed replacements.','توزيع مقاس اختاره النموذج. أنشأ مخطط الغرفة نموذج الأثاث الفعلي القابل للتعديل؛ راجع جميع الاستبدالات المقترحة.');
       draftContext.textContent=contextText(pending.requestProject,pending.context);draftContext.hidden=!draftContext.textContent;
       explanation.textContent=pending.review.explanation;
-      price.textContent=t('Illustrative estimate calculated from proposed editable model: ','تقدير إرشادي محسوب من النموذج المقترح القابل للتعديل: ')+money(pending.review.estimate.total);
+      const frontNote=unquotedSlidingFrontNote(pending.review.project,lang()),unquoted=pending.review.estimate.unquotedFronts?.length||0;
+      const incomplete=!!frontNote||unquoted>0;
+      price.textContent=(incomplete?t('Illustrative priced subtotal from proposed editable model: ','المجموع الجزئي الإرشادي للعناصر المسعّرة من النموذج المقترح القابل للتعديل: '):t('Illustrative estimate calculated from proposed editable model: ','تقدير إرشادي محسوب من النموذج المقترح القابل للتعديل: '))+money(pending.review.estimate.total);
       editCount.textContent=t('Validated operations: ','عدد العمليات التي تم التحقق منها: ')+new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO').format(pending.review.editCount);
       const excluded=pending.review.estimate.excludedItems?.length||0;
       const target=pending.context.budgetJOD;budgetNote.hidden=target==null;
-      if(target!=null){const difference=pending.review.estimate.total-target;budgetNote.textContent=(difference>0?t('Priced scope over target by ','تتجاوز العناصر المسعّرة الميزانية بمقدار ')+money(difference):t('Priced scope is within the target.','العناصر المسعّرة ضمن الميزانية المستهدفة.'))+(excluded?t(' Appliance or other supply exclusions still require a quote.',' لا تزال الأجهزة أو العناصر المستثناة بحاجة إلى تسعير.'):t(' This is not an ELKA quotation.',' هذا ليس عرض سعر معتمداً من إلكا.'));}
-      reviewNote.textContent=t('Not a final quotation or factory approval. Nothing changes until you apply.','ليس عرض سعر نهائياً أو اعتماداً مصنعياً. لن يتغيّر شيء حتى التطبيق.')+(excluded?t(' Unpriced/excluded items: ',' عناصر غير مسعّرة أو مستثناة: ')+excluded+'.':'');
+      if(target!=null){const difference=pending.review.estimate.total-target;budgetNote.textContent=(difference>0?t('Priced scope over target by ','تتجاوز العناصر المسعّرة الميزانية بمقدار ')+money(difference):(incomplete||excluded?t('Priced subtotal does not exceed the target; full budget fit cannot be confirmed.','المجموع الجزئي المسعّر لا يتجاوز الميزانية المستهدفة؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.'):t('Priced scope is within the target.','العناصر المسعّرة ضمن الميزانية المستهدفة.')))+(excluded?t(' Appliance or other supply exclusions still require a quote.',' لا تزال الأجهزة أو العناصر المستثناة بحاجة إلى تسعير.'):t(' This is not an ELKA quotation.',' هذا ليس عرض سعر معتمداً من إلكا.'));}
+      reviewNote.textContent=t('Not a final quotation or factory approval. Nothing changes until you apply.','ليس عرض سعر نهائياً أو اعتماداً مصنعياً. لن يتغيّر شيء حتى التطبيق.')+(excluded?t(' Unpriced/excluded items: ',' عناصر غير مسعّرة أو مستثناة: ')+excluded+'.':'')+(frontNote?' '+frontNote:unquoted?t(' Sliding-front supplier and factory prices are missing; full budget fit cannot be confirmed.',' أسعار الأبواب السحّابة من المورد والمصنع غير متوفرة؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.'):'');
       previewImage.alt=t('Actual proposed editable 3D model preview, not a photograph','معاينة ثلاثية الأبعاد للنموذج المقترح القابل للتعديل، وليست صورة حقيقية');
       preview.textContent=t('Preview proposed design','عاين التصميم المقترح');preview.hidden=typeof onPreview!=='function';preview.disabled=busy();
       apply.textContent=t('Apply reviewed changes','طبّق التعديلات بعد المراجعة');apply.disabled=busy()||!ready||typeof onApply!=='function'||revisionOf(projectOf(getProject))!==pending.review.baseRevision||!currentContextMatches(pending.context);

@@ -3,7 +3,7 @@
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
 import {planOptions} from './planner.mjs';
-import { applyEdit, validate, estimate, INTERIOR_TYPES, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor } from './model.mjs';
+import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
   online:false, mode:'manual',
@@ -28,11 +28,12 @@ const PIECE_FIELDS=[...DIM,...POS,'rotation','finish','interior','worktop'];
 // A configurator edit must carry a complete, bounded interior record. The
 // model still enforces its category and dimension/rail/shelf constraints.
 export {INTERIOR_TYPES};
+const sliding=front=>SLIDING_FRONTS.includes(front);
 export function validateInteriorProposal(interior){
   shape(interior,['front','shelves','drawers','hanging','panelMm']);
-  if(!['hinged','open','glass'].includes(interior.front)||
+  if(!['hinged','open','glass',...SLIDING_FRONTS].includes(interior.front)||
     !mm(interior.shelves,0,12)||!mm(interior.drawers,0,6)||
-    !['none','short','long'].includes(interior.hanging)||interior.panelMm!==18)
+    !['none','short','long'].includes(interior.hanging)||interior.panelMm!==18||sliding(interior.front)&&interior.drawers!==0)
     fail('invalid exact interior configuration');
 }
 
@@ -45,7 +46,26 @@ function validateFields(o){
   if(own(o,'worktop')){shape(o.worktop,['material','thicknessMm']);if(!Object.hasOwn(WORKTOP_MATERIALS,o.worktop.material)||![20,30,40].includes(o.worktop.thicknessMm))fail('invalid exact worktop configuration');}
 }
 function checkInteriorType(type,interior){
-  if(!INTERIOR_TYPES.includes(type)||type!=='wardrobe'&&interior.hanging!=='none')fail('interior configuration is not supported for this component');
+  if(!INTERIOR_TYPES.includes(type)||type!=='wardrobe'&&(interior.hanging!=='none'||sliding(interior.front)))fail('interior configuration is not supported for this component');
+}
+// Quote completeness is an invariant, not a model assertion. Sliding fronts
+// are unquoted surcharge/hardware scopes; priced totals must not imply these
+// are included. This lightweight check can also run in the public Worker.
+export function validateSlidingQuote(project,quote){
+  const expected=project.pieces.filter(p=>sliding(p.interior?.front));
+  const unquoted=quote.unquotedFronts??[];
+  if(!Array.isArray(unquoted)||unquoted.length!==expected.length||!Array.isArray(quote.items))fail('invalid sliding-front quote scope');
+  if(!expected.length){if(quote.items.some(x=>x?.frontPriceStatus==='unquoted-sliding-front'))fail('invalid sliding-front quote scope');return;}
+  const records=new Map(unquoted.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==unquoted.length||lines.size!==quote.items.length)fail('duplicate sliding-front quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted sliding front');
+    shape(detail,['id','type','front','reason']);
+    if(detail.type!==p.type||detail.front!==p.interior.front||detail.reason!=='SLIDING_FRONT_HARDWARE_AND_FINISH_UNQUOTED'||
+      line.type!==p.type||line.front!==p.interior.front||line.frontPriceStatus!=='unquoted-sliding-front')fail('invalid sliding-front quote scope');
+  }
+  if(quote.items.some(x=>x?.frontPriceStatus==='unquoted-sliding-front'&&!ids.has(x.id)))fail('invalid sliding-front quote scope');
 }
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
@@ -129,12 +149,25 @@ export function layoutCandidates(project){
         });
       if(ranked.length)options.push({option:ranked[0].option,storageIntent});
     }
+    // Explicit front programmes have real measured track geometry, not a
+    // palette or marketing label. Offer one validated spatial alternative
+    // per front preference; model may select it only for a requested front.
+    for(const frontPreference of SLIDING_FRONTS){
+      const storageIntent='hanging-shelves';
+      const alternatives=planOptions({...brief,storageIntent,frontPreference});
+      const ranked=alternatives.map((option,index)=>({option,index,storage:option.review.storage??{}}))
+        .sort((a,b)=>{
+          const score=x=>(x.storage.longHanging??0)+(x.storage.shortHanging??0)+(x.storage.shelves??0);
+          return score(b)-score(a)||a.index-b.index;
+        });
+      if(ranked.length)options.push({option:ranked[0].option,storageIntent,frontPreference});
+    }
   }
   const roomRevision=canonical(project.room);
   const palettes={warm:{oak:'oak',walnut:'walnut'},minimal:{oak:'white',walnut:'oak'},luxury:{oak:'walnut',walnut:'charcoal'}};
   // Normalize shared geometry only once. Palette variants reference this
   // same immutable internal component array; no per-variant expansion.
-  const geometries=options.flatMap(({option,storageIntent},index)=>{
+  const geometries=options.flatMap(({option,storageIntent,frontPreference},index)=>{
     if(project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
     const componentAliases=option.project.pieces.map((piece,i)=>{
       const copy={...piece};
@@ -142,7 +175,7 @@ export function layoutCandidates(project){
       if(WORKTOP_TYPES.includes(copy.type)){const config=worktopFor(copy);if(config)copy.worktop=config;}
       return {alias:'selected-piece-'+(i+1),piece:copy};
     });
-    return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,
+    return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,frontPreference,
       baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases}];
   });
   for(const style of ['warm','minimal','luxury'])for(const geometry of geometries)
@@ -160,7 +193,7 @@ function expandLayout(project,selected){
     return {alias,id,piece:{...structuredClone(piece),id,finish:selected.palette[piece.finish]??piece.finish}};
   });
   const edits=[...project.pieces.map(p=>({op:'remove',id:p.id})),...componentAliases.map(a=>({op:'add',piece:a.piece}))];
-  return {id:selected.id,storageIntent:selected.storageIntent,edits,componentAliases};
+  return {id:selected.id,storageIntent:selected.storageIntent,frontPreference:selected.frontPreference,edits,componentAliases};
 }
 /**
  * Accept exactly {version:1,projectId,baseRevision,edits,explanation}.
@@ -199,11 +232,24 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     checkProject(candidate);
     start=selected.edits.length;
   }
+  // A front conversion must not silently discard existing drawer fittings.
+  // Record earlier drawer-bearing snapshots too, so splitting removal and
+  // sliding conversion into two edits in one proposal cannot bypass review.
+  const protectedDrawers=new Map(candidate.pieces.map(p=>[p.id,interiorFor(p)?.drawers??0]));
   for(const edit of proposal.edits.slice(start)){
-    if(edit.op==='update'&&own(edit.patch,'interior'))checkInteriorType(candidate.pieces.find(p=>p.id===edit.id)?.type,edit.patch.interior);
+    if(edit.op==='update'&&own(edit.patch,'interior')){
+      checkInteriorType(candidate.pieces.find(p=>p.id===edit.id)?.type,edit.patch.interior);
+      if(sliding(edit.patch.interior.front)&&(protectedDrawers.get(edit.id)??0)>0)
+        fail('sliding front cannot discard existing drawers in this proposal; review a separate drawer change first');
+    }
     if(edit.op==='update'&&own(edit.patch,'worktop')&&!WORKTOP_TYPES.includes(candidate.pieces.find(p=>p.id===edit.id)?.type))fail('worktop unsupported for this component');
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
+    if(edit.op==='add'||edit.op==='update'){
+      const targetId=edit.op==='add'?edit.piece.id:edit.id;
+      const drawers=interiorFor(candidate.pieces.find(p=>p.id===targetId))?.drawers??0;
+      protectedDrawers.set(targetId,Math.max(protectedDrawers.get(targetId)??0,drawers));
+    }
     if(candidate.id!==project.id)fail('project identity changed');
     const interior=edit.op==='add'?edit.piece.interior:edit.op==='update'?edit.patch.interior:undefined;
     if(interior!==undefined&&canonical(interiorFor(candidate.pieces.find(p=>p.id===(edit.op==='add'?edit.piece.id:edit.id))))!==canonical(interior))
@@ -223,9 +269,19 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       fail('refinement violates selected hanging-shelves programme');
     if(selected.storageIntent==='drawer-rich'&&!drawers)fail('refinement violates selected drawer-rich programme');
   }
+  if(selected?.frontPreference){
+    const wardrobes=candidate.pieces.filter(p=>p.type==='wardrobe');
+    if(!wardrobes.length||wardrobes.some(p=>interiorFor(p)?.front!==selected.frontPreference))
+      fail('refinement violates selected sliding-front programme');
+  }
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');
+  validateSlidingQuote(candidate,calculated);
+  // Do not let model copy imply a price or savings when the selected sliding
+  // mechanism/front surcharge is explicitly outside the demonstration total.
+  if(calculated.unquotedFronts?.length&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail('unquoted sliding fronts require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

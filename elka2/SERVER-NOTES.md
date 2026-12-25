@@ -215,3 +215,6 @@ server-side.
 
 All new contract/endpoint tests use local synthetic fixture output. Adult
 authorization, genuine provider quality and latency remain unverified.
+
+### 0.13 sliding scope check
+The real local Wrangler 4.177.0 dry-run and Miniflare workerd smoke now include a measured mirrored sliding wardrobe macro, returned from the SQLite Planner using a synthetic tool result. The exact canonical review has unquoted front/track/hardware surcharge, zero exposed drawers and actual two-track furniture geometry. The model contract validates explicit supported fronts, rejects silent drawer removal/pricing claims, and keeps budget fit unknown while the surcharge is unquoted. All three activation flags remain false; no live provider, real credential, customer data or remote deployment was used.

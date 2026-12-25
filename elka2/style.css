@@ -197,3 +197,6 @@ footer p{flex:1;margin:0}
 .workspace-piece-select select{min-width:0;width:100%;min-height:44px;padding:6px 8px;font-size:13px;color:#443428;background:#fffdf7;border:1px solid #cdb99e}
 .workspace-piece-select p{grid-column:1/-1;font-size:11px;color:#715d47;margin:0}
 @media(max-width:560px){.workspace-piece-select{grid-template-columns:1fr;padding:10px 12px}}
+
+#studio-budget-status[data-state=incomplete]{color:#f5d4a6;font-weight:700}
+.estimate-box [data-unquoted-fronts=true]{padding:8px 9px;border-inline-start:3px solid #e2ac70;background:#533729;color:#fff0d8!important;font-weight:650}

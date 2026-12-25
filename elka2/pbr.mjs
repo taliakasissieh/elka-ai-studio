@@ -63,6 +63,21 @@ function studioEnvironment(renderer,resources){
  try{target=generator.fromEquirectangular(source);resources.push(target);return target.texture;}
  finally{source.dispose();generator.dispose();}
 }
+// A dedicated procedural studio-light panorama gives full-height mirror concepts
+// recognizable reflected light variation. It reflects this synthetic light rig,
+// not the actual room or an invented window. Only the sliding mirror material uses it.
+function mirrorEnvironment(renderer,resources){
+ let cv=textureImages.get('mirror-studio-env');
+ if(!cv){cv=document.createElement('canvas');cv.width=256;cv.height=128;const c=cv.getContext('2d'),im=c.createImageData(cv.width,cv.height);
+  for(let y=0,i=0;y<cv.height;y++)for(let x=0;x<cv.width;x++,i+=4){
+   const u=x/cv.width,v=y/cv.height,phase=(u*8)%1,dist=Math.min(phase,1-phase),box=1-clamp((dist-.14)/.08,0,1),height=1-clamp((Math.abs(v-.39)-.17)/.045,0,1),base=80+85*(1-clamp((v-.47)/.07,0,1));
+   const light=clamp(base+box*height*105,0,255);
+   im.data[i]=light*.98;im.data[i+1]=light;im.data[i+2]=light;im.data[i+3]=255;
+  }c.putImageData(im,0,0);textureImages.set('mirror-studio-env',cv);
+ }
+ const source=new THREE.CanvasTexture(cv);source.mapping=THREE.EquirectangularReflectionMapping;source.colorSpace=THREE.SRGBColorSpace;
+ const generator=new THREE.PMREMGenerator(renderer);try{const target=generator.fromEquirectangular(source);resources.push(target);return target.texture;}finally{source.dispose();generator.dispose();}
+}
 function cameraFor(project,aspect,az,el,view,options={}){
  const r=project.room,room=new THREE.Vector3(r.w/1000,r.h/1000,r.d/1000);
  if(view==='detail'){
@@ -213,14 +228,14 @@ export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47
  if(view!=='room')return {actualView:view,inside:null};
  const {inside}=cameraFor(project,width/height,az,el,view);return {actualView:inside?'room':'room-cutaway',inside:!!inside};
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail){
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap){
  const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const materialFor=(f,kind,edge,mapKey,grip)=>{
-  const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14?mapFor(kind,mapKey):null;
-  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16,13:.10,14:.69})[kind]??.68;
+  const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14&&kind!==15?mapFor(kind,mapKey):null;
+  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16,13:.10,14:.69,15:.035})[kind]??.68;
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?.31:1,depthWrite:kind!==5&&kind!==13,envMapIntensity:kind===10?1.25:kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?.31:1,depthWrite:kind!==5&&kind!==13,envMap:kind===15?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.8:kind===10?1.25:kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
   if(edge){
    // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
    m.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPanelEdge; varying vec4 vPanelEdge;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPanelEdge=aPanelEdge;');
@@ -291,10 +306,12 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const scene=new THREE.Scene();scene.background=new THREE.Color(view==='room'&&(project.room.features||[]).some(f=>f.type==='window')?'#e5edf1':'#eeeae3');
   // Apply the inexpensive environment only when reflective actual furniture is present.
   const softInterior=['bedroom','living','dressing','wardrobe'].includes(project.kind);
-  if(view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type))||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=softInterior?.36:.48;}
+  if(view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=softInterior?.36:.48;}
   const {cam,angle,room,inside,detail,target:detailTarget,span:detailSpan}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId});
   const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail);
+  const hasMirror=project.pieces.some(p=>p.interior?.front==='sliding-mirror'&&(!detail||p.id===focusId));
+  const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);

@@ -174,15 +174,19 @@ export function geometry(project,selected,az,options={}){
     const {part,x,y,z,w:pw,h:ph,d:pd,material,finish:pf}=boxPlan;
     // View-only inspection removes fronts without changing the underlying config, price or BOM.
     if(inspect&&(/^door-/.test(part)||/^drawer-front-/.test(part)))continue;
-    const glass=material==='glass',col=glass?rgb('#a5bdb7'):material==='drawer'?tint(finish(pf||p.finish),.88):finish(pf||p.finish);
-    const code=glass?5:material==='stone'?2:/walnut|oak|ash/.test(String(pf||p.finish))?1:0;
-    const op=movement?.[part],grip=material==='glass'?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(Number(part.split('-')[1])%2?2:3):0;
+    const glass=material==='glass',mirror=material==='mirror',sliding=['sliding','sliding-mirror'].includes(plan.config?.front),col=glass?rgb('#a5bdb7'):mirror?rgb('#d0d7d6'):material==='drawer'?tint(finish(pf||p.finish),.88):finish(pf||p.finish);
+    const code=glass?5:mirror?15:material==='stone'?2:/walnut|oak|ash/.test(String(pf||p.finish))?1:0;
+    const op=movement?.[part],grip=glass||mirror||sliding?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(Number(part.split('-')[1])%2?2:3):0;
     if(op?.kind==='rotate'&&Math.abs(op.angleRadians)>1e-9){
       const a=op.angleRadians,ca=Math.cos(a),sa=Math.sin(a),dx=x-op.pivotX,dz=z-op.pivotZ;
       const lx=op.pivotX+dx*ca+dz*sa,lz=op.pivotZ-dx*sa+dz*ca,ct=Math.cos(theta),st=Math.sin(theta);
       // Rotate the leaf around the exact local hinge pivot then place it in world coordinates.
       // The canonical part and pick ID do not change, including glazing/edge surface properties.
       box(0,Y+y,0,pw,ph,pd,col,id,theta+a,tx+lx*ct+lz*st,tz-lx*st+lz*ct,code,part,grip);
+    }else if(op?.kind==='slide'&&Math.abs(op.dx)>1e-9){
+      // A bypass leaf translates only along its canonical X track; its exact Z plane,
+      // thickness, orientation, part and pick ID stay unchanged at every fraction.
+      box(x+op.dx,Y+y,z,pw,ph,pd,col,id,theta,tx,tz,code,part,grip);
     }else if(op?.kind==='translate'&&Math.abs(op.dz)>1e-9){
       if(material==='drawer'){
         // Visual hollow drawer envelope while extended. This is not a specified drawer cut list
@@ -449,6 +453,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
    if(vGrip>.5&&vEdge.z>0.){float w=vEdge.z,h=vEdge.w;float dx=vGrip<1.5?abs(vEdge.x-w*.5):abs(vEdge.x-(vGrip<2.5?w-min(34.,w*.12):min(34.,w*.12)));float dy=abs(vEdge.y-(vGrip<1.5?h-min(28.,h*.15):h*.56));float gx=vGrip<1.5?min(85.,w*.27):5.;float gy=vGrip<1.5?4.:min(86.,h*.16);float mask=(1.-smoothstep(gx-1.,gx+1.,dx))*(1.-smoothstep(gy-1.,gy+1.,dy));base=mix(base,base*.30,mask*.82);}
    if(vMat.w>9.5&&vMat.w<10.5){base=mix(base,vec3(.86,.89,.88),.48);shade*=.94+.06*sin(q.y*3.);}
    if(vMat.w>10.5&&vMat.w<11.5){shade*=.97+.03*sin(q.y*105.);}
+   if(vMat.w>14.5&&vMat.w<15.5){float v=vEdge.w>0.?vEdge.y/vEdge.w:fract(q.y*.43);float u=vEdge.z>0.?vEdge.x/vEdge.z:.5;float k=(u-v*.35-.22)*4.5;float band=exp(-k*k);base=mix(vec3(.57,.64,.65),vec3(.90,.93,.92),.34+.36*v+.20*band);}
    gl_FragColor=vec4(clamp(base*shade,0.,1.),alpha);}`));
   gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');edgeAttr=gl.getAttribLocation(prog,'aEdge');gripAttr=gl.getAttribLocation(prog,'aGrip');buf=gl.createBuffer();
  }}catch(e){gl=null;}
