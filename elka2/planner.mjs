@@ -1,3 +1,4 @@
+import {reviewProject} from './review.mjs';
 // Deterministic design proposals for measured rooms, not model-generated AI.
 import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor,hasUnquotedOptions} from './model.mjs';
 import {validateRoomFeatures} from './room-features.mjs';
@@ -270,7 +271,31 @@ function wardrobe(b){
   if(b.frontPreference){for(const o of options){const mirror=b.frontPreference==='sliding-mirror';o.label+=mirror?' · Mirrored sliding fronts':' · Sliding timber fronts';o.labelAr+=mirror?' · درف سحّابة مرايا':' · درف خشبية سحّابة';o.project.name=o.label.slice(0,100);o.description+=' Two overlapping tracks with no exposed wardrobe drawers. Track, mechanism and front finish surcharge are unquoted; the baseline is not the full price.';o.descriptionAr+=' مساران متداخلان دون أدراج خارجية بالخزانة. تكلفة المسار والآلية وتشطيب الدرف غير مسعّرة؛ السعر المرجعي ليس الإجمالي.';}}
   return options;
 }
-function bedroom(b){
+function luxuryBedroom(b){
+  const bw=Math.min(2100,b.w-3000),bh=Math.min(2600,b.h-80),bx=Math.floor((b.w-bw)/2);
+  const bed=item('bed',bx,0,{w:bw,accent:true}),bedsides=[item('bedside',bx-600,0,{w:600}),item('bedside',bx+bw,0,{w:600})];
+  const base=[bed,...bedsides],ward=(x,z,w,rotation,hanging='long')=>{const c=item('wardrobe',x,z,{w,h:bh,rotation});return cabinet(c,{front:'hinged',hanging,shelves:hanging==='long'?1:2,drawers:0})||c;};
+  const review=(p,topology)=>{
+    const access=reviewProject(p).clearances.map(c=>({component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:c.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:c.mm>=(c.code==='WARDROBE_FRONT_ACCESS'?900:600)}));
+    const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'};
+    const more=p.pieces.filter(c=>['bedside','dresser','bench','chair'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],600));
+    const all=[...access,...more];return all.every(c=>c?.meetsPlanningMinimum)?{topology,clearances:all}:null;
+  };
+  const rest=[...base,item('bench',0,900,{w:1400,rotation:90,accent:true}),item('dresser',Math.floor((b.w-1600)/2),b.d-500,{w:1600,rotation:180}),item('vanity',0,b.d-1550,{rotation:90,accent:true}),item('chair',500,b.d-1200,{rotation:270}),ward(b.w-600,1750,1600,270)];
+  const bankW=Math.min(1500,Math.floor((b.w-2200)/2/100)*100),bankX=Math.floor((b.w-2*bankW)/2);
+  const storage=[...base,ward(bankX,b.d-600,bankW,180,'long'),ward(bankX+bankW,b.d-600,bankW,180,'short'),item('vanity',0,b.d-1650,{rotation:90,accent:true}),item('chair',500,b.d-1300,{rotation:270}),item('dresser',b.w-500,b.d-1600,{rotation:270})];
+  if(b.d>=4650)storage.push(item('bench',Math.floor((b.w-1200)/2),2700,{accent:true}));
+  const z=Math.floor((b.d-bw)/2),sideBed=item('bed',b.w-2100,z,{w:bw,rotation:270,accent:true});
+  const suite=[sideBed,item('bedside',b.w-400,z-600,{w:600,rotation:270}),item('bedside',b.w-400,z+bw,{w:600,rotation:270}),item('bench',1650,0,{accent:true}),item('vanity',0,0,{rotation:90,accent:true}),item('chair',500,350,{rotation:270}),ward(0,1800,1800,90,'short'),item('dresser',1500,b.d-500,{rotation:180})];
+  return [
+   build(b,'rest','Symmetrical bedroom retreat','جناح نوم متناظر','A wide bed with matching oak bedside storage, separate upholstered side bench, dresser, seated vanity and a tall wardrobe.','سرير رحب مع وحدتي تخزين جانبيتين متناسقتين من البلوط، ومقعد جانبي مبطن وتسريحة وكرسي وخزانة ملابس طويلة.',rest,p=>review(p,'centred-bed')),
+   build(b,'storage','Bedroom with paired wardrobe wall','غرفة نوم مع جدار خزانتي ملابس','A wide bed facing two tall wardrobes for long and short hanging, with a separate seated dressing area and dresser.','سرير رحب يقابل خزانتي ملابس طويلتين للتعليق الطويل والقصير، مع تسريحة وكرسي ووحدة أدراج منفصلة.',storage,p=>review(p,'bed-and-opposing-storage')),
+   build(b,'suite','Side-oriented dressing suite','جناح نوم جانبي مع تسريحة','A rotated wide bed with matching bedside storage, separate dressing station, wardrobe, upholstered bench and dresser.','سرير رحب باتجاه جانبي مع وحدتي تخزين جانبيتين متناسقتين وتسريحة منفصلة وخزانة ملابس ومقعد مبطن ووحدة أدراج.',suite,p=>review(p,'rotated-bedroom-suite'))
+  ].filter(Boolean);
+}
+const premiumBedroomEligible=b=>b.kind==='bedroom'&&b.style==='luxury'&&b.w>=5000&&b.d>=4000&&b.h>=2300;
+function bedroom(b,_all=false,forceLegacy=false){
+  if(!forceLegacy&&premiumBedroomEligible(b))return luxuryBedroom(b);
   const out=[];
   // Actual editable bed platform catalogue footprint: 1900 × 2100.
   if(b.w>=3100&&b.d>=2700){
@@ -278,7 +303,7 @@ function bedroom(b){
     const bedsides=[item('bedside',x-550,0),item('bedside',x+1900,0)];
     const basic=[bed,...bedsides];
     const restful=[...basic];
-    if(types.has('bench')&&b.d>=3350)restful.push(item('bench',Math.floor((b.w-1200)/2),2300,{accent:true}));
+    if(!forceLegacy&&types.has('bench')&&b.d>=3350)restful.push(item('bench',Math.floor((b.w-1200)/2),2300,{accent:true}));
     if(types.has('dresser')&&b.d>=4000)restful.push(item('dresser',Math.floor((b.w-1200)/2),b.d-500,{rotation:180}));
     const restVanity=b.w>=4800&&b.d>=4000&&b.h>=1800;
     if(restVanity)restful.push(item('vanity',0,2700,{rotation:90,accent:true}),item('chair',500,3050,{rotation:270}));
@@ -577,18 +602,40 @@ export function planOptions(brief){
    return finish(candidates);
   }
   let all=[];
-  for(const angle of [0,90,180,270]){
-   const {features,...source}=brief;
-   if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
-   for(const o of planners[brief.kind](source,true)){
-    if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
-    const candidate=orientCandidate(o,brief,angle);
-    if(candidate){
-     if(brief.kind==='kitchen')annotateKitchen(candidate,brief);
-     all.push(candidate);
+  const premiumMeasured=premiumBedroomEligible(brief);
+  // Recheck actual clearances and advisory cabinet operation in the measured
+  // orientation, not merely the unrotated template. Never silently present
+  // a blocked large luxury bedroom as a clean option.
+  const cleanBedroom=candidate=>{
+    const measured=reviewProject(candidate.project);
+    if(measured.counts.errors||measured.counts.warnings)return null;
+    return measured.clearances.every(c=>c.mm>=(c.code==='WARDROBE_FRONT_ACCESS'?900:600))?measured:null;
+  };
+  const oriented=(fallback=false)=>{
+   for(const angle of [0,90,180,270]){
+    const {features,...source}=brief;
+    if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
+    if(premiumMeasured&&!fallback&&!premiumBedroomEligible(source))continue;
+    for(const o of fallback?bedroom(source,true,true):planners[brief.kind](source,true)){
+     if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
+     const c=orientCandidate(o,brief,angle);
+     if(!c)continue;
+     const checked=premiumMeasured?cleanBedroom(c):null;
+     if(premiumMeasured&&!checked)continue;
+     if(fallback){
+      c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);
+      c.description+=' A simpler validated furniture arrangement keeps access clear; premium storage/seating elements may be omitted to respect the measured openings.';
+      c.descriptionAr+=' توزيع أثاث أبسط تم التحقق منه ليبقى الوصول مفتوحاً؛ قد تُستبعد بعض وحدات التخزين أو الجلوس المميزة احتراماً للفتحات المقاسة.';
+      c.review.clearances=checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true}));
+      c.review.simplerMeasuredAlternative=true;
+     }
+     if(brief.kind==='kitchen')annotateKitchen(c,brief);
+     all.push(c);
     }
    }
-  }
+  };
+  oriented();
+  if(premiumMeasured&&all.length<3)oriented(true);
   const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):0);
   all.sort(order);
   if(brief.kind==='kitchen'){

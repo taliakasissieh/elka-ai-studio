@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit} from './model.mjs';
 import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
@@ -223,3 +224,30 @@ assert.equal(unquotedLightingNote(combinedLit),'');
 assert.equal(estimate(combinedLit).unquotedLighting?.length||0,0);
 assert.doesNotMatch(designSpeechSummary(combinedLit,{estimate:estimate(combinedLit)}),/Vertical LED lighting/);
 console.log('PASS: canonical editable LED setting, baseline estimate unchanged, simultaneous sliding/appliance exclusions, none removes lighting warning.');
+
+
+// Actual premium room models: inventory must describe the furniture that is
+// really present, not staged decor, and supplier scope is spoken explicitly.
+const bedroom=planOptions({kind:'bedroom',w:6000,d:5000,h:2800,style:'luxury'}).find(o=>['bed','bedside','wardrobe','vanity'].every(type=>o.project.pieces.some(p=>p.type===type)));
+const living=planOptions({kind:'living',w:6000,d:5000,h:2800,style:'luxury'}).find(o=>['sectional','media-wall','lounge-chair'].every(type=>o.project.pieces.some(p=>p.type===type)));
+assert.ok(bedroom&&living);
+for(const o of [bedroom,living]){
+ const p={...o.project,name:'PRIVATE CUSTOMER NAME'},q=estimate(p);
+ const en=designSpeechSummary(p,{lang:'en',estimate:q}),ar=designSpeechSummary(p,{lang:'ar',estimate:q});
+ assert.match(en,/Illustrative priced subtotal/);assert.match(ar,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+ assert.doesNotMatch(en,/PRIVATE CUSTOMER NAME/);assert.doesNotMatch(ar,/PRIVATE CUSTOMER NAME/);
+ for(const piece of p.pieces){assert.ok(!en.includes(piece.id));assert.ok(!ar.includes(piece.id));}
+ const amount=Math.round(q.total*1000),dinar=Math.floor(amount/1000),fils=amount%1000;
+ assert.ok(en.includes(dinar+' Jordanian dinars'+(fils?' and '+fils+' fils':'')));
+ if(p.kind==='bedroom'){
+   assert.match(en,/Bed platform: 1/);assert.match(en,/Bedside cabinet: 2/);
+   assert.match(en,/Hinged wardrobe:/);assert.match(en,/Dressing table with mirror: 1/);
+   assert.match(en,/Illustrated bedding is staging only, not a separately quoted product/);
+   assert.match(ar,/تسريحة مع مرآة: ١/);assert.match(ar,/أغطية السرير المعروضة للتوضيح فقط/);
+ }else{
+   assert.match(en,/L-shaped sectional sofa: 1/);assert.match(en,/Media wall storage \(screen excluded\): 1/);
+   assert.match(en,/Lounge chair: 1/);assert.match(en,/Television screen supply is excluded and requires supplier pricing/);
+   assert.match(ar,/كنبة زاوية: ١/);assert.match(ar,/توريد الشاشات غير مشمول/);
+ }
+}
+console.log('PASS: premium bedroom and sectional/media living room actual inventory, staged bedding/screen exclusions, exact JOD/fils and private information excluded.');

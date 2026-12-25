@@ -395,3 +395,21 @@ ledDesignerLang='ar';ledDesignerPanel.setLanguage();
 assert.match(byClass(ledDesignerPanel,'designer-review-note').textContent,/الأسلاك أو التركيب/);
 assert.match(byClass(ledDesignerPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
 console.log('PASS: manual LED lighting remains unquoted after a synthetic finish proposal with bilingual budget caution.');
+
+// Actual editable bedroom pricing is the furniture subtotal, not a furnished
+// room quote. The model fixture cannot turn illustrative linens into products.
+let bedScopeProject=newProject('bedroom'),bedScopeLang='en';
+const bedScopePanel=mountDesignerPanel({root:doc,getProject:()=>bedScopeProject,getLanguage:()=>bedScopeLang,
+ getDesignContext:()=>({budgetJOD:100000,selectedId:bedScopeProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(bedScopeProject,2)}});
+assert.match(byClass(bedScopePanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(bedScopePanel,'designer-current-warning').textContent,/bedding is staging only/);
+await bedScopePanel.refreshStatus();byClass(bedScopePanel,'designer-prompt').value='Change selected finish';
+await byClass(bedScopePanel,'designer-form').submit();
+assert.equal(byClass(bedScopePanel,'designer-review').hidden,false);
+assert.match(byClass(bedScopePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(bedScopePanel,'designer-review-note').textContent,/bedding is staging only/);
+assert.match(byClass(bedScopePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+bedScopeLang='ar';bedScopePanel.setLanguage();
+assert.match(byClass(bedScopePanel,'designer-review-note').textContent,/أغطية السرير المعروضة للتوضيح/);
+console.log('PASS: bedroom furnishing-scope note remains accurate across synthetic proposal and Arabic localization.');

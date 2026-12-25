@@ -35,3 +35,14 @@ test('requested cabinet lighting makes budget scope incomplete without inventing
  const lower=reviewProject(q,baseline.total-100);assert.equal(lower.checks.find(c=>c.code==='BUDGET_OVER').completePrice,false);
  const off=applyEdit(q,{op:'update',id,patch:{lighting:'none'}});assert.deepEqual(estimate(off),baseline);assert.ok(reviewProject(off,baseline.total+100).checks.some(c=>c.code==='BUDGET_WITHIN'));
 });
+
+test('bedroom and media review distinguish furniture price from unquoted illustrated furnishings',()=>{
+ const bed=newProject('bedroom'),living=newProject('living');
+ const br=reviewProject(bed,100000),lr=reviewProject(living,100000);
+ assert.deepEqual(br.estimate,estimate(bed));assert.deepEqual(lr.estimate,estimate(living));
+ assert.ok(br.checks.some(c=>c.code==='BEDDING_NOT_QUOTED'&&/staging only/i.test(c.detail)));
+ assert.ok(!br.checks.some(c=>c.code==='SCREEN_SUPPLY_EXCLUDED'));
+ assert.ok(lr.checks.some(c=>c.code==='SCREEN_SUPPLY_EXCLUDED'&&/screen supply is excluded/i.test(c.detail)));
+ assert.ok(br.checks.some(c=>c.code==='BUDGET_WITHIN'&&/priced furniture scope within target; full furnished room is not quoted/.test(c.detail)));
+ assert.ok(lr.checks.some(c=>c.code==='BUDGET_WITHIN'&&/محتويات الغرفة غير مسعّرة بالكامل/.test(c.detailAr)));
+});

@@ -207,11 +207,11 @@ export function layoutCandidates(project){
   const paletteStyles=['warm','minimal','luxury',...(['kitchen','living','bedroom'].includes(project.kind)?['warm-luxury']:[])];
   for(const style of paletteStyles)for(const geometry of geometries)
     result.push({id:'layout-'+(result.length+1),style,palette:palettes[style],...geometry});
-  // Premium dressing/dining templates can alter actual spatial/fitting
+  // Premium dressing/dining/bedroom templates can alter actual spatial/fitting
   // geometry, not just their finish palette. Include at most one canonical
   // luxury option distinct from every warm geometry, without new recolour
   // variants or changing the previous opaque IDs.
-  if(['dressing','dining'].includes(project.kind)){
+  if(['dressing','dining','bedroom'].includes(project.kind)){
     const geometrySignature=g=>canonical(g.componentAliases.map(({piece:{id,finish,...piece}})=>canonical(piece)).sort());
     const signatures=new Set(geometries.map(geometrySignature));
     const luxuryOptions=planOptions({...brief,style:'luxury'});
@@ -222,8 +222,20 @@ export function layoutCandidates(project){
         Number(o.project.pieces.some(p=>p.type==='display'))+
         Number(o.project.pieces.filter(p=>p.type==='chair').length>=6);
       luxuryOptions.sort((a,b)=>programme(b)-programme(a));
+    }else if(project.kind==='bedroom'){
+      // A generous master bedroom should offer a coordinated sleep,
+      // clothing and grooming programme rather than an isolated bed.
+      // All indicators are measured editable components, not a rating.
+      const programme=o=>{
+        const pieces=o.project.pieces,has=type=>pieces.some(p=>p.type===type);
+        return Number(pieces.filter(p=>p.type==='bedside').length>=2)+
+          Number(has('wardrobe'))+Number(has('dresser'))+
+          Number(has('vanity')&&has('chair'))+Number(has('bench'));
+      };
+      luxuryOptions.sort((a,b)=>programme(b)-programme(a));
     }
     for(const option of luxuryOptions){
+      if(project.kind==='bedroom'&&option.review.simplerMeasuredAlternative)continue;
       const [geometry]=geometryFor({option,storageIntent:project.kind==='dressing'?'balanced':null},options.length);
       if(!geometry||signatures.has(geometrySignature(geometry)))continue;
       result.push({id:'layout-'+(result.length+1),style:'luxury',palette:{},canonicalLuxury:true,...geometry});
@@ -331,10 +343,11 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');
   validateSlidingQuote(candidate,calculated);
   validateLightingQuote(candidate,calculated);
-  // Do not let model copy imply a price or savings when the selected sliding
-  // mechanism/front surcharge is explicitly outside the demonstration total.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length)&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':'unquoted lighting requires design-only explanation without price or budget claims');
+  // Design-only copy cannot assert price or savings where optional lighting,
+  // sliding hardware, illustrative bedding or screen supply are outside
+  // the provisional furniture subtotal.
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

@@ -143,6 +143,8 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     // Rendering optics are conceptual, never a supplier glass/installed lighting spec.
     if(state==='ready'){
       const pieces=isDetail()&&actualView==='detail'?[selectedPiece()].filter(Boolean):current.project.pieces;
+      if(pieces.some(p=>p.type==='bed'))status.textContent+=' '+tr(lang,'Illustrated bedding is staging, not a separately quoted product.','أغطية السرير المعروضة للتوضيح وليست منتجات مسعّرة منفصلة.');
+      if(pieces.some(p=>['tv','media-wall'].includes(p.type)))status.textContent+=' '+tr(lang,'Television screen supply is excluded from the furniture estimate.','توريد الشاشة غير مشمول بتقدير الأثاث.');
       if(pieces.some(p=>p.lighting==='vertical-led'))status.textContent+=' '+tr(lang,'Requested cabinet lighting is illustrative; LED hardware, wiring and installation are unquoted.','إضاءة الخزانة المطلوبة توضيحية؛ إضاءة LED والأسلاك والتركيب غير مسعّرة.');
       if(pieces.some(p=>p.type==='vanity'||['glass','sliding-mirror'].includes(p.interior?.front)||p.type==='glass'))status.textContent+=' '+tr(lang,'Glazing and studio reflections are illustrative, not verified optical or supplier specifications.','الزجاج وانعكاسات الاستوديو توضيحية وليست مواصفات بصرية أو مواصفات مورّد معتمدة.');
       if(renderQuality==='enhanced'&&actualView==='detail')status.textContent+=' '+tr(lang,'Detail is lit for inspection, not an installed light fixture.','إضاءة التفاصيل للمعاينة وليست وحدة إضاءة مركّبة.');

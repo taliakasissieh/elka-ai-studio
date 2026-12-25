@@ -70,6 +70,18 @@ export function unquotedLightingNote(project,lang='en'){
   return ar?`إضاءة LED عمودية في ${n.format(count)} من وحدات الأثاث. التقدير لا يشمل شرائط الإضاءة أو مزوّدات الطاقة أو الأسلاك أو التركيب. يلزم تسعير المورد والمصنع؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Vertical LED lighting in ${n.format(count)} furniture unit${count===1?'':'s'}. LED strips, drivers, wiring and installation are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
 }
+// Bed linens are illustrative staging and media screens are excluded by the
+// catalogue. Neither should silently be described as a priced room package.
+export function unquotedFurnishingNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const beds=pieces.filter(p=>p?.type==='bed').length,media=pieces.filter(p=>['tv','media-wall'].includes(p?.type)).length;
+  if(!beds&&!media)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),notes=[];
+  if(beds)notes.push(ar?`عدد الأسرّة ${n.format(beds)}؛ أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة بصورة منفصلة.`:`Bed platforms: ${n.format(beds)}. Illustrated bedding is staging only, not a separately quoted product.`);
+  if(media)notes.push(ar?`عدد وحدات التلفاز ${n.format(media)}؛ توريد الشاشات غير مشمول ويلزم تسعير المورد.`:`Media units: ${n.format(media)}. Television screen supply is excluded and requires supplier pricing.`);
+  notes.push(ar?'لا يمكن تأكيد ملاءمة الميزانية الإجمالية لمحتويات الغرفة.':'Full budget fit for the furnished room cannot be confirmed.');
+  return notes.join(' ');
+}
 function actualInventory(pieces,lang,n) {
   const ar=localeFor(lang)==='ar-JO',counts=new Map();
   for(const piece of pieces){const label=pieceDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
@@ -96,7 +108,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   text += actualInventory(pieces,lang,n);
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),incomplete=!!(slidingNote||lightingNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -106,6 +118,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
   if(slidingNote)text += ' '+slidingNote;
   if(lightingNote)text += ' '+lightingNote;
+  if(furnishingNote)text += ' '+furnishingNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

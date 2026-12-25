@@ -70,6 +70,35 @@ export function geometry(project,selected,az,options={}){
    const sideN=i=>rn([outline[i].nx,0,outline[i].nz]),yEdge=H/2-bulge,seam=Math.min(2.5,H*.04);
    for(let i=0;i<N;i++){const j=(i+1)%N;for(const [lo,hi,C] of [[-yEdge,-seam,c],[-seam,seam,tint(c,.81)],[seam,yEdge,c]])face([side(lo,i),side(lo,j),side(hi,j),side(hi,i)],[sideN(i),sideN(j),sideN(j),sideN(i)],C);}
  };
+ // Tailored vertical headboard upholstery: individually crowned rectangular
+ // channels with a rounded shoulder, soft seam return and flat attachment plane.
+ // All coordinates stay within the existing channel envelope, and there is no
+ // separate piping mesh, hardware or manufacturing part.
+ const headboardChannel=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part,contour=(_,y)=>y,backing=false)=>{
+   if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
+   const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]);
+   const radius=Math.min(w*(backing?.07:.14),h*.065,d*(backing?1.5:.43)),crown=backing?0:Math.min(d*.50,w*.13),X=[-1,-.97,-.88,-.65,-.35,0,.35,.65,.88,.97,1],Y=[-1,-.98,-.94,-.86,-.45,0,.45,.86,.94,.98,1];
+   const point=(u,v,back=false)=>{
+     const y=v*h/2,q=Math.max(0,Math.abs(y)-(h/2-radius)),width=w/2-radius+Math.sqrt(Math.max(0,radius*radius-q*q));
+     const shoulder=Math.pow(Math.abs(v),14),edge=Math.pow(Math.abs(u),4.5);
+     const z=back?cz-d/2:cz+d/2-crown*(.82*edge+.18*shoulder);
+     const x=cx+u*width;return[x,contour(x,cy+y),z];
+   };
+   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],sub=(a,b)=>a.map((q,i)=>q-b[i]);
+   const smooth=(u,v)=>{const dx=sub(point(Math.min(1,u+.001),v),point(Math.max(-1,u-.001),v)),dy=sub(point(u,Math.min(1,v+.001)),point(u,Math.max(-1,v-.001)));return rn(norm(cross(dx,dy)));};
+   const emit=(points,N,C)=>{const vs=points.map(tr),n=norm(cross(sub(vs[1],vs[0]),sub(vs[2],vs[0])));out.push({vs,n,vn:N,c:C,id,material:4,part});};
+   for(let i=0;i<X.length-1;i++)for(let j=0;j<Y.length-1;j++){
+     const a=X[i],b=X[i+1],v=Y[j],t=Y[j+1],profile=[[a,v],[b,v],[b,t],[a,t]],seam=i===0||i===X.length-2||j===0||j===Y.length-2;
+     emit(profile.map(([u,z])=>point(u,z)),profile.map(([u,z])=>smooth(u,z)),seam?tint(c,.94):c);
+   }
+   // The padded face closes back to the existing solid headboard attachment.
+   const edge=[...X.map(u=>[u,-1]),...Y.slice(1).map(v=>[1,v]),...X.slice(0,-1).reverse().map(u=>[u,1]),...Y.slice(1,-1).reverse().map(v=>[-1,v])];
+   for(let i=0;i<edge.length;i++){
+     const a=edge[i],b=edge[(i+1)%edge.length],af=point(...a),bf=point(...b),ab=point(...a,true),bb=point(...b,true),side=norm(cross(sub(ab,af),sub(bb,af)));
+     emit([af,ab,bb,bf],Array(4).fill(rn(side)),tint(c,.95));
+     const mid=[cx,contour(cx,cy),cz-d/2];emit([mid,bb,ab,ab],Array(4).fill(rn([0,0,-1])),c);
+   }
+ };
  // One sculpted upholstered arm surface within the existing concept box.
  // Narrower, gently lower front profile and a shaded sewn seam: no additional
  // hardware, physical trim, decorative object or manufacturing part.
@@ -366,15 +395,18 @@ export function geometry(project,selected,az,options={}){
   }
   else if(bed){
    const leg=Math.min(105,h*.115),baseH=Math.min(250,h*.28),matt=Math.min(240,h*.24),headD=Math.min(125,d*.085),gap=Math.min(18,w*.025,d*.025),deckD=d-headD,mattD=deckD-2*gap,deckZ=headD/2,sleepTop=leg+baseH+matt;
-   const cloth=wood.map(v=>clamp(v*.40+.50,0,1)),baseCloth=tint(cloth,.87),linen=rgb('#f5f0e6');
+   const cloth=wood.map(v=>clamp(v*.72+.28,0,1)),baseCloth=tint(cloth,.86),linen=rgb('#f5f0e6');
    // Deep upholstered bed platform and plinth at its actual measured size, not a floating mattress.
    for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-w*.13),leg/2,deckZ+z*(deckD/2-deckD*.13),Math.min(63,w*.12),leg,Math.min(63,deckD*.12),wood,wm,'bed-leg-'+x+'-'+z,'y',.76);
    soft(0,leg+baseH/2,deckZ,w,baseH,deckD,baseCloth,Math.min(45,baseH*.18),'bed-upholstered-base');
    // Actual headboard envelope with six upholstered channels and narrow upholstered reveal.
    const headBack=headD*.30,headZ=-d/2+headBack/2;
-   soft(0,h/2,headZ,w,h,headBack,baseCloth,Math.min(24,headBack*.3),'bed-headboard-frame');
+   // Smooth continuous shoulder crest, full height at centre; a sculpted form
+   // of the same existing frame and channel envelopes.
+   const shoulder=Math.min(h*.115,w*.065),headContour=(x,y)=>y-shoulder*Math.pow(clamp(Math.abs(x)/(w/2),0,1),4)*Math.pow(clamp(((y-Y)/h-.4)/.6,0,1),2);
+   headboardChannel(0,Y+h/2,headZ,w,h,headBack,baseCloth,id,theta,tx,tz,'bed-headboard-frame',headContour,true);
    const n=Math.max(3,Math.min(6,Math.floor(w/280))),channelW=(w-2*gap)/n,channelH=h-leg-gap*2;
-   for(let j=0;j<n;j++)plush(-w/2+gap+channelW*(j+.5),leg+gap+channelH/2,-d/2+headD*.63,channelW-Math.min(5,channelW*.045),channelH,headD*.73,tint(cloth,.99+(j%2)*.035),'bed-headboard-channel-'+j,'z');
+   for(let j=0;j<n;j++)headboardChannel(-w/2+gap+channelW*(j+.5),Y+leg+gap+channelH/2,-d/2+headD*.63,channelW-Math.min(3,channelW*.025),channelH,headD*.73,tint(cloth,.995+(j%2)*.015),id,theta,tx,tz,'bed-headboard-channel-'+j,headContour);
    soft(0,leg+baseH+matt/2,deckZ,w-2*gap,matt,mattD,linen,Math.min(36,matt*.15),'bed-mattress');
    // Decorative linens are illustrative presentation layers, not sold/engineered bed parts.
    if(options.styledFurniture!==false){

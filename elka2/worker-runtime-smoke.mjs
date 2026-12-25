@@ -27,6 +27,15 @@ try{
  const result={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:candidate.id,edits:[],explanation:'A balanced bedroom composition'}}}]}};
  const completed=await call('resolve',{...input,result});assert.equal(completed.status,200);const resolved=await completed.json();
  assert.ok(resolved.review.requiresApproval);const applied=approveProposal(project,resolved.envelope,resolved.review);assert.deepEqual(validate(applied.project),[]);assert.deepEqual(estimate(applied.project),resolved.review.estimate);
+ // Actual local workerd planner selects the distinct canonical luxury room,
+ // then checks exact price and actual editable geometry. Synthetic binding only.
+ const premium=contract.context.layoutCandidates.find(c=>c.canonicalLuxury===true);assert.ok(premium);assert.equal(premium.pricedSubtotalJOD,5640.19);
+ const premiumResult={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:premium.id,edits:[],explanation:'A coordinated bedroom retreat'}}}]}};
+ const pr=await call('resolve',{...input,result:premiumResult});assert.equal(pr.status,200);const pv=await pr.json(),pa=approveProposal(project,pv.envelope,pv.review);assert.equal(pa.project.pieces.length,8);assert.deepEqual(estimate(pa.project),pv.review.estimate);assert.equal(pa.project.pieces.find(p=>p.type==='bed').w,2000);
+ const premiumFollow={project:pa.project,baseRevision:projectRevision(pa.project),scope,designContext:{budgetJOD:7000,selectedComponentIndex:0}};
+ const pp=await call('prepare',premiumFollow);assert.equal(pp.status,200);const pc=await pp.json();assert.equal(pc.context.currentDesign.beddingIllustrativeNotSeparatelyQuoted,true);
+ const premiumEdit={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'A softer ivory finish.'}}}]}};
+ const pe=await call('resolve',{...premiumFollow,result:premiumEdit});assert.equal(pe.status,200);const pev=await pe.json(),pea=approveProposal(pa.project,pev.envelope,pev.review);assert.deepEqual(pea.project.pieces.slice(1),pa.project.pieces.slice(1));assert.equal(pea.project.pieces[0].finish,'white');assert.deepEqual(pev.review.estimate,estimate(pea.project));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -67,5 +76,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}
