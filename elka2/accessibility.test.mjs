@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {speechStatus,applyLocalizedAccessibility} from './accessibility.mjs';
+const element=(data={})=>({attrs:{...data},setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k]}});
+const elements=Object.fromEntries(['#home','#lang','.hero-visual','.hero-visual svg','.feature-strip','#project-name','#catalog','.view-switch','#plan','#viewport'].map(k=>[k,element()]));
+const pieces=[element({'data-piece':'a'}),element({'data-piece':'b'})];
+const root={querySelector:s=>elements[s],querySelectorAll:s=>s==='#plan [data-piece]'?pieces:[]};
+const project={room:{w:5000,d:4000,h:2700},pieces:[{id:'a',type:'cabinet'},{id:'b',type:'bed'}]};
+assert.equal(speechStatus('ar-JO').disabled,true);
+assert.equal(speechStatus('en').disabled,true);
+assert.match(speechStatus('ar').description,/المتصفح/);
+assert.match(speechStatus('en').description,/adult-only/);
+assert.match(speechStatus('en').aiDescription,/No live AI provider/);
+applyLocalizedAccessibility({root,lang:'en',project,selected:'a',titleFor:()=> 'Walnut cabinet'});
+assert.equal(elements['#plan'].attrs.role,'group');assert.match(elements['#viewport'].attrs['aria-label'],/Walnut cabinet/);assert.match(elements['#viewport'].attrs['aria-label'],/5,000 × 4,000 × 2,700/);assert.equal(pieces[0].attrs['aria-pressed'],'true');
+applyLocalizedAccessibility({root,lang:'ar-JO',project,selected:'b',titleFor:()=> 'سرير'});
+assert.equal(elements['#lang'].attrs['aria-label'],'التبديل إلى الإنجليزية');
+assert.match(elements['#viewport'].attrs['aria-label'],/سرير/);assert.match(elements['#viewport'].attrs['aria-label'],/مفاتيح الأسهم/);assert.equal(pieces[0].attrs['aria-pressed'],'false');assert.equal(pieces[1].attrs['aria-pressed'],'true');
+console.log('PASS: bilingual disabled voice status, honest AI status, localized dynamic viewport labels, plan group, selected-piece aria state.');

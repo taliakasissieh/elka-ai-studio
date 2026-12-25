@@ -1,0 +1,99 @@
+// ELKA 2.0: explicit deterministic design comparison. No AI/provider calls.
+const NS='http://www.w3.org/2000/svg';
+const colors={walnut:'#79553c',oak:'#b99b6c',white:'#ece5d9',sage:'#839282',charcoal:'#444a45',sand:'#d6bd9b'};
+const defaults={kitchen:[5000,4000,2700],wardrobe:[4000,3300,2800],bedroom:[5000,4000,2700]};
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+const svg=(tag,attrs)=>{const n=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,String(v));return n};
+const amount=v=>typeof v==='number'?v:typeof v?.total==='number'?v.total:null;
+const localized=(v,ar)=>typeof v==='string'?v:(ar?v?.labelAr??v?.ar??v?.messageAr:v?.label??v?.en??v?.message)??v?.message??v?.code??'';
+function miniature(project,tr){
+  const r=project?.room,pieces=project?.pieces;
+  if(!r||!Array.isArray(pieces)||![r.w,r.d].every(v=>Number.isFinite(v)&&v>0))return null;
+  const pad=Math.max(r.w,r.d)*.08,stroke=Math.max(r.w,r.d)*.007;
+  const s=svg('svg',{viewBox:`${-pad} ${-pad} ${r.w+2*pad} ${r.d+2*pad}`,class:'brief-mini',role:'img','aria-label':tr('Scaled floor plan of this option, including elevated cabinets','مخطط أرضي بمقياس نسبي لهذا الخيار يتضمن الخزائن العلوية')});
+  s.append(svg('rect',{x:0,y:0,width:r.w,height:r.d,fill:'#faf7f0',stroke:'#a39580','stroke-width':stroke}));
+  for(const p of [...pieces].sort((a,b)=>(a.y||0)-(b.y||0))){
+    const rotated=p.rotation===90||p.rotation===270,w=rotated?p.d:p.w,d=rotated?p.w:p.d;
+    if(![p.x,p.z,w,d].every(Number.isFinite)||w<=0||d<=0)continue;
+    const elevated=(p.y||0)>0;
+    s.append(svg('rect',{x:p.x,y:p.z,width:w,height:d,rx:stroke*.28,fill:colors[p.finish]||'#b5aa98',stroke:'#584d40','stroke-width':stroke*.65,'fill-opacity':elevated?.28:1,'stroke-dasharray':elevated?`${stroke*1.5} ${stroke}`:'none'}));
+  }
+  return s;
+}
+export function mountBrief({onChoose,lang='en',planOptions}={}){
+  if(typeof onChoose!=='function'||typeof planOptions!=='function')throw TypeError('Project comparison requires selection and planner callbacks');
+  let locale=typeof lang==='function'?lang():lang,options=[],lastBrief=null,loading=false,request=0;
+  const isAr=()=>locale==='ar',tr=(en,ar)=>isAr()?ar:en;
+  const root=el('section','elka-brief');root.id='elka-brief';root.setAttribute('aria-labelledby','brief-heading');
+  const eyebrow=el('p','brief-eyebrow'),title=el('h2','brief-title');title.id='brief-heading';
+  const introduction=el('p','brief-intro'),head=el('header','brief-header');head.append(eyebrow,title,introduction);
+  const form=el('form','brief-form');
+  const labelWrap=(input)=>{const l=el('label','brief-field'),t=el('span','brief-field-label');l.append(t,input);return {l,t,input}};
+  const kind=document.createElement('select');kind.name='kind';kind.id='brief-kind';
+  const styles=document.createElement('select');styles.name='style';styles.id='brief-style';
+  const dims=['w','d','h'].map((name,i)=>{const input=document.createElement('input');Object.assign(input,{type:'number',name,id:'brief-'+['width','depth','height'][i],required:true,min:i===2?1800:1000,max:i===2?6000:20000,step:1,inputMode:'numeric',value:String(defaults.kitchen[i])});return labelWrap(input)});
+  const budget=document.createElement('input');Object.assign(budget,{name:'budget',id:'brief-budget',type:'number',min:'1',max:'1000000',step:'1',inputMode:'numeric'});
+  const kindField=labelWrap(kind),styleField=labelWrap(styles),budgetField=labelWrap(budget);
+  const action=el('button','brief-submit');action.type='submit';action.id='brief-generate';
+  const fields=el('div','brief-fields');fields.append(kindField.l,...dims.map(v=>v.l),styleField.l,budgetField.l);
+  const hint=el('p','brief-hint'),status=el('p','brief-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const controls=el('div','brief-controls');controls.append(hint,action);
+  form.append(fields,controls);
+  const results=el('div','brief-results');results.setAttribute('aria-label','Design alternatives');
+  const note=el('p','brief-disclaimer');
+  root.append(head,form,status,results,note);
+  const setOptions=(select,values)=>{const prev=select.value;select.replaceChildren(...values.map(([id,en,ar])=>{const n=el('option',null,tr(en,ar));n.value=id;return n}));if(values.some(v=>v[0]===prev))select.value=prev};
+  function labels(){
+    root.dir=isAr()?'rtl':'ltr';
+    eyebrow.textContent=tr('THE ELKA DESIGN ATELIER · 01','استوديو تصميم إلكا · ٠١');
+    title.textContent=tr('Find your starting point.','ابدأ بتصميم يناسبك.');
+    introduction.textContent=tr('Tell us about your room and compare editable, measured design alternatives. These are deterministic templates, not AI-generated designs.','أخبرنا عن غرفتك وقارن بدائل تصميم قابلة للتعديل وفق القياسات. هذه قوالب محسوبة وليست تصاميم مولّدة بالذكاء الاصطناعي.');
+    kindField.t.textContent=tr('Project type','نوع المشروع');setOptions(kind,[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['bedroom','Bedroom','غرفة نوم']]);
+    for(const [i,labels]of [['Width (mm)','العرض (مم)'],['Depth (mm)','العمق (مم)'],['Height (mm)','الارتفاع (مم)']].entries())dims[i].t.textContent=tr(...labels);
+    styleField.t.textContent=tr('Design direction','اتجاه التصميم');setOptions(styles,[['warm','Warm timber','خشب دافئ'],['minimal','Refined minimal','بساطة راقية'],['luxury','Elegant luxury','أناقة فاخرة']]);
+    budgetField.t.textContent=tr('Budget (JOD, optional)','الميزانية (دينار، اختياري)');
+    budget.placeholder=tr('e.g. 7000','مثلاً ٧٠٠٠');hint.textContent=tr('All measurements in millimetres. Review your design before editing.','جميع القياسات بالمليمتر. راجع التصميم قبل تعديله.');
+    action.textContent=loading?tr('Preparing alternatives…','يجري إعداد البدائل…'):tr('Compare designs','قارن التصاميم');
+    results.setAttribute('aria-label',tr('Design alternatives','بدائل التصميم'));
+    note.textContent=tr('Illustrative model estimates, not ELKA quotations. Room openings, utilities and factory details require separate verification.','تقديرات إرشادية للنماذج وليست عروض أسعار معتمدة من إلكا. يلزم التحقق من فتحات الغرفة والخدمات وتفاصيل المصنع بشكل منفصل.');
+  }
+  const money=n=>new Intl.NumberFormat(isAr()?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:2}).format(n);
+  function drawResults(){
+    results.replaceChildren();
+    for(const [index,o] of options.entries()){
+      if(!o?.project)continue;
+      const card=el('article','brief-card'),top=el('div','brief-card-top'),tag=el('p','brief-option-number',String(index+1).padStart(2,'0')),name=el('h3','brief-option-title',isAr()?(o.labelAr||o.label||o.id):(o.label||o.id));
+      top.append(tag,name);card.append(top);
+      const graphic=miniature(o.project,tr);if(graphic)card.append(graphic);
+      card.append(el('p','brief-option-description',isAr()?(o.descriptionAr||o.description||''):(o.description||'')));
+      const price=amount(o.estimate),priceBox=el('div','brief-price');
+      priceBox.append(el('span','',tr('Illustrative estimate','تقدير إرشادي')),el('strong','',price==null?tr('Not available','غير متاح'):money(price)));
+      if(price!=null&&lastBrief?.budget!=null){const gap=price-lastBrief.budget;priceBox.append(el('small',gap>0?'brief-over':'brief-within',gap>0?tr('Over budget by ','تجاوز الميزانية بمقدار ')+money(gap):tr('Within stated budget','ضمن الميزانية المحددة')))}
+      card.append(priceBox);
+      const review=o.review;
+      if(Number.isFinite(review?.storageCount)){const metric=el('p','brief-metric',tr('Storage components: ','وحدات التخزين: ')+review.storageCount);card.append(metric)}
+      const clearance=Array.isArray(review?.clearances)?review.clearances.map(v=>v.gapMm).filter(Number.isFinite):[];
+      if(clearance.length)card.append(el('p','brief-metric',tr('Smallest checked clearance: ','أصغر مسافة حركة تم فحصها: ')+Math.min(...clearance)+tr(' mm (planning check only)',' مم (فحص تخطيطي فقط)')));
+      if(review?.notice||review?.noticeAr)card.append(el('p','brief-review-notice',isAr()?(review.noticeAr||review.notice):(review.notice||review.noticeAr)));
+      const warnings=Array.isArray(review)?review:[...(Array.isArray(review?.warnings)?review.warnings:[]),...(Array.isArray(review?.errors)?review.errors:[])];
+      if(warnings.length){const list=el('ul','brief-warning-list');for(const w of warnings){const text=localized(w,isAr());if(text)list.append(el('li','',text))}if(list.childNodes.length)card.append(list)}
+      const choose=el('button','brief-choose',tr('Open editable design','افتح التصميم القابل للتعديل'));choose.type='button';choose.dataset.option=String(o.id??index);choose.addEventListener('click',()=>onChoose(structuredClone(o.project), structuredClone(lastBrief)));card.append(choose);results.append(card);
+    }
+  }
+  function resetResults(){request++;loading=false;lastBrief=null;options=[];results.replaceChildren();status.textContent='';action.disabled=false;labels();}
+  kind.addEventListener('change',()=>{const values=defaults[kind.value];if(values)dims.forEach(({input},i)=>input.value=String(values[i]));resetResults();});
+  for(const f of [...dims.map(v=>v.input),styles,budget])f.addEventListener('input',()=>{if(lastBrief||loading)resetResults()});
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();if(loading||!form.reportValidity())return;
+    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(budget.value.trim()?{budget:Number(budget.value)}:{})};
+    const id=++request;loading=true;action.disabled=true;status.textContent=tr('Preparing measured alternatives…','يجري إعداد البدائل وفق القياسات…');labels();results.replaceChildren();
+    try{
+      const proposed=await planOptions(brief);if(id!==request)return;
+      lastBrief=brief;options=Array.isArray(proposed)?proposed.filter(x=>x?.project):[];drawResults();
+      status.textContent=options.length?tr(`${options.length} editable alternatives. Compare layouts and estimates before choosing.`,`${options.length} بدائل قابلة للتعديل. قارن المخططات والتقديرات قبل الاختيار.`):tr('No layout fits these dimensions. Check room measurements or allow more space.','لا يوجد تقسيم يناسب هذه القياسات. تحقق من القياسات أو أتح مساحة أكبر.');
+    }catch(e){if(id!==request)return;options=[];lastBrief=brief;status.textContent=tr('No compatible layout could be prepared for this brief. Check the room dimensions and try again.','لم يمكن إعداد تقسيم متوافق مع هذه المتطلبات. تحقق من قياسات الغرفة وحاول مجدداً.')}
+    finally{if(id===request){loading=false;action.disabled=false;labels()}}
+  });
+  root.setLanguage=(next)=>{locale=next==='ar'?'ar':'en';labels();drawResults();if(lastBrief)status.textContent=options.length?tr('Compare layouts and estimates before choosing.','قارن المخططات والتقديرات قبل الاختيار.'):tr('No layout fits these dimensions. Check room measurements or allow more space.','لا يوجد تقسيم يناسب هذه القياسات. تحقق من القياسات أو أتح مساحة أكبر.');};
+  labels();return root;
+}

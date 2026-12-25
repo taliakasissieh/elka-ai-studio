@@ -6,11 +6,12 @@
 <meta name="theme-color" content="#f4f0ea">
 <title>ELKA Studio 2.0 | Spaces made personal</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="brief.css">
 </head>
 <body>
 <header class="brandbar">
   <button id="home" class="brand" type="button" aria-label="ELKA home"><span class="wordmark">ELKA<span>.</span></span><span class="brand-sub">DESIGN STUDIO</span></button>
-  <div class="brand-right"><span class="edition" data-en="2.0 • Private development" data-ar="٢٫٠ • نسخة تطوير خاصة">2.0 • Private development</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
+  <div class="brand-right"><span class="edition" data-en="2.0 · Concept Studio" data-ar="٢٫٠ · استوديو المفاهيم">2.0 · Concept Studio</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
 </header>
 <main id="welcome">
   <section class="hero">
@@ -18,62 +19,15 @@
       <p class="eyebrow"><span class="line"></span><span data-en="BESPOKE SPACES · DIGITAL ATELIER" data-ar="مساحات حسب الطلب · استوديو رقمي">BESPOKE SPACES · DIGITAL ATELIER</span></p>
       <h1><span data-en="Beautiful spaces." data-ar="مساحات جميلة.">Beautiful spaces.</span><em data-en="Built around you." data-ar="مصمّمة لأجلك.">Built around you.</em></h1>
       <p class="hero-description" data-en="Create a kitchen or wardrobe that feels entirely yours. Explore proportions, finishes and practical storage in an editable design workspace, with a transparent estimate as you work." data-ar="صمّم مطبخاً أو خزانة تناسبك تماماً. استكشف الأبعاد والخامات والتخزين العملي في مساحة تصميم قابلة للتعديل مع تقدير واضح أثناء العمل.">Create a kitchen or wardrobe that feels entirely yours. Explore proportions, finishes and practical storage in an editable design workspace, with a transparent estimate as you work.</p>
-      <div class="hero-actions"><button type="button" class="primary" data-start="kitchen"><span data-en="Design a kitchen" data-ar="صمّم مطبخاً">Design a kitchen</span><span aria-hidden="true">&#8599;&#65038;</span></button><button type="button" class="outline" data-start="wardrobe"><span data-en="Design a wardrobe" data-ar="صمّم خزانة ملابس">Design a wardrobe</span><span aria-hidden="true">&#8599;&#65038;</span></button></div>
-      <div class="secondary-starts"><button type="button" class="quiet" id="resume-project" data-en="Open saved project" data-ar="فتح مشروع محفوظ">Open saved project</button><button type="button" class="quiet" data-start="custom" data-en="Start with an empty room" data-ar="ابدأ بغرفة فارغة">Start with an empty room</button></div><p class="small-note" data-en="Editable concepts · Illustrative estimates · No purchase required" data-ar="تصاميم قابلة للتعديل · تقديرات إرشادية · لا حاجة للشراء">Editable concepts · Illustrative estimates · No purchase required</p>
+      <button id="brief-start" type="button" class="primary featured-brief" data-en="Create a tailored design" data-ar="ابتكر تصميماً خاصاً بك">Create a tailored design</button><div class="hero-actions"><button type="button" class="primary" data-start="kitchen"><span data-en="Design a kitchen" data-ar="صمّم مطبخاً">Design a kitchen</span></button><button type="button" class="outline" data-start="wardrobe"><span data-en="Design a wardrobe" data-ar="صمّم خزانة ملابس">Design a wardrobe</span></button></div>
+      <div class="secondary-starts"><button type="button" class="quiet" id="continue-project" hidden data-en="Continue current project" data-ar="متابعة المشروع الحالي">Continue current project</button><button type="button" class="quiet" id="resume-project" data-en="Open saved project" data-ar="فتح مشروع محفوظ">Open saved project</button><button type="button" class="quiet" data-start="custom" data-en="Start with an empty room" data-ar="ابدأ بغرفة فارغة">Start with an empty room</button></div><p class="small-note" data-en="Editable concepts · Illustrative estimates · No purchase required" data-ar="تصاميم قابلة للتعديل · تقديرات إرشادية · لا حاجة للشراء">Editable concepts · Illustrative estimates · No purchase required</p>
     </div>
-    <figure class="hero-visual" aria-label="Original architectural illustration of a walnut kitchen">
-      <svg viewBox="0 0 680 650" role="img" aria-label="Conceptual kitchen illustration in timber, stone and warm light">
-        <defs>
-          <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e5ded0"/><stop offset="1" stop-color="#b6a899"/></linearGradient>
-          <linearGradient id="wood" x1="0" x2="1"><stop stop-color="#4b3526"/><stop offset=".45" stop-color="#75543b"/><stop offset=".8" stop-color="#513b2b"/><stop offset="1" stop-color="#86634a"/></linearGradient>
-          <linearGradient id="stone" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eee8dc"/><stop offset="1" stop-color="#b9b1a1"/></linearGradient>
-          <linearGradient id="floor" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#a89a8b"/><stop offset="1" stop-color="#d9cfc0"/></linearGradient>
-          <pattern id="grain" width="9" height="40" patternUnits="userSpaceOnUse"><path d="M2 0V40M6 0 Q4 12 6 25 V40" stroke="#c39570" stroke-width=".6" fill="none" opacity=".28"/></pattern>
-          <filter id="shadow"><feGaussianBlur stdDeviation="14"/></filter>
-        </defs>
-        <rect width="680" height="650" fill="#d8ccbb"/>
-        <path d="M0 0H680V439L0 520Z" fill="url(#wall)"/>
-        <path d="M0 520L680 439V650H0Z" fill="url(#floor)"/>
-        <path d="M0 520L680 439M30 650L460 465M215 650L560 453M458 650L670 441" stroke="#a79a8b" fill="none" opacity=".55"/>
-        <path d="M50 0L158 0L5 510L0 520V180Z" fill="#fff5de" opacity=".28"/>
-        <!-- full-height cabinetry -->
-        <rect x="38" y="79" width="193" height="418" fill="#352c24" rx="2"/>
-        <g fill="url(#wood)" stroke="#3c2a1e" stroke-width="1.5"><rect x="42" y="82" width="91" height="406"/><rect x="136" y="82" width="91" height="406"/></g>
-        <rect x="42" y="82" width="185" height="406" fill="url(#grain)"/>
-        <path d="M121 269V331M146 269V331" stroke="#b59a72" stroke-width="3" stroke-linecap="round"/>
-        <!-- wall cabinets and stone -->
-        <g stroke="#665343" stroke-width="1.5"><path d="M231 82H615V216H231Z" fill="#bcb1a2"/><path d="M330 82V216M426 82V216M521 82V216" fill="none"/></g>
-        <rect x="232" y="218" width="383" height="8" fill="#d5b887"/>
-        <path d="M231 226H615V347H231Z" fill="url(#stone)"/>
-        <path d="M247 291Q344 253 398 290T599 274M231 330Q410 308 615 315" stroke="#a89e91" stroke-width="1.5" opacity=".55" fill="none"/>
-        <rect x="230" y="347" width="385" height="11" fill="#eae2d4"/>
-        <g fill="url(#wood)" stroke="#3e2c21"><rect x="231" y="359" width="95" height="116"/><rect x="328" y="359" width="95" height="116"/><rect x="425" y="359" width="95" height="116"/><rect x="522" y="359" width="92" height="116"/></g>
-        <rect x="231" y="359" width="384" height="115" fill="url(#grain)"/>
-        <path d="M243 380H314M341 380H410M435 380H506M536 380H600" stroke="#c3ab87" stroke-width="2"/>
-        <path d="M376 347V306Q377 292 387 292Q399 292 399 304V312" fill="none" stroke="#957f5a" stroke-width="5" stroke-linecap="round"/>
-        <path d="M348 346H420" stroke="#786c5d" stroke-width="3"/>
-        <!-- pendant lamps -->
-        <g stroke="#514032" fill="none"><path d="M370 0V117M535 0V96" stroke-width="2"/><path d="M337 144Q337 116 370 116Q402 116 402 144Z" fill="#5e4a38"/><path d="M502 124Q502 96 535 96Q568 96 568 124Z" fill="#5e4a38"/></g>
-        <ellipse cx="411" cy="575" rx="245" ry="36" fill="#544333" opacity=".22" filter="url(#shadow)"/>
-        <!-- island body, stone top -->
-        <path d="M188 402L510 387L622 444L301 469Z" fill="#dcd2c1" stroke="#b2a898"/>
-        <path d="M302 469L622 444V558L302 590Z" fill="url(#wood)" stroke="#4d3829"/>
-        <path d="M188 402L301 469V590L188 523Z" fill="#84654b" stroke="#4d3829"/>
-        <path d="M302 469L622 444V558L302 590Z" fill="url(#grain)"/>
-        <path d="M176 396L508 379L635 442L301 472Z" fill="url(#stone)" stroke="#a99c8a"/>
-        <path d="M176 396L301 472V484L176 409ZM301 472L635 442V454L301 484Z" fill="#a99e8f"/>
-        <path d="M198 411Q360 418 452 422T596 438" stroke="#9d978b" opacity=".5" fill="none"/>
-        <path d="M409 480V576M516 466V566" stroke="#4d3829" stroke-width="1.4"/>
-        <!-- bowls / vase -->
-        <ellipse cx="460" cy="421" rx="33" ry="9" fill="#756956"/><path d="M427 417Q460 443 493 417" fill="#b5a58e"/>
-        <path d="M277 409Q256 390 269 369L283 358H296L309 371Q318 395 299 411Z" fill="#817e6a"/>
-        <g stroke="#70745a" stroke-width="2" fill="none"><path d="M288 363Q275 342 269 313M291 363Q308 337 317 316"/><path d="M281 347Q261 349 252 330M300 345Q320 345 329 330"/></g>
-        <rect x="0" y="0" width="680" height="650" fill="none" stroke="#b6a38a" stroke-width="2"/>
-      </svg>
-      <figcaption><span>01 / ELKA ATELIER</span><span data-en="Concept illustration" data-ar="رسم تصوّري">Concept illustration</span></figcaption>
+    <figure class="hero-visual" aria-label="Original AI-generated architectural concept of a walnut kitchen">
+      <img src="assets/hero-atelier.webp" alt="Original AI-generated concept of a walnut and stone kitchen" data-alt-en="Original AI-generated concept of a walnut and stone kitchen" data-alt-ar="تصوّر أصلي مولّد بالذكاء الاصطناعي لمطبخ بالجوز والحجر" width="1122" height="1402" fetchpriority="high" decoding="async">
+      <figcaption><span>01 / ELKA ATELIER</span><span data-en="AI-generated inspiration · not editable" data-ar="إلهام مولّد بالذكاء الاصطناعي · غير قابل للتعديل">AI-generated inspiration · not editable</span></figcaption>
     </figure>
   </section>
-  <section class="feature-strip" aria-label="Studio capabilities"><article><span>01</span><h2 data-en="Plan with precision" data-ar="خطّط بدقة">Plan with precision</h2><p data-en="Work with real dimensions and editable components." data-ar="اعمل بأبعاد واقعية وعناصر قابلة للتعديل.">Work with real dimensions and editable components.</p></article><article><span>02</span><h2 data-en="Explore your space" data-ar="استكشف مساحتك">Explore your space</h2><p data-en="Review the floor plan and interactive design view." data-ar="راجع المخطط والمساحة التفاعلية.">Review the floor plan and interactive design view.</p></article><article><span>03</span><h2 data-en="Know the estimate" data-ar="اعرف التقدير">Know the estimate</h2><p data-en="Follow illustrative costs as your design evolves." data-ar="تابع التكاليف الإرشادية مع تطوّر التصميم.">Follow illustrative costs as your design evolves.</p></article></section>
+  <div id="brief-mount"></div><section class="feature-strip" aria-label="Studio capabilities"><article><span>01</span><h2 data-en="Plan with precision" data-ar="خطّط بدقة">Plan with precision</h2><p data-en="Work with real dimensions and editable components." data-ar="اعمل بأبعاد واقعية وعناصر قابلة للتعديل.">Work with real dimensions and editable components.</p></article><article><span>02</span><h2 data-en="Explore your space" data-ar="استكشف مساحتك">Explore your space</h2><p data-en="Review the floor plan and interactive design view." data-ar="راجع المخطط والمساحة التفاعلية.">Review the floor plan and interactive design view.</p></article><article><span>03</span><h2 data-en="Know the estimate" data-ar="اعرف التقدير">Know the estimate</h2><p data-en="Follow illustrative costs as your design evolves." data-ar="تابع التكاليف الإرشادية مع تطوّر التصميم.">Follow illustrative costs as your design evolves.</p></article></section>
   <section class="category-starts"><h2 data-en="Beyond the kitchen" data-ar="أكثر من المطبخ">Beyond the kitchen</h2><div><button class="outline" data-start="bedroom" data-en="Bedroom" data-ar="غرفة نوم">Bedroom</button><button class="outline" data-start="dressing" data-en="Dressing room" data-ar="غرفة ملابس">Dressing room</button><button class="outline" data-start="living" data-en="Living room" data-ar="غرفة معيشة">Living room</button><button class="outline" data-start="office" data-en="Home office" data-ar="مكتب منزلي">Home office</button></div></section>
   <p id="welcome-status" role="status" aria-live="polite"></p>
 </main>
@@ -98,13 +52,13 @@
     <section class="design-panel surface">
       <header class="design-top"><div><p class="eyebrow">02</p><h2 data-en="Design workspace" data-ar="مساحة التصميم">Design workspace</h2></div><div class="view-switch" role="group" aria-label="Design view"><button id="view-plan" type="button" aria-pressed="true" data-en="2D plan" data-ar="مخطط 2D">2D plan</button><button id="view-3d" type="button" aria-pressed="false" data-en="3D view" data-ar="عرض 3D">3D view</button></div></header>
       <div class="room-controls"><div><label for="room-w" data-en="Width (mm)" data-ar="العرض (مم)">Width (mm)</label><input id="room-w" type="number" inputmode="numeric" min="500" step="5" value="5000"></div><div><label for="room-d" data-en="Depth (mm)" data-ar="العمق (مم)">Depth (mm)</label><input id="room-d" type="number" inputmode="numeric" min="300" step="5" value="4000"></div><div><label for="room-h" data-en="Height (mm)" data-ar="الارتفاع (مم)">Height (mm)</label><input id="room-h" type="number" inputmode="numeric" min="500" step="5" value="2700"></div><button id="room-apply" class="outline" type="button" data-en="Apply" data-ar="تطبيق">Apply</button></div>
-      <div class="viewport-wrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Editable design plan" viewBox="0 0 500 400"></svg><canvas id="viewport" aria-label="Interactive design view" hidden></canvas></div>
-      <div id="status" class="studio-status" role="status" aria-live="polite"></div>
+      <div class="viewport-wrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Editable design plan" viewBox="0 0 500 400"></svg><canvas id="viewport" aria-label="Interactive design view" hidden></canvas></div>
+      <button id="quick-place" class="quiet" type="button" data-en="Place in first clear position" data-ar="ضع القطعة في أول مكان متاح" hidden>Place in first clear position</button><div id="status" class="studio-status" role="status" aria-live="polite"></div>
     </section>
     <aside class="inspector-panel surface">
       <header><p class="eyebrow">03</p><h2 data-en="Details & estimate" data-ar="التفاصيل والتقدير">Details &amp; estimate</h2></header>
       <section class="estimate-box"><span data-en="Illustrative estimate" data-ar="تقدير إرشادي">Illustrative estimate</span><div id="estimate" aria-live="polite">—</div><small data-en="Not a final quotation." data-ar="ليس عرض سعر نهائياً.">Not a final quotation.</small></section>
-      <div id="select-panel"></div>
+      <div id="select-panel"></div><section id="project-review" aria-live="polite" class="project-review"></section>
       <section id="ai-panel" class="ai-panel"><h3 data-en="AI consultation" data-ar="استشارة الذكاء الاصطناعي">AI consultation</h3><p data-en="AI and voice are not connected in this development build. The manual design workspace is available." data-ar="الذكاء الاصطناعي والصوت غير متصلين في نسخة التطوير هذه. مساحة التصميم اليدوي متاحة.">AI and voice are not connected in this development build. The manual design workspace is available.</p></section>
     </aside>
   </div>
