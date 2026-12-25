@@ -134,7 +134,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const sun=new THREE.DirectionalLight(0xffedcf,2.6),span=Math.hypot(room.x,room.z)*.72+room.y*.35,target=new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
   sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+.55)*span,span*1.35,Math.cos(angle+.55)*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
-  shadow=sun.shadow;shadow.mapSize.set(2048,2048);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.014;shadow.radius=4;
+  shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.014;shadow.radius=4;
   const fill=new THREE.DirectionalLight(0xe9f1ff,.55);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   renderer.render(scene,cam);
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;

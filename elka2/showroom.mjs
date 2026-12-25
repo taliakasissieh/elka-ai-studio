@@ -25,6 +25,8 @@ export function mountShowroom({newProject,renderPreview,onChoose,onPreview,lang=
   if(e.state!=='idle')return;e.state='pending';paintPreview(e);
   queue=queue.catch(()=>{}).then(async()=>{
    if(!root.isConnected){e.state='idle';return}
+   const rect=e.frame.getBoundingClientRect();
+   if(observer&&(rect.bottom<-80||rect.top>window.innerHeight+80)){e.state='idle';paintPreview(e);observer.observe(e.frame);return;}
    try{let out=await renderPreview(structuredClone(e.project),{width:560,height:370});
     if(out&&typeof out.toDataURL==='function')out=out.toDataURL('image/png');else if(out&&typeof out==='object'){e.quality=out.quality==='enhanced'?'enhanced':'concept';out=out.currentSrc||out.src||out.dataURL;}
     if(typeof out!=='string'||!(/^(data:image\/(png|jpeg|webp);base64,|blob:)/i.test(out)))throw Error('No local rendering');
@@ -32,7 +34,7 @@ export function mountShowroom({newProject,renderPreview,onChoose,onPreview,lang=
    }catch{e.state='unavailable'}paintPreview(e);
   });
  }
- const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const item of entries){if(item.isIntersecting){const e=entriesByFrame.get(item.target);if(e)schedule(e);observer.unobserve(item.target)}}},{rootMargin:'240px'}):null;
+ const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const item of entries){if(item.isIntersecting){const e=entriesByFrame.get(item.target);if(e)schedule(e);observer.unobserve(item.target)}}},{rootMargin:'80px'}):null;
  const entriesByFrame=new Map();
  for(const [id,label,labelAr,desc,descAr]of categories){
   let project;try{project=newProject(id)}catch{continue}

@@ -41,3 +41,5 @@ Next: actual editable door and internal partitions, real room openings/obstacles
 - Bed geometry now lower sleeping surface with headboard, full-height wardrobe fronts. Bedding is illustrative staging, not a separate quoted product. TV media cabinet excludes screen. All 18 catalogue types × four rotations remain within their original bounds; model, preliminary BOM and prices unchanged by rendering.
 - Offline server-owned AI proposal contract builds strict minimal measured context, opaque aliases, bounded single proposal, price from engine and explicit confirmation, with new multi-turn stale/change/rollback tests; no actual provider enabled. See AI-CONTRACT-NOTES.md.
 - Browser regression: pbr-smoke.py exercises real increased-fidelity output and deliberately unavailable WebGL2 fallback; baseline, guided and rendered-options-smoke remain mandatory. Physical iPad hardware performance and photoreal fidelity not yet verified.
+
+- Mobile rendering performance: shared render queue yields between jobs, thumbnail shadow resolution 1024 vs detailed 2048; off-screen showroom cards defer rendering until visible.

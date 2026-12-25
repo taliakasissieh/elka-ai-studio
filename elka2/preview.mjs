@@ -1,10 +1,15 @@
 // Shared local model-render pipeline. Higher quality if WebGL2 is available; never use a substitute image.
 import { renderPreview as renderConceptPreview } from './render.mjs';
 import { validate } from './model.mjs';
-let modulePromise;
+let modulePromise, renderQueue=Promise.resolve();
 const cameras={room:{az:.58,el:.47,perspective:true},perspective:{az:.58,el:.47,perspective:true},front:{az:0,el:.2,perspective:false},overhead:{az:.58,el:1.47,perspective:false}};
 const good=v=>typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(v);
-export async function renderDesignPreview(project,options={}){
+export function renderDesignPreview(project,options={}){
+ const snapshot=structuredClone(project),settings={...options};
+ const job=renderQueue.catch(()=>{}).then(()=>new Promise(resolve=>setTimeout(resolve,0))).then(()=>renderNow(snapshot,settings));
+ renderQueue=job.catch(()=>{});return job;
+}
+async function renderNow(project,options={}){
  if(validate(project).length)throw Error('Valid editable project required');
  const view=Object.hasOwn(cameras,options.view)?options.view:'room';
  const opts={...cameras[view],...options,view};
