@@ -1,5 +1,6 @@
 import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom } from './model.mjs';
-import { createRenderer,renderPreview } from './render.mjs';
+import { createRenderer } from './render.mjs';
+import { renderDesignPreview as renderPreview } from './preview.mjs';
 import { planOptions } from './planner.mjs';
 import { mountBrief } from './brief.mjs';
 import { mountShowroom } from './showroom.mjs';

@@ -6,7 +6,7 @@ const tint=(c,v)=>c.map(q=>clamp(q*v,0,1)), norm=v=>{const l=Math.hypot(...v)||1
 const faces=[[0,3,2,1],[4,5,6,7],[0,4,7,3],[1,2,6,5],[0,1,5,4],[3,7,6,2]];
 const normals=[[0,0,-1],[0,0,1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
 const floor=rgb('#d7c8b6'), wall=rgb('#f0ebe4'), steel=rgb('#a99c84'), dark=rgb('#393430'), top=rgb('#eee9df');
-function geometry(project,selected,az){
+export function geometry(project,selected,az){
  const out=[],r=project.room, W=r.w,D=r.d,H=r.h;
  const box=(cx,cy,cz,w,h,d,c,id=null,theta=0,tx=0,tz=0,material=0)=>{
    if(![cx,cy,cz,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0)return;
@@ -39,7 +39,18 @@ function geometry(project,selected,az){
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material);
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
-  if(bed){const leg=Math.min(h*.18,120),matt=Math.min(220,h*.33);b(0,leg+(h-leg-matt)*.5,0,w,h-leg-matt,d,wood);b(0,h-matt/2,0,w-t*2,matt,d-t*2,rgb('#ece7dc'));b(0,h*.5,-d/2+t,w,h,t*2,wood);for(const x of [-1,1])b(x*w*.24,h-25,-d*.28,w*.38,50,d*.22,rgb('#faf6ef'));}
+  if(bed){
+ const leg=Math.min(120,h*.13),baseH=Math.min(250,h*.28),matt=Math.min(230,h*.25),headD=Math.min(105,d*.08),gap=Math.min(16,w*.025,d*.025),deckD=d-headD,mattD=deckD-2*gap,deckZ=headD/2,sleepTop=leg+baseH+matt;
+ const cloth=wood.map(v=>clamp(v*.45+.48,0,1));
+ for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-w*.12),leg/2,deckZ+z*(deckD/2-deckD*.12),Math.min(65,w*.12),leg,Math.min(65,deckD*.12),wood);
+ b(0,leg+baseH/2,deckZ,w,baseH,deckD,wood);
+ b(0,h/2,-d/2+headD*.2,w,h,headD*.4,wood);
+ soft(0,h*.61,-d/2+headD*.68,w-2*gap,h*.76,headD*.64,cloth,Math.min(28,headD*.2));
+ soft(0,leg+baseH+matt/2,deckZ,w-2*gap,matt,mattD,rgb('#ece7dc'),24);
+ // Illustrative bedding, not a quoted product or manufacturing part.
+ const ph=Math.min(70,h*.1),pd=Math.min(480,mattD*.25);
+ for(const x of [-1,1])soft(x*w*.24,sleepTop+ph/2,-d/2+headD+gap+pd*.6,w*.36,ph,pd,rgb('#faf6ef'),18);
+}
   else if(kind==='shelving'){
     b(-w/2+t/2,h/2,0,t,h,d,wood);b(w/2-t/2,h/2,0,t,h,d,wood);b(0,h/2,-d/2+t/2,w-2*t,h,t,tint(wood,.78));
     const n=Math.max(2,Math.min(7,Math.floor(h/350)));for(let i=0;i<=n;i++)b(0,t/2+i*(h-t)/n,0,w-2*t,t,d,wood);
@@ -89,7 +100,7 @@ function geometry(project,selected,az){
      const X=-w/2+t+cw*(c+.5),fw=cw-5,open=openBay&&(columns===1||c===Math.floor(columns/2));
      if(open||glass){const n=kind==='tv'?2:Math.max(2,Math.min(6,Math.floor(leafH/320)));for(let j=1;j<n;j++)b(X,pl+t+leafH*j/n,(innerFront-d/2)/2,cw-t,t,insideD,wood);}
      if(open)continue;
-     const weights=cabDraw?[.25,.35,.40]:isOven?[.25,.45,.30]:isFridge?[.36,.64]:(kind==='tall'||kind==='wardrobe')&&leafH>1800?[.77,.23]:[1];
+     const weights=cabDraw?[.25,.35,.40]:isOven?[.25,.45,.30]:isFridge?[.36,.64]:kind==='tall'&&leafH>1800?[.77,.23]:[1];
      let bottom=pl+t;
      for(let j=0;j<weights.length;j++){
        const fh=leafH*weights[j],Y0=bottom+fh/2,Z=front-faceT/2;bottom+=fh;

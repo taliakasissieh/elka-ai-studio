@@ -73,11 +73,14 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   const stage=make('div','elka-image-presentation-stage'),image=make('img','elka-image-presentation-render'),status=make('p','elka-image-presentation-status');
   image.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');stage.append(image,status);
   const footer=make('footer','elka-render-presentation-footer'),angles=make('div','elka-image-presentation-angles');angles.setAttribute('role','group');
-  const cameras=[{key:'perspective',en:'Perspective',ar:'منظور',az:.58,el:.47},{key:'front',en:'Front view',ar:'عرض أمامي',az:0,el:.2},{key:'overhead',en:'Top view',ar:'عرض علوي',az:.58,el:1.47}];
+  const cameras=[{key:'room',en:'Room view',ar:'منظر الغرفة',az:.58,el:.24,perspective:true},{key:'perspective',en:'Full model',ar:'النموذج الكامل',az:.58,el:.47,perspective:true},{key:'front',en:'Front',ar:'أمامي',az:0,el:.2,perspective:false},{key:'overhead',en:'Top',ar:'علوي',az:.58,el:1.47,perspective:false}];
   const buttons=cameras.map((camera,i)=>{const b=make('button','outline');b.type='button';b.addEventListener('click',()=>draw(i));angles.append(b);return b;});
+  const qualities=make('div','elka-image-presentation-angles');qualities.setAttribute('role','group');
+  const tiers=[{key:'detailed',en:'Detailed',ar:'تفاصيل أكثر',width:1400,height:900},{key:'quick',en:'Quick',ar:'معاينة سريعة',width:880,height:560}];
+  const qualityButtons=tiers.map((tier,i)=>{const b=make('button','outline');b.type='button';b.addEventListener('click',()=>draw(angle,i));qualities.append(b);return b;});
   const edit=make('button','primary');edit.type='button';edit.hidden=typeof onEdit!=='function';edit.disabled=true;
-  footer.append(angles,edit);dialog.append(header,stage,footer);root.body.append(dialog);
-  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,state='idle';
+  footer.append(angles,qualities,edit);dialog.append(header,stage,footer);root.body.append(dialog);
+  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false;
   const language=()=>getLanguage()||'en';
   const chosenTitle=()=>typeof current?.label==='object'?(isAr(language())?current.label.ar||current.label.en:current.label.en||current.label.ar):current?.label;
   function labels(){
@@ -86,10 +89,13 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     dialog.dir=isAr(lang)?'rtl':'ltr';dialog.lang=isAr(lang)?'ar':'en';heading.textContent=m.name;summary.textContent=m.summary;
     closeButton.textContent=tr(lang,'Close preview','إغلاق المعاينة');angles.setAttribute('aria-label',tr(lang,'Preview camera angle','زاوية معاينة التصميم'));
     buttons.forEach((b,i)=>{b.textContent=tr(lang,cameras[i].en,cameras[i].ar);b.setAttribute('aria-pressed',String(i===angle));b.disabled=state==='loading';});
+    qualities.setAttribute('aria-label',tr(lang,'Preview resolution','دقة المعاينة'));
+    qualityButtons.forEach((b,i)=>{b.textContent=tr(lang,tiers[i].en,tiers[i].ar);b.setAttribute('aria-pressed',String(i===tierIndex));b.disabled=state==='loading';});
     edit.textContent=tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
-    image.alt=m.alt+' '+tr(lang,cameras[angle].en,cameras[angle].ar)+'.';
-    status.textContent=state==='loading'?tr(lang,'Rendering this editable model…','يجري عرض هذا النموذج القابل للتعديل…'):state==='error'?tr(lang,'Preview could not be rendered. Try another camera angle.','تعذّر إنشاء المعاينة. جرّب زاوية أخرى.'):state==='ready'?tr(lang,'3D model preview. Concept rendering, not a photograph.','معاينة ثلاثية الأبعاد للنموذج. عرض مبدئي وليس صورة حقيقية.'): '';
-    stage.setAttribute('aria-busy',String(state==='loading'));edit.disabled=state!=='ready';
+    const viewLabel=actualView==='perspective'&&cameras[angle].key==='room'?tr(lang,'Full model fallback','بديل عرض النموذج الكامل'):tr(lang,cameras[angle].en,cameras[angle].ar);image.alt=m.alt+' '+viewLabel+'.';
+    status.textContent=state==='loading'?tr(lang,'Rendering the editable model…','يجري عرض النموذج القابل للتعديل…'):state==='error'?tr(lang,'Preview unavailable. Try another view or Quick.','المعاينة غير متاحة. جرّب منظراً آخر أو المعاينة السريعة.'):state==='ready'?
+      (fallback?tr(lang,'Detailed preview unavailable; showing Quick. ','تعذّرت المعاينة المفصّلة؛ يُعرض النموذج السريع. '):'')+(renderQuality==='enhanced'?tr(lang,'Enhanced materials and lighting · actual editable model, not a photograph.','خامات وإضاءة محسنة · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'):tr(lang,'Simplified 3D fallback · actual editable model, not a photograph.','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'))+(renderQuality==='concept'&&actualView!==cameras[angle].key?tr(lang,' Room view unavailable; showing full model.',' منظر الغرفة غير متاح؛ يعرض النموذج الكامل.'):''):'';
+    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');edit.disabled=state!=='ready';
   }
   function cleanup(){
     if(released)return;released=true;epoch++;current=null;opener&&restoreFocus&&opener.isConnected&&opener.focus();opener=null;restoreFocus=true;state='idle';image.hidden=true;image.removeAttribute('src');edit.disabled=true;
@@ -98,26 +104,40 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   dialog.addEventListener('close',()=>{if(!dialog.open)cleanup();});
   closeButton.addEventListener('click',close);
   edit.addEventListener('click',()=>{if(!current||state!=='ready'||typeof onEdit!=='function')return;const p=clone(current.project),details=current.details===undefined?undefined:clone(current.details);restoreFocus=false;close();onEdit(p,details);});
-  async function draw(i){
+  async function draw(i,requestedTier=tierIndex){
     if(!current||!dialog.open||disposed)return false;
-    const ticket=++epoch;angle=i;state='loading';image.hidden=true;image.removeAttribute('src');labels();
-    await Promise.resolve(); // permit asynchronous renderers without retaining a stale project.
-    if(ticket!==epoch||!current||!dialog.open)return false;
-    const {az,el}=cameras[i];
-    try{
-      const result=await renderPreview(clone(current.project),{width:1400,height:900,az,el,perspective:cameras[i].key==='perspective'});
-      if(ticket!==epoch||!current||!dialog.open)return false;
+    const ticket=++epoch;angle=i;tierIndex=requestedTier;fallback=false;state='loading';image.hidden=true;image.removeAttribute('src');labels();
+    const live=()=>ticket===epoch&&current&&dialog.open&&!disposed;
+    await Promise.resolve();
+    if(!live())return false;
+    const camera=cameras[i];
+    async function capture(index){
+      const {width,height}=tiers[index];
+      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective});
+      if(!live())return false;
       const url=typeof result==='string'?result:result?.dataURL;
       if(typeof url!=='string'||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(url))throw new Error('No trusted local preview image');
       image.src=url;if(typeof image.decode==='function')await image.decode();
-      if(ticket!==epoch||!current||!dialog.open)return false;
+      if(!live())return false;
+      renderQuality=result?.quality==='enhanced'?'enhanced':'concept';actualView=result?.actualView||camera.key;
+      return true;
+    }
+    try{
+      let ready;
+      try{ready=await capture(requestedTier);}catch(error){
+        if(!live())return false;
+        if(requestedTier!==0)throw error;
+        tierIndex=1;fallback=true;image.removeAttribute('src');labels();
+        ready=await capture(1);
+      }
+      if(!ready||!live())return false;
       image.hidden=false;state='ready';labels();return true;
-    }catch{if(ticket!==epoch||!current||!dialog.open)return false;state='error';labels();return false;}
+    }catch{if(!live())return false;image.hidden=true;image.removeAttribute('src');state='error';labels();return false;}
   }
   async function show(project,label='',details){
     if(disposed||dialog.open||typeof dialog.showModal!=='function'||!previewMetadata(project,label,language()).valid)return false;
-    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=0;state='idle';labels();
-    try{dialog.showModal();closeButton.focus();return await draw(0);}catch{close();return false;}
+    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=0;tierIndex=0;fallback=false;renderQuality='concept';state='idle';labels();
+    try{dialog.showModal();closeButton.focus();return await draw(0,0);}catch{close();return false;}
   }
   return {show,close,setLanguage:labels,dispose(){if(disposed)return;disposed=true;close();dialog.remove();}};
 }

@@ -1,0 +1,26 @@
+// Shared local model-render pipeline. Higher quality if WebGL2 is available; never use a substitute image.
+import { renderPreview as renderConceptPreview } from './render.mjs';
+import { validate } from './model.mjs';
+let modulePromise;
+const cameras={room:{az:.58,el:.47,perspective:true},perspective:{az:.58,el:.47,perspective:true},front:{az:0,el:.2,perspective:false},overhead:{az:.58,el:1.47,perspective:false}};
+const good=v=>typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(v);
+export async function renderDesignPreview(project,options={}){
+ if(validate(project).length)throw Error('Valid editable project required');
+ const view=Object.hasOwn(cameras,options.view)?options.view:'room';
+ const opts={...cameras[view],...options,view};
+ try{
+   if(project.pieces.length>120)throw Error('Large model requires simplified preview');
+   modulePromise??=import('./pbr.mjs');
+   const {renderPhotographicPreview}=await modulePromise;
+   const raw=await renderPhotographicPreview(project,opts);
+   const dataURL=typeof raw==='string'?raw:raw?.dataURL;
+   if(!good(dataURL))throw Error('Enhanced rendering unavailable');
+   return {dataURL,quality:'enhanced',view,actualView:view};
+ }catch{
+   // Always fall back to the model itself. The fallback is a cutaway preview,
+   // not a photograph or an eye-level camera, and the UI labels it accordingly.
+   const dataURL=renderConceptPreview(project,opts);
+   if(!good(dataURL))throw Error('Model preview unavailable');
+   return {dataURL,quality:'concept',view,actualView:view==='room'?'perspective':view};
+ }
+}

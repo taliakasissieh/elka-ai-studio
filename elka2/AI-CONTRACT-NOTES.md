@@ -1,0 +1,81 @@
+# ELKA 2.0 genuine AI — bounded integration proposal
+
+**Status:** Offline deterministic contract and tests only; no endpoint is connected,
+no models have been called, and no source is connected to credentials. Rendering
+improvements remain independent from AI integration. Realistic presentation should
+continue rendering the same editable geometry, never substitute generated images for
+editable models.
+
+## Existing V15 relay audit
+
+- V15 review Worker accepts client-provided tools, validates a bounded recursive
+  OpenAI-style schema, checks tool call/result ordering, normalizes GLM/Gemma results,
+  and uses durable generation reservations before inference.
+- The new ELKA 2.0 model differs from V15 legacy kitchen/wardrobe operations. Do not
+  aim it at the legacy chat endpoint or enable existing client tool schemas.
+- Keep the review password gate and exact permitted origin, Secure/HttpOnly/SameSite
+  cookie, CSRF checks, session HMAC and rate limiter. Retain adult-only access and
+  explicit cloud consent; no minor account or credential sharing.
+- Keep the verified Workers Free plan, free model allowlist (GLM 4.7 Flash, Gemma 4
+  26B as previously verified), durable per-day/per-visitor/provider cap, bounded
+  timeouts, and no paid failover or upgrade. Recheck official eligibility and
+  account limits immediately before any adult-approved live test.
+
+## Dedicated future endpoint (not implemented or deployed)
+
+1. Add a separately versioned same-origin authenticated route
+   `POST /api/elka2/proposal`. It must never accept arbitrary provider/model names,
+   tools, system messages or previous model transcripts from the browser.
+2. Require the reviewer’s explicit cloud consent and authenticate *before* accepting
+   bounded JSON. Validate content type and exact origin/CSRF; reject arbitrary
+   URLs, PII, official customer projects and untrusted customer account metadata.
+   Explicitly authorize optional destructive/room actions via request scope;
+   approval still happens after proposal validation.
+3. Use `proposalContract(project, scope)` in the trusted Worker to construct its ONE
+   tool and minimal model context. No project name, actual project ID, private
+   catalog prices, supplier data or user-controlled component identifiers go to
+   the provider. Context carries measured room, real editable components and
+   opaque aliases, actual catalogue dimensions and finish IDs. For this first
+   version, accept **synthetic demo projects only**. A future production design
+   will need privacy review and explicit consent.
+4. Use the existing V15 alternate provider adapter + reservation policy. Pin fixed
+   model route and never retry a refusal. Validate request, payload bytes and
+   scope before reservation. At most one bounded initial malformed-output retry
+   counted as its own reservation; no hidden calls. The new contract is intended
+   to need a single generation for a complete proposal.
+5. Normalize the completed response with `contract.read()` (exactly one structured
+   `propose_design` call, no narrative substitution or arbitrary tools). The trusted
+   wrapper attaches its actual base revision and assigns deterministic fresh IDs
+   to additions. Existing model-visible IDs map only to existing components; no
+   editing newly added components in the same list. Reuse the current
+   `validateProposal` atomic clone + estimate, refusing collisions, unknown finishes,
+   unsupported types, missing, malformed or unapproved edits. Explicit design
+   explanations contain no numeric prices, measurements or completion claims.
+6. Return the verified envelope and provisional candidate. Browser validates it again
+   against the current local design, shows the actual editable rendered comparison,
+   real model estimate and any limitations. The model explanation is labelled as
+   proposal intent. `approveProposal` rechecks snapshot, resulting geometry and price
+   after explicit approval immediately before commit; save undo state before commit.
+7. No automatic geometry edits, no provider-generated raster replacing the model,
+   no script or HTML output, no fabricated Factory/Cabinet Vision approval, no hidden
+   scripted "AI" responses. Reject stale or changed results and keep manual editing
+   available if model is unavailable. Never auto-replay a completed proposal.
+
+## Verified offline now
+
+- Four contract tests against the integrated ELKA 2.0 model: opaque model IDs,
+  multi-turn manual/structured AI edit simulation with new actual sofa/lounge chair
+  geometry and linked quote, scope/shape/unsupported price/finish/collision/stale
+  rejection with rollback, and mandatory approval for measured room/removal edits.
+- Current V15 Worker request-schema and model argument matcher accept the generated
+  tool schema and valid result and reject an injected price field.
+- No actual provider generation, network requests, account setup or deployment.
+- Browser integration, adult-approved live quality and uptime are still unverified.
+
+## Next acceptance
+
+Before activation, use a private staged Worker fixture to verify authentication,
+explicit consent, rejection before quota reservation, per-attempt accounting,
+same-origin behavior, server-owned schema and route, no model access to hidden
+metadata, safe error codes, preview/approval/undo, and exact revision binding.
+Only then adult-authorized live tests on a synthetic measured design.

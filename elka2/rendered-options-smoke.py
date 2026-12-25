@@ -18,6 +18,7 @@ ROOMS={
 }
 # Exact API/card image selectors configured when renderer integration lands.
 PREVIEW_SELECTOR='.brief-render[data-preview-state=ready] .brief-render-image'
+EXPECTED_QUALITY=os.getenv('ELKA_EXPECT_QUALITY','enhanced')
 
 def image_stats(page,locator):
     locator.wait_for(state='visible')
@@ -42,17 +43,18 @@ def expected_options(page,kind,room,style='warm',budget=3000):
     assert len(set(base.fingerprint(o['project']) for o in expected))==len(expected)
     return expected
 
-def preview_hash_for_project(page,project,width,height,az=.58,el=.47,perspective=True):
+def preview_hash_for_project(page,project,width,height,az=None,el=None,perspective=None,view='room'):
     return page.evaluate("""async v=>{
-      const {renderPreview}=await import('/render.mjs');
-      const url=await renderPreview(v.project,{width:v.width,height:v.height,az:v.az,el:v.el,perspective:v.perspective});
+      const {renderDesignPreview}=await import('/preview.mjs');
+      const opts={width:v.width,height:v.height,view:v.view};if(v.az!==null)opts.az=v.az;if(v.el!==null)opts.el=v.el;if(v.perspective!==null)opts.perspective=v.perspective;
+      const result=await renderDesignPreview(v.project,opts),url=result.dataURL;
       const img=new Image();img.src=url;await img.decode();
       const canvas=document.createElement('canvas');canvas.width=80;canvas.height=50;
       const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,80,50);
       const pixels=ctx.getImageData(0,0,80,50).data;let hash=2166136261;
       for(let i=0;i<pixels.length;i++){hash^=pixels[i];hash=Math.imul(hash,16777619)}
-      return {url,hash:hash>>>0};
-    }""",{'project':project,'width':width,'height':height,'az':az,'el':el,'perspective':perspective})
+      return {url,hash:hash>>>0,quality:result.quality};
+    }""",{'project':project,'width':width,'height':height,'az':az,'el':el,'perspective':perspective,'view':view})
 
 def dialog_preview(page,project,change_angles=False):
     dialog=page.locator('dialog.elka-image-presentation[open]')
@@ -60,17 +62,28 @@ def dialog_preview(page,project,change_angles=False):
     img=dialog.locator('.elka-image-presentation-render')
     first=image_stats(page,img)
     assert first['width']==1400 and first['height']==900
-    assert preview_hash_for_project(page,project,1400,900)['hash']==first['hash']
+    result=preview_hash_for_project(page,project,1400,900,.58,.24,True,'room');assert result['hash']==first['hash'] and result['quality']==EXPECTED_QUALITY
+    stage=dialog.locator('.elka-image-presentation-stage');assert stage.get_attribute('data-preview-quality')==EXPECTED_QUALITY
+    assert stage.get_attribute('data-actual-view')==('room' if EXPECTED_QUALITY=='enhanced' else 'perspective')
     assert 'not a photograph' in dialog.inner_text().lower()
     if change_angles:
-        dialog.get_by_role('button',name='Front view',exact=True).click()
+        dialog.get_by_role('button',name='Full model',exact=True).click()
+        full=image_stats(page,img)
+        assert full['hash']!=first['hash']
+        assert preview_hash_for_project(page,project,1400,900,.58,.47,True,'perspective')['hash']==full['hash']
+        dialog.get_by_role('button',name='Front',exact=True).click()
         second=image_stats(page,img)
         assert second['hash']!=first['hash']
-        assert preview_hash_for_project(page,project,1400,900,0,.2,False)['hash']==second['hash']
-        dialog.get_by_role('button',name='Top view',exact=True).click()
+        assert preview_hash_for_project(page,project,1400,900,0,.2,False,'front')['hash']==second['hash']
+        dialog.get_by_role('button',name='Top',exact=True).click()
         third=image_stats(page,img)
-        assert third['hash'] not in (first['hash'],second['hash'])
-        assert preview_hash_for_project(page,project,1400,900,.58,1.47,False)['hash']==third['hash']
+        assert third['hash'] not in (first['hash'],second['hash'],full['hash'])
+        assert preview_hash_for_project(page,project,1400,900,.58,1.47,False,'overhead')['hash']==third['hash']
+        dialog.get_by_role('button',name='Quick',exact=True).click()
+        quick=image_stats(page,img);assert quick['width']==880 and quick['height']==560
+        assert preview_hash_for_project(page,project,880,560,.58,1.47,False,'overhead')['hash']==quick['hash']
+        dialog.get_by_role('button',name='Detailed',exact=True).click()
+        detailed=image_stats(page,img);assert detailed['width']==1400 and detailed['height']==900 and detailed['hash']==third['hash']
     return dialog
 
 def scenario(browser,origin,kind):
@@ -90,6 +103,7 @@ def scenario(browser,origin,kind):
             assert stats['opaque']>3000 and stats['colors']>=12,stats
             actual=preview_hash_for_project(page,o['project'],stats['width'],stats['height'])
             assert actual['hash']==stats['hash'],(kind,o['id'],actual['hash'],stats['hash'])
+            assert card.locator('.brief-render').get_attribute('data-preview-quality')==actual['quality']==EXPECTED_QUALITY
             rendered.append(stats)
             assert 'illustrative estimate' in card.locator('.brief-price').inner_text().lower()
             assert card.locator('.brief-plan svg.brief-mini').count()==1
@@ -128,7 +142,7 @@ def scenario(browser,origin,kind):
             dialog=dialog_preview(page,edited)
             dialog.get_by_role('button',name='Open editable design',exact=True).click()
             assert base.save(page)==edited_state,'Studio presentation reset design history/budget'
-            print('PASS full rendered presentation: three actual camera angles, edit handoff, no lost history')
+            print('PASS full rendered presentation: four actual camera views and Quick/Detailed, edit handoff, no lost history')
         print(f'PASS {kind}: three real nonblank distinct PNG cards, exact rendered-model handoff, editable/saved result')
     finally:
         ctx.close();assert not external,external;assert not errors,errors
@@ -184,8 +198,9 @@ def showroom(browser,origin):
                 continue
             st=image_stats(page,card.locator('.showroom-render[data-preview-state=ready] .showroom-image'))
             assert st['colors']>=12 and st['opaque']>3000,st
-            assert preview_hash_for_project(page,expected[kind],st['width'],st['height'])['hash']==st['hash']
-            assert 'not photorealistic' in card.inner_text().lower()
+            actual=preview_hash_for_project(page,expected[kind],st['width'],st['height']);assert actual['hash']==st['hash']
+            assert card.locator('.showroom-render').get_attribute('data-preview-quality')==actual['quality']==EXPECTED_QUALITY
+            assert 'actual editable model' in card.inner_text().lower() or 'actual model' in card.inner_text().lower()
             stats[kind]=st
         assert len({x['hash'] for x in stats.values()})==len(stats)==7,'Showroom renders unexpectedly repeat'
         page.locator('[data-showroom-preview=living]').click()
