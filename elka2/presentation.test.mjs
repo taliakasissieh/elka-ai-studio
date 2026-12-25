@@ -33,14 +33,14 @@ console.log('PASS: bilingual accurate preview metadata, actual model clone, nati
 let lang='en', captures=[], imageEdits=[], pending;
 const ui2=mountPresentation({root,getLanguage:()=>lang,onEdit:(...x)=>imageEdits.push(x),renderPreview:(model, camera)=>{captures.push([model,camera]);return 'data:image/png;base64,abc=';}});
 source.focus();assert.equal(await ui2.show(p,'Actual model',{budget:123}),true);
-const imageDialog=root.body.children[1],imageStage=imageDialog.children[1],img=imageStage.children[0],controls=imageDialog.children[2],edit2=controls.children[2];
+const imageDialog=root.body.children[1],imageStage=imageDialog.children[1],img=imageStage.children[0],controls=imageDialog.children[3],edit2=controls.children[2];
 assert.equal(img.hidden,false);assert.equal(img.src,'data:image/png;base64,abc=');assert.equal(edit2.disabled,false);assert.equal(captures[0][1].width,1400);assert.notEqual(captures[0][0],p);
 lang='ar';ui2.setLanguage();assert.equal(imageDialog.dir,'rtl');assert.match(img.alt,/معاينة ثلاثية الأبعاد/);
 edit2.click();assert.equal(imageEdits.length,1);assert.equal(imageDialog.open,false);assert.deepEqual(imageEdits[0][0],p);
 const ui3=mountPresentation({root,renderPreview:()=>new Promise(r=>pending=r)});
 const open=ui3.show(p,'Late model');await Promise.resolve();ui3.close();pending('data:image/png;base64,abc=');assert.equal(await open,false);
 const ui4=mountPresentation({root,onEdit:()=>{throw Error('unexpected')},renderPreview:()=> 'https://example.com/image.png'});
-assert.equal(await ui4.show(p),false);const bad=root.body.children[3];assert.equal(bad.children[1].children[0].hidden,true);assert.equal(bad.children[2].children[2].disabled,true);ui4.close();
+assert.equal(await ui4.show(p),false);const bad=root.body.children[3];assert.equal(bad.children[1].children[0].hidden,true);assert.equal(bad.children[3].children[2].disabled,true);ui4.close();
 console.log('PASS: actual local image capture, localized image alt, disabled edit until image ready, explicit edit, async-close stale result discarded, external URL rejected.');
 
 let captures04=[], failDetailed=true, editHandoff=[];
@@ -50,7 +50,7 @@ const ui5=mountPresentation({root,getLanguage:()=>lang,renderPreview:(model,opts
  return {dataURL:'data:image/png;base64,xyz=',quality:opts.view==='room'?'concept':'enhanced'};
 },onEdit:(model,details)=>editHandoff.push([model,details])});
 lang='en';source.focus();assert.equal(await ui5.show(p,'Room model',{budget:7000}),true);
-const d5=root.body.children[4],stage5=d5.children[1],foot5=d5.children[2],angles5=foot5.children[0],res5=foot5.children[1],edit5=foot5.children[2];
+const d5=root.body.children[4],stage5=d5.children[1],foot5=d5.children[3],angles5=foot5.children[0],res5=foot5.children[1],edit5=foot5.children[2];
 assert.equal(captures04.length,2);assert.equal(captures04[0][1].view,'room');assert.equal(captures04[0][1].perspective,true);assert.equal(captures04[1][1].width,880);
 assert.match(stage5.children[1].textContent,/Detailed preview unavailable/);
 assert.match(stage5.children[1].textContent,/Simplified 3D fallback/);
@@ -65,3 +65,12 @@ lang='ar';ui5.setLanguage();assert.equal(d5.dir,'rtl');assert.match(stage5.child
 edit5.click();assert.deepEqual(editHandoff[0][0],p);assert.notEqual(editHandoff[0][0],p);assert.equal(editHandoff[0][1].budget,7000);
 assert.equal(d5.open,false);
 console.log('PASS v0.4: room default; four cameras; detailed/quick controls; same-view fallback; enhanced vs concept labels; Arabic labels and exact edit handoff.');
+
+let stylingOptions=[];
+const ui6=mountPresentation({root,renderPreview:(model,opts)=>{stylingOptions.push(opts);return {dataURL:'data:image/png;base64,abc=',quality:'enhanced',actualView:'room',styled:opts.styled};},onEdit:()=>{}});
+assert.equal(await ui6.show(p,'Styled room'),true);
+const d6=root.body.children[5],stage6=d6.children[1],check6=d6.children[2].children[0];
+assert.equal(stylingOptions.at(-1).styled,true);assert.equal(stage6.attrs['data-styled'],'true');assert.match(stage6.children[1].textContent,/staging only, not editable furniture/);
+check6.checked=false;check6.events.change();await new Promise(r=>setTimeout(r,0));
+assert.equal(stylingOptions.at(-1).styled,false);assert.equal(stage6.attrs['data-styled'],'false');assert.doesNotMatch(stage6.children[1].textContent,/staging only/);
+ui6.close();console.log('PASS optional presentation styling explicitly disclosed, pure-model toggle, same project.');

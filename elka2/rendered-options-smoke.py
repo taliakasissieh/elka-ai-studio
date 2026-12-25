@@ -15,6 +15,7 @@ ROOMS={
     'dining':{'w':5000,'d':4500,'h':2700},
     'office':{'w':5000,'d':4000,'h':2700},
     'dressing':{'w':4000,'d':3300,'h':2800},
+    'entryway':{'w':3500,'d':2500,'h':2700},
 }
 # Exact API/card image selectors configured when renderer integration lands.
 PREVIEW_SELECTOR='.brief-render[data-preview-state=ready] .brief-render-image'
@@ -190,26 +191,38 @@ def showroom(browser,origin):
     try:
         cards=page.locator('#elka-showroom .showroom-card')
         cards.first.wait_for(state='visible')
-        assert cards.count()==8,cards.count()
+        assert cards.count()==9,cards.count()
         choices=page.locator('[data-showroom-kind]').evaluate_all('(els)=>els.map(e=>e.dataset.showroomKind)')
         assert set(choices)==set(ROOMS)|{'custom'}
-        expected=page.evaluate("""async kinds=>{const {newProject}=await import('/model.mjs');return Object.fromEntries(kinds.map(k=>[k,newProject(k)]))}""",choices)
+        expected={}
         stats={}
         for i,kind in enumerate(choices):
             card=cards.nth(i);card.scroll_into_view_if_needed()
             if kind=='custom':
                 assert card.locator('.showroom-render[data-preview-state=blank]').count()==1
                 assert card.locator('img').count()==0
-                assert not expected[kind]['pieces']
+                assert card.locator('.showroom-piece-count').count()==0
                 continue
             st=image_stats(page,card.locator('.showroom-render[data-preview-state=ready] .showroom-image'))
             assert st['colors']>=12 and st['opaque']>3000,st
-            actual=preview_hash_for_project(page,expected[kind],st['width'],st['height']);assert actual['hash']==st['hash']
+            page.locator(f'[data-showroom-kind={kind}]').click()
+            page.locator('#viewport').wait_for(state='visible')
+            saved=base.save(page)['project'];expected[kind]=saved
+            assert saved['kind']==kind and saved['pieces']
+            result=page.evaluate("""async p=>{const {planOptions}=await import('/planner.mjs');const {estimate,validate}=await import('/model.mjs');return {options:planOptions({kind:p.kind,w:p.room.w,d:p.room.d,h:p.room.h,style:'luxury'}),quote:estimate(p),errors:validate(p)}}""",saved)
+            assert not result['errors']
+            assert any(base.fingerprint(o['project'])==base.fingerprint(saved) for o in result['options'])
+            page.locator('#home').click()
+            # Match actual selected model including explicitly marked fictional windows.
+            actual=preview_hash_for_project(page,saved,st['width'],st['height']);assert actual['hash']==st['hash']
+            if card.get_attribute('data-sample-opening')=='true':
+                assert any(f['type']=='window' for f in saved['room']['features'])
+                assert 'fictional room example' in card.inner_text().lower()
             assert card.locator('.showroom-render').get_attribute('data-preview-quality')==actual['quality']==expected_thumb_quality(page)
             if expected_thumb_quality(page)=='concept':assert card.locator('.showroom-render').get_attribute('data-preview-reason')=='mobile-quick'
-            assert ('actual editable model' in card.inner_text().lower() or 'actual model' in card.inner_text().lower() or 'quick 3d model' in card.inner_text().lower())
+            assert ('actual editable model' in card.inner_text().lower() or 'actual model' in card.inner_text().lower() or 'quick 3d model' in card.inner_text().lower() or 'quick model preview' in card.inner_text().lower())
             stats[kind]=st
-        assert len({x['hash'] for x in stats.values()})==len(stats)==7,'Showroom renders unexpectedly repeat'
+        assert len({x['hash'] for x in stats.values()})==len(stats)==8,'Showroom renders unexpectedly repeat'
         page.locator('[data-showroom-preview=living]').click()
         dialog=dialog_preview(page,expected['living'])
         dialog.get_by_role('button',name='Close preview',exact=True).click()
@@ -222,20 +235,22 @@ def showroom(browser,origin):
         page.locator('#home').click();page.locator('[data-showroom-kind=dressing]').click()
         dressing=base.save(page)['project'];assert dressing['kind']=='dressing'
         assert base.fingerprint(dressing)==base.fingerprint(expected['dressing'])
-        assert {'wardrobe','desk','chair'}<=set(p['type'] for p in dressing['pieces'])
+        assert 'wardrobe' in {p['type'] for p in dressing['pieces']} and any(p['type'] in {'vanity','bench','dresser','shelving'} for p in dressing['pieces'])
         assert base.fingerprint(dressing)!=base.fingerprint(expected['wardrobe'])
         page.locator('#home').click();page.locator('[data-showroom-kind=custom]').click()
         assert base.save(page)['project']['pieces']==[]
-        print('PASS showroom: eight real starter cards, blank custom truthful, exact living and dressing project handoff')
+        print('PASS showroom: nine real curated cards, blank custom truthful, exact living and dressing project handoff')
     finally:
         ctx.close();assert not external,external;assert not errors,errors
 
 def main():
     with base.server() as origin,sync_playwright() as p:
         browser=p.webkit.launch() if os.getenv('ELKA_BROWSER')=='webkit' else p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/tmp/chromium'),args=['--disable-dev-shm-usage'])
-        showroom(browser,origin)
-        for kind in ROOMS:scenario(browser,origin,kind)
-        manual_custom(browser,origin)
+        selected=sys.argv[2:]
+        if not selected or 'showroom' in selected:showroom(browser,origin)
+        for kind in ROOMS:
+            if not selected or kind in selected:scenario(browser,origin,kind)
+        if not selected or 'custom' in selected:manual_custom(browser,origin)
         browser.close()
     print('PASS rendered measured furniture options and no external/API calls')
 if __name__=='__main__':main()

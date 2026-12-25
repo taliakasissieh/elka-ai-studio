@@ -1,0 +1,109 @@
+// Optional, explicitly excluded presentation context. These are NOT ELKA furniture
+// geometry, price items, construction instructions or actual site finishes.
+import {bounds} from './model.mjs';
+import {wallSegments} from './room-features.mjs';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const horiz=w=>w==='north'||w==='south';
+const span=(r,w)=>horiz(w)?r.w:r.d;
+const towards=(r,b,w)=>w==='north'?b.z:w==='south'?r.d-b.z-b.d:w==='west'?b.x:r.w-b.x-b.w;
+const along=(b,w)=>horiz(w)?{start:b.x,size:b.w}:{start:b.z,size:b.d};
+const baseY=p=>p.y??(p.type==='wall'?1450:0);
+const overlap=(a,w,b,n)=>a<b+n&&b<a+w;
+// Deterministic plan uses measured wall cells and actual project footprints.
+// Art never covers doors/windows or the face of existing furniture.
+export function architecturalContext(project, angle=.58, fullWalls=true){
+ const r=project.room,kind=project.kind,visible=fullWalls?['north','south','west','east']:[Math.cos(angle)>0?'north':'south',Math.sin(angle)>0?'west':'east'];
+ const f=project.pieces.map(p=>({p,b:bounds(p)})),walls=visible.map(w=>({wall:w,segments:wallSegments(r,w)}));
+ const palette=kind==='bedroom'?['#bcae99','#e7d9c9','#766354']:kind==='living'?['#b3aca0','#dfd5c9','#796248']:kind==='dining'?['#b9aa96','#e3d6c0','#826349']:kind==='office'?['#c4bca8','#e5dece','#695647']:kind==='kitchen'||kind==='full'?['#c8c2b3','#ede6da','#8b7b65']:['#c1b4a5','#e7ddce','#78634f'];
+ const far=visible[0],fav=visible.reduce((best,w)=>f.filter(q=>towards(r,q.b,w)<150).length>f.filter(q=>towards(r,q.b,best)<150).length?w:best,far);
+ const art=[];
+ // A small gallery piece where a genuine blank wall is available.
+ for(const wall of [fav,...visible.filter(w=>w!==fav)]){
+  const length=span(r,wall),width=Math.min(1400,Math.max(550,Math.round(length*.28))),height=Math.min(850,Math.round(r.h*.31));
+  const y=Math.round(r.h*.48);
+  if(y+height>r.h-150)continue;
+  for(const center of [length*.5,length*.27,length*.73]){
+   const x=Math.round(center-width/2);
+   if(x<120||x+width>length-120)continue;
+   if(!wallSegments(r,wall).some(s=>x>=s.offsetMm&&x+width<=s.offsetMm+s.widthMm&&y>=s.yMm&&y+height<=s.yMm+s.heightMm))continue;
+   if(f.some(q=>{const a=along(q.b,wall);return towards(r,q.b,wall)<180&&overlap(x-80,width+160,a.start,a.size)&&overlap(y-50,height+100,baseY(q.p),q.p.h);}))continue;
+   art.push({wall,x,y,w:width,h:height});break;
+  }
+  if(art.length)break;
+ }
+ let rug=null;
+ if(['living','dining','bedroom','office','dressing','entryway'].includes(kind)){
+  const targets=f.filter(q=>['sectional','sofa','bed','dining-table','coffee-table','desk','vanity','bench'].includes(q.p.type));
+  const b=targets.length?targets.map(q=>q.b):[];
+  const minX=b.length?Math.min(...b.map(q=>q.x)):r.w*.25,maxX=b.length?Math.max(...b.map(q=>q.x+q.w)):r.w*.75;
+  const minZ=b.length?Math.min(...b.map(q=>q.z)):r.d*.25,maxZ=b.length?Math.max(...b.map(q=>q.z+q.d)):r.d*.75;
+  const x=clamp(minX-250,100,r.w-500),z=clamp(minZ-250,100,r.d-500),w=clamp(maxX+250-x,350,r.w-x-100),d=clamp(maxZ+250-z,350,r.d-z-100);
+  if(w>=350&&d>=350)rug={x,z,w,d};
+ }
+ const table=f.find(q=>q.p.type==='dining-table')||f.find(q=>q.p.type==='coffee-table')||f.find(q=>q.p.type==='console')||f.find(q=>q.p.type==='side-table');
+ const accessory=table&&table.b.w>=400&&table.b.d>=350?{x:table.b.x+table.b.w/2,z:table.b.z+table.b.d/2,y:baseY(table.p)+table.p.h,size:Math.min(table.b.w,table.b.d)}:null;
+ const above=f.find(q=>['dining-table','island'].includes(q.p.type));
+ const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:null;
+ return {walls,palette,fav,art,rug,accessory,pendant};
+}
+function canvasTexture(THREE,resources,kind,colors){
+ const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
+ if(!c)return null;let seed=37231;const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ const w=canvas.width,h=canvas.height;c.fillStyle=colors[0];c.fillRect(0,0,w,h);
+ if(kind==='slats'){
+  for(let x=0;x<w;x+=32){const g=c.createLinearGradient(x,0,x+32,0);g.addColorStop(0,'#6b5846');g.addColorStop(.09,colors[2]);g.addColorStop(.18,colors[0]);g.addColorStop(.82,colors[0]);g.addColorStop(.94,colors[2]);g.addColorStop(1,'#665443');c.fillStyle=g;c.fillRect(x,0,32,h);for(let k=0;k<12;k++){c.strokeStyle='rgba(60,40,25,0.07)';c.beginPath();c.moveTo(x+rnd()*25,0);c.lineTo(x+rnd()*25,h);c.stroke();}}
+ }else if(kind==='rug'){
+  for(let y=0;y<h;y+=2){for(let x=0;x<w;x+=2){const q=Math.round(196+rnd()*20+4*Math.sin(x*.42)+3*Math.sin(y*.60));c.fillStyle='rgb('+q+','+(q-8)+','+(q-18)+')';c.fillRect(x,y,2,2);}}
+  c.strokeStyle=colors[2];c.lineWidth=2;c.strokeRect(9,9,w-18,h-18);c.strokeStyle='rgba(115,91,69,.32)';c.lineWidth=1;c.strokeRect(16,16,w-32,h-32);
+ }else{
+  // Original abstract composition, generated locally, not a real artwork reproduction.
+  c.fillStyle='#eee6d9';c.fillRect(0,0,w,h);c.fillStyle=colors[0];c.beginPath();c.ellipse(w*.40,h*.60,w*.23,h*.40,-.3,0,Math.PI*2);c.fill();c.fillStyle='#9e7252';c.beginPath();c.ellipse(w*.67,h*.56,w*.18,h*.32,.4,0,Math.PI*2);c.fill();c.strokeStyle=colors[2];c.lineWidth=3;c.beginPath();c.moveTo(w*.12,h*.78);c.bezierCurveTo(w*.42,h*.10,w*.79,h*.98,w*.92,h*.24);c.stroke();
+ }
+ const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;resources.push(texture);return texture;
+}
+export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls},resources){
+ if(!project.pieces.length)return;
+ const r=project.room,plan=architecturalContext(project,angle,fullWalls),[accent,cream,dark]=plan.palette,materials=new Map();
+ const mat=(color,extra={})=>{const key=color+'|'+JSON.stringify(Object.keys(extra));if(!Object.keys(extra).length&&materials.has(key))return materials.get(key);const m=new THREE.MeshStandardMaterial({color,roughness:.78,...extra});resources.push(m);if(!Object.keys(extra).length)materials.set(key,m);return m;};
+ const mesh=(g,m,x,y,z)=>{resources.push(g);const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.receiveShadow=true;scene.add(o);return o;};
+ const box=(w,h,d,m,x,y,z,cast=false)=>{const o=mesh(new THREE.BoxGeometry(w,h,d),m,x,y,z);o.castShadow=cast;return o};
+ const plane=(wall,x,y,w,h,m,depth=.001)=>{let o=mesh(new THREE.PlaneGeometry(w,h),m,horiz(wall)?x:wall==='west'?depth:room.x-depth,y,horiz(wall)?wall==='north'?depth:room.z-depth:x);o.rotation.y=wall==='south'?Math.PI:wall==='west'?Math.PI/2:wall==='east'?-Math.PI/2:0;return o;};
+ const trim=mat('#c6b8a7'),wallColor=mat(accent),slat=canvasTexture(THREE,resources,'slats',plan.palette);
+ if(slat){slat.wrapS=THREE.RepeatWrapping;slat.repeat.x=Math.max(3,span(r,plan.fav)*.74/320);}
+ const panelMat=mat(0xffffff,{map:slat,roughness:.70});
+ // Keep overlays on existing solid wall cells only. No added structural elements.
+ for(const w of plan.walls){const wall=w.wall,limit=span(r,wall);
+  for(const s of w.segments){
+   if(s.yMm===0){const h=Math.min(82,s.heightMm)/1000;plane(wall,(s.offsetMm+s.widthMm/2)/1000,h/2,s.widthMm/1000,h,trim,.002);}
+   // Feature-wall central band, measured existing wall. Clip exact apertures.
+   if(wall===plan.fav){
+    const a=Math.max(s.offsetMm,limit*.13),b=Math.min(s.offsetMm+s.widthMm,limit*.87),low=Math.max(s.yMm,90),high=Math.min(s.yMm+s.heightMm,r.h-70);
+    if(b-a>40&&high-low>40)plane(wall,(a+b)/2000,(low+high)/2000,(b-a)/1000,(high-low)/1000,['living','bedroom','dressing','entryway'].includes(project.kind)?panelMat:wallColor,.001);
+   }
+  }
+  // Visual ceiling trim/cove placed against wall, NOT part of cabinet specification.
+  const len=limit/1000,y=room.y-.045;plane(wall,len/2,y,len,.065,mat(cream),.003);
+ }
+ if(plan.rug){const q=plan.rug,t=canvasTexture(THREE,resources,'rug',plan.palette),m=mat('#f0e7d9',{map:t,roughness:1});const a=mesh(new THREE.PlaneGeometry(q.w/1000,q.d/1000),m,(q.x+q.w/2)/1000,.003,(q.z+q.d/2)/1000);a.rotation.x=-Math.PI/2;}
+ for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
+ // Measured window frames only; do not invent a window. No opaque plane over apertures.
+ const frameMat=mat('#514c44');
+ for(const a of project.room.features??[]){if(a.type!=='window'||!plan.walls.some(w=>w.wall===a.wall))continue;
+  const x=a.offsetMm/1000,y=a.sillMm/1000,w=a.widthMm/1000,h=a.heightMm/1000,t=Math.min(.045,w*.08,h*.08);
+  plane(a.wall,x+w/2,y+t/2,w,t,frameMat,.006);plane(a.wall,x+w/2,y+h-t/2,w,t,frameMat,.006);
+  for(const at of [x+t/2,x+w-t/2,x+w/2])plane(a.wall,at,y+h/2,t,h,frameMat,.006);
+ }
+ if(plan.accessory){const a=plan.accessory,s=Math.min(.16,a.size/1000*.25),x=a.x/1000,y=a.y/1000,z=a.z/1000;
+  const vase=mat('#b59673',{roughness:.42}),leaf=mat('#718268');
+  const profile=[new THREE.Vector2(0,0),new THREE.Vector2(s*.45,0),new THREE.Vector2(s*.58,s*.20),new THREE.Vector2(s*.49,s*.72),new THREE.Vector2(s*.27,s*.92),new THREE.Vector2(s*.25,s),new THREE.Vector2(0,s)];
+  mesh(new THREE.LatheGeometry(profile,22),vase,x,y+.002,z).castShadow=true;
+  for(let i=0;i<4;i++){const t=i*1.53,o=mesh(new THREE.SphereGeometry(.047,10,7),leaf,x+Math.cos(t)*.035,y+s+.06+Math.sin(t)*.025,z+Math.sin(t)*.035);o.scale.set(.43,1.1,.30);o.rotation.z=Math.cos(t)*.45;}
+ }
+ if(plan.pendant){const a=plan.pendant,x=a.x/1000,z=a.z/1000,y=a.bottom/1000,top=a.top/1000,rad=Math.min(.29,a.width/2000);
+  if(top-y>.20){const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#e4d1b4',{roughness:.5,emissive:0xb68c4f,emissiveIntensity:.18});
+   mesh(new THREE.CylinderGeometry(.008,.008,top-y-.10,10),metal,x,(top+y+.10)/2,z);
+   const p=[new THREE.Vector2(rad*.25,.17),new THREE.Vector2(rad*.54,.13),new THREE.Vector2(rad,0),new THREE.Vector2(rad*.92,-.02),new THREE.Vector2(rad*.22,.12)];
+   mesh(new THREE.LatheGeometry(p,28),shade,x,y,z).castShadow=true;
+  }
+ }
+}

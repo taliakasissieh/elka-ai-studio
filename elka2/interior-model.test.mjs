@@ -19,10 +19,10 @@ test('invalid/malformed interior edits roll back; unrelated furniture cannot gai
  assert.throws(()=>applyEdit(p,{op:'update',id,patch:{d:280,interior:{hanging:'long'}}}));assert.equal(JSON.stringify(p),snap);
  const living=newProject('living'),sofa=living.pieces.find(p=>p.type==='sofa');assert.throws(()=>applyEdit(living,{op:'update',id:sofa.id,patch:{interior:{shelves:2}}}));
 });
-test('1440 default cabinet interiors fit canonical cabinet dimensions',()=>{
+test('1800 default cabinet interiors fit canonical cabinet dimensions',()=>{
  let count=0;for(const type of INTERIOR_TYPES)for(const w of [200,600,1200,2400])for(const h of [150,300,500,720,820,1200,1800,2400,3000])for(const d of [180,350,500,600,900]){
    const p={id:'test',type,w,h,d,x:0,z:0,rotation:0,finish:'oak'},v=interiorPlan(p);assert.equal(v.issues.length,0,type+' '+[w,h,d]);count++;
    for(const b of v.boxes){assert.ok(b.w>0&&b.h>0&&b.d>0);assert.ok(b.x-b.w/2>=-w/2-.001&&b.x+b.w/2<=w/2+.001);assert.ok(b.y-b.h/2>=-.001&&b.y+b.h/2<=h+.001);assert.ok(b.z-b.d/2>=-d/2-.001&&b.z+b.d/2<=d/2+.001);}
  }
- assert.equal(count,1440);
+ assert.equal(count,1800);
 });

@@ -3,6 +3,8 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
+import { CATALOG } from './model.mjs';
+
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
 
 // Device-local playback only. No synthesis request is sent by this module.
@@ -18,16 +20,39 @@ export function localSpeechAvailable(lang = 'en') {
   return typeof w?.SpeechSynthesisUtterance === 'function' && !!localVoiceFor(w.speechSynthesis, lang);
 }
 
+// Shared names for the editable model categories; never turn a marketing scene
+// or an unrecognized external kind into a claim about the current geometry.
+const DESIGN_KINDS=Object.freeze({kitchen:['Kitchen','مطبخ'],full:['Kitchen and furniture','مطبخ وأثاث'],wardrobe:['Wardrobe','خزانة ملابس'],dressing:['Dressing room','غرفة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة طعام'],office:['Home office','مكتب منزلي'],entryway:['Entryway','مدخل المنزل'],custom:['Custom room','غرفة مخصصة']});
+export function designKindLabel(kind,lang='en'){
+  const ar=localeFor(lang)==='ar-JO';
+  return Object.hasOwn(DESIGN_KINDS,kind)?DESIGN_KINDS[kind][ar?1:0]:(ar?'تصميم':'Design');
+}
+function actualInventory(pieces,lang,n) {
+  const ar=localeFor(lang)==='ar-JO', byType=new Map(CATALOG.map(x=>[x.type,x])),counts=new Map();
+  for(const piece of pieces){if(byType.has(piece?.type))counts.set(piece.type,(counts.get(piece.type)||0)+1);}
+  const named=[...counts].map(([type,count])=>{const item=byType.get(type),label=ar?item.labelAr:item.label;return label+': '+n.format(count);});
+  const known=[...counts.values()].reduce((a,b)=>a+b,0),other=pieces.length-known;
+  if(other>0)named.push((ar?'قطع أخرى':'Other components')+': '+n.format(other));
+  return named.length?(ar?' العناصر في النموذج: ':' Model contents: ')+named.join(ar?'، ':', ')+'.':(ar?' لا توجد قطع أثاث في النموذج.':' No furniture components in this model.');
+}
+export function measuredOpeningCounts(room){
+  const features=Array.isArray(room?.features)?room.features:[];
+  // A door/window is only described as measured when its dimensions are supplied.
+  const measured=features.filter(f=>['door','window'].includes(f?.type)&&['north','south','east','west'].includes(f.wall)&&[f.offsetMm,f.widthMm,f.sillMm,f.heightMm].every(Number.isInteger)&&f.offsetMm>=0&&f.widthMm>0&&f.sillMm>=0&&f.heightMm>0);
+  return {door:measured.filter(f=>f.type==='door').length,window:measured.filter(f=>f.type==='window').length};
+}
 // A compact accessible description of the current authoritative model.
 // Exclude project names, IDs, notes, user input and other potential personal data.
 export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const ar = localeFor(lang) === 'ar-JO', room = project?.room, pieces = project?.pieces;
   if (!room || !Array.isArray(pieces) || ![room.w, room.d, room.h].every(n => Number.isSafeInteger(n) && n > 0)) return '';
-  const kinds = { kitchen:['Kitchen','مطبخ'], full:['Kitchen and furniture','مطبخ وأثاث'], wardrobe:['Wardrobe','خزانة ملابس'], dressing:['Dressing room','غرفة ملابس'], bedroom:['Bedroom','غرفة نوم'], living:['Living room','غرفة معيشة'], dining:['Dining room','غرفة طعام'], office:['Home office','مكتب منزلي'] };
-  const kind = kinds[project.kind]?.[ar ? 1 : 0] || (ar ? 'تصميم' : 'Design');
+  const kind = designKindLabel(project.kind,lang);
   const n = new Intl.NumberFormat(ar ? 'ar-JO' : 'en-JO', { maximumFractionDigits: 0, useGrouping: false });
   const count = n.format(pieces.length), [w,d,h] = [room.w,room.d,room.h].map(value=>n.format(value));
   let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
+  text += actualInventory(pieces,lang,n);
+  const openings=measuredOpeningCounts(room);
+  text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -35,6 +60,15 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
     if (ar) text += ` التقدير الإرشادي: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
     else text += ` Illustrative estimate: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
   } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
+  const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
+  if(exclusions.length){
+    const fridge=exclusions.filter(x=>x?.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.reason==='OVEN_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven;
+    const notes=[];
+    if(fridge)notes.push(ar?`توريد الثلاجات غير مشمول: ${n.format(fridge)}`:`Refrigerator supply excluded: ${n.format(fridge)}`);
+    if(oven)notes.push(ar?`توريد الأفران غير مشمول (الخزائن فقط): ${n.format(oven)}`:`Oven appliance supply excluded (cabinet only): ${n.format(oven)}`);
+    if(other)notes.push(ar?`عناصر أخرى مستثناة: ${n.format(other)}`:`Other excluded items: ${n.format(other)}`);
+    text += ' '+notes.join(ar?'، ':'. ')+'.';
+  }
   return text;
 }
 

@@ -36,3 +36,19 @@
 @media(max-width:420px){.elka-showroom{padding:14px}.showroom-grid{grid-template-columns:1fr}}
 
 .brief-preview-btn,.showroom-preview-btn{min-height:44px;display:block;width:100%;border:1px solid #7c5b40;background:#fdf9f1;color:#4a372b;font:600 14px/1.3 system-ui;padding:10px;cursor:pointer}.showroom-preview-btn[hidden]{display:none}.brief-preview-btn:hover,.showroom-preview-btn:hover{background:#e9e0d2}.brief-preview-btn:focus-visible,.showroom-preview-btn:focus-visible{outline:2px solid #71503a;outline-offset:2px}
+
+/* Collection-first cards: composition, actual render, measured model and price. */
+.showroom-navigation{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 20px;align-items:center}
+.showroom-nav-link{padding:10px 12px;border:1px solid #d3c4b0;background:#fbf6ed;color:#4d3928;min-height:44px;display:inline-flex;align-items:center;font-size:13px;text-decoration:none;border-radius:3px}
+.showroom-nav-link:hover,.showroom-nav-link:focus-visible{border-color:#886447;background:#e9decf;outline-color:#886447}
+.showroom-card{scroll-margin-top:18px}
+.showroom-card-body{display:flex;flex-direction:column;gap:10px;min-width:0;flex:1}
+.showroom-kicker{margin:0;color:#8b6a4d;font-size:11px;letter-spacing:.08em;font-weight:700;text-transform:uppercase}
+.showroom-model-meta{display:grid;gap:6px;padding:10px 0;margin-bottom:2px;border-block:1px solid #ded4c5;font-size:12px;line-height:1.45;color:#5e5246}
+.showroom-model-meta .showroom-dimensions{justify-self:start;font-variant-numeric:tabular-nums}
+.showroom-price{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+.showroom-price strong{font:400 25px/1.2 Georgia,'Times New Roman',serif;color:#3a2b20}
+.showroom-exclusions{color:#795128}
+.showroom-card-body .showroom-preview-btn{margin-top:auto}
+.elka-showroom[dir=rtl] .showroom-kicker{letter-spacing:0}
+@media(max-width:730px){.showroom-navigation{gap:5px;margin-bottom:14px}.showroom-nav-link{font-size:12px;padding:8px}.showroom-price strong{font-size:22px}}

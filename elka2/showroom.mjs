@@ -1,25 +1,53 @@
-// Original ELKA showroom cards, generated only from actual editable starter models.
+// ELKA showroom: curated planner proposals rendered from exact editable models.
+// No marketing images or scripted AI responses are substituted for a room.
+import {applyEdit,estimate} from './model.mjs';
 const categories=[
- ['kitchen','The kitchen atelier','استوديو المطابخ','Cabinetry, pantry and island concepts','تصاميم الخزائن ووحدة المؤن والجزيرة'],
- ['wardrobe','Built-in wardrobes','خزائن الملابس المدمجة','Editable shelves, drawers, hanging and doors','رفوف وأدراج وتعليق ودرف قابلة للتعديل'],
- ['bedroom','The bedroom collection','مجموعة غرف النوم','Bed platforms and bedside storage','أسرّة ووحدات تخزين جانبية'],
- ['living','Living spaces','غرف المعيشة','Sofas, lounge chairs, coffee tables and media units','كنب وكراسي وطاولات قهوة ووحدات تلفاز'],
- ['dining','Dining spaces','غرف الطعام','Dining tables, chairs and sideboards','طاولات وكراسي ووحدات سفرة'],
- ['office','Home offices','المكاتب المنزلية','Desks and shelving','مكاتب ورفوف'],
- ['dressing','Dressing rooms','غرف الملابس','Corner wardrobes, adjustable storage and seated area','خزائن زاوية وتخزين قابل للتعديل ومنطقة جلوس'],
- ['custom','Custom furniture','أثاث حسب الطلب','Start with an empty measured room','ابدأ بغرفة فارغة بالقياسات']
+ {id:'living',label:'The living collection',labelAr:'مجموعة غرف المعيشة',labelDesc:'Complete seating and media compositions',labelDescAr:'تصاميم متكاملة للجلوس ووحدات التلفاز',preferred:['media','corner','conversation']},
+ {id:'bedroom',label:'The bedroom collection',labelAr:'مجموعة غرف النوم',labelDesc:'Sleeping and storage compositions',labelDescAr:'تصاميم متكاملة للنوم والتخزين',preferred:['storage','suite','rest']},
+ {id:'dining',label:'Dining collection',labelAr:'مجموعة غرف السفرة',labelDesc:'Tables, seating and room storage',labelDescAr:'طاولات وجلسات وتخزين',preferred:['service','six','four']},
+ {id:'kitchen',label:'The kitchen atelier',labelAr:'استوديو المطابخ',labelDesc:'Work zones and integrated storage',labelDescAr:'مناطق العمل والتخزين المتكامل',preferred:['island','galley','wall']},
+ {id:'dressing',label:'Dressing rooms',labelAr:'غرف الملابس',labelDesc:'Coordinated wardrobe layouts',labelDescAr:'توزيعات متناسقة للخزائن',preferred:['corner','double','linear']},
+ {id:'wardrobe',label:'Built-in wardrobes',labelAr:'خزائن الملابس المدمجة',labelDesc:'Editable interior storage designs',labelDescAr:'تقسيمات تخزين داخلية قابلة للتعديل',preferred:['double','corner','linear']},
+ {id:'office',label:'Home office collection',labelAr:'مجموعة المكاتب المنزلية',labelDesc:'Workspaces with seating and storage',labelDescAr:'مساحات عمل مع مقاعد وتخزين',preferred:['shared','corner-office','focus']},
+ {id:'entryway',label:'Entryway collection',labelAr:'مجموعة المداخل',labelDesc:'Entrance furniture and practical storage',labelDescAr:'أثاث المداخل والتخزين العملي',preferred:['gallery','storage','welcome']},
+ {id:'custom',label:'Custom furniture',labelAr:'أثاث حسب الطلب',labelDesc:'Start with an empty measured room',labelDescAr:'ابدأ بغرفة فارغة بالقياسات',preferred:[]}
 ];
+const rooms={living:[5000,4200,2700],bedroom:[5000,4000,2700],dining:[4500,4500,2700],kitchen:[5000,4000,2700],dressing:[4000,3300,2800],wardrobe:[4000,3300,2800],office:[3800,3200,2700],entryway:[3500,2500,2700]};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-export function mountShowroom({newProject,renderPreview,onChoose,onPreview,lang='en'}={}){
- if(typeof newProject!=='function'||typeof onChoose!=='function')throw TypeError('Showroom requires project and selection callbacks');
+const modelExists=o=>o?.project&&Array.isArray(o.project.pieces)&&o.project.pieces.length>0;
+// These specific rooms are fictional showroom examples, not a customer's
+// measured brief. Add a sample window only if canonical validation accepts it.
+function sampleWindow(project){
+ if(project.room.features?.some(f=>f.type==='window'))return {project,added:false};
+ const features=project.room.features||[],used=new Set(features.map(f=>f.id));let id='showroom-window',n=2;while(used.has(id))id='showroom-window-'+n++;
+ for(const wall of ['north','west','east','south']){
+  const length=['north','south'].includes(wall)?project.room.w:project.room.d;
+  const widthMm=Math.min(1600,Math.floor((length-500)/100)*100),sillMm=950,heightMm=Math.min(1200,project.room.h-1200);
+  if(widthMm<600||heightMm<300)continue;
+  const offsets=[Math.round((length-widthMm)/2),250,length-widthMm-250];
+  for(const offsetMm of [...new Set(offsets)].filter(x=>x>=0)){
+   const feature={id,type:'window',wall,offsetMm,widthMm,sillMm,heightMm};
+   try{return {project:applyEdit(project,{op:'room',patch:{features:[...features,feature]}}),added:true}}catch{}
+  }
+ }
+ return {project,added:false};
+}
+
+export function mountShowroom({newProject,planOptions,renderPreview,onChoose,onPreview,lang='en'}={}){
+ if(typeof newProject!=='function'||typeof planOptions!=='function'||typeof onChoose!=='function')throw TypeError('Showroom requires canonical planner and selection callbacks');
  let locale=typeof lang==='function'?lang():lang;const tr=(en,ar)=>locale==='ar'?ar:en;
  const root=el('section','elka-showroom');root.id='elka-showroom';root.setAttribute('aria-labelledby','showroom-heading');
  const header=el('header','showroom-header'),eyebrow=el('p','brief-eyebrow'),heading=el('h2','brief-title');heading.id='showroom-heading';const intro=el('p','brief-intro');header.append(eyebrow,heading,intro);
- const grid=el('div','showroom-grid');root.append(header,grid);const entries=[];let queue=Promise.resolve();
+ const nav=el('nav','showroom-navigation');nav.setAttribute('aria-label','Room collections');
+ const grid=el('div','showroom-grid');root.append(header,nav,grid);const entries=[];let queue=Promise.resolve();
+ const money=n=>new Intl.NumberFormat(locale==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:0}).format(n);
  function paintPreview(e){
-  const frame=e.frame;frame.replaceChildren();frame.dataset.previewState=e.state;frame.dataset.previewQuality=e.quality||'';frame.dataset.previewReason=e.reason||'';
-  if(e.state==='ready'){const img=el('img','showroom-image');img.src=e.src;img.alt=tr('Rendered editable '+e.label+' concept','تصور قابل للتعديل: '+e.labelAr);img.addEventListener('error',()=>{e.state='unavailable';paintPreview(e)},{once:true});frame.append(img);frame.append(el('figcaption','showroom-caption',e.quality==='enhanced'?tr('Enhanced 3D render · actual editable model','عرض ثلاثي الأبعاد محسّن · النموذج الفعلي القابل للتعديل'):e.reason==='mobile-quick'?tr('Quick 3D model · open full render for enhanced lighting','نموذج ثلاثي الأبعاد سريع · افتح العرض الكامل للإضاءة المحسّنة'):tr('Simplified 3D fallback · actual model','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي')));}
-  else frame.append(el('p','showroom-render-message',e.state==='blank'?tr('Blank editable workspace','مساحة عمل فارغة قابلة للتعديل'):e.state==='pending'?tr('Rendering the starter model…','يجري عرض النموذج الأولي…'):e.state==='idle'?tr('Preview loads when visible','يظهر العرض عند الوصول إليه'):tr('Rendered preview unavailable','العرض غير متاح')));
+  const frame=e.frame;frame.replaceChildren();frame.dataset.previewState=e.state;frame.dataset.previewQuality=e.quality||'';frame.dataset.previewReason=e.reason||'';frame.dataset.previewStyled=String(e.styled===true);
+  if(e.state==='ready'){
+   const img=el('img','showroom-image');img.src=e.src;img.alt=tr('Actual editable 3D render: '+e.option.label,'عرض ثلاثي الأبعاد للنموذج الفعلي: '+e.option.labelAr);
+   img.addEventListener('error',()=>{e.state='unavailable';paintPreview(e)},{once:true});frame.append(img);
+   frame.append(el('figcaption','showroom-caption',e.quality==='enhanced'?tr('Enhanced room render · actual editable model, not a photograph','عرض غرفة محسّن · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية')+(e.styled?tr(' · Styling is not editable or included in the estimate.',' · عناصر التنسيق غير قابلة للتعديل وغير مشمولة في التقدير.'): ''):e.reason==='mobile-quick'?tr('Quick model preview · open full render for enhanced lighting','معاينة سريعة للنموذج · افتح العرض الكامل للإضاءة المحسّنة'):tr('Simplified 3D fallback · actual editable model','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل')));
+  }else frame.append(el('p','showroom-render-message',e.state==='blank'?tr('Blank editable workspace','مساحة عمل فارغة قابلة للتعديل'):e.state==='pending'?tr('Rendering the actual room design…','يجري عرض تصميم الغرفة الفعلي…'):e.state==='idle'?tr('Room render loads when visible','يظهر عرض الغرفة عند الوصول إليه'):tr('Room render unavailable. Open the editable model or try the full preview.','عرض الغرفة غير متاح. افتح النموذج القابل للتعديل أو جرّب المعاينة الكاملة.')));
  }
  function schedule(e){
   if(e.state!=='idle')return;e.state='pending';paintPreview(e);
@@ -27,8 +55,8 @@ export function mountShowroom({newProject,renderPreview,onChoose,onPreview,lang=
    if(!root.isConnected){e.state='idle';return}
    const rect=e.frame.getBoundingClientRect();
    if(observer&&(rect.bottom<-80||rect.top>window.innerHeight+80)){e.state='idle';paintPreview(e);observer.observe(e.frame);return;}
-   try{let out=await renderPreview(structuredClone(e.project),{width:560,height:370,quality:'thumbnail'});
-    if(out&&typeof out.toDataURL==='function')out=out.toDataURL('image/png');else if(out&&typeof out==='object'){e.quality=out.quality==='enhanced'?'enhanced':'concept';e.reason=out.reason;out=out.currentSrc||out.src||out.dataURL;}
+   try{let out=await renderPreview(structuredClone(e.project),{width:640,height:440,view:'room',quality:'thumbnail'});
+    if(out&&typeof out.toDataURL==='function')out=out.toDataURL('image/png');else if(out&&typeof out==='object'){e.quality=out.quality==='enhanced'?'enhanced':'concept';e.reason=out.reason;e.styled=out.styled===true;out=out.currentSrc||out.src||out.dataURL;}
     if(typeof out!=='string'||!(/^(data:image\/(png|jpeg|webp);base64,|blob:)/i.test(out)))throw Error('No local rendering');
     e.src=out;e.quality??='concept';e.state='ready';
    }catch{e.state='unavailable'}paintPreview(e);
@@ -36,18 +64,47 @@ export function mountShowroom({newProject,renderPreview,onChoose,onPreview,lang=
  }
  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const item of entries){if(item.isIntersecting){const e=entriesByFrame.get(item.target);if(e)schedule(e);observer.unobserve(item.target)}}},{rootMargin:'80px'}):null;
  const entriesByFrame=new Map();
- for(const [id,label,labelAr,desc,descAr]of categories){
-  let project;try{project=newProject(id)}catch{continue}
+ for(const category of categories){
+  const {id,label,labelAr,labelDesc,labelDescAr,preferred}=category;let project,option;
+  try{
+   if(id==='custom'){project=newProject(id);option={label,labelAr,description:labelDesc,descriptionAr:labelDescAr};}
+   else{
+    // Generous showroom demonstration dimensions, not assumed customer measurements.
+    const [w,d,h]=rooms[id];const options=planOptions({kind:id,w,d,h,style:'luxury'});
+    if(!Array.isArray(options))continue;
+    const valid=options.filter(modelExists);
+    option=preferred.map(k=>valid.find(v=>v.id===k)).find(Boolean)||valid.sort((a,b)=>b.project.pieces.length-a.project.pieces.length)[0];
+    if(!option)continue;const example=sampleWindow(option.project);project=example.project;option={...option,project,estimate:estimate(project),sampleOpening:example.added};
+   }
+  }catch{continue}
   if(!project||!Array.isArray(project.pieces))continue;
-  const article=el('article','showroom-card'),frame=el('figure','showroom-render'),title=el('h3','showroom-title'),description=el('p','showroom-description'),choose=el('button','showroom-choose');
+  const article=el('article','showroom-card'),frame=el('figure','showroom-render'),body=el('div','showroom-card-body'),kicker=el('p','showroom-kicker'),title=el('h3','showroom-title'),description=el('p','showroom-description'),modelMeta=el('div','showroom-model-meta'),choose=el('button','showroom-choose');
+  article.id='collection-'+id;article.dataset.collectionKind=id;article.dataset.sampleOpening=String(option.sampleOpening===true);
   choose.type='button';choose.dataset.showroomKind=id;choose.addEventListener('click',()=>onChoose(structuredClone(project),null));
-  const view=el('button','showroom-preview-btn');view.type='button';view.dataset.showroomPreview=id;view.hidden=!project.pieces.length||typeof onPreview!=='function';view.addEventListener('click',()=>onPreview(structuredClone(project),{en:label,ar:labelAr}));article.append(frame,title,description,view,choose);grid.append(article);
-  const e={id,label,labelAr,desc,descAr,project,frame,title,description,view,choose,state:project.pieces.length?(typeof renderPreview==='function'?'idle':'unavailable'):'blank',src:null};entries.push(e);entriesByFrame.set(frame,e);
+  const view=el('button','showroom-preview-btn');view.type='button';view.dataset.showroomPreview=id;view.hidden=!project.pieces.length||typeof onPreview!=='function';view.addEventListener('click',()=>onPreview(structuredClone(project),{en:option.label,ar:option.labelAr}));
+  body.append(kicker,title,description,modelMeta,view,choose);article.append(frame,body);grid.append(article);
+  const jump=el('a','showroom-nav-link');jump.href='#'+article.id;jump.addEventListener('click',event=>{event.preventDefault();article.scrollIntoView({block:'start',behavior:'auto'});});nav.append(jump);
+  const e={...category,option,project,frame,kicker,title,description,modelMeta,view,choose,jump,state:project.pieces.length?(typeof renderPreview==='function'?'idle':'unavailable'):'blank',src:null};entries.push(e);entriesByFrame.set(frame,e);
   if(e.state==='idle'){if(observer)observer.observe(frame);else setTimeout(()=>schedule(e),0)}
  }
  function labels(){
-  root.dir=locale==='ar'?'rtl':'ltr';eyebrow.textContent=tr('DISCOVER ELKA · THE COLLECTIONS','اكتشف إلكا · المجموعات');heading.textContent=tr('Every room, considered.','لكل غرفة تصميمها.');intro.textContent=tr('Explore actual editable starter models before opening a project. These are concept renders, not finished photographs.','استكشف النماذج الأولية القابلة للتعديل قبل فتح المشروع. هذه تصورات تصميم وليست صوراً لأعمال مكتملة.');
-  for(const e of entries){e.title.textContent=tr(e.label,e.labelAr);e.description.textContent=tr(e.desc,e.descAr);e.view.textContent=tr('View full 3D render','اعرض التصميم ثلاثي الأبعاد');e.view.setAttribute('aria-label',tr('View 3D render: ','اعرض التصوّر ثلاثي الأبعاد: ')+tr(e.label,e.labelAr));e.choose.textContent=e.state==='blank'?tr('Open blank workspace','افتح مساحة عمل فارغة'):tr('Open editable model','افتح النموذج القابل للتعديل');paintPreview(e)}
+  root.dir=locale==='ar'?'rtl':'ltr';
+  eyebrow.textContent=tr('ELKA · CURATED ROOM DESIGNS','إلكا · تصاميم غرف مختارة');
+  heading.textContent=tr('Explore complete spaces.','استكشف مساحات متكاملة.');
+  intro.textContent=tr('Open a composed room, not a single cabinet. Each collection is an editable template with real furniture, dimensions and an illustrative estimate. View the actual room render before editing.','افتح غرفة متناسقة، وليس خزانة واحدة. كل مجموعة قالب قابل للتعديل بأثاث وقياسات فعلية وتقدير إرشادي. شاهد عرض الغرفة الفعلي قبل التعديل.');
+  nav.setAttribute('aria-label',tr('Room collections','مجموعات الغرف'));
+  for(const e of entries){
+   e.kicker.textContent=tr(e.label,e.labelAr);e.title.textContent=tr(e.option.label,e.option.labelAr||e.option.label);e.description.textContent=tr(e.option.description||e.labelDesc,e.option.descriptionAr||e.labelDescAr);
+   e.jump.textContent=tr(e.label,e.labelAr);
+   e.modelMeta.replaceChildren();
+   if(e.state!=='blank'){
+    const count=el('span','showroom-piece-count',e.project.pieces.length+' '+tr('editable pieces','قطع قابلة للتعديل'));
+    const dims=el('span','showroom-dimensions',[e.project.room.w,e.project.room.d,e.project.room.h].join(' × ')+' '+tr('mm','مم'));dims.dir='ltr';e.modelMeta.append(count,dims);if(e.option.sampleOpening)e.modelMeta.append(el('small','showroom-sample-opening',tr('Fictional room example · sample editable window; supply and installation excluded.','مثال لغرفة افتراضية · نافذة نموذجية قابلة للتعديل؛ التوريد والتركيب مستثنيان.')));
+    if(Number.isFinite(e.option.estimate?.total)){const price=el('span','showroom-price');price.append(el('small','',tr('Illustrative estimate','تقدير إرشادي')),el('strong','',money(e.option.estimate.total)));e.modelMeta.append(price);if(e.option.estimate?.excludedItems?.length)e.modelMeta.append(el('small','showroom-exclusions',tr('Appliance supply excluded','توريد الأجهزة مستثنى')))}
+   }else e.modelMeta.append(el('span','',tr('No furniture or estimate until components are added.','لا أثاث أو تقدير حتى إضافة القطع.')));
+   e.view.textContent=tr('View the full room render','اعرض الغرفة كاملة');e.view.setAttribute('aria-label',tr('View 3D render: ','اعرض التصوّر ثلاثي الأبعاد: ')+tr(e.option.label,e.option.labelAr||e.option.label));
+   e.choose.textContent=e.state==='blank'?tr('Open blank workspace','افتح مساحة عمل فارغة'):tr('Open editable room','افتح الغرفة القابلة للتعديل');paintPreview(e);
+  }
  }
  root.setLanguage=next=>{locale=next==='ar'?'ar':'en';labels()};labels();return root;
 }

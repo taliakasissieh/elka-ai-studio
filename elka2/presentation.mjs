@@ -79,8 +79,9 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   const tiers=[{key:'detailed',en:'Detailed',ar:'تفاصيل أكثر',width:1400,height:900},{key:'quick',en:'Quick',ar:'معاينة سريعة',width:880,height:560}];
   const qualityButtons=tiers.map((tier,i)=>{const b=make('button','outline');b.type='button';b.addEventListener('click',()=>draw(angle,i));qualities.append(b);return b;});
   const edit=make('button','primary');edit.type='button';edit.hidden=typeof onEdit!=='function';edit.disabled=true;
-  footer.append(angles,qualities,edit);dialog.append(header,stage,footer);root.body.append(dialog);
-  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false;
+  const styling=make('label','elka-styling-toggle'),styleCheck=make('input');styleCheck.type='checkbox';styleCheck.id=id+'-styled';styleCheck.checked=true;const styleText=make('span');styling.append(styleCheck,styleText);
+  footer.append(angles,qualities,edit);dialog.append(header,stage,styling,footer);root.body.append(dialog);styleCheck.addEventListener('change',()=>draw(angle,tierIndex));
+  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false,actualStyled=false;
   const language=()=>getLanguage()||'en';
   const chosenTitle=()=>typeof current?.label==='object'?(isAr(language())?current.label.ar||current.label.en:current.label.en||current.label.ar):current?.label;
   function labels(){
@@ -92,11 +93,15 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     qualities.setAttribute('aria-label',tr(lang,'Preview resolution','دقة المعاينة'));
     qualityButtons.forEach((b,i)=>{b.textContent=tr(lang,tiers[i].en,tiers[i].ar);b.setAttribute('aria-pressed',String(i===tierIndex));b.disabled=state==='loading';});
     edit.textContent=tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
+    styleText.textContent=tr(lang,'Show optional presentation styling (not included in the furniture estimate)','عرض تنسيق المشهد الاختياري (غير مشمول في تقدير الأثاث)');
+    styling.hidden=cameras[angle].key!=='room'||!!current.details?.inspectId;
+    styleCheck.disabled=state==='loading'||styling.hidden;
     const viewLabel=actualView==='perspective'&&cameras[angle].key==='room'?tr(lang,'Full model fallback','بديل عرض النموذج الكامل'):tr(lang,cameras[angle].en,cameras[angle].ar);image.alt=m.alt+' '+viewLabel+'.';
     status.textContent=state==='loading'?tr(lang,'Rendering the editable model…','يجري عرض النموذج القابل للتعديل…'):state==='error'?tr(lang,'Preview unavailable. Try another view or Quick.','المعاينة غير متاحة. جرّب منظراً آخر أو المعاينة السريعة.'):state==='ready'?
       (fallback?tr(lang,'Detailed preview unavailable; showing Quick. ','تعذّرت المعاينة المفصّلة؛ يُعرض النموذج السريع. '):'')+(renderQuality==='enhanced'?tr(lang,'Enhanced materials and lighting · actual editable model, not a photograph.','خامات وإضاءة محسنة · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'):tr(lang,'Simplified 3D fallback · actual editable model, not a photograph.','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'))+(renderQuality==='concept'&&actualView!==cameras[angle].key?tr(lang,' Room view unavailable; showing full model.',' منظر الغرفة غير متاح؛ يعرض النموذج الكامل.'):''):'';
+    if(state==='ready'&&actualStyled)status.textContent+=' '+tr(lang,'Rugs, art, decorative lighting and architectural finishes are staging only, not editable furniture or included in the estimate. Turn styling off for the pure model.','السجاد والفن والإضاءة الزخرفية والتشطيبات المعمارية تنسيق للعرض فقط، وليست أثاثاً قابلاً للتعديل ولا مشمولة في التقدير. أوقف التنسيق لعرض النموذج فقط.');
     if(state==='ready'&&current.details?.inspectId)status.textContent+=' '+tr(lang,'Inside inspection only; cabinet fronts hidden for viewing.','معاينة داخلية فقط؛ الدرف مخفية للعرض.');
-    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');edit.disabled=state!=='ready';
+    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');stage.setAttribute('data-styled',String(state==='ready'&&actualStyled));edit.disabled=state!=='ready';
   }
   function cleanup(){
     if(released)return;released=true;epoch++;current=null;opener&&restoreFocus&&opener.isConnected&&opener.focus();opener=null;restoreFocus=true;state='idle';image.hidden=true;image.removeAttribute('src');edit.disabled=true;
@@ -114,13 +119,13 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     const camera=cameras[i];
     async function capture(index){
       const {width,height}=tiers[index];
-      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,inspectId:current.details?.inspectId||undefined});
+      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,styled:styleCheck.checked&&!current.details?.inspectId,inspectId:current.details?.inspectId||undefined});
       if(!live())return false;
       const url=typeof result==='string'?result:result?.dataURL;
       if(typeof url!=='string'||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(url))throw new Error('No trusted local preview image');
       image.src=url;if(typeof image.decode==='function')await image.decode();
       if(!live())return false;
-      renderQuality=result?.quality==='enhanced'?'enhanced':'concept';actualView=result?.actualView||camera.key;
+      renderQuality=result?.quality==='enhanced'?'enhanced':'concept';actualView=result?.actualView||camera.key;actualStyled=result?.styled===true&&renderQuality==='enhanced';
       return true;
     }
     try{
@@ -137,7 +142,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   }
   async function show(project,label='',details){
     if(disposed||dialog.open||typeof dialog.showModal!=='function'||!previewMetadata(project,label,language()).valid)return false;
-    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=0;tierIndex=0;fallback=false;renderQuality='concept';state='idle';labels();
+    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=0;tierIndex=0;fallback=false;renderQuality='concept';actualStyled=false;styleCheck.checked=true;state='idle';labels();
     try{dialog.showModal();closeButton.focus();return await draw(0,0);}catch{close();return false;}
   }
   return {show,close,setLanguage:labels,dispose(){if(disposed)return;disposed=true;close();dialog.remove();}};

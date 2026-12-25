@@ -22,7 +22,7 @@ async function renderNow(project,options={}){
    const raw=await renderPhotographicPreview(project,opts);
    const dataURL=typeof raw==='string'?raw:raw?.dataURL;
    if(!good(dataURL))throw Error('Enhanced rendering unavailable');
-   return {dataURL,quality:'enhanced',view,actualView:view};
+   return {dataURL,quality:'enhanced',view,actualView:view,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&project.pieces.length>0};
  }catch{
    // Always fall back to the model itself. The fallback is a cutaway preview,
    // not a photograph or an eye-level camera, and the UI labels it accordingly.

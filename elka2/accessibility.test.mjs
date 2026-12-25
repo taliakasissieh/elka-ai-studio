@@ -16,3 +16,13 @@ applyLocalizedAccessibility({root,lang:'ar-JO',project,selected:'b',titleFor:()=
 assert.equal(elements['#lang'].attrs['aria-label'],'التبديل إلى الإنجليزية');
 assert.match(elements['#viewport'].attrs['aria-label'],/سرير/);assert.match(elements['#viewport'].attrs['aria-label'],/مفاتيح الأسهم/);assert.equal(pieces[0].attrs['aria-pressed'],'false');assert.equal(pieces[1].attrs['aria-pressed'],'true');
 console.log('PASS: bilingual disabled voice status, honest AI status, localized dynamic viewport labels, plan group, selected-piece aria state.');
+const entry={kind:'entryway',room:{w:3500,d:2500,h:2700,features:[{id:'door-private-id',type:'door',wall:'south',offsetMm:100,widthMm:900,sillMm:0,heightMm:2100}]},pieces:[{id:'a',type:'console'}]};
+applyLocalizedAccessibility({root,lang:'en',project:entry,selected:'a',titleFor:()=> 'Entry console'});
+assert.match(elements['#viewport'].attrs['aria-label'],/Entryway/);
+assert.match(elements['#viewport'].attrs['aria-label'],/Measured openings recorded: doors 1, windows 0/);
+assert.doesNotMatch(elements['#viewport'].attrs['aria-label'],/door-private-id/);
+applyLocalizedAccessibility({root,lang:'ar',project:entry});
+assert.match(elements['#plan'].attrs['aria-label'],/مدخل المنزل/);
+assert.match(elements['#plan'].attrs['aria-label'],/الأبواب ١، النوافذ ٠/);
+assert.match(speechStatus('en').description,/local device voice/);
+console.log('PASS: Entryway and measured doors/windows localized, no private IDs, honest local voice status.');

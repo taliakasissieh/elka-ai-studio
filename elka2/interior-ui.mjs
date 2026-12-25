@@ -1,5 +1,6 @@
 // Local, deterministic cabinetry controls. No network calls, AI or design mutation.
-const TYPES=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside']);
+import {INTERIOR_TYPES} from './model.mjs';
+const TYPES=new Set(INTERIOR_TYPES);
 const FRONTS=['hinged','open','glass'],HANGING=['none','short','long'];
 let nextId=0;
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};

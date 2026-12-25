@@ -1,8 +1,8 @@
 // ELKA 2.0: explicit deterministic design comparison. No AI/provider calls.
 const NS='http://www.w3.org/2000/svg';
 const colors={walnut:'#79553c',oak:'#b99b6c',white:'#ece5d9',sage:'#839282',charcoal:'#444a45',sand:'#d6bd9b'};
-const defaults={kitchen:[5000,4000,2700],wardrobe:[4000,3300,2800],bedroom:[5000,4000,2700],living:[5000,4000,2700],dining:[4500,4000,2700],office:[3800,3200,2700],dressing:[4000,3300,2800],custom:[4000,3500,2700]};
-const kindLabels=[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['bedroom','Bedroom','غرفة نوم'],['living','Living room','غرفة معيشة'],['dining','Dining room','غرفة طعام'],['office','Home office','مكتب منزلي'],['dressing','Dressing room','غرفة ملابس'],['custom','Custom furniture','أثاث حسب الطلب']];
+const defaults={kitchen:[5000,4000,2700],wardrobe:[4000,3300,2800],bedroom:[5000,4000,2700],living:[5000,4200,2700],dining:[4500,4500,2700],office:[3800,3200,2700],dressing:[4000,3300,2800],entryway:[3500,2500,2700],custom:[4000,3500,2700]};
+const kindLabels=[['kitchen','Kitchen','مطبخ'],['wardrobe','Wardrobe','خزانة ملابس'],['bedroom','Bedroom','غرفة نوم'],['living','Living room','غرفة معيشة'],['dining','Dining room','غرفة طعام'],['office','Home office','مكتب منزلي'],['dressing','Dressing room','غرفة ملابس'],['entryway','Entryway','مدخل'],['custom','Custom furniture','أثاث حسب الطلب']];
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const svg=(tag,attrs)=>{const n=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,String(v));return n};
 const amount=v=>typeof v==='number'?v:typeof v?.total==='number'?v.total:null;
@@ -70,11 +70,11 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   // supplied local renderer. Never substitute a marketing concept.
   const previewKey=o=>JSON.stringify(o.project);
   function refreshPreview(container,state){
-    container.replaceChildren();container.dataset.previewState=state.status;container.dataset.previewQuality=state.quality||'';container.dataset.previewReason=state.reason||'';
+    container.replaceChildren();container.dataset.previewState=state.status;container.dataset.previewQuality=state.quality||'';container.dataset.previewReason=state.reason||'';container.dataset.previewStyled=String(state.styled===true);
     if(state.status==='ready'){
       const img=el('img','brief-render-image');img.src=state.src;img.alt=tr('Rendered 3D concept of this exact editable option','تصور ثلاثي الأبعاد لهذا الخيار القابل للتعديل نفسه');
       img.addEventListener('error',()=>{if(container.isConnected){state.status='unavailable';refreshPreview(container,state)}},{once:true});container.append(img);
-      container.append(el('figcaption','brief-render-caption',state.quality==='enhanced'?tr('Enhanced 3D render · actual editable model','عرض ثلاثي الأبعاد محسّن · النموذج الفعلي القابل للتعديل'):state.reason==='mobile-quick'?tr('Quick 3D model · open full render for enhanced lighting','نموذج ثلاثي الأبعاد سريع · افتح العرض الكامل للإضاءة المحسّنة'):tr('Simplified 3D fallback · actual model','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي')));
+      container.append(el('figcaption','brief-render-caption',state.quality==='enhanced'?tr('Enhanced 3D render · actual editable model','عرض ثلاثي الأبعاد محسّن · النموذج الفعلي القابل للتعديل')+(state.styled?tr(' · optional styling excluded from estimate and not editable',' · تنسيق اختياري غير قابل للتعديل وغير مشمول في التقدير'):''):state.reason==='mobile-quick'?tr('Quick 3D model · open full render for enhanced lighting','نموذج ثلاثي الأبعاد سريع · افتح العرض الكامل للإضاءة المحسّنة'):tr('Simplified 3D fallback · actual model','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي')));
     }else{
       const message=state.status==='pending'?tr('Rendering this exact design…','يجري عرض هذا التصميم…'):tr('3D preview unavailable. Review the measured plan below.','العرض ثلاثي الأبعاد غير متاح. راجع المخطط بالقياسات أدناه.');
       container.append(el('p','brief-render-message',message));if(state.status==='unavailable'){const plan=container.closest('.brief-card')?.querySelector('.brief-plan');if(plan)plan.open=true;}
@@ -93,7 +93,7 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
             let rendered=await renderPreview(structuredClone(o.project),{width:640,height:440,quality:'thumbnail'});
             if(cycle!==request||cache!==previewCache)return;
             if(rendered&&typeof rendered.toDataURL==='function')rendered=rendered.toDataURL('image/png');
-            else if(rendered&&typeof rendered==='object'){state.quality=rendered.quality==='enhanced'?'enhanced':'concept';state.reason=rendered.reason;rendered=rendered.currentSrc||rendered.src||rendered.dataURL;}
+            else if(rendered&&typeof rendered==='object'){state.quality=rendered.quality==='enhanced'?'enhanced':'concept';state.reason=rendered.reason;state.styled=rendered.styled===true;rendered=rendered.currentSrc||rendered.src||rendered.dataURL;}
             if(typeof rendered!=='string'||!(/^(data:image\/(png|jpeg|webp);base64,|blob:)/i.test(rendered)))throw Error('No local rendered image');
             state.src=rendered;state.quality??='concept';state.status='ready';
           }catch{if(cycle!==request||cache!==previewCache)return;state.status='unavailable';}
@@ -114,7 +114,9 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
       card.append(el('p','brief-option-description',isAr()?(o.descriptionAr||o.description||''):(o.description||'')));
       const price=amount(o.estimate),priceBox=el('div','brief-price');
       priceBox.append(el('span','',tr('Illustrative estimate','تقدير إرشادي')),el('strong','',price==null?tr('Not available','غير متاح'):money(price)));
-      if(price!=null&&lastBrief?.budget!=null){const gap=price-lastBrief.budget;priceBox.append(el('small',gap>0?'brief-over':'brief-within',gap>0?tr('Over budget by ','تجاوز الميزانية بمقدار ')+money(gap):tr('Within stated budget','ضمن الميزانية المحددة')))}
+      const excludes=Array.isArray(o.estimate?.excludedItems)&&o.estimate.excludedItems.length>0;
+      if(price!=null&&lastBrief?.budget!=null){const gap=price-lastBrief.budget;priceBox.append(el('small',gap>0?'brief-over':'brief-within',gap>0?tr('Priced scope over budget by ','تجاوزت العناصر المسعّرة الميزانية بمقدار ')+money(gap):excludes?tr('Priced scope within budget; excluded items still need a quote','العناصر المسعّرة ضمن الميزانية؛ والعناصر المستثناة تحتاج إلى تسعير'):tr('Within stated budget','ضمن الميزانية المحددة')))}
+      if(excludes)priceBox.append(el('small','brief-review-notice',tr('Appliance supply excluded; refrigerator is an unpriced envelope and oven tower is cabinet-only.','توريد الأجهزة مستثنى؛ الثلاجة حيز غير مسعّر، ووحدة الفرن تشمل الخزانة فقط.')));
       card.append(priceBox);
       const review=o.review;
       if(Number.isFinite(review?.storageCount)){const metric=el('p','brief-metric',tr('Storage components: ','وحدات التخزين: ')+review.storageCount);card.append(metric)}
