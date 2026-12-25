@@ -42,3 +42,26 @@ test('optional bedside lamps fit actual surfaces and never alter designs, estima
  const id=lamps[0].id,smaller=applyEdit(p,{op:'update',id,patch:{w:300}});
  assert.equal(architecturalContext(smaller).bedsideLamps.length,1);
 });
+
+test('illustrative screen fits the actual media-wall mounting panel at all rotations; no quoted or editable appliance is added',()=>{
+ const empty=newProject('custom');
+ for(const rotation of [0,90,180,270]){
+  const p=applyEdit(empty,{op:'add',piece:{id:'media',type:'media-wall',w:2600,h:2300,d:420,x:1000,z:500,rotation,finish:'charcoal'}});
+  const original=JSON.stringify(p),price=estimate(p),parts=bom(p),q=p.pieces[0],a=architecturalContext(p).mediaScreens[0];assert.ok(a);assert.equal(a.id,'media');assert.equal(a.rotation,rotation);assert.equal(a.w/a.h,16/9);
+  assert.ok(a.lx-a.w/2>=-q.w/2+q.w*.74*.22&&a.lx+a.w/2<=q.w/2-q.w*.26);
+  assert.ok(a.y-a.h/2>=q.h*.21&&a.y+a.h/2<=q.h);
+  assert.ok(a.lz-a.d/2>=-q.d/2+Math.min(30,q.d*.12)-1e-6&&a.lz+a.d/2<=q.d/2);
+  assert.equal(JSON.stringify(p),original);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
+ }
+ const narrow=applyEdit(empty,{op:'add',piece:{id:'small',type:'media-wall',w:800,h:1500,d:420,x:1000,z:500,rotation:0,finish:'oak'}});
+ assert.equal(architecturalContext(narrow).mediaScreens.length,0);
+ assert.equal(architecturalContext(newProject('living')).mediaScreens.length,0);
+});
+
+test('optional shelf vignette fits the actual media niche shelves and skips narrow envelopes',()=>{
+ const empty=newProject('custom'),p=applyEdit(empty,{op:'add',piece:{id:'media',type:'media-wall',w:2800,h:2500,d:420,x:1000,z:500,rotation:180,finish:'charcoal'}}),before=JSON.stringify(p);
+ const plan=architecturalContext(p);assert.equal(plan.mediaVignettes.length,2);assert.deepEqual(plan.mediaVignettes.map(v=>v.kind),['books','vase']);assert.ok(plan.mediaVignettes.every(v=>v.pitch>250&&v.depth>=240&&v.openW>=340&&v.y<2500));
+ assert.equal(JSON.stringify(p),before);assert.deepEqual(estimate(p),estimate(JSON.parse(before)));assert.deepEqual(bom(p),bom(JSON.parse(before)));
+ const narrow=applyEdit(empty,{op:'add',piece:{id:'small',type:'media-wall',w:800,h:1500,d:420,x:1000,z:500,rotation:0,finish:'oak'}});
+ assert.equal(architecturalContext(narrow).mediaVignettes.length,0);
+});

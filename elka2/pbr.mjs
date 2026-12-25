@@ -186,6 +186,52 @@ function cameraFor(project,aspect,az,el,view,options={}){
     return {cam,angle,room,inside:true,bedroomFocus:{headboardVisible:true,foreground:best.foreground,facing:best.facing}};
    }
   }
+  // Media lounge composition includes both the actual feature wall and the
+  // seating group. A clear floor position and unoccluded feature-wall rays
+  // are required, with the ordinary room view retained if no such angle fits.
+  if(hero&&media&&media.p.type==='media-wall'&&project.kind==='living'){
+   const mc=centerOf(media),sc=centerOf(hero),mr=(media.p.rotation||0)*Math.PI/180,sr=(hero.p.rotation||0)*Math.PI/180,mn=new THREE.Vector3(Math.sin(mr),0,Math.cos(mr)),ml=new THREE.Vector3(Math.cos(mr),0,-Math.sin(mr)),sn=new THREE.Vector3(Math.sin(sr),0,Math.cos(sr)),sl=new THREE.Vector3(Math.cos(sr),0,-Math.sin(sr));
+   const table=obstacles.find(o=>o.p.type==='coffee-table'),corners=o=>{const a=[];for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z])a.push(new THREE.Vector3(x,y,z));return a;};
+   const samples=(o,c,n,l,relY)=>[-.38,0,.38].map(u=>{const q=c.clone().addScaledVector(l,o.p.w/1000*u).addScaledVector(n,o.p.d/2000-.008);q.y=o.lo.y+(o.hi.y-o.lo.y)*relY;return q;});
+   const wallSamples=[...samples(media,mc,mn,ml,.65),...samples(media,mc,mn,ml,.22)],seatSamples=samples(hero,sc,sn,sl,.62),seen=(pos,q,o)=>!obstacles.some(other=>other!==o&&blocks(pos,q,other)),candidates=[];
+   const add=(x,z,portal=0)=>{
+    if(x<edge||x>room.x-edge||z<edge||z>room.z-edge)return;
+    if(obstacles.some(o=>(o.lo.y<.35||eyeY>o.lo.y-.12&&eyeY<o.hi.y+.12)&&x>o.lo.x-.22&&x<o.hi.x+.22&&z>o.lo.z-.22&&z<o.hi.z+.22))return;
+    const pos=new THREE.Vector3(x,eyeY,z),mv=pos.clone().sub(mc),sv=pos.clone().sub(sc);mv.y=sv.y=0;const md=mv.length(),sd=sv.length(),mf=mv.normalize().dot(mn),sf=sv.normalize().dot(sn);
+    if(mf<.40||sf<.05||md<1.9||sd<1.25||!wallSamples.every(q=>seen(pos,q,media)))return;
+    for(const weight of [.48,.58,.68]){
+     const focal=mc.clone().multiplyScalar(weight).addScaledVector(sc,1-weight);focal.y=clamp((media.hi.y+hero.hi.y)*.36,.95,1.22);
+     const forward=focal.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize(),q=v=>{const r=v.clone().sub(pos),z=r.dot(forward);return[r.dot(right)/Math.max(.05,z),r.dot(up)/Math.max(.05,z),z];};
+     const mediaProjected=corners(media).map(q),coffeeProjected=table?corners(table).map(q):[],principal=[...mediaProjected,...coffeeProjected];if(principal.some(v=>v[2]<.20))continue;
+     const req=Math.max(...principal.map(v=>Math.max(Math.abs(v[0])/aspect,Math.abs(v[1]))));if(req>.78)continue;
+     const seatProjected=corners(hero).map(q),seatReq=seatProjected.reduce((r,v)=>v[2]>.20?Math.max(r,Math.abs(v[0])/aspect,Math.abs(v[1])):2,0),half=clamp(Math.max(req*1.10,Math.min(seatReq*1.04,.84),.52),.52,.84);
+     const fits=v=>v[2]>.2&&Math.abs(v[0])<half*aspect&&Math.abs(v[1])<half;
+     const seatVisible=seatSamples.filter(v=>fits(q(v))&&seen(pos,v,hero)).length;
+     if(seatVisible<2)continue;
+     const seatFit=seatProjected.filter(fits).length/8;
+     let foreground=0,visibleContext=0;
+     for(const o of obstacles){if(o===hero||o===media||o===table)continue;const mid=q(centerOf(o)),a=corners(o).map(q);if(fits(mid)&&seen(pos,centerOf(o),o))visibleContext+=o.p.type==='display'?.28:.12;
+      if(a.every(v=>v[2]<.08)||Math.min(...a.map(v=>v[2]))>Math.min(md,sd)*.65||o.hi.y<=.8)continue;
+      const xmin=clamp(Math.min(...a.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...a.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...a.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...a.map(v=>v[1]))/half,-1,1);
+      foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.55);
+     }
+     if(foreground>.27)continue;
+     const score=mf*2+sf*1.1+seatFit*3+seatVisible*.5+Math.min(.65,visibleContext)-foreground*8-Math.abs(md-3.2)*.28-Math.max(0,req-.62)*2+portal;
+     candidates.push({pos,focal,half,score,foreground,mediaFacing:mf,seatFacing:sf,seatFit,seatVisible});
+    }
+   };
+   const grid=length=>[edge,...Array.from({length:13},(_,i)=>length*(i+1)/14),length-edge];
+   for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
+   for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){
+    const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;
+    if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);
+   }
+   candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
+   if(best){
+    const {pos,focal}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(best.half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);
+    return {cam,angle,room,inside:true,livingFocus:{mediaVisible:true,foreground:best.foreground,mediaFacing:best.mediaFacing,seatFacing:best.seatFacing,seatFit:best.seatFit,seatVisible:best.seatVisible}};
+   }
+  }
   const qualityAt=pos=>{
    let visible=0,frontScore=0,total=0,nearby=0;
    for(const o of obstacles){const {p,lo,hi}=o,center=lo.clone().add(hi).multiplyScalar(.5),rad=(p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),depth=p.d/2000;
@@ -307,8 +353,8 @@ export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47
 }
 // Deterministic actual pose for local composition verification; the render uses this same camera.
 export function photographicCameraPose(project,{width=640,height=440,az=.58,el=.47,view='room'}={}){
- const {cam,inside,bedroomFocus}=cameraFor(project,width/height,az,el,view);
- return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,bedroomFocus:bedroomFocus??null};
+ const {cam,inside,bedroomFocus,livingFocus}=cameraFor(project,width/height,az,el,view);
+ return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,bedroomFocus:bedroomFocus??null,livingFocus:livingFocus??null};
 }
 // A bounded diffuse irradiance approximation. The real directional shadow
 // still uses measured wall apertures. These wide sources supply soft sky or

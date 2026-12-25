@@ -42,6 +42,22 @@ export function pieceDisplayLabel(piece,lang='en'){
     if(Object.hasOwn(WARDROBE_FRONTS,front))return WARDROBE_FRONTS[front][ar?1:0];
     return ar?'خزانة ملابس':'Wardrobe';
   }
+  // The catalogue defaults to glass display/open shelving, but those
+  // fronts are editable. Read the actual front instead of the default name.
+  if(piece.type==='display'||piece.type==='shelving'){
+    const front=interiorFor(piece)?.front;
+    const labels=piece.type==='display'?{
+      glass:['Glass display cabinet','خزانة عرض زجاجية'],
+      open:['Open display cabinet','خزانة عرض مفتوحة'],
+      hinged:['Hinged display cabinet','خزانة عرض بأبواب مفصلية']
+    }:{
+      open:['Open shelving','رفوف مفتوحة'],
+      glass:['Glass-front shelving','رفوف بأبواب زجاجية'],
+      hinged:['Hinged-door shelving','رفوف بأبواب مفصلية']
+    };
+    if(Object.hasOwn(labels,front))return labels[front][ar?1:0];
+    return piece.type==='display'?(ar?'خزانة عرض':'Display cabinet'):(ar?'رفوف':'Shelving');
+  }
   return ar?item.labelAr:item.label;
 }
 export function slidingFrontCounts(project){
@@ -78,7 +94,7 @@ export function unquotedFurnishingNote(project,lang='en'){
   if(!beds&&!media)return '';
   const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),notes=[];
   if(beds)notes.push(ar?`عدد الأسرّة ${n.format(beds)}؛ أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة بصورة منفصلة.`:`Bed platforms: ${n.format(beds)}. Illustrated bedding is staging only, not a separately quoted product.`);
-  if(media)notes.push(ar?`عدد وحدات التلفاز ${n.format(media)}؛ توريد الشاشات غير مشمول ويلزم تسعير المورد.`:`Media units: ${n.format(media)}. Television screen supply is excluded and requires supplier pricing.`);
+  if(media)notes.push(ar?`عدد وحدات التلفاز ${n.format(media)}؛ توريد الشاشات غير مشمول ويلزم تسعير المورد. أي شاشة توضيحية في العرض المنسّق ليست جزءاً من النموذج القابل للتعديل أو السعر أو قائمة المواد.`:`Media units: ${n.format(media)}. Television screen supply is excluded and requires supplier pricing. Any illustrative screen in a styled preview is not editable model geometry and is excluded from the price and bill of materials.`);
   notes.push(ar?'لا يمكن تأكيد ملاءمة الميزانية الإجمالية لمحتويات الغرفة.':'Full budget fit for the furnished room cannot be confirmed.');
   return notes.join(' ');
 }

@@ -267,3 +267,30 @@ for(const language of ['en','ar-JO']){
  gate.dispose();
 }
 console.log('PASS: stopping while consent is being resolved prevents a stale recording in English and Jordanian Arabic.');
+
+// A glass display is not a TV screen, and a real edited front must not
+// continue to be announced as glass after the designer opens the cabinet.
+let displayRoom=newProject('custom');
+displayRoom=applyEdit(displayRoom,{op:'add',piece:{type:'media-wall',id:'private-media',x:0,z:0}});
+displayRoom=applyEdit(displayRoom,{op:'add',piece:{type:'display',id:'private-display',x:2800,z:0}});
+displayRoom=applyEdit(displayRoom,{op:'update',id:'private-display',patch:{interior:{front:'open'},lighting:'vertical-led'}});
+const displayQuote=estimate(displayRoom),displayEn=designSpeechSummary(displayRoom,{estimate:displayQuote}),displayAr=designSpeechSummary(displayRoom,{lang:'ar',estimate:displayQuote});
+assert.match(displayEn,/Media wall storage \(screen excluded\): 1/);
+assert.match(displayEn,/Open display cabinet: 1/);
+assert.doesNotMatch(displayEn,/Glass display cabinet: 1/);
+assert.match(displayEn,/Media units: 1\. Television screen supply is excluded/);
+assert.match(displayEn,/illustrative screen in a styled preview is not editable model geometry/);
+assert.match(displayAr,/ليست جزءاً من النموذج القابل للتعديل أو السعر أو قائمة المواد/);
+assert.match(displayEn,/Vertical LED lighting in 1 furniture unit/);
+assert.match(displayAr,/خزانة عرض مفتوحة: ١/);
+assert.match(displayAr,/عدد وحدات التلفاز ١/);
+assert.match(displayAr,/إضاءة LED عمودية في ١ من وحدات الأثاث/);
+console.log('PASS: actual display front, separate media screen supply, explicit lighting count in English and Arabic.');
+displayRoom=applyEdit(displayRoom,{op:'update',id:'private-display',patch:{interior:{front:'hinged'},lighting:'none'}});
+const closedDisplay=designSpeechSummary(displayRoom,{estimate:estimate(displayRoom)});
+assert.match(closedDisplay,/Hinged display cabinet: 1/);
+assert.doesNotMatch(closedDisplay,/Vertical LED lighting/);
+const shelfRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'shelving',id:'private-shelf',x:0,z:0,interior:{front:'glass'}}});
+assert.match(designSpeechSummary(shelfRoom),/Glass-front shelving: 1/);
+assert.match(designSpeechSummary(shelfRoom,{lang:'ar'}),/رفوف بأبواب زجاجية: ١/);
+console.log('PASS: changed front and disabled LED reflect actual model; closed shelving is not misidentified as open.');

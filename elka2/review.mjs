@@ -1,7 +1,7 @@
 import { bounds, validate, estimate, hasUnquotedOptions } from './model.mjs';
 import {featureZone} from './room-features.mjs';
 import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
-export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400});
+export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600});
 const overlap1=(a,n,b,m)=>a<b+m&&b<a+n;
 const overlapXZ=(a,b)=>overlap1(a.x,a.w,b.x,b.w)&&overlap1(a.z,a.d,b.z,b.d);
 const elevation=p=>p.y??(p.type==='wall'?1450:0);
@@ -31,7 +31,8 @@ export function reviewProject(project,budget,site={}){
  if(p.type==='wall'){const beneath=pieces.filter(q=>q.id!==p.id&&elevation(q)+q.h<=y&&overlapXZ(b,bounds(q)));if(beneath.length){const gap=Math.min(...beneath.map(q=>y-elevation(q)-q.h));if(gap<REVIEW_THRESHOLDS.upperGapMm)add('warning','UPPER_WORKSPACE_GAP',p.id+' has only '+gap+' mm above the nearest underlying furniture; check intended use.',p.id+' لديه فراغ '+gap+' ملم فوق الأثاث تحته؛ تحقق من الاستخدام.',{pieceId:p.id,valueMm:gap,thresholdMm:REVIEW_THRESHOLDS.upperGapMm});}}
  // Actual furniture access checks after any manual or AI edit. These are advisory
  // straight-line clearances, not a certification of a connected accessible path.
- if(['bed','wardrobe','sofa','sectional','lounge-chair'].includes(p.type)){
+ const livingStorage=project.kind==='living'&&['media-wall','tv','display','sideboard','console'].includes(p.type);
+ if(['bed','wardrobe','sofa','sectional','lounge-chair'].includes(p.type)||livingStorage){
   const others=pieces.filter(q=>q.id!==p.id&&elevation(q)<1100&&elevation(q)+q.h>0).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>q.physical===true&&q.y<1100&&q.y+q.h>0));
   const whole=distances(b,room,others);
   const check=(direction,near,threshold,code,label,labelAr)=>{
@@ -50,6 +51,9 @@ export function reviewProject(project,budget,site={}){
   }else if(p.type==='wardrobe'){
    const direction=frontSide[p.rotation];
    check(direction,whole[direction],REVIEW_THRESHOLDS.wardrobeAccessMm,'WARDROBE_FRONT_ACCESS','front access','الخلوص أمام الخزانة');
+  }else if(livingStorage){
+   const direction=frontSide[p.rotation],threshold=p.type==='console'?REVIEW_THRESHOLDS.livingConsoleAccessMm:REVIEW_THRESHOLDS.livingStorageAccessMm;
+   check(direction,whole[direction],threshold,'STORAGE_FRONT_ACCESS','front access to media/storage furniture','الخلوص أمام وحدة التلفاز أو التخزين');
   }else{
    const direction=frontSide[p.rotation];
    check(direction,whole[direction],REVIEW_THRESHOLDS.seatingAccessMm,'SEATING_FRONT_ACCESS','front access','الخلوص أمام المقعد');
@@ -70,7 +74,7 @@ export function reviewProject(project,budget,site={}){
   }
  }
  }
- const q=estimate(project);const bedding=pieces.some(p=>p.type==='bed'),screens=pieces.some(p=>['tv','media-wall'].includes(p.type));if(bedding)add('info','BEDDING_NOT_QUOTED','Illustrated bedding is staging only, not a separately quoted product.','أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة منفصلة.');if(screens)add('info','SCREEN_SUPPLY_EXCLUDED','Television screen supply is excluded; furniture estimate covers the media unit only.','توريد الشاشة مستثنى؛ تقدير الأثاث يغطي وحدة التلفاز فقط.');if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');
+ const q=estimate(project);const bedding=pieces.some(p=>p.type==='bed'),screens=pieces.some(p=>['tv','media-wall'].includes(p.type));if(bedding)add('info','BEDDING_NOT_QUOTED','Illustrated bedding is staging only, not a separately quoted product.','أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة منفصلة.');if(screens)add('info','SCREEN_SUPPLY_EXCLUDED','Television screen supply is excluded; any screen shown in styled presentation is illustrative, not editable furniture or manufacturing data.','توريد الشاشة مستثنى؛ أي شاشة تظهر في العرض المنسّق توضيحية وليست أثاثاً قابلاً للتعديل أو بيانات تصنيع.');if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');
  const unquoted=hasUnquotedOptions(q);if(q.unquotedFronts?.length)add('warning','UNQUOTED_SLIDING_FRONTS','Sliding track, mechanism and front finish/mirror surcharge require a separate supplier quote. The baseline reference estimate is incomplete; factory mirror/track safety and hardware must be verified.','تتطلب تكلفة مسار السحب والآلية وتشطيب الدرف أو المرايا عرض سعر منفصلاً من المورد. التقدير المرجعي غير مكتمل؛ يلزم التحقق من سلامة المرايا والمسار والإكسسوارات لدى المصنع.');
  if(q.unquotedLighting?.length)add('warning','UNQUOTED_CABINET_LIGHTING','Requested vertical cabinet lighting is illustrative; LED, driver, wiring, supplier installation and electrical/factory verification are unquoted. The priced reference is incomplete.','إضاءة الخزائن العمودية المطلوبة توضيحية؛ إضاءة LED والمشغّل والأسلاك والتركيب والتحقق الكهربائي والمصنعي غير مسعّرة. المرجع السعري غير مكتمل.');
  if(Number.isFinite(budget)&&budget>0){const delta=Math.round((q.total-budget)*100)/100;

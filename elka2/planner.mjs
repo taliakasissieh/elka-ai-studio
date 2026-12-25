@@ -342,37 +342,74 @@ function bedroom(b,_all=false,forceLegacy=false){
   }
   return out.filter(Boolean);
 }
-function living(b){
+const premiumLivingEligible=b=>b.kind==='living'&&b.style==='luxury'&&b.w>=5000&&b.d>=4200&&b.h>=2300;
+function luxuryLiving(b){
+  const center=w=>Math.floor((b.w-w)/2),sofaW=Math.min(2600,Math.floor((b.w-2600)/100)*100),sectionW=Math.min(3300,Math.floor((b.w-1800)/100)*100);
+  const mediaW=Math.min(3000,Math.floor((b.w-2200)/100)*100),mediaH=Math.min(2500,b.h-80);
+  const coffeeW=Math.min(1500,Math.floor((b.w-3600)/100)*100);
+  const sofa=item('sofa',center(sofaW),0,{w:sofaW,accent:true}),coffee=item('coffee-table',center(coffeeW),1450,{w:coffeeW,d:650});
+  const tables=[item('side-table',center(sofaW)-500,100),item('side-table',center(sofaW)+sofaW,100)];
+  const mediaWall=()=>{const x=center(mediaW),z=b.d-420;const unit=item('media-wall',x,z,{w:mediaW,h:mediaH,rotation:180});
+    const display=dx=>{const c=item('display',dx,z,{w:900,h:mediaH,rotation:180});return cabinet(c,{front:'glass',shelves:4,drawers:0})||c;};
+    return [unit,display(x-1000),display(x+mediaW+100)];
+  };
+  const review=(p,topology,sideGap)=>{
+    const current=reviewProject(p),seat=current.clearances.filter(c=>c.code==='SEATING_FRONT_ACCESS').map(c=>({component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:500,meetsPlanningMinimum:c.mm>=500}));
+    const dirs={0:'south',90:'east',180:'north',270:'west'};
+    const storage=p.pieces.filter(c=>['media-wall','tv','display','sideboard','console'].includes(c.type)).map(c=>clearancesForFront(p,c,dirs[c.rotation],c.type==='console'?600:800));
+    const checks=[...seat,...storage,pass(sideGap,600)];
+    if(current.counts.errors||current.checks.some(c=>c.severity==='warning')||!checks.every(c=>c?.meetsPlanningMinimum))return null;
+    return {topology,clearances:checks};
+  };
+  const media=[sofa,coffee,...tables,item('lounge-chair',0,1700,{rotation:90,accent:true}),item('console',b.w-350,1700,{rotation:270}),...mediaWall()];
+  const talk=[sofa,coffee,...tables,item('lounge-chair',center(1900),2700,{rotation:180,accent:true}),item('lounge-chair',center(1900)+1040,2700,{rotation:180,accent:true}),item('console',0,1700,{rotation:90,accent:true})];
+  const sideboard=item('sideboard',b.w-480,1700,{rotation:270});talk.push(cabinet(sideboard,{front:'hinged',shelves:1,drawers:1})||sideboard);
+  const corner=[item('sectional',center(sectionW),0,{w:sectionW,accent:true}),item('coffee-table',center(coffeeW),2250,{w:coffeeW,d:650}),...mediaWall(),item('lounge-chair',0,2100,{rotation:90,accent:true}),item('side-table',b.w-500,2100)];
+  return [
+    build(b,'media','Framed media lounge','جلسة مع جدار تلفاز متناسق','A generous sofa, oak tables and side lounge chair face a coordinated media wall with two aligned glazed display cabinets. The television screen is excluded.','كنبة رحبة وطاولات بلوط وكرسي استرخاء جانبي تقابل جدار تلفاز متناسق مع خزانتي عرض زجاجيتين بمحاذاة واحدة. الشاشة غير مشمولة.',media,p=>review(p,'media-lounge',center(sofaW)-500)),
+    build(b,'conversation','Formal conversation salon','صالون حوار رسمي','A wide sofa and two facing lounge chairs form an intimate conversation group, with an independent console and closed serving storage.','كنبة رحبة وكرسيا استرخاء متقابلان يشكلان جلسة حوار متقاربة، مع كونسول وتخزين مغلق مستقل.',talk,p=>review(p,'conversation-group',center(sofaW)-500)),
+    build(b,'corner','Grand sectional and feature wall','كنبة زاوية رحبة وجدار مميز','A wide L-shaped sectional and separate lounge chair face coordinated media cabinetry and paired glazed display storage. The television screen is excluded.','كنبة زاوية رحبة وكرسي استرخاء مستقل يقابلان خزائن تلفاز متناسقة وخزانتي عرض زجاجيتين. الشاشة غير مشمولة.',corner,p=>review(p,'sectional-feature-wall',center(sectionW)))
+  ].filter(Boolean);
+}
+function livingReviewRows(p,seatMin=400){
+ const review=reviewProject(p);if(review.counts.errors||review.checks.some(c=>c.severity==='warning'))return null;
+ const rows=review.clearances.filter(c=>['SEATING_FRONT_ACCESS','STORAGE_FRONT_ACCESS'].includes(c.code)).map(c=>{const piece=p.pieces.find(v=>v.id===c.pieceId),minimum=c.code==='SEATING_FRONT_ACCESS'?seatMin:piece?.type==='console'?600:800;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:minimum,meetsPlanningMinimum:c.mm>=minimum};});
+ return rows.every(c=>c.meetsPlanningMinimum)?rows:null;
+}
+function legacyLivingReview(p,topology,flank){const actual=livingReviewRows(p);return actual?{topology,clearances:[...actual,pass(flank,600)]}:null;}
+function living(b,_all=false,forceLegacy=false){
+  if(!forceLegacy&&premiumLivingEligible(b))return luxuryLiving(b);
   if(b.w<3400||b.d<3300)return [];
   const center=(w)=>Math.floor((b.w-w)/2);
   const sofa=item('sofa',center(2200),0,{accent:true});
   const coffee=item('coffee-table',center(1200),1400);
   const mediaType=types.has('media-wall')&&b.w>=3400&&b.h>=2300?'media-wall':'tv',media=types.get(mediaType);
   const sideTables=types.has('side-table')&&b.w>=4400?[item('side-table',center(2200)-500,100),item('side-table',center(2200)+2200,100)]:[];
-  const mediaExtras=b.w>=5000&&b.d>=4000?[item('lounge-chair',0,1700,{rotation:90,accent:true}),item('console',b.w-350,1700,{rotation:270})]:[];
+  const mediaExtras=b.w>=5000&&b.d>=4000?[item('lounge-chair',0,1700,{rotation:90,accent:true}),item('console',b.w-350,b.h>=2100?Math.min(1700,b.d-420-800-1200):1700,{rotation:270})]:[];
   const pairedDisplay=b.style==='luxury'&&b.w>=5000&&b.h>=2100&&types.has('display');
   const out=[build(b,'media','Media lounge','جلسة مع تلفاز','A sofa faces an editable media unit with a central coffee table, side seating and a separate console where space permits.','كنبة تقابل وحدة تلفاز مع طاولة وسط ومقعد جانبي وكونسول حيث تسمح المساحة.',[sofa,coffee,...sideTables,...mediaExtras,item(mediaType,center(media.w),b.d-media.d,{rotation:180}),...(b.w>=5000&&types.has('display')&&b.h>=2100?[item('display',0,b.d-420,{rotation:180,accent:true,...(pairedDisplay?{h:Math.min(Math.max(2100,media.h),b.h-50)}:{})})]:[]),...(pairedDisplay?[item('display',b.w-1000,b.d-420,{rotation:180,accent:true,h:Math.min(Math.max(2100,media.h),b.h-50)})]:[])],
-    p=>({topology:'media-lounge',storageCount:1,clearances:[pass(p.room.d-2020-media.d,800),pass(Math.floor((p.room.w-2200)/2)-(sideTables.length?500:0),600),...(mediaExtras.length?[pass(center(1200)-860,600),pass(b.w-350-center(1200)-1200,600)]:[])]}))];
+    p=>legacyLivingReview(p,'media-lounge',center(2200)-(sideTables.length?500:0)))];
   if(b.d>=3500){
     const chairs=[item('lounge-chair',center(1900),b.d-860,{rotation:180,accent:true}),
       item('lounge-chair',center(1900)+1040,b.d-860,{rotation:180,accent:true})];
     out.push(build(b,'conversation','Conversation lounge','جلسة حوار','Opposing sofa and lounge chairs create a conversation group around the table.','كنبة وكراسي استرخاء متقابلة حول طاولة الوسط.',[sofa,coffee,...sideTables,...chairs,...(b.w>=5000&&types.has('console')?[item('console',0,1700,{rotation:90,accent:true})]:[])],
-      p=>({topology:'conversation-group',storageCount:0,clearances:[pass(p.room.d-2880,600),pass(Math.floor((p.room.w-2200)/2)-(sideTables.length?500:0),600)]})));
+      p=>legacyLivingReview(p,'conversation-group',center(2200)-(sideTables.length?500:0))));
   }
   if(b.w>=4200&&b.d>=3900&&types.has('sectional')){
-    const sectional=item('sectional',center(2900),0,{accent:true}),group=[sectional,item('coffee-table',center(1200),2200),
+    const coffeeZ=b.d-media.d-800-2200>=500?2200:2150,coffeeDepth=Math.min(620,b.d-media.d-800-coffeeZ);
+    const sectional=item('sectional',center(2900),0,{accent:true}),group=[sectional,item('coffee-table',center(1200),coffeeZ,{d:coffeeDepth}),
       item(mediaType,center(media.w),b.d-media.d,{rotation:180})];
     if(b.w>=5000&&types.has('display')&&b.h>=2100)group.push(item('display',0,b.d-420,{rotation:180}));
     const layered=b.w>=5000&&b.d>=4000;
     if(layered){
-      group.push(item('lounge-chair',0,2000,{rotation:90,accent:true}),item('side-table',b.w-500,2100));
+      group.push(item('lounge-chair',0,b.h>=2100?Math.min(2000,b.d-420-800-860):2000,{rotation:90,accent:true}),item('side-table',b.w-500,2100));
       if(b.h>=2100)group.push(item('display',b.w-1000,b.d-420,{rotation:180,accent:true}));
     }
     out.push(build(b,'corner','Sectional and feature wall','كنبة زاوية وجدار مميز','A real sectional, coffee table and coordinated media wall, with independent side seating and display cabinets where space permits.','كنبة زاوية وطاولة وسط وجدار تلفاز متناسق مع مقعد جانبي وخزائن عرض حيث تسمح المساحة.',group,
-      p=>({topology:'sectional-feature-wall',storageCount:1,clearances:[pass(p.room.d-2820-media.d,600),pass(Math.floor((p.room.w-2900)/2),600),...(layered?[pass(center(1200)-860,600),pass(b.w-500-center(1200)-1200,600)]:[])]})));
+      p=>legacyLivingReview(p,'sectional-feature-wall',center(2900))));
   } else if(b.w>=4200&&b.d>=3800){
     const chair=item('lounge-chair',0,1800,{rotation:90,accent:true});
-    out.push(build(b,'corner','Side lounge and display','جلسة جانبية مع تخزين','A perpendicular lounge chair, central table and separate display storage create distinct zones.','كرسي استرخاء جانبي وطاولة وسط وتخزين مستقل.',[sofa,coffee,chair,item('sideboard',center(1800),b.d-480,{rotation:180})],p=>({topology:'corner-lounge',storageCount:1,clearances:[pass(center(1200)-860,600),pass(p.room.d-2500,800)]})));
+    out.push(build(b,'corner','Side lounge and display','جلسة جانبية مع تخزين','A perpendicular lounge chair, central table and separate display storage create distinct zones.','كرسي استرخاء جانبي وطاولة وسط وتخزين مستقل.',[sofa,coffee,chair,item('sideboard',center(1800),b.d-480,{rotation:180})],p=>legacyLivingReview(p,'corner-lounge',center(2200))));
   }
   return out.filter(Boolean);
 }
@@ -614,7 +651,7 @@ export function planOptions(brief){
    return finish(candidates);
   }
   let all=[];
-  const premiumMeasured=premiumBedroomEligible(brief);
+  const premiumBedroomMeasured=premiumBedroomEligible(brief),premiumLivingMeasured=premiumLivingEligible(brief),premiumMeasured=premiumBedroomMeasured||premiumLivingMeasured;
   // Recheck actual clearances and advisory cabinet operation in the measured
   // orientation, not merely the unrotated template. Never silently present
   // a blocked large luxury bedroom as a clean option.
@@ -627,18 +664,20 @@ export function planOptions(brief){
    for(const angle of [0,90,180,270]){
     const {features,...source}=brief;
     if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
-    if(premiumMeasured&&!fallback&&!premiumBedroomEligible(source))continue;
-    for(const o of fallback?bedroom(source,true,true):planners[brief.kind](source,true)){
+    if(premiumMeasured&&!fallback&&!(premiumBedroomMeasured?premiumBedroomEligible(source):premiumLivingEligible(source)))continue;
+    for(const o of fallback?(premiumBedroomMeasured?bedroom(source,true,true):living(source,true,true)):planners[brief.kind](source,true)){
      if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
      const c=orientCandidate(o,brief,angle);
      if(!c)continue;
-     const checked=premiumMeasured?cleanBedroom(c):null;
-     if(premiumMeasured&&!checked)continue;
+     const checked=premiumBedroomMeasured?cleanBedroom(c):null;
+     const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback?500:400):null;
+     if(premiumBedroomMeasured&&!checked)continue;
+     if(brief.kind==='living'&&!livingRows)continue;
      if(fallback){
       c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);
       c.description+=' A simpler validated furniture arrangement keeps access clear; premium storage/seating elements may be omitted to respect the measured openings.';
       c.descriptionAr+=' توزيع أثاث أبسط تم التحقق منه ليبقى الوصول مفتوحاً؛ قد تُستبعد بعض وحدات التخزين أو الجلوس المميزة احتراماً للفتحات المقاسة.';
-      c.review.clearances=checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true}));
+      c.review.clearances=premiumBedroomMeasured?checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true})):livingRows;
       c.review.simplerMeasuredAlternative=true;
      }
      if(brief.kind==='kitchen')annotateKitchen(c,brief);

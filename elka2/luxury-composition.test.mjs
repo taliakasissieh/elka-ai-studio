@@ -16,6 +16,6 @@ test('legacy-inspired luxury kitchen is a real complete composition of coordinat
  const m=bom(p),side=m.panels.find(x=>x.pieceId===upper[0].id&&x.part==='side-left');assert.equal(side.h,1050);
 });
 test('luxury living model frames media wall with real display furniture and warm upholstery',()=>{
- const o=planOptions({...brief,kind:'living',d:4200})[0],p=o.project;assert.equal(p.pieces.length,9);assert.equal(o.estimate.total,6439.08);
- const display=p.pieces.filter(c=>c.type==='display'),media=p.pieces.find(c=>c.type==='media-wall');assert.equal(display.length,2);assert.ok(display.every(c=>c.h===media.h&&c.finish==='walnut'));assert.equal(media.finish,'charcoal');assert.ok(p.pieces.filter(c=>['sofa','lounge-chair'].includes(c.type)).every(c=>c.finish==='sand'));assert.deepEqual(validate(p),[]);assert.deepEqual(o.estimate,estimate(p));assert.equal(bom(p).nativeImportVerified,false);
+ const o=planOptions({...brief,kind:'living',d:4200})[0],p=o.project;assert.equal(p.pieces.length,9);assert.equal(o.estimate.total,6653.32);
+ const display=p.pieces.filter(c=>c.type==='display'),media=p.pieces.find(c=>c.type==='media-wall');assert.equal(display.length,2);assert.ok(display.every(c=>c.h===media.h&&c.finish==='walnut'));assert.equal(media.finish,'charcoal');assert.deepEqual([media.w,media.h,media.d],[2800,2500,420]);assert.ok(display.every(c=>c.w===900&&c.interior?.front==='glass'&&c.interior.shelves===4));assert.equal(p.pieces.find(c=>c.type==='sofa').w,2400);assert.ok(p.pieces.filter(c=>['sofa','lounge-chair'].includes(c.type)).every(c=>c.finish==='sand'));assert.deepEqual(validate(p),[]);assert.deepEqual(o.estimate,estimate(p));assert.equal(bom(p).nativeImportVerified,false);
 });

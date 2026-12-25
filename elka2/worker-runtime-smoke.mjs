@@ -36,6 +36,20 @@ try{
  const pp=await call('prepare',premiumFollow);assert.equal(pp.status,200);const pc=await pp.json();assert.equal(pc.context.currentDesign.beddingIllustrativeNotSeparatelyQuoted,true);
  const premiumEdit={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'A softer ivory finish.'}}}]}};
  const pe=await call('resolve',{...premiumFollow,result:premiumEdit});assert.equal(pe.status,200);const pev=await pe.json(),pea=approveProposal(pa.project,pev.envelope,pev.review);assert.deepEqual(pea.project.pieces.slice(1),pa.project.pieces.slice(1));assert.equal(pea.project.pieces[0].finish,'white');assert.deepEqual(pev.review.estimate,estimate(pea.project));
+ // Actual local premium living macro and follow-up safety, using only a
+ // synthetic model tool envelope. Screen/staging is never part of the project.
+ const living={...newProject('living'),room:{w:5000,d:4200,h:2700},pieces:[]};
+ const livingInput={project:living,baseRevision:projectRevision(living),scope,designContext:{budgetJOD:6000}};
+ const vl=await call('prepare',livingInput);assert.equal(vl.status,200);const vc=await vl.json();
+ const premiumLiving=vc.context.layoutCandidates.find(c=>c.canonicalLuxury===true);assert.ok(premiumLiving);assert.equal(premiumLiving.pricedSubtotalJOD,6653.32);
+ const livingTool={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:premiumLiving.id,edits:[],explanation:'A coordinated media lounge'}}}]}};
+ const vres=await call('resolve',{...livingInput,result:livingTool});assert.equal(vres.status,200);const vv=await vres.json(),va=approveProposal(living,vv.envelope,vv.review);
+ assert.equal(va.project.pieces.length,9);assert.equal(va.project.pieces.filter(p=>p.type==='display').length,2);assert.equal(va.project.pieces.find(p=>p.type==='media-wall').w,2800);assert.deepEqual(vv.review.estimate,estimate(va.project));
+ const vi={project:va.project,baseRevision:projectRevision(va.project),scope,designContext:{budgetJOD:6000}};
+ const vf=await call('prepare',vi);assert.equal(vf.status,200);assert.equal((await vf.json()).context.currentDesign.screenSupplyExcluded,true);
+ const blockedLiving={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:1400}}],explanation:'Move the coffee table closer.'}}}]}};assert.equal((await call('resolve',{...vi,result:blockedLiving})).status,400);
+ const mediaIndex=va.project.pieces.findIndex(p=>p.type==='media-wall'),validLiving=structuredClone(blockedLiving);validLiving.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-'+(mediaIndex+1),patch:{finish:'oak'}}];
+ const vedit=await call('resolve',{...vi,result:validLiving});assert.equal(vedit.status,200);const ve=await vedit.json(),vea=approveProposal(va.project,ve.envelope,ve.review);assert.equal(vea.project.pieces[mediaIndex].finish,'oak');assert.deepEqual(vea.project.pieces.filter((_,i)=>i!==mediaIndex),va.project.pieces.filter((_,i)=>i!==mediaIndex));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -76,5 +90,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

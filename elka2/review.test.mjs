@@ -42,7 +42,19 @@ test('bedroom and media review distinguish furniture price from unquoted illustr
  assert.deepEqual(br.estimate,estimate(bed));assert.deepEqual(lr.estimate,estimate(living));
  assert.ok(br.checks.some(c=>c.code==='BEDDING_NOT_QUOTED'&&/staging only/i.test(c.detail)));
  assert.ok(!br.checks.some(c=>c.code==='SCREEN_SUPPLY_EXCLUDED'));
- assert.ok(lr.checks.some(c=>c.code==='SCREEN_SUPPLY_EXCLUDED'&&/screen supply is excluded/i.test(c.detail)));
+ assert.ok(lr.checks.some(c=>c.code==='SCREEN_SUPPLY_EXCLUDED'&&/screen supply is excluded/i.test(c.detail)&&/illustrative, not editable furniture or manufacturing data/i.test(c.detail)));
  assert.ok(br.checks.some(c=>c.code==='BUDGET_WITHIN'&&/priced furniture scope within target; full furnished room is not quoted/.test(c.detail)));
  assert.ok(lr.checks.some(c=>c.code==='BUDGET_WITHIN'&&/محتويات الغرفة غير مسعّرة بالكامل/.test(c.detailAr)));
+});
+
+test('living media storage front clearance uses the actual rotated footprint and flags manual shortfalls',()=>{
+ let p=newProject('custom');p={...p,kind:'living'};
+ p=applyEdit(p,{op:'add',piece:{id:'media',type:'media-wall',x:2000,z:3580,w:2600,d:420,h:2300,rotation:180,finish:'walnut'}});
+ p=applyEdit(p,{op:'add',piece:{id:'table',type:'coffee-table',x:2450,z:2350,w:1200,d:620,h:380,rotation:0,finish:'oak'}});
+ const a=reviewProject(p),gap=a.clearances.find(c=>c.pieceId==='media');
+ assert.equal(gap.code,'STORAGE_FRONT_ACCESS');assert.equal(gap.direction,'north');assert.equal(gap.mm,610);
+ assert.ok(a.checks.some(c=>c.code==='STORAGE_FRONT_ACCESS'&&c.thresholdMm===800&&c.valueMm===610));
+ const repaired=applyEdit(p,{op:'update',id:'table',patch:{z:2000}});
+ assert.equal(reviewProject(repaired).clearances.find(c=>c.pieceId==='media').mm,960);
+ assert.ok(!reviewProject(repaired).checks.some(c=>c.code==='STORAGE_FRONT_ACCESS'));
 });

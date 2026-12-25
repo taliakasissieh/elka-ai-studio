@@ -73,10 +73,28 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   if(y+h>r.h-80||f.some(v=>v!==q&&overlap(x-rad,rad*2,v.b.x,v.b.w)&&overlap(z-rad,rad*2,v.b.z,v.b.d)&&overlap(y,h,baseY(v.p),v.p.h)))return [];
   return [{id:q.p.id,x,z,y,h,rad}];
  }):[];
+ // Illustrative, explicitly unpriced screen in the actual media mounting bay.
+ // Match the modeled panel and slat envelope, not a guessed wall or appliance.
+ const mediaScreens=f.filter(q=>q.p.type==='media-wall').slice(0,3).flatMap(({p,b})=>{
+  const openW=p.w*.26,panelW=p.w-openW,baseH=p.h*.21,backD=Math.min(30,p.d*.12),start=-p.w/2+panelW*.22+70,end=p.w/2-openW-70;
+  const w=Math.floor(Math.min(1450,end-start,(p.h-baseH-200)*16/9)/10)*10,h=w*9/16;
+  if(w<760||p.d<120||h<=0)return [];
+  const y=clamp(1250,baseH+100+h/2,p.h-100-h/2)+baseY(p),lx=(start+end)/2,lz=-p.d/2+backD+12;
+  const a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+  return [{id:p.id,x:b.x+b.w/2+lx*ca+lz*sa,z:b.z+b.d/2-lx*sa+lz*ca,y,w,h,d:24,rotation:p.rotation??0,lx,lz}];
+ });
+ // Sparse presentation-only decor on two real open media niche shelves.
+ // No object is present in the authoritative project or priced components.
+ const mediaVignettes=f.filter(q=>q.p.type==='media-wall').slice(0,3).flatMap(({p,b})=>{
+  const openW=p.w*.26,baseH=p.h*.21,t=Math.min(22,p.h*.055,p.d*.07),pitch=(p.h-baseH-t)/4;
+  if(openW-2*t<340||p.d<240||pitch-t<250)return [];
+  const a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),lx=p.w/2-openW/2,lz=-p.d*.08;
+  return [1,2].map((shelf,i)=>({id:p.id,kind:i===0?'books':'vase',x:b.x+b.w/2+lx*ca+lz*sa,z:b.z+b.d/2-lx*sa+lz*ca,y:baseY(p)+baseH+t+pitch*shelf,rotation:p.rotation??0,openW,depth:p.d,pitch}));
+ });
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps};
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -152,6 +170,27 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   const profile=[new THREE.Vector2(0,0),new THREE.Vector2(s*.45,0),new THREE.Vector2(s*.58,s*.20),new THREE.Vector2(s*.49,s*.72),new THREE.Vector2(s*.27,s*.92),new THREE.Vector2(s*.25,s),new THREE.Vector2(0,s)];
   mesh(new THREE.LatheGeometry(profile,22),vase,x,y+.002,z).castShadow=true;
   for(let i=0;i<4;i++){const t=i*1.53,o=mesh(new THREE.SphereGeometry(.047,10,7),leaf,x+Math.cos(t)*.035,y+s+.06+Math.sin(t)*.025,z+Math.sin(t)*.035);o.scale.set(.43,1.1,.30);o.rotation.z=Math.cos(t)*.45;}
+ }
+ // Off-screen silhouette only; no television, mounting hardware or wiring
+ // is included in the furniture project, estimate or manufacturing record.
+ for(const a of plan.mediaScreens){
+  const x=a.x/1000,y=a.y/1000,z=a.z/1000,theta=a.rotation*Math.PI/180,w=a.w/1000,h=a.h/1000,d=a.d/1000;
+  const frame=mat('#151619',{metalness:.28,roughness:.38}),screen=mat('#20252b',{metalness:.12,roughness:.26});
+  const body=box(w,h,d,frame,x,y,z,true);body.rotation.y=theta;
+  const rim=.009,offset=d/2+.001;
+  const face=mesh(new THREE.PlaneGeometry(w-rim*2,h-rim*2),screen,x+Math.sin(theta)*offset,y,z+Math.cos(theta)*offset);face.rotation.y=theta;
+ }
+ // Restrained books and ceramic vessel, sized inside the measured niche.
+ // These are illustrative styling, not shelf contents quoted by ELKA.
+ for(const a of plan.mediaVignettes){
+  const x=a.x/1000,y=a.y/1000,z=a.z/1000,theta=a.rotation*Math.PI/180;
+  if(a.kind==='books'){
+   const colors=['#a89b83','#dfd0b8','#897e6d'];
+   for(let i=0;i<3;i++){const w=.22-i*.018,d=.145-i*.013,h=.031;const b=box(w,h,d,mat(colors[i]),x,y+h*(i+.5),z,true);b.rotation.y=theta+(i===2?.055:0);}
+  }else{
+   const ceramic=mat('#c8b69a',{roughness:.74}),profile=[[0,0],[.051,0],[.074,.04],[.071,.11],[.045,.15],[.029,.175],[.032,.19],[.031,.20],[.024,.20],[.023,.179]].map(([x,y])=>new THREE.Vector2(x,y));
+   mesh(new THREE.LatheGeometry(profile,30),ceramic,x,y+.002,z).castShadow=true;
+  }
  }
  // Small spun-metal base and ivory linen-style tapered shade; styling only,
  // not part of the editable bedside cabinet or an electrical specification.

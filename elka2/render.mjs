@@ -359,16 +359,22 @@ export function geometry(project,selected,az,options={}){
   }
   else if(kind==='media-wall'){
    const backD=Math.min(30,d*.12),baseH=h*.21,baseD=d*.92,openW=w*.26,panelW=w-openW,openX=w/2-openW/2,midX=-openW/2,backZ=-d/2+backD/2,frontZ=d/2;
-   tagged('media-panel',midX,h/2,backZ,panelW,h,backD,wood,wm);
-   tagged('media-niche-back',openX,h/2,backZ,openW,h,backD,tint(wood,.72),wm);
+   // Subtle same-finish tonal lift on dark charcoal surfaces, helping the
+   // real inset/recess shapes read under room lighting; not a material change.
+   const mediaTone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.18):wood;
+   tagged('media-panel',midX,h/2,backZ,panelW,h,backD,mediaTone,wm);
+   tagged('media-niche-back',openX,h/2,backZ,openW,h,backD,tint(mediaTone,.84),wm);
    const slatArea=panelW*.22,n=Math.max(3,Math.min(17,Math.floor(slatArea/40))),pitch=slatArea/n;
-   for(let i=0;i<n;i++)tagged('media-slat-'+i,-w/2+pitch*(i+.5),(baseH+h)/2,backZ+backD*.72,pitch*.55,h-baseH,backD*.80,tint(wood,.80+(i%3)*.08),wm);
+   // Rounded edges on the existing decorative slats; selected finish is retained.
+   for(let i=0;i<n;i++)soft(-w/2+pitch*(i+.5),(baseH+h)/2,backZ+backD*.72,pitch*.55,h-baseH,backD*.80,tint(mediaTone,.91+(i%3)*.035),Math.min(3.2,pitch*.07,backD*.12),'media-slat-'+i,wm);
    // Unoccupied broad central wall area is a mounting zone, NOT a rendered TV/appliance.
-   const shelfT=Math.min(22,h*.055,d*.07);for(const sign of [-1,1])tagged('media-niche-side-'+sign,openX+sign*(openW-shelfT)/2,(baseH+h)/2,0,shelfT,h-baseH,d,wood,wm);
-   for(let i=0;i<=4;i++)tagged('media-shelf-'+i,openX,baseH+shelfT/2+(h-baseH-shelfT)*i/4,0,openW-shelfT*2,shelfT,d,wood,wm);
+   const shelfT=Math.min(22,h*.055,d*.07);// Full-height existing niche gables support the lowest shelf and leave a
+   // genuinely open lower niche, not a disconnected floating tower.
+   for(const sign of [-1,1])tagged('media-niche-side-'+sign,openX+sign*(openW-shelfT)/2,h/2,0,shelfT,h,d,mediaTone,wm);
+   for(let i=0;i<=4;i++)tagged('media-shelf-'+i,openX,baseH+shelfT/2+(h-baseH-shelfT)*i/4,0,openW-shelfT*2,shelfT,d,mediaTone,wm);
    const foot=baseH*.16,baseTop=baseH-foot,bd=baseD*.96;
    tagged('media-base-plinth',midX,foot/2,0,panelW*.91,foot,bd*.72,tint(wood,.45),wm);
-   tagged('media-base-case',midX,foot+baseTop/2,-d*.025,panelW,baseTop,bd,tint(wood,.83),wm);
+   tagged('media-base-case',midX,foot+baseTop/2,-d*.025,panelW,baseTop,d*.85,tint(wood,.79),wm);
    const faceW=panelW/3;for(let i=0;i<3;i++)tagged('media-base-'+i,-w/2+faceW*(i+.5),foot+baseTop/2,frontZ-d*.055,faceW*.985,baseTop*.96,d*.10,wood,wm);
    tagged('media-base-top',midX,baseH-shelfT/2,0,panelW,shelfT,d,wood,wm);
   }

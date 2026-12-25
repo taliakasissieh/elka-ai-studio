@@ -15,7 +15,7 @@ test('larger living rooms furnish actual seating, paired display, tables and cir
  const media=opts[0].project.pieces,corner=opts.find(o=>o.id==='corner').project.pieces;
  assert.equal(media.length,8);assert.ok(media.some(c=>c.type==='lounge-chair')&&media.some(c=>c.type==='console'));
  assert.equal(corner.filter(c=>c.type==='display').length,2);assert.ok(corner.some(c=>c.type==='sectional')&&corner.some(c=>c.type==='side-table')&&corner.some(c=>c.type==='lounge-chair'));
- assert.equal(opts[0].estimate.total,5727.2);assert.equal(opts[2].estimate.total,6743.4);
+ assert.equal(opts[0].estimate.total,5727.2);assert.equal(opts[2].estimate.total,6735.52);assert.equal(corner.find(c=>c.type==='coffee-table').d,580);
 });
 test('bedroom alternatives include seated vanity, twin wardrobes, and correct headboard/workstation orientation',()=>{
  const opts=planOptions({...brief,kind:'bedroom'});verify(opts,6);
