@@ -1,16 +1,18 @@
 // Deterministic design proposals for measured rooms, not model-generated AI.
-import {newProject,applyEdit,validate,estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor} from './model.mjs';
+import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor} from './model.mjs';
+import {validateRoomFeatures} from './room-features.mjs';
 
 const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','charcoal']};
 const types=new Map(CATALOG.map(c=>[c.type,c]));
 const invalid=()=>{throw new Error('Enter a supported room type, style and whole millimetre dimensions.');};
 function validateBrief(b){
-  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent'].includes(k))||
+  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent','features'].includes(k))||
     !['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(b.kind)||!Object.hasOwn(styles,b.style)||
     !['w','d','h'].every(k=>Number.isSafeInteger(b[k]))||
     b.w<1000||b.w>20000||b.d<1000||b.d>20000||b.h<1800||b.h>6000||
     (b.budget!==undefined&&(!Number.isFinite(b.budget)||b.budget<=0||b.budget>100000000))||
     (b.storageIntent!==undefined&&(!['wardrobe','dressing'].includes(b.kind)||!['balanced','hanging-shelves','drawer-rich'].includes(b.storageIntent))))invalid();
+  if(b.features!==undefined){const issues=validateRoomFeatures({w:b.w,d:b.d,h:b.h,features:b.features},[]);if(issues.length)throw new Error('Measured room openings: '+issues.join('; '));}
 }
 const item=(type,x,z,opts={})=>{const c=types.get(type);return {type,x,z,w:c.w,d:c.d,h:c.h,rotation:0,...(type==='wall'?{y:1450}:{}),...opts};};
 // Explicit cabinet interiors stay in the editable model, not only the
@@ -42,19 +44,23 @@ function clearances(p,component,min=1000){
 }
 function build(brief,id,label,labelAr,description,descriptionAr,components,reviewFn){
   try{
-    let p=newProject(brief.kind);
-    for(const c of [...p.pieces])p=applyEdit(p,{op:'remove',id:c.id});
-    p=applyEdit(p,{op:'room',patch:{w:brief.w,d:brief.d,h:brief.h}});
-    p.name=label;
     const palette=styles[brief.style];
     const surface=brief.kind==='kitchen'?(id==='wall'?'laminate':brief.style==='luxury'&&id==='island'?'granite':'quartz'):null;
-    components.forEach((c,i)=>{p=applyEdit(p,{op:'add',piece:{id:'piece-'+(i+1),finish:c.accent?palette[1]:palette[0],
-      ...Object.fromEntries(Object.entries(c).filter(([k])=>k!=='accent')),
-      ...(surface&&WORKTOP_TYPES.includes(c.type)?{worktop:{material:surface,thicknessMm:30}}:{})}});});
-    if(!p.pieces.length||validate(p).length)return null;
+    // Detached candidate: all template components come from item(), with
+    // canonical dimensions and explicit edits. Match applyEdit's defaults;
+    // don't validate or clone every intermediate prefix of a full layout.
+    const pieces=components.map((c,i)=>{
+      const {accent,...fields}=structuredClone(c);
+      return {id:'piece-'+(i+1),finish:accent?palette[1]:palette[0],...fields,
+        ...(WORKTOP_TYPES.includes(c.type)?{worktop:surface?{material:surface,thicknessMm:30}:(fields.worktop??{material:'quartz',thicknessMm:30})}:{})};
+    });
+    const p={id:globalThis.crypto?.randomUUID?.()||'project-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),name:label,kind:brief.kind,room:{w:brief.w,d:brief.d,h:brief.h},pieces};
+    if(!p.pieces.length)return null;
+    // estimate() calls canonical checked(project)/validate before arithmetic.
+    // An invalid full candidate throws and cannot reach review or the result.
+    const price=estimate(p),budget=brief.budget??null;
     const review=reviewFn(p);
     if(!review)return null;
-    const price=estimate(p),budget=brief.budget??null;
     return {id,label,labelAr,description,descriptionAr,project:p,estimate:price,
       review:{...review,storageCount:p.pieces.filter(c=>['base','drawer','wall','tall','island','wardrobe','shelving','sideboard','tv','bedside','desk','dresser','display','media-wall','console','vanity','oven-tower'].includes(c.type)).length,storage:storageMetrics(p),excludedItems:price.excludedItems||[],budgetScope:price.excludedItems?.length?'priced-components-only':'priced-components',worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],withinBudget:budget===null?null:price.total<=budget,
         budgetJOD:budget,aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100),
@@ -63,7 +69,7 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
   }catch(error){if(error instanceof TypeError)throw error;return null;}
 }
 const pass=(gapMm,min=1000)=>({side:'working-passage',gapMm,planningMinimumMm:min,meetsPlanningMinimum:gapMm>=min});
-function kitchen(b){
+function kitchen(b,all=false){
   if(b.w<2300||b.d<1700)return [];
   const option=(...args)=>build(b,...args);
   const usableH=b.h>=2170, applianceH=b.h>=2150;
@@ -167,6 +173,7 @@ function kitchen(b){
   const economical=layout('wall','Single working wall','جدار عمل واحد','A continuous working and storage wall for narrower plans or restricted budgets.','جدار عمل وتخزين متصل للمساحات الضيقة أو الميزانيات المحدودة.',
     compact,()=>[pass(b.d-floorDepth(compact),1100)]);
   const valid=candidates.filter(Boolean);
+  if(all){if(economical){if(b.budget&&economical.estimate.total<=b.budget&&!valid.some(o=>o.estimate.total<=b.budget))valid.unshift(economical);else valid.push(economical);}return valid;}
   // Only promote the economical fallback if it actually fits a stated
   // component budget and our complete candidates do not. Quotes remain
   // provisional and appliance supply remains excluded.
@@ -322,9 +329,133 @@ function entryway(b){
   }
   return out.filter(Boolean);
 }
+// Rigid orientations preserve the template's internal relationships, aisle widths and
+// component dimensions. The room is measured in the original user's coordinate system;
+// candidate construction never places invented openings into its temporary room.
+const directional={0:{north:'north',south:'south',west:'west',east:'east'},90:{north:'west',south:'east',west:'south',east:'north'},180:{north:'south',south:'north',west:'east',east:'west'},270:{north:'east',south:'west',west:'north',east:'south'}};
+function orientCandidate(o,brief,angle){
+ const p=structuredClone(o.project),src=p.room;
+ p.pieces=p.pieces.map(c=>{
+  const b=bounds(c);let x=b.x,z=b.z;
+  if(angle===90){x=b.z;z=src.w-b.x-b.w;}
+  else if(angle===180){x=src.w-b.x-b.w;z=src.d-b.z-b.d;}
+  else if(angle===270){x=src.d-b.z-b.d;z=b.x;}
+  return {...c,x,z,rotation:(c.rotation+angle)%360};
+ });
+ p.room={w:brief.w,d:brief.d,h:brief.h,features:structuredClone(brief.features)};
+ // Cheap measured-opening rejection before estimating the full candidate.
+ if(validateRoomFeatures(p.room,p.pieces).length)return null;
+ const label=angle?o.label+' · '+angle+'° placement':o.label;
+ const labelAr=angle?o.labelAr+' · توزيع '+angle+'°':o.labelAr;
+ p.name=label;
+ let estimateNow;try{estimateNow=estimate(p);}catch(error){if(error instanceof TypeError)throw error;return null;}
+ const budget=brief.budget??null;
+ return {...o,id:angle?o.id+'-r'+angle:o.id,label,labelAr,project:p,estimate:estimateNow,
+  review:{...o.review,orientationDegrees:angle,measuredFeatures:brief.features.length,
+   clearances:o.review.clearances.map(c=>({...c,side:directional[angle][c.side]??c.side})),
+   excludedItems:estimateNow.excludedItems||[],withinBudget:budget===null?null:estimateNow.total<=budget,
+   aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((estimateNow.total-budget)*100)/100),
+   notice:'Measured openings and doorway reserve checked against editable furniture. Concept aisle checks only; actual opening operation, services, installation, appliance access and factory approval require designer review.',
+   noticeAr:'تم فحص الفتحات المقاسة ومساحة المدخل مقابل الأثاث القابل للتعديل. فحوصات الممرات مبدئية؛ يجب مراجعة حركة الأبواب والخدمات والتركيب والأجهزة والتصنيع مع المصمم.'}};
+}
+// Rank measured-layout candidates by actual furniture, not by attractive template
+// names. Run length merges only touching aligned same-level slabs; it is a gross
+// worktop span including appliance/sink cuts, not uninterrupted prep area.
+function kitchenCompleteness(project){
+ const pieces=project.pieces,has=type=>pieces.some(p=>p.type===type);
+ const groups=new Map(),prepGroups=new Map();
+ const add=(map,key,start,end)=>{if(!map.has(key))map.set(key,[]);map.get(key).push([start,end]);};
+ for(const p of pieces){
+  const top=worktopFor(p);if(!top)continue;
+  const b=bounds(p),turned=p.rotation===90||p.rotation===270;
+  // Same direction, opposing-coordinate bounds, top elevation, depth/material/thickness.
+  const key=JSON.stringify([p.rotation,turned?b.x:b.z,turned?b.w:b.d,p.h,top.material,top.thicknessMm]);
+  const start=turned?b.z:b.x,end=start+(turned?b.d:b.w);
+  add(groups,key,start,end);
+  if(['base','drawer','island'].includes(p.type))add(prepGroups,key,start,end);
+ }
+ const longest=map=>{
+  let best=0;for(const intervals of map.values()){
+   intervals.sort((a,b)=>a[0]-b[0]);let current=null;
+   for(const [start,end] of intervals){if(!current||start>current[1])current=[start,end];else current[1]=Math.max(current[1],end);best=Math.max(best,current[1]-current[0]);}
+  }return best;
+ };
+ const longestWorktopRunMm=longest(groups),longestPrepRunMm=longest(prepGroups);
+ const zones={washing:has('sink'),cooking:has('hob-base'),coldStorageAllowance:has('fridge'),preparation:longestPrepRunMm>=600};
+ const storage=pieces.filter(p=>['base','drawer','wall','tall','island'].includes(p.type));
+ return {zones,missingCoreZones:Object.keys(zones).filter(key=>!zones[key]),completeCore:Object.values(zones).every(Boolean),coreZoneCount:Object.values(zones).filter(Boolean).length,ovenAllowance:has('oven-tower'),dishwasherAllowance:has('dishwasher'),additionalApplianceCount:Number(has('oven-tower'))+Number(has('dishwasher')),storageModules:storage.length,storageWidthMm:storage.reduce((sum,p)=>sum+p.w,0),longestWorktopRunMm,longestPrepRunMm};
+}
+const rankKitchen=(a,b)=>{
+ const x=a.review.kitchenCompleteness,y=b.review.kitchenCompleteness;
+ return y.coreZoneCount-x.coreZoneCount||y.additionalApplianceCount-x.additionalApplianceCount||y.longestWorktopRunMm-x.longestWorktopRunMm||y.storageWidthMm-x.storageWidthMm||y.longestPrepRunMm-x.longestPrepRunMm||y.storageModules-x.storageModules;
+};
+// One bounded additional measured option only: a complete validated galley
+// can gain an independent island when the actual center can preserve every
+// 1000 mm directional concept clearance and the measured doorway reserve.
+function measuredGalleyIsland(galley,brief){
+ const room=galley.project.room,rotation=galley.review.orientationDegrees,turned=rotation===90||rotation===270;
+ const w=1800,d=900,fw=turned?d:w,fd=turned?w:d;
+ if(room.w<fw+2000||room.d<fd+2000)return null;
+ const counters=galley.project.pieces.filter(p=>WORKTOP_TYPES.includes(p.type));
+ const top=worktopFor(counters[0]);if(!top)return null;
+ const island=item('island',Math.floor((room.w-fw)/2),Math.floor((room.d-fd)/2),{w,d,rotation,finish:styles[brief.style][1],worktop:{...top}});
+ island.id='piece-'+(galley.project.pieces.length+1);
+ const label='Complete double-run kitchen with island · '+rotation+'° placement',labelAr='مطبخ متكامل بخطين وجزيرة · توزيع '+rotation+'°';
+ const p={...structuredClone(galley.project),id:globalThis.crypto?.randomUUID?.()||'project-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),name:label};
+ p.pieces.push(island);
+ const aisles=clearances(p,island,1000);
+ if(aisles.some(a=>!a.meetsPlanningMinimum)||validateRoomFeatures(p.room,p.pieces).length)return null;
+ let price;try{price=estimate(p);}catch(error){if(error instanceof TypeError)throw error;return null;}
+ const budget=brief.budget??null;
+ return {...galley,id:'galley-island-r'+rotation,label,labelAr,
+  description:'Complete working walls retain the modeled washing, cooking and appliance allowances, plus an independent 1800 × 900 mm preparation island and four measured concept aisles.',
+  descriptionAr:'خطان متكاملان يضمان مناطق الغسيل والطبخ وحيز الأجهزة، مع جزيرة تحضير مستقلة ١٨٠٠ × ٩٠٠ مم وأربعة ممرات تخطيطية محسوبة.',
+  project:p,estimate:price,
+  review:{...galley.review,topology:'galley-with-island',clearances:aisles,storageCount:galley.review.storageCount+1,storage:storageMetrics(p),kitchenCompleteness:kitchenCompleteness(p),
+   excludedItems:price.excludedItems||[],worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],
+   withinBudget:budget===null?null:price.total<=budget,aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100)}};
+}
 export function planOptions(brief){
   validateBrief(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const candidates=planners[brief.kind](brief);
-  return candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
+  if(brief.features===undefined)return finish(planners[brief.kind](brief));
+  if(!brief.features.length)return finish(planners[brief.kind](brief).map(o=>orientCandidate(o,brief,0)).filter(Boolean));
+  const all=[];
+  for(const angle of [0,90,180,270]){
+   const {features,...source}=brief;
+   if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
+   for(const o of planners[brief.kind](source,true)){
+    if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
+    const candidate=orientCandidate(o,brief,angle);
+    if(candidate){
+     if(brief.kind==='kitchen'){
+      const m=kitchenCompleteness(candidate.project);candidate.review.kitchenCompleteness=m;
+      if(!m.completeCore){
+       candidate.label+=m.zones.cooking?' · Partial layout':' · Partial (cooking unresolved)';
+       candidate.labelAr+=m.zones.cooking?' · توزيع جزئي':' · توزيع جزئي (منطقة الطبخ غير محلولة)';
+       candidate.project.name=candidate.label.slice(0,100);
+       const names={washing:'washing zone',cooking:'cooking zone',coldStorageAllowance:'refrigerator allowance',preparation:'preparation surface'};
+       const namesAr={washing:'منطقة الغسيل',cooking:'منطقة الطبخ',coldStorageAllowance:'حيز الثلاجة',preparation:'سطح التحضير'};
+       candidate.description+=' Partial layout: unresolved '+m.missingCoreZones.map(k=>names[k]).join(', ')+'.';
+       candidate.descriptionAr+=' توزيع جزئي: لم يتم حل '+m.missingCoreZones.map(k=>namesAr[k]).join('، ')+'.';
+      }
+     }
+     all.push(candidate);
+    }
+   }
+  }
+  const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):0);
+  all.sort(order);
+  if(brief.kind==='kitchen'){
+   const galley=all.find(o=>o.review.topology==='galley'&&o.review.kitchenCompleteness.completeCore);
+   if(galley&&(brief.budget===undefined||galley.review.withinBudget)){const plus=measuredGalleyIsland(galley,brief);if(plus&&(brief.budget===undefined||plus.review.withinBudget)){all.push(plus);all.sort(order);}}
+  }
+  // Prefer distinct topologies first, but offer safe alternate orientations
+  // if there are not three distinct topologies in the measured room.
+  const chosen=[],used=new Set(),signatures=new Set();
+  const signature=o=>JSON.stringify(o.project.pieces.map(({id,...c})=>c).sort((a,b)=>a.x-b.x||a.z-b.z||a.type.localeCompare(b.type)));
+  for(const o of all){const key=o.review.topology;if(used.has(key))continue;const sig=signature(o);if(signatures.has(sig))continue;used.add(key);signatures.add(sig);chosen.push(o);if(chosen.length===3)break;}
+  if(chosen.length<3)for(const o of all){const sig=signature(o);if(signatures.has(sig))continue;signatures.add(sig);chosen.push(o);if(chosen.length===3)break;}
+  return finish(chosen);
 }

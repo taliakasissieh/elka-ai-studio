@@ -2,6 +2,7 @@
 // This validates a future authenticated, server-wrapped model proposal against
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
+import {planOptions} from './planner.mjs';
 import { applyEdit, validate, estimate, INTERIOR_TYPES, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
@@ -98,26 +99,88 @@ function checkExplanation(value){
     fail('explanation must describe design intent only, without prices, measurements or completed/approved claims');
   return value.trim();
 }
+// Deterministic, measured candidate expansion. IDs are opaque to the model
+// and generated independently from the existing project IDs. The browser
+// reconstructs the exact same prefix; accepting a marker never relaxes the
+// per-edit validation or the original room/revision binding.
+export function layoutCandidates(project){
+  checkProject(project);
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68)return [];
+  const result=[];
+  // Compute spatial alternatives once; palettes are exact model-supported
+  // recolorings of the same measured footprints, not extra layout searches.
+  const brief={kind:project.kind,w:project.room.w,d:project.room.d,h:project.room.h,style:'warm',
+    ...(own(project.room,'features')?{features:structuredClone(project.room.features)}:{})};
+  const options=planOptions(brief),roomRevision=canonical(project.room);
+  const palettes={warm:{oak:'oak',walnut:'walnut'},minimal:{oak:'white',walnut:'oak'},luxury:{oak:'walnut',walnut:'charcoal'}};
+  // Normalize shared geometry only once. Palette variants reference this
+  // same immutable internal component array; no per-variant expansion.
+  const geometries=options.flatMap((option,index)=>{
+    if(project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
+    const componentAliases=option.project.pieces.map((piece,i)=>{
+      const copy={...piece};
+      if(INTERIOR_TYPES.includes(copy.type))copy.interior=interiorFor(copy);
+      if(WORKTOP_TYPES.includes(copy.type)){const config=worktopFor(copy);if(config)copy.worktop=config;}
+      return {alias:'selected-piece-'+(i+1),piece:copy};
+    });
+    return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,
+      baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases}];
+  });
+  for(const style of ['warm','minimal','luxury'])for(const geometry of geometries)
+    result.push({id:'layout-'+(result.length+1),style,palette:palettes[style],...geometry});
+  return result;
+}
+// Only the selected candidate is expanded. Every new component gets a
+// collision-free ID reserved against the entire original project.
+function expandLayout(project,selected){
+  if(!selected)return null;
+  const used=new Set(project.pieces.map(p=>p.id));let n=1;
+  const componentAliases=selected.componentAliases.map(({alias,piece})=>{
+    while(used.has('proposal-piece-'+n))n++;
+    const id='proposal-piece-'+n++;used.add(id);
+    return {alias,id,piece:{...structuredClone(piece),id,finish:selected.palette[piece.finish]??piece.finish}};
+  });
+  const edits=[...project.pieces.map(p=>({op:'remove',id:p.id})),...componentAliases.map(a=>({op:'add',piece:a.piece}))];
+  return {id:selected.id,edits,componentAliases};
+}
 /**
  * Accept exactly {version:1,projectId,baseRevision,edits,explanation}.
  * All edits are verified and executed on a detached clone. The original cannot
  * change and no edit is committed if later validation fails. Review is always
  * mandatory, including additions, removals and decreasing prices.
  */
-export function validateProposal(project, proposal){
+function validateProposalInternal(project, proposal, preparedCandidates){
   checkProject(project);
-  shape(proposal,['version','projectId','baseRevision','edits','explanation']);
+  shape(proposal,['version','projectId','baseRevision','edits','explanation'],['layout']);
   if(proposal.version!==1||!id(proposal.projectId)||proposal.projectId!==project.id)fail('wrong project or protocol version');
   const baseRevision=projectRevision(project);
   if(typeof proposal.baseRevision!=='string'||proposal.baseRevision!==baseRevision)fail('stale project');
-  if(!Array.isArray(proposal.edits)||proposal.edits.length<1||proposal.edits.length>12||
+  if(!Array.isArray(proposal.edits)||proposal.edits.length<1||proposal.edits.length>(own(proposal,'layout')?80:12)||
     Reflect.ownKeys(proposal.edits).length!==proposal.edits.length+1||
     Array.from({length:proposal.edits.length},(_,i)=>i).some(i=>!own(proposal.edits,i)||!('value' in Object.getOwnPropertyDescriptor(proposal.edits,i))))fail('invalid edit count');
+  let selected=null;
+  if(own(proposal,'layout')){
+    shape(proposal.layout,['candidate','prefixCount']);
+    selected=expandLayout(project,(preparedCandidates??layoutCandidates(project)).find(c=>c.id===proposal.layout.candidate));
+    if(!selected||proposal.layout.prefixCount!==selected.edits.length||proposal.edits.length<selected.edits.length||
+      proposal.edits.length-selected.edits.length>12||canonical(proposal.edits.slice(0,selected.edits.length))!==canonical(selected.edits)||
+      proposal.edits.slice(selected.edits.length).some(e=>!['add','update'].includes(e?.op)))fail('invalid measured layout expansion');
+  }
   const explanation=checkExplanation(proposal.explanation);
   // Validate *all* edit shapes before invoking the domain engine even once.
   proposal.edits.forEach(validateEdit);
   let candidate=structuredClone(project);
-  for(const edit of proposal.edits){
+  let start=0;
+  if(selected){
+    // A layout prefix consists only of all old removals then exact,
+    // server-generated additions. Since no retained object can collide and
+    // every subset of the final validated layout is valid, reconstruct the
+    // exact full candidate once. Never batch arbitrary model refinements.
+    candidate.pieces=selected.edits.filter(e=>e.op==='add').map(e=>structuredClone(e.piece));
+    checkProject(candidate);
+    start=selected.edits.length;
+  }
+  for(const edit of proposal.edits.slice(start)){
     if(edit.op==='update'&&own(edit.patch,'interior'))checkInteriorType(candidate.pieces.find(p=>p.id===edit.id)?.type,edit.patch.interior);
     if(edit.op==='update'&&own(edit.patch,'worktop')&&!WORKTOP_TYPES.includes(candidate.pieces.find(p=>p.id===edit.id)?.type))fail('worktop unsupported for this component');
     candidate=applyEdit(candidate,structuredClone(edit));
@@ -135,14 +198,27 @@ export function validateProposal(project, proposal){
   const calculated=estimate(candidate);
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
-    editCount:proposal.edits.length,requiresApproval:true,estimate:calculated};
+    editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }
+export function validateProposal(project,proposal){return validateProposalInternal(project,proposal);}
+
+// Trusted server contract factory, not an arbitrary caller-supplied cache.
+// Capture candidates privately for the exact revision; only detached context
+// records leave this closure. The ordinary browser validator recomputes them.
+export function prepareLayoutValidation(project){
+  const revision=projectRevision(project),candidates=layoutCandidates(project);
+  return {candidates:structuredClone(candidates),select(id){return expandLayout(project,candidates.find(c=>c.id===id));},review(current,proposal){
+    if(projectRevision(current)!==revision)fail('stale project');
+    return validateProposalInternal(current,proposal,candidates);
+  }};
+}
+
 // Approval must revalidate the exact reviewed effects against the current
 // revision immediately before the UI commits. The reviewed result is not a
 // substitute for the authoritative model.
 export function approveProposal(project, proposal, reviewed){
   if(reviewed?.requiresApproval!==true||reviewed.baseRevision!==projectRevision(project))fail('review is missing or stale');
   const next=validateProposal(project,proposal);
-  if(next.explanation!==reviewed.explanation||projectRevision(next.project)!==projectRevision(reviewed.project)||canonical(next.estimate)!==canonical(reviewed.estimate))fail('proposal changed after review');
+  if(canonical(next.layout??null)!==canonical(reviewed.layout??null)||next.explanation!==reviewed.explanation||projectRevision(next.project)!==projectRevision(reviewed.project)||canonical(next.estimate)!==canonical(reviewed.estimate))fail('proposal changed after review');
   return next;
 }

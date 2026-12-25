@@ -5,7 +5,7 @@
 .designer-eyebrow{font-size:10px;letter-spacing:.07em;font-weight:700;color:#7b6650}
 .designer-title{font-size:20px;font-family:Georgia,serif;color:#332820}
 .designer-panel[dir=rtl] .designer-title{font-family:inherit}
-.designer-intro,.designer-privacy,.designer-review-note{font-size:12px;line-height:1.5;color:#6c655e}
+.designer-intro,.designer-privacy,.designer-review-note,.designer-scope-hint{font-size:12px;line-height:1.5;color:#6c655e}
 .designer-availability-row{padding:9px;background:#ede8df;border-inline-start:3px solid #856847;display:grid;gap:5px}
 .designer-availability,.designer-quota{font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 .designer-quota{font-weight:600}
@@ -21,6 +21,8 @@
 .designer-scope{border:1px solid #ded6ca;display:grid;gap:8px;padding:9px;min-inline-size:0}
 .designer-checkbox{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4}
 .designer-checkbox input{width:16px;height:16px;flex:none;margin:1px 0}
+.designer-scope-hint{margin:0}
+.designer-layout-note{font-size:12px;line-height:1.45;font-weight:600;color:#5a4d34}
 .designer-actions{display:flex;flex-wrap:wrap;gap:8px}
 .designer-panel button{min-height:44px;white-space:normal}
 .designer-panel button:focus-visible,.designer-panel textarea:focus-visible,.designer-panel input:focus-visible{outline:2px solid #80664e;outline-offset:3px}

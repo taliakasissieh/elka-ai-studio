@@ -1,7 +1,7 @@
 // Pure ELKA 2.0 model-tool contract. NOT connected to a provider or endpoint.
 // Intended for a future server-owned, authenticated and consent-gated relay.
 import {CATALOG,FINISHES,validate,interiorFor,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
-import {projectRevision,validateProposal,INTERIOR_TYPES} from './ai.mjs';
+import {projectRevision,validateProposal,INTERIOR_TYPES,prepareLayoutValidation} from './ai.mjs';
 
 const fail=msg=>{throw new Error('Invalid model proposal: '+msg);};
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
@@ -39,17 +39,31 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
   if(snapshot.pieces.length>80)fail('select a smaller design before requesting AI');
   const aliases=new Map(snapshot.pieces.map((p,i)=>['component-'+(i+1),p.id]));
   const ids=[...aliases.keys()];
-  const operations=['add',...(ids.length?['update']:[]),...(allowRemove&&ids.length?['remove']:[]),...(allowRoomChange?['room']:[])];
+  const prepared=(allowRemove||!ids.length)?prepareLayoutValidation(snapshot):null;
+  const candidates=prepared?.candidates??[];
+  const layoutIds=[...new Set(candidates.flatMap(c=>c.componentAliases.map(a=>a.alias)))];
+  const allIds=[...ids,...layoutIds];
+  const operations=['add',...(allIds.length?['update']:[]),...(allowRemove&&ids.length?['remove']:[]),...(allowRoomChange?['room']:[])];
   const piece=obj({type:{type:'string',enum:CATALOG.map(c=>c.type)},...fields},
     ['type','w','d','h','x','z','rotation','finish']);
-  const edit=obj({op:{type:'string',enum:operations},...(ids.length?{id:{type:'string',enum:ids}}:{}),piece,patch:obj(fields)},['op']);
+  const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
-    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
-    parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'}},['edits','explanation'])}};
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. Do not select a layout for an ordinary follow-up edit. Explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
   const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm}))},pieces:snapshot.pieces.map((p,i)=>({
     id:ids[i],type:p.type,...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
   })),catalogue:CATALOG.map(({type,w,d,h})=>({type,w,d,h,supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type)})),finishes:Object.keys(FINISHES),
-    allowRoomChange,allowRemove};
+    allowRoomChange,allowRemove,...(candidates.length?{
+      layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,
+        geometry:c.geometryKey,palette:c.palette,...(c.style==='warm'?{pricedSubtotalJOD:c.baseEstimate.total}:{warmPaletteReferenceSubtotalJOD:c.baseEstimate.total}),
+        applianceSupplyExcluded:c.baseEstimate.excludedItems?.map(x=>x.type)||[]})),
+      layoutGeometries:candidates.filter(c=>c.style==='warm').map(c=>({id:c.geometryKey,clearances:c.clearances.map(a=>[a.side,a.gapMm,a.planningMinimumMm]),
+        components:c.componentAliases.map(({alias,piece:p})=>[alias,p.type,p.x,p.z,p.w,p.d,p.h,p.rotation,p.finish,p.y??0,
+          p.interior?[p.interior.front,p.interior.shelves,p.interior.drawers,p.interior.hanging,p.interior.panelMm]:null,
+          p.worktop?[p.worktop.material,p.worktop.thicknessMm]:null])})),
+      layoutComponentColumns:['alias','type','x','z','w','d','h','rotation','warmFinish','y','interior [front,shelves,drawers,hanging,panelMm]','worktop [material,thicknessMm]'],
+      layoutInstruction:'Each layout candidate uses its specified geometry and palette mapping over the warmFinish column. Use only selected-piece-N aliases within that chosen geometry. Unpriced appliance supply is excluded from the provisional subtotal. Alternate palette amounts are warm-palette references only; the exact selected palette and refinements are priced by the engine after model response.'
+    }: {})};
   const read=(response,currentProject=snapshot)=>{
     if(projectRevision(currentProject)!==revision)fail('project changed while the proposal was running');
     const message=response?.message??response;
@@ -61,13 +75,17 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
       if(args.length>24000)fail('proposal too large');
       try{args=JSON.parse(args);}catch{fail('invalid arguments JSON');}
     }
-    shape(args,['edits','explanation']);
-    if(!Array.isArray(args.edits)||args.edits.length<1||args.edits.length>12)fail('invalid edit count');
-    const used=new Set(snapshot.pieces.map(p=>p.id));
+    shape(args,['edits','explanation'],['layoutCandidate']);
+    const selected=own(args,'layoutCandidate')?prepared?.select(args.layoutCandidate):null;
+    if(own(args,'layoutCandidate')&&!selected)fail('layout replacement not authorized or unknown candidate');
+    if(!Array.isArray(args.edits)||args.edits.length<(selected?0:1)||args.edits.length>12)fail('invalid edit count');
+    const prefix=selected?.edits??[];
+    const activeAliases=selected?new Map(selected.componentAliases.map(a=>[a.alias,a.id])):aliases;
+    const used=new Set([...snapshot.pieces.map(p=>p.id),...prefix.filter(e=>e.op==='add').map(e=>e.piece.id)]);
     const nextId=()=>{let i=1;while(used.has('proposal-piece-'+i))i++;const id='proposal-piece-'+i;used.add(id);return id;};
-    const target=id=>{if(!aliases.has(id))fail('unknown selected component');return aliases.get(id);};
+    const target=id=>{if(!activeAliases.has(id))fail('unknown selected component');return activeAliases.get(id);};
     const edits=args.edits.map(e=>{
-      if(!plain(e)||!operations.includes(e.op))fail('operation not authorized');
+      if(!plain(e)||!operations.includes(e.op)||selected&&!['add','update'].includes(e.op))fail('operation not authorized');
       if(e.op==='add'){
         shape(e,['op','piece']);
         shape(e.piece,['type','w','d','h','x','z','rotation','finish'],['y','interior','worktop']);
@@ -85,8 +103,8 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
       shape(e,['op','patch']);shape(e.patch,[],['w','d','h']);
       return {op:'room',patch:e.patch};
     });
-    const envelope={version:1,projectId:currentProject.id,baseRevision:revision,edits,explanation:args.explanation};
-    return {envelope,review:validateProposal(currentProject,envelope)};
+    const envelope={version:1,projectId:currentProject.id,baseRevision:revision,edits:[...prefix,...edits],explanation:args.explanation,...(selected?{layout:{candidate:selected.id,prefixCount:prefix.length}}:{})};
+    return {envelope,review:prepared?prepared.review(currentProject,envelope):validateProposal(currentProject,envelope)};
   };
   return {tool,context,read};
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mountDesignerPanel,authorizedDesignerStatus} from './designer-panel.mjs';
-import {newProject,applyEdit} from './model.mjs';
+import {newProject,applyEdit,estimate} from './model.mjs';
+import {proposalContract} from './ai-contract.mjs';
 import {projectRevision,validateProposal,approveProposal} from './ai.mjs';
 class Node {
  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.handlers={};this.value='';this.checked=false;this.hidden=false;this.disabled=false;}
@@ -82,3 +83,82 @@ await home.refreshStatus();byClass(home,'designer-prompt').value='New cabinet fi
 assert.equal(home.cancelPendingRequest(),true);assert.equal(homeSignal.aborted,true);finishHome(response(project));await homeWait;
 assert.equal(byClass(home,'designer-review').hidden,true);assert.equal(home.cancel(),false);
 console.log('PASS: root Home cancellation aborts wait without applying, idle cancellation is a no-op.');
+
+// Complete layout replacement is an explicit removal scope, not a silent AI default.
+const scopeLabel=all(off).find(n=>n.name==='allowRemove')?.parent.children[1];
+assert.match(scopeLabel.textContent,/including replacement of the existing layout/);
+assert.match(byClass(off,'designer-scope-hint').textContent,/only if you enable/);
+let blank={...newProject('kitchen'),pieces:[]},layoutLang='en';
+const blankPanel=mountDesignerPanel({root:doc,getProject:()=>blank,getLanguage:()=>layoutLang});
+assert.match(byClass(blankPanel,'designer-scope-hint').textContent,/empty project may receive a complete measured layout/);
+layoutLang='ar';blankPanel.setLanguage();assert.match(byClass(blankPanel,'designer-scope-hint').textContent,/المشروع الفارغ/);
+let rejectedLayoutCalls=0;
+const guardedLayout=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:async request=>{
+  rejectedLayoutCalls++;assert.equal(request.scope.allowRemove,false);
+  return {source:'fixture',model:'test-model',remaining:2,proposal:{...makeProposal(project),layout:{candidate:'layout-1',prefixCount:1}}};
+}}});
+await guardedLayout.refreshStatus();byClass(guardedLayout,'designer-prompt').value='Build a complete new layout';
+await byClass(guardedLayout,'designer-form').submit();
+assert.equal(rejectedLayoutCalls,1);
+assert.equal(byClass(guardedLayout,'designer-review').hidden,true);
+assert.match(byClass(guardedLayout,'designer-status').textContent,/did not return a valid/);
+console.log('PASS: explicit replacement scope label, empty room guidance, Arabic guidance and rejection of a nonempty layout macro without permission.');
+
+let observedScopes=[];
+const onceScope=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{
+  status:async()=>status(),
+  proposal:async request=>{observedScopes.push(request.scope);return response(project,3-observedScopes.length);}
+}});
+await onceScope.refreshStatus();
+const allowRemoval=all(onceScope).find(n=>n.name==='allowRemove');
+allowRemoval.checked=true;
+byClass(onceScope,'designer-prompt').value='Redesign this room';
+await byClass(onceScope,'designer-form').submit();
+assert.equal(observedScopes[0].allowRemove,true);
+assert.equal(allowRemoval.checked,false);
+await byClass(onceScope,'designer-discard').click();
+byClass(onceScope,'designer-prompt').value='Change finish';
+await byClass(onceScope,'designer-form').submit();
+assert.equal(observedScopes[1].allowRemove,false);
+console.log('PASS: layout replacement scope is per request and does not silently persist.');
+
+
+// A test-only simulated structured model choice selects a real measured planner
+// candidate. The fixture is never represented as a live provider call.
+for(const replace of [false,true]){
+ let layoutProject=newProject('kitchen');
+ if(!replace)layoutProject={...layoutProject,pieces:[]};
+ const before=projectRevision(layoutProject);
+ let candidateRevision,accepted=0,rendered=0;
+ const layoutPanel=mountDesignerPanel({root:doc,getProject:()=>layoutProject,testOnly:true,service:{
+   status:async()=>status(),
+   proposal:async request=>{
+     assert.equal(request.scope.allowRemove,replace);
+     const contract=proposalContract(request.project,request.scope);
+     const selected=contract.context.layoutCandidates[0];
+     assert.ok(selected);
+     const result=contract.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:selected.id,edits:[],explanation:'A measured layout supports a functional kitchen.'}}}]}},request.project);
+     candidateRevision=projectRevision(result.review.project);
+     assert.deepEqual(result.review.estimate,estimate(result.review.project));
+     return {source:'fixture',model:'test-model',remaining:2,proposal:result.envelope,review:result.review};
+   }
+ },onPreview:async(candidate,title,details)=>{
+   rendered++;assert.match(title,/Test-selected layout/);assert.equal(details.source,'fixture');
+   assert.equal(projectRevision(candidate),candidateRevision);return true;
+ },onApply:(proposal,review)=>{accepted++;layoutProject=approveProposal(layoutProject,proposal,review).project;return true;}});
+ await layoutPanel.refreshStatus();
+ if(replace)all(layoutPanel).find(n=>n.name==='allowRemove').checked=true;
+ byClass(layoutPanel,'designer-prompt').value='Propose a complete measured kitchen layout';
+ await byClass(layoutPanel,'designer-form').submit();
+ assert.equal(byClass(layoutPanel,'designer-review').hidden,false);
+ assert.match(byClass(layoutPanel,'designer-layout-note').textContent,/Test-selected measured layout — not live AI/);
+ assert.equal(projectRevision(layoutProject),before);
+ assert.equal(byClass(layoutPanel,'designer-apply').disabled,true);
+ await byClass(layoutPanel,'designer-preview').click();
+ assert.equal(rendered,1);assert.equal(accepted,0);
+ assert.equal(byClass(layoutPanel,'designer-apply').disabled,false);
+ await byClass(layoutPanel,'designer-apply').click();
+ assert.equal(accepted,1);assert.equal(projectRevision(layoutProject),candidateRevision);
+ assert.ok(layoutProject.pieces.length>1);
+}
+console.log('PASS: explicit full layout selection and real candidate/quote for blank and authorized replacement; preview then apply only, test fixture labeled.');

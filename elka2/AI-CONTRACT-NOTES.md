@@ -85,3 +85,37 @@ Milestone 0.5: interior proposals now support the full exact set of front, shelv
 Milestone 0.6: strict full worktop material/thickness schema for the four eligible cabinet types, with actual inclusive cabinet height and provisional pricing validation. Measured room openings can be supplied in anonymized context; the AI cannot invent, add, update or delete these features. Resizes that invalidate measured openings are rejected. Fresh guided briefs remain deterministic and do not infer windows. No provider connected or called.
 
 Milestone 0.8: see SERVER-NOTES.md, server.mjs and server.test.mjs for the separate concrete future adult reviewer Worker, native consent/login/logout, revocable auth, strict quota, actual provider binding interface and disabled config. Local Wrangler dry-run and browser fixture validation passed; no credential or actual inference. Owner-only static preview has no service and sends zero API requests.
+
+### Full measured room proposal macro
+
+The server-owned `propose_design` tool optionally offers `layoutCandidate`
+when the snapshot has no pieces or the current request explicitly permits
+removal/replacement. It computes measured layouts deterministically from the
+same planner, retaining the original room dimensions and exact openings; the
+model receives bounded opaque candidate IDs, compact shared geometry rows,
+palette mappings, actual warm-palette provisional subtotal (alternate palettes use a labelled warm-palette reference until selection), and appliance-supply exclusions.
+The model can choose one candidate and zero to twelve exact refinements using
+only `selected-piece-N` aliases from that geometry. Ordinary follow-up edits
+use the existing `component-N` aliases. The model must not select a replacement
+for an ordinary finish or dimension edit.
+
+The server expands the selection to a wire proposal version 1 with optional
+`layout:{candidate,prefixCount}`: all original component removals, followed by
+the exact selected additions with new IDs, then the model's optional add/update
+refinements. Maximum expanded transaction is 80 operations (maximum deterministic
+prefix 68); macro refinements cannot remove or resize the room. A non-macro
+proposal remains limited to 12 operations. The browser independently recomputes
+and compares the canonical layout prefix, validates the complete detached project
+and all refinements, recalculates the price, verifies the current revision, and
+requires explicit approval. Neither the marker nor any model-supplied number
+can override geometry or price. The authenticated Worker uses a per-contract
+private prepared candidate cache to avoid repeating the spatial search after
+provider response; it never accepts a client-provided candidate list.
+
+The server still makes one provider attempt and consumes one generation quota
+per request. Tests use an explicitly labelled synthetic fixture, not live
+inference. No production or free-plan CPU readiness is implied; CPU overhead on
+Cloudflare's Free Worker limit must be verified during authorized isolated
+staging. The standalone deterministic planner cannot prove a genuine AI model
+is available or working; the model must actually choose or refine a candidate
+and pass the contract before genuine inference is credited.

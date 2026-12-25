@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import worker,{createHandler,ELKA2Quota,CONSENT} from './server.mjs';
+import worker,{createHandler,ELKA2Quota,ELKA2Planner,CONSENT} from './server.mjs';
 import {newProject,estimate} from './model.mjs';
 import {projectRevision,approveProposal} from './ai.mjs';
 const ORIGIN='https://elka2-review.example.workers.dev', PASSWORD='fixture-password-not-real-1234567890';
@@ -10,16 +10,29 @@ function fixture(){
  const storage={sql:{exec:(sql,...args)=>{const stmt=db.prepare(sql);return {toArray:()=>stmt.all(...args),...(sql.startsWith('SELECT')?{}:(stmt.run(...args),{}))};}},
    transactionSync:fn=>{db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const ledger=new ELKA2Quota({storage});
+ const planner=new ELKA2Planner(),plannerCalls=[];let plannerBehaviour='normal';
  const env={ELKA2_REVIEW_ORIGIN:ORIGIN,ELKA2_ADULT_APPROVED:'true',ELKA2_FREE_PROVIDER_ENABLED:'true',ELKA2_FREE_PLAN_CONFIRMED:'true',
    ELKA2_REVIEW_PASSWORD:PASSWORD,ELKA2_SESSION_SECRET:'fixture-secret-not-real-1234567890123456789',
    ELKA2_MODEL:'@cf/zai-org/glm-4.7-flash',ELKA2_QUOTA:{idFromName:x=>x,get:()=>({fetch:(url,init)=>ledger.fetch(new Request(url,init))})},
-   ELKA2_RATE_LIMITER:{async limit(){return {success:true};}},ELKA2_ASSETS:{async fetch(req){assert.equal(req.headers.get('cookie'),null);return new Response('Protected fixture asset '+new URL(req.url).pathname,{headers:{'Set-Cookie':'must-not-forward=1','Cache-Control':'public','Content-Type':new URL(req.url).pathname==='/'?'text/html':'text/javascript'}});}}};
+   ELKA2_PLANNER:{idFromName:x=>x,get:()=>({fetch:async(url,init)=>{
+      const request=new Request(url,init),path=new URL(url).pathname;plannerCalls.push(path);
+      assert.equal(request.headers.get('Cookie'),null);assert.equal(request.headers.get('Authorization'),null);
+      if(plannerBehaviour===path)throw Error('PRIVATE INTERNAL DATA');
+      if(plannerBehaviour==='tamper'+path)return Response.json({revision:'wrong'});
+      return planner.fetch(request);
+   }})},ELKA2_RATE_LIMITER:{async limit(){return {success:true};}},ELKA2_ASSETS:{async fetch(req){assert.equal(req.headers.get('cookie'),null);return new Response('Protected fixture asset '+new URL(req.url).pathname,{headers:{'Set-Cookie':'must-not-forward=1','Cache-Control':'public','Content-Type':new URL(req.url).pathname==='/'?'text/html':'text/javascript'}});}}};
  const calls=[];let behaviour='valid';
  const h=createHandler({fixtureProvider:async(model,payload)=>{
    calls.push({model,payload});
+   if(behaviour==='layout'){
+     const schema=payload.tools[0].function.parameters.properties;
+     assert.ok(schema.layoutCandidate.enum.includes('layout-1'));
+     assert.ok(Buffer.byteLength(JSON.stringify(payload))<30000);
+     return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated island layout improves working zones.'}}}]}};
+   }
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
    if(behaviour==='failure')throw Object.assign(Error('PRIVATE KEY/PROMPT'),{code:'provider_quota'});
-   return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
+   return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:behaviour==='followup'?'sage':'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
  }});
  const req=(path,body,session='',extra={})=>{
    const post=body!==undefined,r=new Request(ORIGIN+path,{method:post?'POST':'GET',headers:{Origin:ORIGIN,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.7',...(session?{Cookie:session}:{}),...(post?{'Content-Type':'application/json'}:{}),...extra},...(post?{body:JSON.stringify(body)}:{})});
@@ -27,7 +40,7 @@ function fixture(){
  };
  const login=async()=>{const r=await req('/review/login',{password:PASSWORD});assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);return r.headers.get('set-cookie').split(';')[0];};
  const consent=async(s)=>{const r=await req('/api/elka2/consent',{approved:true,consent:CONSENT},s);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];};
- return {env,h,req,login,consent,calls,db,behave:v=>behaviour=v};
+ return {env,h,req,login,consent,calls,plannerCalls,planner,db,behave:v=>behaviour=v,plannerBehave:v=>plannerBehaviour=v};
 }
 const body=p=>({project:p,baseRevision:projectRevision(p),prompt:'Use a warmer oak finish.',scope:{allowRoomChange:false,allowRemove:false},demoOnly:true});
 test('disabled by default, separate exact origin, adult private authentication and explicit consent',async()=>{
@@ -79,7 +92,7 @@ test('persistent hard three-per-day budget, two-per-session minute, failed respo
 });
 test('wrong configuration, billing or provider binding cannot enable the actual path',async()=>{
  const f=fixture();try{
-   for(const patch of [{ELKA2_ADULT_APPROVED:'false'},{ELKA2_FREE_PLAN_CONFIRMED:'false'},{ELKA2_MODEL:'@cf/zai-org/glm-5.3'},{ELKA2_REVIEW_ORIGIN:'https://elka-gemini-v15.example.workers.dev'},{ELKA2_RATE_LIMITER:null}]){
+   for(const patch of [{ELKA2_ADULT_APPROVED:'false'},{ELKA2_FREE_PLAN_CONFIRMED:'false'},{ELKA2_MODEL:'@cf/zai-org/glm-5.3'},{ELKA2_REVIEW_ORIGIN:'https://elka-gemini-v15.example.workers.dev'},{ELKA2_RATE_LIMITER:null},{ELKA2_PLANNER:null}]){
      const r=await f.h.fetch(new Request(ORIGIN+'/api/elka2/status',{headers:{Origin:ORIGIN}}),{...f.env,...patch});
      assert.equal(r.status,503);
    }
@@ -119,4 +132,62 @@ test('Safari navigation: adult login, explicit bilingual native consent/manual p
    assert.equal(out.status,303);assert.equal(out.headers.get('location'),'/');assert.match(out.headers.get('set-cookie'),/Max-Age=0/);
    assert.equal((await nav('/app.mjs',acceptedCookie)).status,401);assert.equal((await nav('/app.mjs',cookie)).status,401);assert.equal(f.calls.length,0);
  }finally{f.db.close();}
+});
+
+test('authenticated consent-gated full layout consumes exactly one quota attempt, then supports normal follow-up',async()=>{
+ const f=fixture();try{
+   const p=newProject('kitchen'),a=await f.consent(await f.login()),original=projectRevision(p);
+   const b={...body(p),prompt:'Replace with a complete kitchen island composition.',scope:{allowRemove:true,allowRoomChange:false}};
+   f.behave('layout');
+   const response=await f.req('/api/elka2/proposal',b,a);assert.equal(response.status,200);
+   const j=await response.json();
+   assert.equal(j.source,'fixture');assert.equal(j.remaining,2);assert.equal(f.calls.length,1);assert.deepEqual(f.plannerCalls,['/prepare','/resolve']);
+   assert.ok(j.proposal.layout.prefixCount>12);assert.ok(j.review.project.pieces.length>=16);
+   assert.equal(projectRevision(p),original);assert.deepEqual(j.review.project.room,p.room);
+   assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   const approved=approveProposal(p,j.proposal,j.review).project;
+   f.behave('followup');
+   const next=await f.req('/api/elka2/proposal',body(approved),a),n=await next.json();
+   assert.equal(next.status,200);assert.equal(n.remaining,1);assert.equal(f.calls.length,2);
+   assert.equal(n.proposal.layout,undefined);assert.equal(n.review.project.pieces[0].id,approved.pieces[0].id);
+   assert.deepEqual(n.review.estimate,estimate(n.review.project));
+   assert.equal(f.calls[1].payload.tools[0].function.parameters.properties.layoutCandidate,undefined);
+ }finally{f.db.close();}
+});
+
+test('internal planner binding fails closed before quota; failed resolve consumes the already attempted generation only',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p=newProject('kitchen'),b=body(p);
+   for(const behaviour of ['/prepare','tamper/prepare']){
+     f.plannerBehave(behaviour);const r=await f.req('/api/elka2/proposal',b,a);
+     assert.equal(r.status,503);const j=await r.json();assert.equal(j.code,'planner_unavailable');assert.ok(!JSON.stringify(j).includes('PRIVATE'));
+     assert.equal(f.calls.length,0);assert.equal((await(await f.req('/api/elka2/status',undefined,a)).json()).remaining,3);
+   }
+   f.plannerBehave('/resolve');
+   const r=await f.req('/api/elka2/proposal',b,a);assert.equal(r.status,503);
+   const j=await r.json();assert.equal(j.code,'planner_unavailable');assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   f.plannerBehave('tamper/resolve');
+   const next=await f.req('/api/elka2/proposal',b,a);assert.equal(next.status,503);assert.equal((await next.json()).remaining,1);
+   assert.equal(f.calls.length,2);assert.equal(f.plannerCalls.filter(x=>x==='/resolve').length,2);
+   // Public routes cannot reach the compute class, even with an authenticated session.
+   assert.equal((await f.req('/prepare',{project:p,baseRevision:projectRevision(p),scope:b.scope},a)).status,404);
+   assert.equal((await f.req('/resolve',{project:p,baseRevision:projectRevision(p),scope:b.scope,result:{}},a)).status,404);
+   assert.equal(f.calls.length,2);
+ }finally{f.db.close();}
+});
+test('planner has exact internal route, bounded payload, strict scope/revision and never touches storage',async()=>{
+ const planner=new ELKA2Planner({storage:new Proxy({},{get(){throw Error('must not persist design');}})},new Proxy({},{get(){throw Error('must not access environment or provider');}}));
+ const p=newProject('kitchen'),input={project:p,baseRevision:projectRevision(p),scope:{allowRemove:true,allowRoomChange:false}};
+ const request=(path,value,host='https://planner.internal')=>planner.fetch(new Request(host+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}));
+ assert.equal((await request('/prepare',input,'https://public.example')).status,404);
+ assert.equal((await request('/prepare?query=1',input)).status,404);
+ assert.equal((await request('/prepare',{...input,baseRevision:'wrong'})).status,400);
+ assert.equal((await request('/prepare',{...input,scope:{...input.scope,extra:true}})).status,400);
+ assert.equal((await request('/prepare',{...input,password:'never-forward'})).status,400);
+ assert.equal((await request('/prepare',{...input,project:{...p,name:'x'.repeat(200000)}})).status,400);
+ const prepared=await request('/prepare',input);assert.equal(prepared.status,200);const j=await prepared.json();
+ assert.equal(j.revision,input.baseRevision);assert.equal(j.tool.function.name,'propose_design');
+ assert.ok(!JSON.stringify(j.context).includes(p.id));
+ const invalid=await request('/resolve',{...input,result:{message:{role:'assistant',tool_calls:[]}}});assert.equal(invalid.status,400);
+ assert.equal((await invalid.json()).code,'invalid_response');
 });

@@ -122,3 +122,51 @@ V15 must stay unchanged.
 
 ## Local build artifacts
 Copy server.mjs, server.test.mjs, build-ai-review.mjs and wrangler.elka2-review.toml.example beside ELKA2 source. Run only node build-ai-review.mjs locally to build the explicit static allowlist. The example configuration has all three enable/authorization flags false, isolated Worker/bindings, run_worker_first=true and preview_urls=false. No command in this workflow deploys or configures accounts.
+
+## Internal compute isolation (SQLite Durable Object)
+
+The example now requires a separate `ELKA2_PLANNER` binding to
+`ELKA2Planner`, created by its own `elka2-review-planner-1` SQLite migration.
+The public Worker still owns exact-origin authentication, adult consent,
+rate checks, the hard daily generation ledger and the single provider call.
+It does not perform geometry search or canonical full-project validation
+itself. The internal object executes `/prepare` before any generation
+reservation, returning only the exact-revision server-owned schema and
+context. After the one provider attempt, it independently recomputes the
+contract and resolves the exact structured proposal, including its measured
+layout macro if selected. Worker validates the returned revision/shape/scope
+before returning the proposal. A missing binding or internal failure fails
+closed; a preparation failure uses no generation quota, while a resolution
+failure after inference retains that attempt's reservation. No retries or
+fallback model.
+
+This is an internal namespace binding, not a public HTTP route. The object
+uses no SQL/storage calls, persistent records, in-memory cross-request
+contract cache, provider binding, secrets, prompts, session cookie or
+external network requests. Only the synthetic design snapshot and scope,
+plus the structured model output during resolution, are processed. The
+project's real estimate is recalculated and the browser separately revalidates
+the exact transaction before explicit approval. Internal payload/response
+limits and errors are bounded. The isolated Worker and object must remain
+on Workers Free; do not upgrade plans or enable paid usage.
+
+Official Cloudflare references, checked 2026-12-25:
+
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/):
+  Free HTTP Worker CPU 10 ms, 50 subrequests/request; offloading expensive
+  computation to Durable Objects is a documented architecture.
+- [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/):
+  SQLite-backed objects are available on Free, with a default 30 seconds
+  CPU per invocation.
+- [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/):
+  Free includes 100,000 requests/day and 13,000 GB-seconds/day, resets at
+  UTC midnight, and operations may fail if any account free limit is used.
+  Existing ELKA2 generation cap remains three attempts/day, with at most
+  two planner subrequests per successful provider attempt (preflight failures
+  can consume only a bounded internal request). This new namespace stores
+  no application data. Account limits are shared, not a guarantee of availability.
+
+Actual Cloudflare free-runtime CPU, deployment and adult-authenticated model
+execution remain unverified. Local tests instantiate the actual internal DO
+class via a namespace fixture and demonstrate pre/post generation failure
+accounting and statelessness; they are not live inference or deployment proof.

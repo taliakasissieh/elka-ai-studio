@@ -47,12 +47,13 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
   const scope=el('fieldset','designer-scope'),scopeLegend=el('legend');scope.append(scopeLegend);
   const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text};};
   const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange');
+  const scopeHint=el('p','designer-scope-hint');scopeHint.id=id+'-scope-hint';scope.append(scopeHint);remove.box.setAttribute('aria-describedby',scopeHint.id);
   const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,prompt,briefHint,privacy,scope,actions);
   const statusLine=el('p','designer-status');statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
   const reviewPanel=el('section','designer-review');reviewPanel.hidden=true;reviewPanel.setAttribute('aria-labelledby',id+'-review-title');
-  const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
+  const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
   previewImage.hidden=true;
-  const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,explanation,price,editCount,reviewNote,previewImage,reviewActions);
+  const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,explanation,price,editCount,reviewNote,previewImage,reviewActions);
   rootEl.append(head,availabilityRow,conversation,form,statusLine,reviewPanel);
 
   let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,history=[],messages=[],notice='initial';
@@ -104,15 +105,19 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
     briefHint.textContent=t('Include room dimensions, measured doors and windows, proposed cooking and appliance locations, storage and layout priorities, finishes and target budget. Verify actual utility connections with the site team.','اذكر قياسات الغرفة والأبواب والنوافذ المقاسة، ومواقع الطبخ والأجهزة المقترحة، وأولويات التخزين والتوزيع، والتشطيبات والميزانية المستهدفة. تحقّق من مواقع الخدمات الفعلية مع فريق الموقع.');
     privacy.textContent=t('Demonstration designs only. Do not enter names, contact information, addresses or confidential customer details.','للتصاميم التجريبية فقط. لا تُدخل أسماء أو بيانات اتصال أو عناوين أو تفاصيل عملاء سرية.');
     scopeLegend.textContent=t('Proposal scope — approval is still required','نطاق المقترح — لا يزال التطبيق بحاجة إلى موافقة');
-    remove.text.textContent=t('Allow proposed removals','السماح باقتراح إزالة قطع');room.text.textContent=t('Allow proposed room dimensions','السماح باقتراح تعديل قياسات الغرفة');
+    remove.text.textContent=t('Allow proposed removals, including replacement of the existing layout','السماح باقتراح إزالة قطع، بما في ذلك استبدال التوزيع الحالي');
+    const hasPieces=(projectOf(getProject)?.pieces?.length||0)>0;scopeHint.textContent=hasPieces?t('For this request, a complete new layout may replace the existing furniture only if you enable this option. Measured room openings are preserved, and every proposal requires your approval.','لهذا الطلب فقط، لا يمكن اقتراح توزيع جديد كامل يحل محل الأثاث الحالي إلا عند تفعيل هذا الخيار. تُحفظ فتحات الغرفة المقاسة، ويتطلب كل مقترح موافقتك.'):t('This empty project may receive a complete measured layout without enabling removals. Every proposal requires your approval.','يمكن اقتراح توزيع كامل وفق القياسات لهذا المشروع الفارغ دون تفعيل إزالة القطع. يتطلب كل مقترح موافقتك.');
+    room.text.textContent=t('Allow proposed room dimensions','السماح باقتراح تعديل قياسات الغرفة');
     send.textContent=t('Request design proposal','اطلب مقترح تصميم');cancel.textContent=t('Stop waiting','إيقاف الانتظار');
     prompt.disabled=remove.box.disabled=room.box.disabled=send.disabled=!requestable();cancel.hidden=mode!=='requesting';cancel.disabled=mode!=='requesting';
     statusLine.textContent=statusText();
     reviewPanel.hidden=!pending;
     if(pending){
       reviewTitle.textContent=t('Validated proposal — not applied','مقترح صالح — لم يُطبّق');
+      layoutNote.hidden=!pending.envelope.layout;
+      if(pending.envelope.layout)layoutNote.textContent=pending.source===SOURCE_TEST?t('Test-selected measured layout — not live AI. The room planner constructed the exact editable furniture model.','توزيع مقاس اختاره الاختبار — ليس ذكاءً اصطناعياً مباشراً. أنشأ مخطط الغرفة نموذج الأثاث الفعلي القابل للتعديل.'):t('Model-selected measured layout. The room planner constructed the exact editable furniture model; review all proposed replacements.','توزيع مقاس اختاره النموذج. أنشأ مخطط الغرفة نموذج الأثاث الفعلي القابل للتعديل؛ راجع جميع الاستبدالات المقترحة.');
       explanation.textContent=pending.review.explanation;
-      price.textContent=t('Illustrative estimate after proposed change: ','تقدير إرشادي بعد التعديل المقترح: ')+money(pending.review.estimate.total);
+      price.textContent=t('Illustrative estimate calculated from proposed editable model: ','تقدير إرشادي محسوب من النموذج المقترح القابل للتعديل: ')+money(pending.review.estimate.total);
       editCount.textContent=t('Validated operations: ','عدد العمليات التي تم التحقق منها: ')+new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO').format(pending.review.editCount);
       const excluded=pending.review.estimate.excludedItems?.length||0;
       reviewNote.textContent=t('Not a final quotation or factory approval. Nothing changes until you apply.','ليس عرض سعر نهائياً أو اعتماداً مصنعياً. لن يتغيّر شيء حتى التطبيق.')+(excluded?t(' Unpriced/excluded items: ',' عناصر غير مسعّرة أو مستثناة: ')+excluded+'.':'');
@@ -159,7 +164,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
     event?.preventDefault?.();syncProject();if(!requestable())return false;
     const text=String(prompt.value||'').trim();if(!text||text.length>800){notice='invalid_request';paint();return false;}
     const p=projectOf(getProject),rev=revisionOf(p);if(!rev){notice='no_project';paint();return false;}
-    const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;controller=new AbortController();mode='requesting';notice='requesting';addMessage('user',text);prompt.value='';paint();
+    const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';addMessage('user',text);prompt.value='';paint();
     try{
       const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true},{signal:controller.signal});
       if(disposed||n!==ticket)return false;
@@ -168,6 +173,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
       const current=projectOf(getProject);
       if(revisionOf(current)!==rev)throw Object.assign(Error(),{code:'stale_revision'});
       // Never trust a remote calculated review. The authoritative local model checks every edit.
+      if(result.proposal?.layout&&current.pieces.length>0&&!scopeRequest.allowRemove)throw Object.assign(Error(),{code:'invalid_response'});
       if(!Array.isArray(result.proposal?.edits)||result.proposal.edits.some(edit=>edit?.op==='room'&&!scopeRequest.allowRoomChange||edit?.op==='remove'&&!scopeRequest.allowRemove))throw Object.assign(Error(),{code:'invalid_response'});
       const review=validateProposal(current,result.proposal);
       if(typeof onPrepare==='function'){
@@ -187,7 +193,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
   async function openPreview(){
     if(!pending||busy()||typeof onPreview!=='function')return false;const n=ticket,snapshot=pending;
     mode='rendering';notice='rendering';paint();
-    try{const ok=await onPreview(copy(snapshot.review.project),snapshot.source===SOURCE_TEST?t('Test proposal • not applied','مقترح اختبار • لم يُطبّق'):t('AI proposal • not applied','مقترح ذكاء اصطناعي • لم يُطبّق'),{aiDraft:true,source:snapshot.source});if(disposed||n!==ticket||pending!==snapshot)return false;if(ok===true){ready=true;mode='idle';notice='preview_ready';paint();return true;}}catch{}
+    try{const ok=await onPreview(copy(snapshot.review.project),snapshot.source===SOURCE_TEST?(snapshot.envelope.layout?t('Test-selected layout • not applied','توزيع اختباري • لم يُطبّق'):t('Test proposal • not applied','مقترح اختبار • لم يُطبّق')):(snapshot.envelope.layout?t('Model-selected measured layout • not applied','توزيع مقاس اختاره النموذج • لم يُطبّق'):t('AI proposal • not applied','مقترح ذكاء اصطناعي • لم يُطبّق')),{aiDraft:true,source:snapshot.source});if(disposed||n!==ticket||pending!==snapshot)return false;if(ok===true){ready=true;mode='idle';notice='preview_ready';paint();return true;}}catch{}
     if(!disposed&&n===ticket){mode='idle';notice='preview_failed';paint();}return false;
   }
   async function applyReview(){

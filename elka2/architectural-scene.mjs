@@ -85,7 +85,7 @@ function canvasTexture(THREE,resources,kind,colors){
  }
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;resources.push(texture);return texture;
 }
-export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls},resources){
+export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls,siteOpenings=false},resources){
  if(!project.pieces.length)return;
  const r=project.room,plan=architecturalContext(project,angle,fullWalls),[accent,cream,dark]=plan.palette,materials=new Map();
  const mat=(color,extra={})=>{const key=color+'|'+JSON.stringify(Object.keys(extra));if(!Object.keys(extra).length&&materials.has(key))return materials.get(key);const m=new THREE.MeshStandardMaterial({color,roughness:.78,...extra});resources.push(m);if(!Object.keys(extra).length)materials.set(key,m);return m;};
@@ -117,7 +117,7 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
  for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
  // Measured window frames only; do not invent a window. No opaque plane over apertures.
  const frameMat=mat('#514c44');
- for(const a of project.room.features??[]){if(a.type!=='window'||!plan.walls.some(w=>w.wall===a.wall))continue;
+ for(const a of siteOpenings?[]:project.room.features??[]){if(a.type!=='window'||!plan.walls.some(w=>w.wall===a.wall))continue;
   const x=a.offsetMm/1000,y=a.sillMm/1000,w=a.widthMm/1000,h=a.heightMm/1000,t=Math.min(.045,w*.08,h*.08);
   plane(a.wall,x+w/2,y+t/2,w,t,frameMat,.006);plane(a.wall,x+w/2,y+h-t/2,w,t,frameMat,.006);
   for(const at of [x+t/2,x+w-t/2,x+w/2])plane(a.wall,at,y+h/2,t,h,frameMat,.006);

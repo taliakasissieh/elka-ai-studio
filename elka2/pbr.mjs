@@ -102,16 +102,27 @@ function cameraFor(project,aspect,az,el,view){
    }return required;
   };
   const candidates=[];
-  const addCandidate=(x,z,outside=0)=>{
+  const addCandidate=(x,z,outside=0,portal=0)=>{
    if(obstacles.some(({lo,hi})=>x>lo.x-.20&&x<hi.x+.20&&z>lo.z-.20&&z<hi.z+.20&&eyeY>lo.y-.1&&eyeY<hi.y+.1))return;
    const pos=new THREE.Vector3(x,eyeY,z),delta=pos.clone().sub(target),horizontal=Math.hypot(delta.x,delta.z),heading=horizontal>0?(delta.x*dir.x+delta.z*dir.z)/horizontal:0,required=framingAt(pos);
    // If an in-room eye view crops the actual furniture, step behind one cutaway wall at
    // the same eye level. This is an explicitly model-derived camera, not a photograph.
-   let score=horizontal*.40+heading*.65+qualityAt(pos)-Math.max(0,required-.58)*9-(outside?1.05+outside*.65:0);
-   if(horizontal<1.3)score-=2;candidates.push({pos,score,required,outside});
+   let score=horizontal*.40+heading*.65+qualityAt(pos)-Math.max(0,required-.58)*9-(outside?1.05+outside*.65:0)+portal;
+   if(horizontal<1.3)score-=2;candidates.push({pos,score,required,outside,portal,heading});
   };
   for(const x of [edge,room.x*.20,room.x*.50,room.x*.80,room.x-edge])for(const z of [edge,room.z*.20,room.z*.50,room.z*.80,room.z-edge]){
    if(Math.min(x,room.x-x,z,room.z-z)<=.24)addCandidate(x,z);
+  }
+  // A measured doorway is a naturally useful standing position for the actual room.
+  // Sample the middle and shoulders, still rejecting furniture collisions and severe crop.
+  for(const f of project.room.features||[])if(f.type==='door'){
+   for(const u of [.28,.50,.72]){
+    const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.50?2.35:1.9;
+    if(f.wall==='north')addCandidate(along,edge,0,bonus);
+    else if(f.wall==='south')addCandidate(along,room.z-edge,0,bonus);
+    else if(f.wall==='west')addCandidate(edge,along,0,bonus);
+    else if(f.wall==='east')addCandidate(room.x-edge,along,0,bonus);
+   }
   }
   // Only add outside camera options if all valid inside views clip principal furniture.
   if(!candidates.some(c=>c.required<=.66))for(const step of [.55,1.05,1.45]){
@@ -119,17 +130,23 @@ function cameraFor(project,aspect,az,el,view){
   }
   // Prioritize an immersive eye-level composition over a distant cutaway; the
   // separate Full model camera is available when all furniture must be framed.
-  candidates.sort((a,b)=>b.score-a.score);
+  const measured=(project.room.features||[]).length>0;
+  if(measured){
+   // Choose a genuine inner-room camera when it can include the major furniture. In narrow plans
+   // only fall back to the cutaway retreat if all clear inner views are too constrained.
+   candidates.sort((a,b)=>(Number(!b.outside&&b.required<=.87)-Number(!a.outside&&a.required<=.87))||b.score-a.score);
+  }else candidates.sort((a,b)=>b.score-a.score);
   // In a genuinely roomy kitchen use a physically in-room viewpoint if available.
   // The Full model camera is the explicit alternative for an uncropped cutaway.
   const roomyKitchen=project.kind==='kitchen'&&room.x>=3.8&&room.z>=3.6;
-  const best=roomyKitchen?(candidates.find(c=>!c.outside)||candidates[0]):candidates[0];
+  const doorway=measured&&project.kind==='kitchen'?candidates.find(c=>c.portal>=2&&c.heading>.18&&!c.outside):null;
+  const best=doorway||(roomyKitchen?(candidates.find(c=>!c.outside)||candidates[0]):candidates[0]);
   let pos=best?.pos||new THREE.Vector3(dir.x>=0?room.x+.10:-.10,eyeY,dir.z>=0?room.z+.10:-.10);
   const angle=Math.atan2(pos.x-target.x,pos.z-target.z),forward=target.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();
   let required=.42;for(const o of obstacles)for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z]){
    const q=new THREE.Vector3(x,y,z).sub(pos),depth=q.dot(forward);if(depth>.25)required=Math.max(required,Math.abs(q.dot(up))/depth,Math.abs(q.dot(right))/depth/aspect);
   }
-  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
+  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,measured?84:76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
   cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room,inside:pos.x>=0&&pos.x<=room.x&&pos.z>=0&&pos.z<=room.z};
  }
  let elevation=el,angle=az;
@@ -169,10 +186,10 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
  const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const materialFor=(f,kind,edge,mapKey,grip)=>{
-  const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12?mapFor(kind,mapKey):null;
-  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16})[kind]??.68;
+  const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14?mapFor(kind,mapKey):null;
+  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16,13:.10,14:.69})[kind]??.68;
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5,opacity:kind===5?.31:1,depthWrite:kind!==5,envMapIntensity:kind===10?1.25:kind===11?.85:kind===12?.82:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?.31:1,depthWrite:kind!==5&&kind!==13,envMapIntensity:kind===10?1.25:kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
   if(edge){
    // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
    m.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPanelEdge; varying vec4 vPanelEdge;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPanelEdge=aPanelEdge;');
@@ -190,10 +207,10 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
   const kind=!fixture&&f.material===0?7:f.material;
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
-  const wallCast=windowLight&&f.part?.startsWith('room-wall-'),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece);
+  const wallCast=windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||''),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece);
   const loaded=!!materialMapImage(mapKey);
-  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+(kind===5?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0);
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0)};groups.set(key,g);}
+  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0);
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5&&kind!==13)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
@@ -240,9 +257,9 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   renderer=new THREE.WebGLRenderer({canvas,context,antialias:true,preserveDrawingBuffer:true});
   renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
-  const scene=new THREE.Scene();scene.background=new THREE.Color('#eeeae3');
+  const scene=new THREE.Scene();scene.background=new THREE.Color(view==='room'&&(project.room.features||[]).some(f=>f.type==='window')?'#e5edf1':'#eeeae3');
   // Apply the inexpensive environment only when reflective actual furniture is present.
-  if(project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type))){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=.48;}
+  if(project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type))||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=.48;}
   const {cam,angle,room,inside}=cameraFor(project,width/height,az,el,view);
   const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations);
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
@@ -262,7 +279,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.012;shadow.radius=3;
   const fill=new THREE.DirectionalLight(0xe9f1ff,.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
-  if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside},resources);
+  if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true},resources);
   renderer.render(scene,cam);
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{

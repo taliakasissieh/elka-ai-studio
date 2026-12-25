@@ -1,4 +1,5 @@
 // ELKA 2.0: explicit deterministic design comparison. No AI/provider calls.
+import {mountBriefOpenings,drawMeasuredOpeningLines} from './brief-openings.mjs';
 const NS='http://www.w3.org/2000/svg';
 const colors={walnut:'#79553c',oak:'#b99b6c',white:'#ece5d9',sage:'#839282',charcoal:'#444a45',sand:'#d6bd9b'};
 const defaults={kitchen:[5000,4000,2700],wardrobe:[4000,3300,2800],bedroom:[5000,4000,2700],living:[5000,4200,2700],dining:[4500,4500,2700],office:[3800,3200,2700],dressing:[4000,3300,2800],entryway:[3500,2500,2700],custom:[4000,3500,2700]};
@@ -19,6 +20,7 @@ function miniature(project,tr){
     const elevated=(p.y||0)>0;
     s.append(svg('rect',{x:p.x,y:p.z,width:w,height:d,rx:stroke*.28,fill:colors[p.finish]||'#b5aa98',stroke:'#584d40','stroke-width':stroke*.65,'fill-opacity':elevated?.28:1,'stroke-dasharray':elevated?`${stroke*1.5} ${stroke}`:'none'}));
   }
+  drawMeasuredOpeningLines(s,r,tr('en','ar'));
   return s;
 }
 export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPreview,kinds=['kitchen','wardrobe','bedroom']}={}){
@@ -43,7 +45,8 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   const fields=el('div','brief-fields');fields.append(kindField.l,...dims.map(v=>v.l),styleField.l,storageField.l,budgetField.l);
   const hint=el('p','brief-hint'),status=el('p','brief-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const controls=el('div','brief-controls');controls.append(hint,action);
-  form.append(fields,controls);
+  const openings=mountBriefOpenings({getRoom:()=>Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),lang:locale,onChange:()=>{if(lastBrief||loading)resetResults();}});
+  form.append(fields,openings,controls);
   const results=el('div','brief-results');results.setAttribute('aria-label','Design alternatives');
   const note=el('p','brief-disclaimer');
   results.id='brief-results';root.append(head,form,status,results,note);
@@ -148,6 +151,7 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
       if(excludes)priceBox.append(el('small','brief-review-notice',tr('Furniture and worktop pricing only. Refrigerator, oven, cooktop and dishwasher supply excluded; appliance spaces are illustrative allowances, and cabinet-only items do not include the appliance.','الأسعار للأثاث وأسطح العمل فقط. توريد الثلاجة والفرن وسطح الطهي وغسالة الصحون مستثنى؛ أماكن الأجهزة توضيحية، والعناصر الخاصة بالخزائن لا تشمل الأجهزة.')));
       details.append(priceBox);
       const review=o.review;
+      if(Array.isArray(o.project.room?.features)&&o.project.room.features.length)details.append(el('p','brief-metric brief-measured-openings-count',tr('Measured openings retained: ','الفتحات المقاسة المحفوظة: ')+o.project.room.features.length));
       if(Number.isFinite(review?.storageCount)){const metric=el('p','brief-metric',tr('Storage components: ','وحدات التخزين: ')+review.storageCount);details.append(metric)}
       if(review?.storage){const v=review.storage;details.append(el('p','brief-metric',tr('Actual cabinet fittings: ','التقسيمات الداخلية الفعلية: ')+v.shelves+tr(' shelves · ',' رفوف · ')+v.drawers+tr(' drawers · ',' أدراج · ')+v.longHanging+tr(' long-hanging bays · ',' وحدات تعليق طويل · ')+v.shortHanging+tr(' short-hanging bays',' وحدات تعليق قصير')))}
       if(review?.worktopMaterials?.length){const material={quartz:tr('Quartz','كوارتز'),laminate:tr('Laminate','لامينيت'),granite:tr('Granite','جرانيت')};details.append(el('p','brief-metric',tr('Worktop: ','سطح العمل: ')+review.worktopMaterials.map(x=>material[x]||x).join(' · ')))}
@@ -160,19 +164,22 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
     }
   }
   function resetResults(){request++;previewCache=new Map();loading=false;lastBrief=null;options=[];selectedIndex=recommendedIndex=0;results.replaceChildren();status.textContent='';action.disabled=false;labels();}
-  kind.addEventListener('change',()=>{const values=defaults[kind.value];if(values)dims.forEach(({input},i)=>input.value=String(values[i]));resetResults();});
+  kind.addEventListener('change',()=>{const values=defaults[kind.value];if(values)dims.forEach(({input},i)=>input.value=String(values[i]));openings.refreshRoom();resetResults();});
+  for(const {input} of dims)input.addEventListener('input',()=>openings.refreshRoom());
   for(const f of [...dims.map(v=>v.input),styles,storage,budget])f.addEventListener('input',()=>{if(lastBrief||loading)resetResults()});
+  const noFit=brief=>brief?.features?.length?tr('No layout fits these dimensions and measured openings without conflict. Check the measurements and reserved door access, or allow more space.','لا يوجد تقسيم متوافق مع القياسات والفتحات المقاسة دون تعارض. تحقق من القياسات ومساحة دخول الأبواب المحجوزة أو أتح مساحة أكبر.'):tr('No layout fits these dimensions. Check room measurements or allow more space.','لا يوجد تقسيم يناسب هذه القياسات. تحقق من القياسات أو أتح مساحة أكبر.');
   form.addEventListener('submit',async e=>{
-    e.preventDefault();if(loading||!form.reportValidity())return;
-    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(['wardrobe','dressing'].includes(kind.value)?{storageIntent:storage.value}:{}),...(budget.value.trim()?{budget:Number(budget.value)}:{})};
+    e.preventDefault();if(loading||!openings.validate()||!form.reportValidity())return;
+    const measuredFeatures=openings.getFeatures();
+    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(['wardrobe','dressing'].includes(kind.value)?{storageIntent:storage.value}:{}),...(budget.value.trim()?{budget:Number(budget.value)}:{}),...(measuredFeatures.length?{features:measuredFeatures}:{})};
     const id=++request;previewCache=new Map();loading=true;action.disabled=true;status.textContent=tr('Preparing measured alternatives…','يجري إعداد البدائل وفق القياسات…');labels();results.replaceChildren();
     try{
       const proposed=await planOptions(brief);if(id!==request)return;
       lastBrief=brief;options=Array.isArray(proposed)?proposed.filter(x=>x?.project):[];selectedIndex=recommendedIndex=chooseRecommended(options,brief);drawResults();if(options.length)results.scrollIntoView({block:'start',behavior:'auto'});
-      status.textContent=options.length?tr(`${options.length} editable alternatives. Select an alternative to render it, then compare estimates before choosing.`,`${options.length} بدائل قابلة للتعديل. اختر بديلاً لعرضه ثم قارن التقديرات قبل الاختيار.`):tr('No layout fits these dimensions. Check room measurements or allow more space.','لا يوجد تقسيم يناسب هذه القياسات. تحقق من القياسات أو أتح مساحة أكبر.');
+      status.textContent=options.length?tr(`${options.length} editable alternatives. Select an alternative to render it, then compare estimates before choosing.`,`${options.length} بدائل قابلة للتعديل. اختر بديلاً لعرضه ثم قارن التقديرات قبل الاختيار.`):noFit(brief);
     }catch(e){if(id!==request)return;options=[];lastBrief=brief;status.textContent=tr('No compatible layout could be prepared for this brief. Check the room dimensions and try again.','لم يمكن إعداد تقسيم متوافق مع هذه المتطلبات. تحقق من قياسات الغرفة وحاول مجدداً.')}
     finally{if(id===request){loading=false;action.disabled=false;labels()}}
   });
-  root.setLanguage=(next)=>{locale=next==='ar'?'ar':'en';labels();drawResults();if(lastBrief)status.textContent=options.length?tr('Select an alternative to render it, then compare estimates before choosing.','اختر بديلاً لعرضه ثم قارن التقديرات قبل الاختيار.'):tr('No layout fits these dimensions. Check room measurements or allow more space.','لا يوجد تقسيم يناسب هذه القياسات. تحقق من القياسات أو أتح مساحة أكبر.');};
+  root.setLanguage=(next)=>{locale=next==='ar'?'ar':'en';labels();openings.setLanguage(locale);drawResults();if(lastBrief)status.textContent=options.length?tr('Select an alternative to render it, then compare estimates before choosing.','اختر بديلاً لعرضه ثم قارن التقديرات قبل الاختيار.'):noFit(lastBrief);};
   labels();return root;
 }

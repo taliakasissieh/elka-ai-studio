@@ -99,3 +99,31 @@
  #brief-mount .brief-alternative strong{font-size:13px}
 }
 #brief-mount .brief-alternative-note{color:#d9bea0;font-size:12px;line-height:1.45;margin:9px 0 0}
+
+/* Optional site-measured room openings: a compact disclosure before Compare. */
+.brief-openings{margin-top:17px;border:1px solid #d1bea6;background:#f8f2e8;color:#403227;border-radius:2px}
+.brief-opening-summary{cursor:pointer;padding:12px 16px;min-height:48px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;line-height:1.4}
+.brief-opening-summary::-webkit-details-marker{display:none}
+.brief-opening-summary::before{content:'+';font-size:20px;font-weight:400;color:#957044}
+.brief-openings[open] .brief-opening-summary::before{content:'−'}
+.brief-opening-summary:focus-visible{outline:2px solid #98734b;outline-offset:3px}
+.brief-opening-body{border-top:1px solid #d9cbb7;padding:14px 16px;display:grid;gap:12px}
+.brief-opening-intro,.brief-opening-legend,.brief-opening-empty,.brief-opening-status{font-size:12px;line-height:1.55;color:#675343;margin:0}
+.brief-opening-preview{display:grid;place-items:center;padding:8px;background:#eee5d7;border:1px solid #d9cbb7;min-width:0}
+.brief-opening-diagram{width:100%;height:auto;max-width:460px;max-height:250px;display:block}
+.brief-opening-list{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.brief-opening-item{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:8px 0;border-bottom:1px solid #d9cbb7}
+.brief-opening-item-desc{flex:1 1 150px;min-width:0;display:grid;gap:4px}
+.brief-opening-item-desc strong{font-size:13px;line-height:1.35}
+.brief-opening-item-desc small{font-size:12px;color:#675343;overflow-wrap:anywhere}
+.brief-opening-item button{min-height:44px;padding:7px 11px;font-size:12px;color:#5f4430;background:#fffaf2;border:1px solid #d2bea6}
+.brief-opening-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.brief-opening-field{display:grid;min-width:0;gap:5px;font-size:12px;font-weight:600;color:#584534;align-content:start}
+.brief-opening-field input,.brief-opening-field select{min-width:0;width:100%;min-height:46px;background:#fffaf2;border:1px solid #cdbba2;padding:7px;font-size:14px}
+.brief-opening-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.brief-opening-actions button{min-height:44px;font-size:13px;white-space:normal}
+.brief-opening-add{background:#443226;color:#fff;border-color:#443226}
+.brief-opening-status:empty{display:none}
+.brief-opening-status[data-error=true]{color:#a23b2e;background:#fae8df;border-inline-start:3px solid #a23b2e;padding:8px}
+.brief-measured-openings-count{font-weight:600}
+@media(max-width:560px){.brief-opening-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.brief-opening-body{padding:12px}.brief-opening-summary{padding:10px 12px}.brief-opening-actions .brief-opening-add{flex:1 1 100%}}

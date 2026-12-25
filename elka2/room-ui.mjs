@@ -1,4 +1,4 @@
-import {WALLS} from './room-features.mjs';
+import {WALLS,featureZone} from './room-features.mjs';
 const text={north:['North / back','الشمال / الخلف'],south:['South / front','الجنوب / الأمام'],west:['West / left','الغرب / اليسار'],east:['East / right','الشرق / اليمين'],door:['Door opening','فتحة باب'],window:['Window','نافذة']};
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 const label=(lang,key)=>tr(lang,...text[key]);
@@ -18,12 +18,13 @@ export function mountRoomFeatures({room,lang,onApply,onRemove,createId}){
   wrap.append(el);fields.append(wrap);return el;
  };
  const type=field('type',tr(lang,'Type','النوع'),['window','door']),wall=field('wall',tr(lang,'Wall','الجدار'),WALLS),offset=field('offset',tr(lang,'Offset from left/top (mm)','المسافة من اليسار/الأعلى (مم)')),width=field('width',tr(lang,'Width (mm)','العرض (مم)')),sill=field('sill',tr(lang,'Sill above floor (mm)','الارتفاع عن الأرض (مم)')),height=field('height',tr(lang,'Height (mm)','الارتفاع (مم)'));
- offset.value='0';width.value='1200';sill.value='1100';height.value='1200';wall.value='south';
+ offset.value='';width.value='';sill.value='';height.value='';wall.value='south';
  const submit=make('button',{type:'submit',id:'feature-apply',class:'primary'},tr(lang,'Add opening','إضافة فتحة'));
  const discard=make('button',{type:'button',id:'feature-cancel',class:'outline',hidden:''},tr(lang,'Cancel edit','إلغاء التعديل'));
  const syncDoor=()=>{sill.disabled=type.value==='door';if(sill.disabled)sill.value='0';};
- function reset(){editing=null;type.value='window';wall.value='south';offset.value='0';width.value='1200';sill.value='1100';height.value='1200';syncDoor();discard.hidden=true;submit.textContent=tr(lang,'Add opening','إضافة فتحة');}
- type.addEventListener('change',()=>{if(type.value==='door'){width.value='900';height.value='2100';}else{sill.value='1100';height.value='1200';width.value='1200';}syncDoor();});
+ function reset(){editing=null;type.value='window';wall.value='south';offset.value='';width.value='';sill.value='';height.value='';syncDoor();discard.hidden=true;submit.textContent=tr(lang,'Add opening','إضافة فتحة');}
+ type.addEventListener('change',()=>{width.value='';height.value='';sill.value='';syncDoor();});
+ for(const field of [offset,width,sill,height])field.placeholder=tr(lang,'Measured mm','القياس بالملم');
  discard.addEventListener('click',reset);
  for(const a of features){
   const row=make('li',{}),desc=make('span',{},label(lang,a.type)+' · '+label(lang,a.wall)+' · '+a.widthMm+' × '+a.heightMm+' mm');
@@ -42,8 +43,17 @@ export function drawRoomFeatures(plan,room,svg,lang){
   const horizontal=['north','south'].includes(a.wall),pos=a.wall==='south'?room.d:a.wall==='east'?room.w:0;
   const x1=horizontal?a.offsetMm:pos,y1=horizontal?pos:a.offsetMm,x2=horizontal?a.offsetMm+a.widthMm:pos,y2=horizontal?pos:a.offsetMm+a.widthMm;
   const g=svg('g',{'data-opening':a.id,'pointer-events':'none','aria-label':label(lang,a.type)+' '+a.widthMm+' mm'});
+  if(a.type==='door'){
+   const z=featureZone(room,a,Math.min(a.widthMm,900));
+   const zone=svg('rect',{x:z.x,y:z.z,width:z.w,height:z.d,fill:'#ae8149','fill-opacity':.09,stroke:'#ae8149','stroke-width':8,'stroke-dasharray':'22 16','data-door-reserve':a.id});
+   const title=svg('title',{});title.textContent=tr(lang,'Concept access reserve; not a door swing calculation','مساحة دخول تخطيطية؛ ليست حساب حركة الباب');zone.append(title);g.append(zone);
+  }
   g.append(svg('line',{x1,y1,x2,y2,stroke:'#fbfaf7','stroke-width':38}));
   g.append(svg('line',{x1,y1,x2,y2,stroke:a.type==='window'?'#527f87':'#ae8149','stroke-width':18,'stroke-dasharray':a.type==='door'?'32 22':'none'}));
+  const size=Math.max(42,Math.min(70,a.widthMm*.073));
+  const x=horizontal?(x1+x2)/2:pos+(a.wall==='west'?-42:42),y=horizontal?pos+(a.wall==='north'?-32:size+15):(y1+y2)/2;
+  const t=svg('text',{x,y,'text-anchor':'middle','font-size':size,fill:a.type==='window'?'#315b64':'#825a2f',...(horizontal?{}:{transform:'rotate(-90 '+x+' '+y+')'}),'data-opening-width-label':a.id});
+  t.textContent=a.widthMm+' '+tr(lang,'mm','مم');g.append(t);
   const s=svg('title',{});s.textContent=label(lang,a.type)+' '+a.widthMm+' × '+a.heightMm+' mm';g.append(s);plan.append(g);
  }
 }

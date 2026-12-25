@@ -7,7 +7,7 @@ const root=dirname(fileURLToPath(import.meta.url)),out=join(root,'elka2-review-d
 const files=['index.html','style.css','brief.css','collection-v07.css','designer-panel.css',
   'interior-ui.css','operation-ui.css','presentation-v05.css','presentation.css','rendering.css',
   'room-ui.css','worktop-ui.css','accessibility.mjs','ai.mjs','app.mjs','architectural-scene.mjs',
-  'brief.mjs','cabinet-operation.mjs','catalog-ui.mjs','designer-panel.mjs','designer-service.mjs',
+  'brief.mjs','brief-openings.mjs','cabinet-operation.mjs','catalog-ui.mjs','designer-panel.mjs','designer-service.mjs',
   'interior-accessibility.mjs','interior-ui.mjs','model.mjs','operation-ui.mjs','pbr-materials.mjs','pbr.mjs','planner.mjs',
   'presentation.mjs','preview.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
   'showroom.mjs','voice.mjs','worktop-ui.mjs'];

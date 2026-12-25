@@ -75,6 +75,15 @@ function drawPlan(){
  const size=Math.max(38,Math.min(110,b.w*.15,b.d*.20));const txt=svg('text',{x:b.x+b.w/2,y:b.z+b.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:'#222a22','pointer-events':'none'});txt.textContent=titleFor(piece);g.append(txt);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(piece.id)}});plan.append(g)}
  const dims=[{x:p.room.w/2,y:-100,v:p.room.w+' mm'},{x:-110,y:p.room.d/2,v:p.room.d+' mm'}];for(const [i,d]of dims.entries()){const t=svg('text',{x:d.x,y:d.y,'text-anchor':'middle','font-size':75,fill:'#67716a',...(i?{transform:'rotate(-90 '+d.x+' '+d.y+')'}:{})});t.textContent=d.v;plan.append(t)}
  drawRoomFeatures(plan,p.room,svg,lang);
+ const cp=current();if(cp){const b=bounds(cp),size=Math.max(48,Math.min(76,Math.min(b.w,b.d)*.14)),g=svg('g',{'data-selected-plan-measurements':cp.id,'pointer-events':'none','aria-label':tr('Selected plan footprint: ','مساحة القطعة في المخطط: ')+b.w+' × '+b.d+' mm'});
+ const y=b.z+b.d-Math.min(42,b.d*.13),x=b.x+Math.min(42,b.w*.13),c='#173c36';
+ const dim=(x1,y1,x2,y2)=>g.append(svg('line',{x1,y1,x2,y2,stroke:c,'stroke-width':8,'stroke-linecap':'round'}));
+ dim(b.x+8,y,b.x+b.w-8,y);dim(b.x+8,y-size*.26,b.x+8,y+size*.26);dim(b.x+b.w-8,y-size*.26,b.x+b.w-8,y+size*.26);
+ dim(x,b.z+8,x,b.z+b.d-8);dim(x-size*.26,b.z+8,x+size*.26,b.z+8);dim(x-size*.26,b.z+b.d-8,x+size*.26,b.z+b.d-8);
+ const tx=b.x+b.w/2,ty=y-size*.25,wy=b.z+b.d/2,wx=x+size*.35;
+ const w=svg('text',{x:tx,y:ty,'text-anchor':'middle','font-size':size,fill:c,stroke:'#fbfaf7','stroke-width':4,'paint-order':'stroke'});w.textContent=b.w+' '+tr('mm','مم');
+ const d=svg('text',{x:wx,y:wy,'text-anchor':'middle','font-size':size,fill:c,stroke:'#fbfaf7','stroke-width':4,'paint-order':'stroke',transform:'rotate(-90 '+wx+' '+wy+')'});d.textContent=b.d+' '+tr('mm','مم');
+ g.append(w,d);plan.append(g);}
  plan.classList.toggle('placing',!!pendingAdd);if(focused){[...plan.querySelectorAll('[data-piece]')].find(g=>g.dataset.piece===focused)?.focus({preventScroll:true})}
 }
 function place(type,x,z){const c=CATALOG.find(c=>c.type===type);if(!c)return;const p={id:uid(),type:c.type,x:Math.max(0,Math.min(project.room.w-c.w,Math.round((x-c.w/2)/50)*50)),z:Math.max(0,Math.min(project.room.d-c.d,Math.round((z-c.d/2)/50)*50)),w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:c.type==='wall'?1450:0};

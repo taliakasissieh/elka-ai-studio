@@ -83,6 +83,37 @@ export function geometry(project,selected,az,options={}){
    if(side==='north'||side==='south')box(along,cy,side==='north'?-36:D+36,widthMm,heightMm,70,wall,null,0,0,0,0,'room-wall-'+side);
    else box(side==='west'?-36:W+36,cy,along,70,heightMm,widthMm,tint(wall,.98),null,0,0,0,0,'room-wall-'+side);
  }
+ // Measured site openings, not purchasable furniture. Solid wallSegments above are unmodified.
+ // Frames and glazing fit strictly inside the measured gross aperture; profiles, clear passage
+ // and glazing construction remain illustrative, not surveyed/factory/window supplier specs.
+ const sitePart=(f,part,u,y,w,h,depth,color,material)=>{
+   const side=f.wall,along=f.offsetMm+u,cy=f.sillMm+y,tag='site-'+f.type+'-'+f.id+'-'+part;
+   if(side==='north'||side==='south')box(along,cy,side==='north'?-33:D+33,w,h,depth,color,null,0,0,0,material,tag);
+   else box(side==='west'?-33:W+33,cy,along,depth,h,w,color,null,0,0,0,material,tag);
+ };
+ for(const f of r.features||[]){
+   if(!walls.includes(f.wall)||!['window','door'].includes(f.type)||![f.offsetMm,f.sillMm,f.widthMm,f.heightMm].every(Number.isFinite))continue;
+   const w=f.widthMm,h=f.heightMm;if(!(w>0&&h>0))continue;
+   const S=(part,u,y,W,H,depth,color,mat)=>sitePart(f,part,u,y,W,H,depth,color,mat);
+   if(f.type==='window'){
+     const t=Math.min(42,w*.14,h*.14,Math.max(16,Math.min(w,h)*.045)),depth=44,frame=rgb('#514d46'),glass=rgb('#c6dfe7'),n=w>=1800?3:w>=900?2:1,innerW=w-2*t,innerH=h-2*t,pitch=innerW/n,divider=Math.min(t*.76,pitch*.14);
+     for(const sign of [-1,1]){
+       S('jamb-'+(sign<0?'left':'right'),(w+sign*(w-t))/2,h/2,t,h,depth,frame,6);
+       S('rail-'+(sign<0?'sill':'head'),w/2,(h+sign*(h-t))/2,innerW,t,depth,frame,6);
+     }
+     for(let j=1;j<n;j++)S('mullion-'+j,t+pitch*j,h/2,divider,innerH,depth*.91,frame,6);
+     for(let j=0;j<n;j++){
+       const left=t+pitch*j+(j?divider/2:0),right=t+pitch*(j+1)-(j<n-1?divider/2:0);
+       S('pane-'+j,(left+right)/2,h/2,right-left,innerH,4,glass,13);
+     }
+   }else{
+     // Open portal: the measured aperture is still open, no invented door leaf/swing/threshold.
+     const t=Math.min(32,w*.10,h*.04),trim=rgb('#c9bfb2'),depth=52;
+     S('jamb-left',t/2,h/2,t,h,depth,trim,14);S('jamb-right',w-t/2,h/2,t,h,depth,trim,14);
+     S('head',w/2,h-t/2,w-2*t,t,depth,trim,14);
+   }
+ }
+
  for(const p of project.pieces||[]){
   const {id}=p,w=+p.w,h=+p.h,d=+p.d,theta=(+p.rotation||0)*Math.PI/180,sw=Math.abs(Math.sin(theta))>.5;
   if(![w,d,h,p.x,p.z].every(Number.isFinite)||Math.min(w,d,h)<=0)continue;
@@ -355,7 +386,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
    if(vMat.w>1.5&&vMat.w<2.5){float v=sin(q.x*8.+q.z*11.+sin(q.x*5.-q.z*7.)*1.1);shade=.994-.018*pow(abs(v),17.);}
    if(vMat.w>2.5&&vMat.w<3.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}if(vMat.w>7.5&&vMat.w<8.5){shade=.96+.045*sin(q.x*123.+q.z*133.)*sin(q.z*97.+q.y*103.);}
    if(vMat.w>3.5&&vMat.w<4.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
-   float alpha=vMat.w>4.5&&vMat.w<5.5?.30:1.;vec3 base=vCol;
+   float alpha=vMat.w>12.5&&vMat.w<13.5?.17:vMat.w>4.5&&vMat.w<5.5?.30:1.;vec3 base=vCol;
    if(vEdge.z>0.){float border=min(min(vEdge.x,vEdge.y),min(vEdge.z-vEdge.x,vEdge.w-vEdge.y));if(vMat.w>4.5&&vMat.w<5.5){float frame=smoothstep(15.,23.,border);base=mix(vec3(.20,.17,.14),base,frame);alpha=mix(.90,.30,frame);}else shade*=.67+.33*smoothstep(0.,7.,border);}
    if(vGrip>.5&&vEdge.z>0.){float w=vEdge.z,h=vEdge.w;float dx=vGrip<1.5?abs(vEdge.x-w*.5):abs(vEdge.x-(vGrip<2.5?w-min(34.,w*.12):min(34.,w*.12)));float dy=abs(vEdge.y-(vGrip<1.5?h-min(28.,h*.15):h*.56));float gx=vGrip<1.5?min(85.,w*.27):5.;float gy=vGrip<1.5?4.:min(86.,h*.16);float mask=(1.-smoothstep(gx-1.,gx+1.,dx))*(1.-smoothstep(gy-1.,gy+1.,dy));base=mix(base,base*.30,mask*.82);}
    if(vMat.w>9.5&&vMat.w<10.5){base=mix(base,vec3(.86,.89,.88),.48);shade*=.94+.06*sin(q.y*3.);}
@@ -413,11 +444,11 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
    const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]),f.grip||0);}
     gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.enableVertexAttribArray(edgeAttr);gl.enableVertexAttribArray(gripAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,60,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,60,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,60,24);gl.vertexAttribPointer(edgeAttr,4,gl.FLOAT,false,60,40);gl.vertexAttribPointer(gripAttr,1,gl.FLOAT,false,60,56);gl.drawArrays(gl.TRIANGLES,0,verts.length/15);};
-   gl.depthMask(true);gl.disable(gl.BLEND);paint(projected.filter(f=>f.material!==5));
-   const transparent=projected.filter(f=>f.material===5).sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));
+   gl.depthMask(true);gl.disable(gl.BLEND);paint(projected.filter(f=>f.material!==5&&f.material!==13));
+   const transparent=projected.filter(f=>f.material===5||f.material===13).sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));
    if(transparent.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);paint(transparent);gl.depthMask(true);gl.disable(gl.BLEND);}
 
-  } else if(ctx){ctx.fillStyle='#f1eee8';ctx.fillRect(0,0,ww,hh);let sorted=projected.slice().sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));for(const f of sorted){ctx.beginPath();f.p.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='rgb('+f.color.map(v=>Math.round(v*255)).join(',')+')';ctx.globalAlpha=f.material===5?.30:1;ctx.fill();ctx.globalAlpha=1;}}
+  } else if(ctx){ctx.fillStyle='#f1eee8';ctx.fillRect(0,0,ww,hh);let sorted=projected.slice().sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));for(const f of sorted){ctx.beginPath();f.p.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='rgb('+f.color.map(v=>Math.round(v*255)).join(',')+')';ctx.globalAlpha=f.material===13?.17:f.material===5?.30:1;ctx.fill();ctx.globalAlpha=1;}}
  }
  const choose=(x,y)=>{const rect=canvas.getBoundingClientRect();x=(x-rect.left)*canvas.width/rect.width;y=(y-rect.top)*canvas.height/rect.height;let best=null,zbest=-Infinity;for(const f of projected){for(const ind of [[0,1,2],[0,2,3]]){const [a,b,c]=ind.map(i=>f.p[i]);const den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(den)<1e-8)continue;const u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/den,v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/den;if(u>=0&&v>=0&&u+v<=1){const z=u*a[2]+v*b[2]+(1-u-v)*c[2];if(z>zbest){zbest=z;best=f.id;}}}}if(best!==null)onSelect(best);};
  const points=new Map();let moved=false,origin=null,lastPinch=0;

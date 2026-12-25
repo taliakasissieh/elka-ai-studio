@@ -28,9 +28,17 @@ period = 60
 name = "ELKA2_QUOTA"
 class_name = "ELKA2Quota"
 
+[[durable_objects.bindings]]
+name = "ELKA2_PLANNER"
+class_name = "ELKA2Planner"
+
 [[migrations]]
 tag = "elka2-review-quota-1"
 new_sqlite_classes = ["ELKA2Quota"]
+
+[[migrations]]
+tag = "elka2-review-planner-1"
+new_sqlite_classes = ["ELKA2Planner"]
 
 [assets]
 directory = "elka2-review-dist"
