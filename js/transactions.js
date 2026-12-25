@@ -198,7 +198,7 @@
           alternatives,minimumJOD:Number.isFinite(evaluated?.afterJOD)&&(evaluated.changed||evaluated.fits||evaluated.conflicts?.[0]?.startsWith('No lower-cost'))?evaluated.afterJOD:null,
           locked,changes,requiresApproval:reviewReasons.length>0}:null;
         const c=draft.fur?.w12&&draft.furEdit===draft.fur.id&&p.furniture.some(f=>f.id===draft.fur.id)?draft.fur:null;
-        if(c&&applied.some(name=>['wardrobe_edit','set_piece_finish'].includes(name))&&parsed?.cab?.locked&&parsed.cab.id!==c.mat)
+        if(c&&applied.some(name=>['configure_furniture','wardrobe_edit','set_piece_finish'].includes(name))&&parsed?.cab?.locked&&parsed.cab.id!==c.mat)
           return {refused:true,problems:['The furniture finish differs from the customer’s stated requirement']};
         const piece=c?{category:c.cat,sizeCm:[c.w12.W/10,c.w12.H/10,c.w12.D/10],sizeMm:[c.w12.W,c.w12.H,c.w12.D],material:c.mat,
           drawers:c.drawers,pieceGoodsJOD:E.furnitureLines(c).reduce((a,l)=>a+l.amount,0)}:null;

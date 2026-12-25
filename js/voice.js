@@ -155,6 +155,7 @@
   V.speak = (text, o = {}) => {
     const lang = o.lang || (isAr(text) ? 'ar' : 'en'), eng = V.engineFor(lang);
     if (!eng) { V.set('novoice'); V.note(t('vo.noVoiceLang', { l: t('vo.lang.' + lang) })); return Promise.resolve('unavailable'); }
+    if(rec||cap||V.state==='listening')V.stopListening(true);
     V.stopSpeaking(true); const tok = ++V.token; V.speakAt = Date.now(); V.log('speak', (o.id || '') + ' ' + String(text).slice(0, 40)); V.speakingId = o.id || null; V.paused = false; V.lastSpoken = { text, lang, id: o.id };
     V.parts = eng === 'device' ? chunks(text) : [text]; V.engine = eng; V.set('speaking'); paintCaption();
     const p = eng === 'device' ? devSpeak(V.parts, lang, tok) : eng === 'local' ? localSpeak(text, lang, tok) : claudeSpeak(text, lang, tok);
@@ -183,10 +184,10 @@
   const lastBot = () => { for (let i = S.chat.length - 1; i >= 0; i--) if (S.chat[i].role === 'assistant' && !S.chat[i].pending) return S.chat[i]; return null; };
   const needsConfirm = m => !!(m.card && ['proposal', 'opts'].includes(m.card.type)) || (m.chips || []).some(c => c[0] === 'vconfirm');
 
-  V.feedStart = m => { if (!(autoOn() && S.vx.activated)) return false; const lang = S.lang, eng = V.engineFor(lang); if (eng !== 'device') return false; V.stopSpeaking(true); V.fs = { id: m.id, said: 0, q: [], lang, tok: ++V.token, busy: false }; V.speakingId = m.id; V.engine = 'device'; return true; };
+  V.feedStart = m => { if (!(autoOn() && S.vx.activated)) return false; const lang = S.lang, eng = V.engineFor(lang); if (eng !== 'device') return false; if(rec||cap||V.state==='listening')V.stopListening(true); V.stopSpeaking(true); V.fs = { id: m.id, said: 0, q: [], lang, tok: ++V.token, busy: false }; V.speakingId = m.id; V.engine = 'device'; return true; };
   V.feed = (m, text, done) => { const f = V.fs; if (!f || f.id !== m.id || f.tok !== V.token) return; const rest = text.slice(f.said), sent = rest.match(/^[\s\S]*?[.!?؟](?=\s|$)/); let cut = sent ? sent[0] : done ? rest : '';
     while (cut) { f.said += cut.length; const sp = V.prep(cut.trim(), f.lang); if (sp) f.q.push(sp); const r2 = text.slice(f.said).match(/^[\s\S]*?[.!?؟](?=\s|$)/); cut = r2 ? r2[0] : done ? text.slice(f.said) : ''; if (!text.slice(f.said)) break; }
-    pump(); if (done) f.done = true; };
+    if (done) f.done = true; pump(); };
   function pump() { const f = V.fs; if (!f || f.busy || f.tok !== V.token) return; if (!f.q.length) { if (f.done) { V.fs = null; V.speakingId = null; V.afterSpeak(); } return; }
     f.busy = true; V.parts = f.q.slice(); V.set('speaking'); devSpeak([f.q.shift()], f.lang, f.tok).then(() => { if(V.fs!==f||f.tok!==V.token)return; f.busy = false; pump(); }).catch(() => { if(V.fs!==f||f.tok!==V.token)return; f.busy = false; V.fs = null; V.set('ready'); }); }
   /* auto-speak only after the visitor has touched the page (Safari and Chrome block sound before that) */
