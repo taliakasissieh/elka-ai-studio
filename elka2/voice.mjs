@@ -4,6 +4,7 @@
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
 import { CATALOG, interiorFor, deskConceptPlan } from './model.mjs';
+import { reviewProject } from './review.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
 
@@ -114,6 +115,29 @@ export function deskDrawerViewNote(project,lang='en'){
   return ar?`عدد أدراج المكاتب المتاحة للمعاينة الفردية: ${n.format(count)}. استخدم أدوات فتح الأدراج في العرض ثلاثي الأبعاد للمعاينة فقط؛ لا يتغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
     `Desk drawers available for individual inspection: ${n.format(count)}. Use the 3D drawer opening controls for viewing only; the model, estimate and bill of materials do not change. The assembly is conceptual; actual drawer runners and clearance require factory verification.`;
 }
+// Report only measured model review rows from the shared geometry check.
+// A front-access measurement is not a connected accessible path or code approval.
+export function entrywayClearanceNote(project,lang='en'){
+  if(project?.kind!=='entryway')return '';
+  let review;try{review=reviewProject(project);}catch{return '';}
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const groups=[
+    ['ENTRY_CONSOLE_FRONT_ACCESS','console','الكونسول'],
+    ['ENTRY_STORAGE_FRONT_ACCESS','storage','وحدات التخزين'],
+    ['ENTRY_BENCH_FRONT_ACCESS','bench','المقعد']
+  ];
+  const notes=[],used=new Set();
+  for(const [code,en,arabic] of groups){
+    const rows=(review.clearances||[]).filter(row=>(row.code===code||code==='ENTRY_STORAGE_FRONT_ACCESS'&&row.code==='WARDROBE_FRONT_ACCESS')&&Number.isFinite(row.mm)&&row.mm>=0);
+    if(!rows.length)continue;
+    for(const row of rows)used.add(row.code);
+    const value=n.format(Math.min(...rows.map(row=>row.mm)));
+    notes.push(ar?`أقل خلوص أمام ${arabic} ${value} مليمتر`:`minimum ${en} front clearance ${value} millimetres`);
+  }
+  if(!notes.length)return '';
+  const below=(review.checks||[]).filter(check=>used.has(check.code)&&check.severity==='warning').length;
+  return (ar?'الخلوص الأمامي المحسوب في نموذج المدخل: ':'Modeled entryway front access: ')+notes.join(ar?'، ':', ')+'. '+(below?(ar?`عدد نقاط الخلوص دون الهدف الإرشادي للتصميم: ${n.format(below)}. `:`Front access checks below the advisory design target: ${n.format(below)}. `):'')+(ar?'هذه قياسات أمامية إرشادية وليست إثباتاً لمسار دخول متصل أو توافقاً مع اشتراطات البناء؛ يلزم التحقق من الموقع.':'These are advisory straight-line front clearances, not certification of a connected entry route or building-code compliance; site verification is required.');
+}
 function actualInventory(pieces,lang,n) {
   const ar=localeFor(lang)==='ar-JO',counts=new Map();
   for(const piece of pieces){const label=pieceDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
@@ -139,6 +163,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
   text += actualInventory(pieces,lang,n);
   const deskNote=deskDrawerViewNote(project,lang);if(deskNote)text += ' '+deskNote;
+  const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote);

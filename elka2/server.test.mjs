@@ -58,6 +58,7 @@ function fixture(){
    }
    if(behaviour==='office-block')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'add',piece:{type:'console',x:550,z:1500,w:1200,d:350,h:800,rotation:0,finish:'walnut'}}],explanation:'A console provides separate office storage.'}}}]}};
    if(behaviour==='desk-worsen'||behaviour==='desk-improve')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:behaviour==='desk-worsen'?1350:1450}}],explanation:'Adjust the furniture spacing.'}}}]}};
+   if(behaviour==='entryway-block')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-3',patch:{z:1050}}],explanation:'Adjust the bench position.'}}}]}};
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
    if(behaviour==='failure')throw Object.assign(Error('PRIVATE KEY/PROMPT'),{code:'provider_quota'});
    return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:behaviour==='followup'?'sage':'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
@@ -437,5 +438,23 @@ test('authenticated synthetic custom desk drawer proposal rejects numeric worsen
    assert.equal(j.review.project.pieces[1].z,1450);assert.equal(projectRevision(p),before);
    assert.deepEqual(j.review.estimate,estimate(j.review.project));
    assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+ }finally{f.db.close();}
+});
+
+test('authenticated synthetic entryway proposal preserves real directional access and one-attempt guard',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),starter=newProject('entryway'),p=applyEdit(starter,{op:'update',id:starter.pieces[0].id,patch:{finish:'white'}}),before=projectRevision(p),b={...body(p),designContext:{budgetJOD:3500,selectedComponentIndex:0}};
+   f.behave('entryway-block');
+   const refused=await f.req('/api/elka2/proposal',b,a),bad=await refused.json();
+   assert.equal(refused.status,502);assert.equal(bad.code,'invalid_response');assert.equal(bad.remaining,2);assert.equal(bad.proposal,undefined);
+   const ctx=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.ok(ctx.currentDesign.entrywayConceptAccess.some(x=>x.component==='component-1'&&x.kind==='ENTRY_CONSOLE_FRONT_ACCESS'&&x.gapMm===750&&x.targetMm===800));
+   assert.ok(!JSON.stringify(ctx).includes(p.pieces[0].id));
+   f.behave('selected');
+   const ok=await f.req('/api/elka2/proposal',b,a),j=await ok.json();
+   assert.equal(ok.status,200);assert.equal(j.remaining,1);assert.equal(f.calls.length,2);
+   assert.equal(j.review.project.pieces[0].finish,'oak');
+   assert.deepEqual(j.review.project.pieces.slice(1),p.pieces.slice(1));
+   assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.equal(projectRevision(p),before);
  }finally{f.db.close();}
 });

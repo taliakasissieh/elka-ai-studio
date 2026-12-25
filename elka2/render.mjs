@@ -52,15 +52,15 @@ export function geometry(project,selected,az,options={}){
  };
  // Crowned pillow/seat mesh, rounded perimeter and gently curved broad faces.
  // Actual upholstery silhouette remains inside the exact local part envelope.
- const pillow=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part,axis='y')=>{
+ const pillow=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part,axis='y',flatBottom=false)=>{
    if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
    const H=axis==='z'?d:h,D=axis==='z'?h:d,ca=Math.cos(theta),sa=Math.sin(theta),decorative=/styling-pillow|bedding-pillow/.test(part||''),round=Math.min(w*(decorative?.36:.23),D*(decorative?.36:.23),H*(decorative?.65:.42)),bulge=Math.min(H*(decorative?.31:.19),Math.min(w,D)*(decorative?.14:.065));
    const local=([x,y,z])=>axis==='z'?[cx+x,cy+z,cz+y]:[cx+x,cy+y,cz+z],tr=v=>{const [x,y,z]=local(v);return[tx+x*ca+z*sa,y,tz-x*sa+z*ca];},rn=v=>{const [x,y,z]=axis==='z'?[v[0],v[2],v[1]]:v;return norm([x*ca+z*sa,y,-x*sa+z*ca]);};
    const outline=[];for(const [sx,sz,start]of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,3*Math.PI/2]])for(let i=0;i<4;i++){const a=start+i*Math.PI/6,nx=Math.cos(a),nz=Math.sin(a);outline.push({x:sx*(w/2-round)+round*nx,z:sz*(D/2-round)+round*nz,nx,nz});}
    const N=outline.length,center=tr([0,0,0]);
    const face=(vs,vn,C)=>{const a=vs[1].map((v,i)=>v-vs[0][i]),b=vs[2].map((v,i)=>v-vs[0][i]);let n=norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);const mid=vs[0].map((_,i)=>vs.reduce((sum,v)=>sum+v[i],0)/vs.length);if(dot(n,mid.map((v,i)=>v-center[i]))<0)n=n.map(v=>-v);out.push({vs,n,vn,c:C,id,material:4,part});};
-   const top=(sign,r,i)=>{const q=outline[i];return tr([q.x*r,sign*(H/2-bulge*r*r),q.z*r]);};
-   const normal=(sign,r,i)=>{const q=outline[i];return rn([q.nx*r*Math.min(.5,bulge*4/w),sign,q.nz*r*Math.min(.5,bulge*4/D)]);};
+   const top=(sign,r,i)=>{const q=outline[i];return tr([q.x*r,flatBottom&&sign<0?-H/2:sign*(H/2-bulge*r*r),q.z*r]);};
+   const normal=(sign,r,i)=>{const q=outline[i];return flatBottom&&sign<0?rn([0,-1,0]):rn([q.nx*r*Math.min(.5,bulge*4/w),sign,q.nz*r*Math.min(.5,bulge*4/D)]);};
    for(const sign of [-1,1])for(let i=0;i<N;i++){const j=(i+1)%N;
     for(const [lo,hi]of [[.30,.65],[.65,1]])face([top(sign,lo,i),top(sign,hi,i),top(sign,hi,j),top(sign,lo,j)],[normal(sign,lo,i),normal(sign,hi,i),normal(sign,hi,j),normal(sign,lo,j)],c);
     face([tr([0,sign*H/2,0]),top(sign,.30,i),top(sign,.30,j),top(sign,.30,j)],[rn([0,sign,0]),normal(sign,.30,i),normal(sign,.30,j),normal(sign,.30,j)],c);
@@ -68,7 +68,7 @@ export function geometry(project,selected,az,options={}){
    // Narrow continuous piping/seam shading is part of the upholstered surface, not an added SKU.
    const side=(y,i)=>{const q=outline[i];return tr([q.x,y,q.z]);};
    const sideN=i=>rn([outline[i].nx,0,outline[i].nz]),yEdge=H/2-bulge,seam=Math.min(2.5,H*.04);
-   for(let i=0;i<N;i++){const j=(i+1)%N;for(const [lo,hi,C] of [[-yEdge,-seam,c],[-seam,seam,tint(c,.81)],[seam,yEdge,c]])face([side(lo,i),side(lo,j),side(hi,j),side(hi,i)],[sideN(i),sideN(j),sideN(j),sideN(i)],C);}
+   for(let i=0;i<N;i++){const j=(i+1)%N;for(const [lo,hi,C] of [[flatBottom?-H/2:-yEdge,-seam,c],[-seam,seam,tint(c,flatBottom?.93:.81)],[seam,yEdge,c]])face([side(lo,i),side(lo,j),side(hi,j),side(hi,i)],[sideN(i),sideN(j),sideN(j),sideN(i)],C);}
  };
  // Tailored vertical headboard upholstery: individually crowned rectangular
  // channels with a rounded shoulder, soft seam return and flat attachment plane.
@@ -331,13 +331,19 @@ export function geometry(project,selected,az,options={}){
    const ah=backH*.58;for(const sign of [-1,1])arm(sign*(w-armW)/2,(frameTop+sh+ah)/2,-d/2+backD+(mainD-backD)/2,armW,sh+ah-frameTop,mainD-backD-8,cloth,'sectional-arm-'+sign);
   }
   else if(kind==='console'||kind==='bench'){
-   const bench=kind==='bench',seatH=h*(bench?.24:.075),topY=h-seatH,bodyH=bench?0:h*.20,legH=topY-bodyH,legW=Math.min(w*.062,d*.16,65),cap=bench?wood.map(v=>clamp(v*.49+.42,0,1)):wood;
-   soft(0,h-seatH/2,0,w,seatH,d,cap,Math.min(42,seatH*.25),kind+'-top',bench?4:wm);
-   for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-legW*1.55),legH/2,z*(d/2-legW*1.20),legW,legH,legW,wood,wm,kind+'-leg-'+x+'-'+z,'y',.58);
+   const bench=kind==='bench',seatH=h*(bench?.24:.075),topY=h-seatH,bodyH=bench?0:h*.20,legH=topY-bodyH,legW=Math.min(w*.062,d*.16,65),tone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.14):wood,cap=bench?wood.map(v=>clamp(v*.72+.28,0,1)):tone;
+   // The existing seat acquires a shaped crown, tailored surface seam and
+   // genuinely flat underside, retaining its original support/contact plane.
+   if(bench)pillow(0,Y+h-seatH/2,0,w,seatH,d,cap,id,theta,tx,tz,'bench-top','y',true);
+   else soft(0,h-seatH/2,0,w,seatH,d,cap,Math.min(42,seatH*.25),'console-top',wm);
+   for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-legW*1.55),legH/2,z*(d/2-legW*1.20),legW,legH,legW,tone,wm,kind+'-leg-'+x+'-'+z,'y',.58);
    if(!bench){
-    tagged('console-body',0,legH+bodyH/2,-d*.025,w*.92,bodyH,d*.90,tint(wood,.83),wm);
-    for(let i=0;i<2;i++)tagged('console-drawer-'+i,-w*.23+w*.46*i,legH+bodyH/2,d*.435,w*.45,bodyH*.88,d*.105,wood,wm);
-   }else for(const z of [-1,1])tagged('bench-stretcher-'+z,0,legH*.28,z*(d/2-legW*1.20),w-3.1*legW,Math.min(48,h*.09),legW*.65,wood,wm);
+    // Existing two fixed concept fronts meet a modestly recessed body;
+    // narrow reveals show the real distinct panels, not new hardware.
+    const reveal=Math.min(4,w*.008,bodyH*.08);
+    tagged('console-body',0,legH+bodyH/2,-d*.025,w*.92,bodyH,d*.88,tint(tone,.83),wm);
+    for(let i=0;i<2;i++)tagged('console-drawer-'+i,-w*.23+w*.46*i,legH+bodyH/2,d*.435,w*.46-reveal,bodyH-2*reveal,d*.105,tone,wm);
+   }else for(const z of [-1,1])tagged('bench-stretcher-'+z,0,legH*.28,z*(d/2-legW*1.20),w-3.1*legW,Math.min(48,h*.09),legW*.65,tone,wm);
   }
   else if(kind==='side-table'){
    const capH=Math.min(36,h*.11),baseH=Math.min(42,h*.12),pillarH=h-capH-baseH,pw=w*.31,pd=d*.31;

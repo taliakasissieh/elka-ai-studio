@@ -1,7 +1,7 @@
 import { bounds, validate, estimate, hasUnquotedOptions, deskConceptPlan } from './model.mjs';
 import {featureZone} from './room-features.mjs';
 import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
-export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600,officeDeskAccessMm:800,officeChairRearMm:600,officeStorageAccessMm:800,officeConsoleAccessMm:600,officeDeskKneeMm:600});
+export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600,officeDeskAccessMm:800,officeChairRearMm:600,officeStorageAccessMm:800,officeConsoleAccessMm:600,officeDeskKneeMm:600,entryStorageAccessMm:800,entryConsoleAccessMm:600,entryBenchAccessMm:400});
 export const OFFICE_ERGONOMIC_LIMITS=Object.freeze({workSurfaceMinMm:680,workSurfaceMaxMm:800,kneeWidthMinMm:600,kneeHeightMinMm:600,kneeDepthMinMm:450,seatHeightMinMm:400,seatHeightMaxMm:500,desktopSeatMinMm:230,desktopSeatMaxMm:340});
 const overlap1=(a,n,b,m)=>a<b+m&&b<a+n;
 const overlapXZ=(a,b)=>overlap1(a.x,a.w,b.x,b.w)&&overlap1(a.z,a.d,b.z,b.d);
@@ -56,7 +56,8 @@ export function reviewProject(project,budget,site={}){
  const livingStorage=project.kind==='living'&&['media-wall','tv','display','sideboard','console'].includes(p.type);
  const officeStorage=office&&['shelving','display','sideboard','tall','dresser','console','bedside'].includes(p.type);
  const officeDesk=office&&p.type==='desk',officeChair=office&&p.type==='chair';
- if(['bed','wardrobe','sofa','sectional','lounge-chair'].includes(p.type)||livingStorage||officeStorage||officeDesk||officeChair){
+ const entry=project.kind==='entryway',entryStorage=entry&&['shelving','display','sideboard','tall','dresser','bedside'].includes(p.type),entryConsole=entry&&p.type==='console',entryBench=entry&&p.type==='bench';
+ if(['bed','wardrobe','sofa','sectional','lounge-chair'].includes(p.type)||livingStorage||officeStorage||officeDesk||officeChair||entryStorage||entryConsole||entryBench){
   const others=pieces.filter(q=>q.id!==p.id&&elevation(q)<1100&&elevation(q)+q.h>0).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>q.physical===true&&q.y<1100&&q.y+q.h>0));
   const whole=distances(b,room,others);
   const check=(direction,near,threshold,code,label,labelAr,extra={})=>{
@@ -100,6 +101,11 @@ export function reviewProject(project,budget,site={}){
   }else if(officeStorage){
    const direction=frontSide[p.rotation],threshold=p.type==='console'?REVIEW_THRESHOLDS.officeConsoleAccessMm:REVIEW_THRESHOLDS.officeStorageAccessMm;
    check(direction,whole[direction],threshold,'OFFICE_STORAGE_FRONT_ACCESS','front access to office storage','الخلوص أمام تخزين المكتب');
+  }else if(entryStorage||entryConsole||entryBench){
+   const direction=frontSide[p.rotation];
+   if(entryStorage)check(direction,whole[direction],REVIEW_THRESHOLDS.entryStorageAccessMm,'ENTRY_STORAGE_FRONT_ACCESS','front access to entrance storage','الخلوص أمام تخزين المدخل');
+   else if(entryConsole)check(direction,whole[direction],REVIEW_THRESHOLDS.entryConsoleAccessMm,'ENTRY_CONSOLE_FRONT_ACCESS','front access to entrance console','الخلوص أمام كونسول المدخل');
+   else check(direction,whole[direction],REVIEW_THRESHOLDS.entryBenchAccessMm,'ENTRY_BENCH_FRONT_ACCESS','front access to entrance bench','الخلوص أمام مقعد المدخل');
   }else if(livingStorage){
    const direction=frontSide[p.rotation],threshold=p.type==='console'?REVIEW_THRESHOLDS.livingConsoleAccessMm:REVIEW_THRESHOLDS.livingStorageAccessMm;
    check(direction,whole[direction],threshold,'STORAGE_FRONT_ACCESS','front access to media/storage furniture','الخلوص أمام وحدة التلفاز أو التخزين');

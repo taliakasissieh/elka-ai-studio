@@ -86,3 +86,17 @@ test('optional office lamps, notebooks and books follow actual desk and open she
  }
  assert.equal(architecturalContext(newProject('living')).officeAccents.length,0);
 });
+
+test('foyer gallery art and paired optional lanterns follow actual rotated console, avoid measured openings, and leave estimate/BOM unchanged',()=>{
+ for(const [rotation,x,z,wall] of [[0,1000,0,'north'],[90,0,1000,'west'],[180,1000,3600,'south'],[270,4600,1000,'east']]){
+  let p=newProject('entryway');p.room={w:5000,d:4000,h:2700};p.pieces=[];
+  p=applyEdit(p,{op:'add',piece:{id:'console',type:'console',x,z,w:2000,d:400,h:800,rotation,finish:'walnut'}});
+  const snapshot=JSON.stringify(p),price=estimate(p),parts=bom(p),a=architecturalContext(p);
+  assert.equal(a.art[0].anchorId,'console');assert.equal(a.art[0].wall,wall);assert.equal(a.entrySconces.length,2);
+  for(const v of [...a.art,...a.entrySconces])assert.ok(wallSegments(p.room,v.wall).some(s=>v.x>=s.offsetMm&&v.x+v.w<=s.offsetMm+s.widthMm&&v.y>=s.yMm&&v.y+v.h<=s.yMm+s.heightMm));
+  assert.equal(JSON.stringify(p),snapshot);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
+  p=applyEdit(p,{op:'room',patch:{features:[{id:'view',type:'window',wall,offsetMm:1200,widthMm:1500,sillMm:950,heightMm:1100}]}});
+  const blocked=architecturalContext(p);assert.ok(!blocked.art.some(v=>v.anchorId));assert.equal(blocked.entrySconces.length,0);
+ }
+ assert.equal(architecturalContext(newProject('office')).entrySconces.length,0);
+});

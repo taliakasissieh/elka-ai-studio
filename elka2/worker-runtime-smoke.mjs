@@ -80,6 +80,28 @@ try{
  const dedit=structuredClone(dblocked);dedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-2',patch:{z:1450}}];
  const de=await call('resolve',{...drawerInput,result:dedit});assert.equal(de.status,200);const dev=await de.json(),dea=approveProposal(deskRoom,dev.envelope,dev.review);
  assert.equal(dea.project.pieces[1].z,1450);assert.deepEqual(dea.project.pieces[0],deskRoom.pieces[0]);assert.deepEqual(dev.review.estimate,estimate(dea.project));
+ // Canonical premium entryway selected through synthetic tool data.
+ const luxuryFoyer={...newProject('entryway'),room:{w:3500,d:2500,h:2700},pieces:[]};
+ const luxuryFoyerInput={project:luxuryFoyer,baseRevision:projectRevision(luxuryFoyer),scope,designContext:{budgetJOD:2000}};
+ const lfp=await call('prepare',luxuryFoyerInput);assert.equal(lfp.status,200);const lfc=await lfp.json(),lf=lfc.context.layoutCandidates.find(c=>c.canonicalLuxury===true);
+ assert.ok(lf);assert.equal(lf.topology,'storage-wall-and-bench');assert.equal(lf.pricedSubtotalJOD,2323.93);
+ const lfTool={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:lf.id,edits:[],explanation:'A coordinated coat and arrival storage area.'}}}]}};
+ const lfr=await call('resolve',{...luxuryFoyerInput,result:lfTool});assert.equal(lfr.status,200);const lfv=await lfr.json(),lfa=approveProposal(luxuryFoyer,lfv.envelope,lfv.review);
+ assert.equal(lfa.project.pieces.length,4);assert.deepEqual(validate(lfa.project),[]);assert.deepEqual(lfv.review.estimate,estimate(lfa.project));
+ const lfi={project:lfa.project,baseRevision:projectRevision(lfa.project),scope},lfb=lfa.project.pieces.findIndex(p=>p.type==='bench');
+ const lfblocked={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-'+(lfb+1),patch:{x:2450,z:1100,w:1000}}],explanation:'Adjust the entrance bench.'}}}]}};
+ assert.equal((await call('resolve',{...lfi,result:lfblocked})).status,400);
+ // Real local entryway Planner access: old compact concept remains
+ // editable, but no subsequent model proposal may worsen measured gaps.
+ const foyerStarter=newProject('entryway'),foyer=applyEdit(foyerStarter,{op:'update',id:foyerStarter.pieces[0].id,patch:{finish:'white'}});
+ const foyerInput={project:foyer,baseRevision:projectRevision(foyer),scope,designContext:{budgetJOD:3500,selectedComponentIndex:0}};
+ const fp=await call('prepare',foyerInput);assert.equal(fp.status,200);const fc=(await fp.json()).context;
+ assert.ok(fc.currentDesign.entrywayConceptAccess.some(x=>x.kind==='ENTRY_CONSOLE_FRONT_ACCESS'&&x.component==='component-1'&&x.gapMm===750&&x.targetMm===800));
+ const fbad={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-3',patch:{z:1050}}],explanation:'Adjust the entrance bench.'}}}]}};
+ assert.equal((await call('resolve',{...foyerInput,result:fbad})).status,400);
+ const fedit=structuredClone(fbad);fedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-1',patch:{finish:'oak'}}];
+ const fe=await call('resolve',{...foyerInput,result:fedit});assert.equal(fe.status,200);const fcv=await fe.json(),fca=approveProposal(foyer,fcv.envelope,fcv.review);
+ assert.equal(fca.project.pieces[0].finish,'oak');assert.deepEqual(fca.project.pieces.slice(1),foyer.pieces.slice(1));assert.deepEqual(fcv.review.estimate,estimate(fca.project));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -120,5 +142,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk drawer numeric sweep guard, mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk drawer numeric sweep guard, canonical luxury entryway and access follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

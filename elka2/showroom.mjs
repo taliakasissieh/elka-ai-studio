@@ -10,7 +10,7 @@ const categories=[
  {id:'dressing',label:'Dressing rooms',labelAr:'غرف الملابس',labelDesc:'Coordinated wardrobe layouts',labelDescAr:'توزيعات متناسقة للخزائن',preferred:['corner','double','linear']},
  {id:'wardrobe',label:'Built-in wardrobes',labelAr:'خزائن الملابس المدمجة',labelDesc:'Editable interior storage designs',labelDescAr:'تقسيمات تخزين داخلية قابلة للتعديل',preferred:['double','corner','linear']},
  {id:'office',label:'Home office collection',labelAr:'مجموعة المكاتب المنزلية',labelDesc:'Complete studies with workstations, seating and library storage',labelDescAr:'غرف دراسة متكاملة مع مكاتب ومقاعد وتخزين مكتبي',preferred:['focus','corner-office','shared']},
- {id:'entryway',label:'Entryway collection',labelAr:'مجموعة المداخل',labelDesc:'Entrance furniture and practical storage',labelDescAr:'أثاث المداخل والتخزين العملي',preferred:['gallery','storage','welcome']},
+ {id:'entryway',label:'Entryway collection',labelAr:'مجموعة المداخل',labelDesc:'Composed arrival spaces with console, upholstered seating and fitted storage',labelDescAr:'مداخل متناسقة مع كونسول ومقاعد مبطنة وتخزين متكامل',preferred:['gallery','storage','welcome']},
  {id:'custom',label:'Custom furniture',labelAr:'أثاث حسب الطلب',labelDesc:'Start with an empty measured room',labelDescAr:'ابدأ بغرفة فارغة بالقياسات',preferred:[]}
 ];
 const rooms={living:[5000,4200,2700],bedroom:[5000,4000,2700],dining:[4500,4500,2700],kitchen:[5000,4000,2700],dressing:[4000,3300,2800],wardrobe:[4000,3300,2800],office:[3800,3200,2700],entryway:[3500,2500,2700]};

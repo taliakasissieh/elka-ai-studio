@@ -202,7 +202,8 @@ export function layoutCandidates(project){
     return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,frontPreference,
       baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases,
       ...(project.kind==='living'&&option.review.clearances.some(c=>c.component&&c.planningMinimumMm===500)?{premiumLiving:true}:{}),
-      ...(project.kind==='office'&&option.review.clearances.some(c=>c.planningMinimumMm===800&&option.project.pieces.some(p=>p.id===c.component&&p.type==='chair'))?{premiumOffice:true}:{})}];
+      ...(project.kind==='office'&&option.review.clearances.some(c=>c.planningMinimumMm===800&&option.project.pieces.some(p=>p.id===c.component&&p.type==='chair'))?{premiumOffice:true}:{}),
+      ...(project.kind==='entryway'&&option.review.clearances.some(c=>option.project.pieces.some(p=>p.id===c.component&&(p.type==='bench'&&c.planningMinimumMm===600||p.type==='console'&&c.planningMinimumMm===800)))?{premiumEntryway:true}:{})}];
   };
   const geometries=options.flatMap(geometryFor);
   // An additional genuine light-accent palette evokes the earlier ELKA warm
@@ -211,11 +212,11 @@ export function layoutCandidates(project){
   const paletteStyles=['warm','minimal','luxury',...(['kitchen','living','bedroom'].includes(project.kind)?['warm-luxury']:[])];
   for(const style of paletteStyles)for(const geometry of geometries)
     result.push({id:'layout-'+(result.length+1),style,palette:palettes[style],...geometry});
-  // Premium dressing/dining/bedroom/living/office templates can alter actual spatial/fitting
+  // Premium dressing/dining/bedroom/living/office/entryway templates can alter actual spatial/fitting
   // geometry, not just their finish palette. Include at most one canonical
   // luxury option distinct from every warm geometry, without new recolour
   // variants or changing the previous opaque IDs.
-  if(['dressing','dining','bedroom','living','office'].includes(project.kind)){
+  if(['dressing','dining','bedroom','living','office','entryway'].includes(project.kind)){
     const geometrySignature=g=>canonical(g.componentAliases.map(({piece:{id,finish,...piece}})=>canonical(piece)).sort());
     const signatures=new Set(geometries.map(geometrySignature));
     const luxuryOptions=planOptions({...brief,style:'luxury'});
@@ -258,11 +259,21 @@ export function layoutCandidates(project){
           Number(has('sideboard')||has('console'))+Number(has('lounge-chair'));
       };
       luxuryOptions.sort((a,b)=>programme(b)-programme(a));
+    }else if(project.kind==='entryway'){
+      // Prefer real arrival, seating and useful storage zones over simply
+      // filling a foyer with furniture. Preserve compact simpler options.
+      const programme=o=>{
+        const pieces=o.project.pieces,has=t=>pieces.some(p=>p.type===t);
+        return Number(has('console'))+Number(has('bench'))+
+          Number(has('display'))+Number(has('dresser')||has('sideboard'))+
+          Number(has('wardrobe')||has('shelving')||has('tall'));
+      };
+      luxuryOptions.sort((a,b)=>programme(b)-programme(a));
     }
     for(const option of luxuryOptions){
-      if(['bedroom','living','office'].includes(project.kind)&&option.review.simplerMeasuredAlternative)continue;
+      if(['bedroom','living','office','entryway'].includes(project.kind)&&option.review.simplerMeasuredAlternative)continue;
       const [geometry]=geometryFor({option,storageIntent:project.kind==='dressing'?'balanced':null},options.length);
-      if(!geometry||project.kind==='living'&&!geometry.premiumLiving||project.kind==='office'&&!geometry.premiumOffice||signatures.has(geometrySignature(geometry)))continue;
+      if(!geometry||project.kind==='living'&&!geometry.premiumLiving||project.kind==='office'&&!geometry.premiumOffice||project.kind==='entryway'&&!geometry.premiumEntryway||signatures.has(geometrySignature(geometry)))continue;
       result.push({id:'layout-'+(result.length+1),style:'luxury',palette:{},canonicalLuxury:true,...geometry});
       break;
     }
@@ -280,14 +291,14 @@ function expandLayout(project,selected){
     return {alias,id,piece:{...structuredClone(piece),id,finish:selected.palette[piece.finish]??piece.finish}};
   });
   const edits=[...project.pieces.map(p=>({op:'remove',id:p.id})),...componentAliases.map(a=>({op:'add',piece:a.piece}))];
-  return {id:selected.id,storageIntent:selected.storageIntent,frontPreference:selected.frontPreference,canonicalLuxury:selected.canonicalLuxury===true,premiumLiving:selected.premiumLiving===true,premiumOffice:selected.premiumOffice===true,
+  return {id:selected.id,storageIntent:selected.storageIntent,frontPreference:selected.frontPreference,canonicalLuxury:selected.canonicalLuxury===true,premiumLiving:selected.premiumLiving===true,premiumOffice:selected.premiumOffice===true,premiumEntryway:selected.premiumEntryway===true,
     pairedChairCount:selected.premiumOffice?new Set(selected.clearances.filter(c=>c.planningMinimumMm===800&&selected.componentAliases.some(a=>a.piece.id===c.component&&a.piece.type==='chair')).map(c=>c.component)).size:0,edits,componentAliases};
 }
 // Compare actual access and illustrative door/drawer operation, never camera
 // or rendering state. Concept thresholds are advisory, not certification.
 // Existing manual shortfalls can be preserved or improved, never worsened.
 // A fresh measured macro must retain a clean footprint after refinements.
-function roomAccessIssues(project,wardrobeMinimum=REVIEW_THRESHOLDS.wardrobeAccessMm,premium=false,seatingMinimum=REVIEW_THRESHOLDS.seatingAccessMm,officeChairMinimum=REVIEW_THRESHOLDS.officeChairRearMm,precomputed){
+function roomAccessIssues(project,wardrobeMinimum=REVIEW_THRESHOLDS.wardrobeAccessMm,premium=false,seatingMinimum=REVIEW_THRESHOLDS.seatingAccessMm,officeChairMinimum=REVIEW_THRESHOLDS.officeChairRearMm,precomputed,entryPremium=false){
   const r=precomputed??reviewProject(project),issues=new Map();
   const add=(key,amount)=>issues.set(key,Math.max(issues.get(key)??0,amount));
   for(const c of r.clearances){
@@ -295,6 +306,9 @@ function roomAccessIssues(project,wardrobeMinimum=REVIEW_THRESHOLDS.wardrobeAcce
       c.code==='BED_SIDE_ACCESS'?REVIEW_THRESHOLDS.bedSideMm:
       c.code==='BED_FOOT_ACCESS'?REVIEW_THRESHOLDS.bedFootMm:
       c.code==='SEATING_FRONT_ACCESS'?seatingMinimum:
+      c.code==='ENTRY_STORAGE_FRONT_ACCESS'?REVIEW_THRESHOLDS.entryStorageAccessMm:
+      c.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(entryPremium?800:REVIEW_THRESHOLDS.entryConsoleAccessMm):
+      c.code==='ENTRY_BENCH_FRONT_ACCESS'?(entryPremium?600:REVIEW_THRESHOLDS.entryBenchAccessMm):
       c.code==='OFFICE_DESK_FRONT_ACCESS'?REVIEW_THRESHOLDS.officeDeskAccessMm:
       c.code==='OFFICE_CHAIR_REAR_ACCESS'?officeChairMinimum:
       c.code==='OFFICE_STORAGE_FRONT_ACCESS'?(project.pieces.find(p=>p.id===c.pieceId)?.type==='console'?REVIEW_THRESHOLDS.officeConsoleAccessMm:REVIEW_THRESHOLDS.officeStorageAccessMm):
@@ -380,6 +394,19 @@ function validateOfficeAccess(original,candidate,selected){
     if(amount>(baseline.get(key)??0))fail('office concept access would be obstructed or worsened; preserve measured workstations, clearances and operation');
   if(selected?.premiumOffice&&actual.clearances.filter(c=>c.code==='OFFICE_CHAIR_REAR_ACCESS').length<selected.pairedChairCount)
     fail('office premium workstation must preserve paired desk-facing chairs');
+}
+function validateEntrywayAccess(original,candidate,selected){
+  if(candidate.kind!=='entryway')return;
+  const geometry=p=>canonical({room:p.room,pieces:p.pieces.map(({finish,...piece})=>piece)});
+  if(!selected&&geometry(original)===geometry(candidate))return;
+  // Compact fresh programmes use 400/600 bench/console thresholds. The
+  // premium proposal advertises 600/800; future geometric changes compare
+  // both prior and new actual results against those higher concept targets.
+  const entryPremium=!selected||selected.premiumEntryway;
+  const access=p=>roomAccessIssues(p,REVIEW_THRESHOLDS.wardrobeAccessMm,false,REVIEW_THRESHOLDS.seatingAccessMm,REVIEW_THRESHOLDS.officeChairRearMm,undefined,entryPremium);
+  const baseline=selected?new Map():access(original);
+  for(const [key,amount] of access(candidate))
+    if(amount>(baseline.get(key)??0))fail('entryway concept access would be obstructed or worsened; preserve measured arrival, storage and operation');
 }
 // Every project kind can contain an editable desk. Review the exact
 // canonical concept drawer translation against walls, measured openings
@@ -489,6 +516,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);
   validateOfficeAccess(project,candidate,selected);
+  validateEntrywayAccess(project,candidate,selected);
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');

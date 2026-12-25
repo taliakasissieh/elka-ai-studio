@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -340,3 +340,24 @@ assert.equal(deskDrawerViewNote(newProject('kitchen')),'');
 assert.ok(designSpeechSummary(officeProject,{estimate:deskEstimate}).includes(deskEn));
 assert.deepEqual(officeProject,deskBefore);assert.deepEqual(estimate(officeProject),deskEstimate);assert.deepEqual(bom(officeProject),deskBom);
 console.log('PASS: actual shared desk drawer counts and individual view transform, bilingual no model/estimate/BOM change, factory runner verification.');
+
+
+// Entryway front clearances use the actual review geometry, not nominal
+// template clearances or inferred connected circulation.
+let narrowEntry={...newProject('entryway'),pieces:[]};
+narrowEntry=applyEdit(narrowEntry,{op:'room',patch:{w:1800,d:1500,h:2700}});
+narrowEntry=applyEdit(narrowEntry,{op:'add',piece:{type:'console',id:'private-console',x:0,z:0}});
+narrowEntry=applyEdit(narrowEntry,{op:'add',piece:{type:'bench',id:'private-bench',x:0,z:500}});
+const foyerEn=entrywayClearanceNote(narrowEntry),foyerAr=entrywayClearanceNote(narrowEntry,'ar-JO');
+assert.match(foyerEn,/minimum console front clearance 150 millimetres/);
+assert.match(foyerEn,/minimum bench front clearance 550 millimetres/);
+assert.match(foyerEn,/Front access checks below the advisory design target: 1/);
+assert.match(foyerEn,/not certification of a connected entry route or building-code compliance/);
+assert.match(foyerAr,/أقل خلوص أمام الكونسول ١٥٠ مليمتر/);
+assert.match(foyerAr,/عدد نقاط الخلوص دون الهدف الإرشادي للتصميم: ١/);
+assert.doesNotMatch(foyerEn,/private-console|private-bench/);
+assert.equal(entrywayClearanceNote(newProject('kitchen')),'');
+assert.ok(designSpeechSummary(narrowEntry,{estimate:estimate(narrowEntry)}).includes(foyerEn));
+narrowEntry=applyEdit(narrowEntry,{op:'update',id:'private-bench',patch:{x:600,z:1000,rotation:180}});
+assert.notEqual(entrywayClearanceNote(narrowEntry),foyerEn);
+console.log('PASS: measured bilingual entryway front access from shared geometry after edit, warning count, no linked path/code claim or IDs.');

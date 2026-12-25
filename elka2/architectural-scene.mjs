@@ -17,7 +17,7 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  const f=project.pieces.map(p=>({p,b:bounds(p)})),walls=visible.map(w=>({wall:w,segments:wallSegments(r,w)}));
  const palette=kind==='bedroom'?['#bcae99','#e7d9c9','#766354']:kind==='living'?['#b3aca0','#dfd5c9','#796248']:kind==='dining'?['#b9aa96','#e3d6c0','#826349']:kind==='office'?['#c4bca8','#e5dece','#695647']:kind==='kitchen'||kind==='full'?['#c8c2b3','#ede6da','#8b7b65']:['#c1b4a5','#e7ddce','#78634f'];
  const far=visible[0],fav=visible.reduce((best,w)=>f.filter(q=>towards(r,q.b,w)<150).length>f.filter(q=>towards(r,q.b,best)<150).length?w:best,far);
- const art=[],backsplash=[],underlights=[];
+ const art=[],backsplash=[],underlights=[],entrySconces=[];
  const isKitchen=['kitchen','full'].includes(kind),backs=['north','west','south','east'];
  if(isKitchen){
   for(const q of f.filter(q=>['base','drawer','sink','hob-base','dishwasher'].includes(q.p.type))){
@@ -39,8 +39,29 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
    }
   }
  }
+ // Foyer feature composition is anchored to an actual console; all artwork
+ // and sconces remain explicitly unpriced presentation styling. Never cover
+ // measured openings or adjacent tall furniture, and never infer a site wall.
+ if(kind==='entryway'){
+  const free=(wall,x,y,w,h)=>visible.includes(wall)&&x>=90&&x+w<=span(r,wall)-90&&y>=0&&y+h<=r.h-100&&
+   wallSegments(r,wall).some(s=>x>=s.offsetMm&&x+w<=s.offsetMm+s.widthMm&&y>=s.yMm&&y+h<=s.yMm+s.heightMm)&&
+   !f.some(q=>{const a=along(q.b,wall);return towards(r,q.b,wall)<160&&overlap(x-30,w+60,a.start,a.size)&&overlap(y-30,h+60,baseY(q.p),q.p.h);});
+  for(const {p,b} of f.filter(q=>q.p.type==='console')){
+   const wall=backs[(p.rotation??0)/90],a=along(b,wall);
+   if(!visible.includes(wall)||towards(r,b,wall)>55||a.size<900)continue;
+   const w=Math.min(1080,Math.floor(a.size*.64)),h=Math.min(780,Math.floor(r.h*.28)),x=Math.round(a.start+(a.size-w)/2),y=baseY(p)+p.h+290;
+   if(!free(wall,x,y,w,h))continue;
+   art.push({wall,x,y,w,h,anchorId:p.id});
+   const sw=86,sh=320,sy=Math.round(y+(h-sh)/2),positions=[x-155-sw,x+w+155];
+   if(positions.every(sx=>sx>=a.start+20&&sx+sw<=a.start+a.size-20&&free(wall,sx,sy,sw,sh))){
+    for(const sx of positions)entrySconces.push({wall,x:sx,y:sy,w:sw,h:sh,anchorId:p.id});
+   }
+   break;
+  }
+ }
  // A small gallery piece where a genuine blank wall is available.
  for(const wall of [fav,...visible.filter(w=>w!==fav)]){
+  if(art.length)break;
   if(isKitchen&&wall===fav)continue;
   const length=span(r,wall),width=Math.min(1400,Math.max(550,Math.round(length*.28))),height=Math.min(850,Math.round(r.h*.31));
   const y=Math.round(r.h*.48);
@@ -111,7 +132,7 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks};
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -175,6 +196,18 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
  }
  if(plan.rug){const q=plan.rug,t=canvasTexture(THREE,resources,'rug',plan.palette),m=mat('#f0e7d9',{map:t,roughness:1});const a=mesh(new THREE.PlaneGeometry(q.w/1000,q.d/1000),m,(q.x+q.w/2)/1000,.003,(q.z+q.d/2)/1000);a.rotation.x=-Math.PI/2;}
  for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette,project.kind);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
+ // Warm ribbed-glass wall lanterns are optional presentation accents,
+ // not a specified luminaire, installed electrical circuit or priced product.
+ for(const a of plan.entrySconces){
+  const x=(a.x+a.w/2)/1000,y=(a.y+a.h/2)/1000,w=a.w/1000,h=a.h/1000;
+  const metal=mat('#75604a',{metalness:.68,roughness:.38}),glass=mat('#f4e5ce',{roughness:.48,emissive:0xd8ab78,emissiveIntensity:.16});
+  plane(a.wall,x,y,w,h,metal,.013);
+  plane(a.wall,x,y,w*.80,h*.86,glass,.016);
+  for(let i=-2;i<=2;i++)plane(a.wall,x+i*w*.14,y,.003,h*.80,metal,.018);
+  plane(a.wall,x,y-h*.44,w*.94,.014,metal,.019);plane(a.wall,x,y+h*.44,w*.94,.014,metal,.019);
+  const light=new THREE.PointLight(0xffdfb6,.45,.9,2);
+  light.position.set(horiz(a.wall)?x:a.wall==='west'?.09:room.x-.09,y,horiz(a.wall)?a.wall==='north'?.09:room.z-.09:x);scene.add(light);
+ }
  // Measured window frames only; do not invent a window. No opaque plane over apertures.
  const frameMat=mat('#514c44');
  for(const a of siteOpenings?[]:project.room.features??[]){if(a.type!=='window'||!plan.walls.some(w=>w.wall===a.wall))continue;

@@ -61,6 +61,7 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
       if(brief.style==='luxury'){
        if(brief.kind==='kitchen')finish=c.type==='island'?'charcoal':c.type==='wall'?(c.interior?.front==='glass'?'walnut':'white'):'walnut';
        else if(brief.kind==='dining'&&brief.w>=4500&&brief.d>=4400)finish=c.type==='chair'?'sand':c.type==='display'?'charcoal':c.type==='dining-table'&&!accent?'oak':'walnut';
+       else if(brief.kind==='entryway'&&brief.w>=3500&&brief.d>=2400&&brief.h>=2100)finish=c.type==='bench'?'sand':c.type==='console'?'oak':c.type==='dresser'?'charcoal':'walnut';
        else if(brief.kind==='office'&&brief.w>=3800&&brief.d>=3200&&brief.h>=2100)finish=['chair','lounge-chair'].includes(c.type)?'sand':c.type==='shelving'?'charcoal':c.type==='side-table'?'oak':'walnut';
        else if(brief.kind==='dressing'&&brief.w>=3300&&brief.h>=2200)finish=['chair','bench'].includes(c.type)?'sand':c.type==='vanity'?'oak':c.type==='shelving'?'charcoal':'walnut';
        else if(['living','bedroom'].includes(brief.kind))finish=['sofa','sectional','chair','lounge-chair','bench','bed'].includes(c.type)?'sand':['media-wall','tv'].includes(c.type)?'charcoal':['coffee-table','side-table','bedside','vanity'].includes(c.type)?'oak':'walnut';
@@ -519,16 +520,39 @@ function office(b,_all=false,forceLegacy=false){
   }
   return out.filter(Boolean);
 }
-function entryway(b){
+const premiumEntrywayEligible=b=>b.kind==='entryway'&&b.style==='luxury'&&b.w>=3500&&b.d>=2400&&b.h>=2100;
+function entryReviewRows(p,premium=false){
+ const r=reviewProject(p);if(r.counts.errors||r.checks.some(c=>c.severity==='warning'))return null;
+ const rows=r.clearances.filter(c=>['ENTRY_STORAGE_FRONT_ACCESS','ENTRY_CONSOLE_FRONT_ACCESS','ENTRY_BENCH_FRONT_ACCESS','WARDROBE_FRONT_ACCESS'].includes(c.code)).map(c=>{const min=c.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(premium?800:600):c.code==='ENTRY_BENCH_FRONT_ACCESS'?(premium?600:400):800;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:min,meetsPlanningMinimum:c.mm>=min};});
+ return rows.every(c=>c.meetsPlanningMinimum)?rows:null;
+}
+function entryReview(p,topology,premium=false){const clearances=entryReviewRows(p,premium);return clearances?{topology,clearances}:null;}
+function luxuryEntryway(b){
+ const center=w=>Math.floor((b.w-w)/2),h=Math.min(2500,b.h-80),dh=Math.min(2300,b.h-80),bench=item('bench',center(1400),b.d-450,{w:1400,rotation:180,accent:true});
+ const drawer=(x,z,w,rotation=0)=>{const c=item('dresser',x,z,{w,rotation});return cabinet(c,{front:'hinged',shelves:0,drawers:3})||c;};
+ const coat=(x,z)=>{const c=item('wardrobe',x,z,{w:1200,h});return cabinet(c,{front:'hinged',hanging:'short',shelves:2,drawers:0})||c;};
+ const display=(x,z)=>{const c=item('display',x,z,{w:900,h:dh});return cabinet(c,{front:'glass',shelves:4,drawers:0})||c;};
+ const x=center(3400);
+ const welcome=[item('console',center(1600),0,{w:1600}),bench,drawer(0,Math.min(850,b.d-1650),1200,90)];
+ const storage=[coat(x,0),drawer(x+1300,0,1000),item('console',x+2400,0,{w:1000}),bench];
+ const gallery=[display(x,0),item('console',x+1000,0,{w:1400}),display(x+2500,0),bench];
+ return [
+  build(b,'welcome','Reception console and seat','كونسول استقبال ومقعد','A generous oak arrival console faces an upholstered bench, with separate perpendicular drawer storage for daily essentials.','كونسول بلوط رحب يقابل مقعداً مبطناً مع وحدة أدراج جانبية مستقلة للاحتياجات اليومية.',welcome,p=>entryReview(p,'console-and-bench',true)),
+  build(b,'storage','Coat and arrival storage','تخزين المعاطف والمدخل','A tall coat wardrobe, dedicated drawer storage and console create a coordinated arrival wall with a separate upholstered seat.','خزانة معاطف طويلة ووحدة أدراج مخصصة وكونسول يشكلون جدار مدخل متناسقاً مع مقعد مبطن مستقل.',storage,p=>entryReview(p,'storage-wall-and-bench',true)),
+  build(b,'gallery','Framed entrance gallery','مدخل عرض متناظر','An oak console framed by two glazed walnut display towers and an independent upholstered bench creates a symmetrical reception arrangement.','كونسول بلوط تحيط به خزانتا عرض زجاجيتان من الجوز ومقعد مبطن مستقل لتوزيع استقبال متناظر.',gallery,p=>entryReview(p,'framed-display-and-bench',true))
+ ].filter(Boolean);
+}
+function entryway(b,_all=false,forceLegacy=false){
+  if(!forceLegacy&&premiumEntrywayEligible(b))return luxuryEntryway(b);
   if(!types.has('console')||!types.has('bench')||b.w<1800||b.d<1500)return [];
-  const console=item('console',0,0,{accent:true}),bench=item('bench',b.w-1200,b.d-450);
-  const out=[build(b,'welcome','Welcome console','مدخل ترحيبي','A real console and seating bench define an entry landing zone.','كونسول ومقعد حقيقيان يشكلان منطقة مدخل.',[console,bench],p=>({topology:'console-and-bench',clearances:[pass(p.room.d-800,700)]}))];
+  const console=item('console',0,0,{accent:true}),bench=item('bench',b.w-1200,b.d-450,{rotation:180});
+  const out=[build(b,'welcome','Welcome console','مدخل ترحيبي','A real console and seating bench define an entry landing zone.','كونسول ومقعد حقيقيان يشكلان منطقة مدخل.',[console,bench],p=>entryReview(p,'console-and-bench'))];
   if(b.w>=2600&&b.d>=2000&&types.has('dresser')){
-    const drawers=item('dresser',1200,0),c=item('bench',b.w-1200,b.d-450,{accent:true});
-    out.push(build(b,'storage','Organized entryway','مدخل منظم','A console, drawer cabinet and separate bench combine arrival and storage.','كونسول وخزانة أدراج ومقعد منفصل لتنظيم المدخل.',[console,drawers,c],p=>({topology:'storage-wall-and-bench',clearances:[pass(p.room.d-950,700)]})));
+    const drawers=item('dresser',1200,0),c=item('bench',b.w-1200,b.d-450,{accent:true,rotation:180});
+    out.push(build(b,'storage','Organized entryway','مدخل منظم','A console, drawer cabinet and separate bench combine arrival and storage.','كونسول وخزانة أدراج ومقعد منفصل لتنظيم المدخل.',[console,drawers,c],p=>entryReview(p,'storage-wall-and-bench')));
   }
   if(b.w>=3000&&b.d>=2300&&b.h>=2100&&types.has('display')){
-    out.push(build(b,'gallery','Display gallery entry','مدخل مع عرض','A display tower and perpendicular bench give the entrance a composed focal wall.','خزانة عرض ومقعد جانبي يشكلان جداراً مميزاً للمدخل.',[console,item('display',1200,0,{accent:true}),item('bench',0,1000,{rotation:90})],p=>({topology:'display-and-side-bench',clearances:[pass(p.room.w-450,700)]})));
+    out.push(build(b,'gallery','Display gallery entry','مدخل مع عرض','A display tower and perpendicular bench give the entrance a composed focal wall.','خزانة عرض ومقعد جانبي يشكلان جداراً مميزاً للمدخل.',[console,item('display',1200,0,{accent:true}),item('bench',0,1000,{rotation:90})],p=>entryReview(p,'display-and-side-bench')));
   }
   return out.filter(Boolean);
 }
@@ -676,11 +700,11 @@ export function planOptions(brief){
     for(const candidate of candidates){const metrics=kitchenCompleteness(candidate.project);if(ranked||!metrics.completeCore)annotateKitchen(candidate,brief,metrics);}
     candidates=budgetKitchenOrder(candidates,brief);
    }
-   if(brief.kind==='office'&&brief.budget!==undefined)candidates.sort((a,b)=>Number(b.review.withinBudget)-Number(a.review.withinBudget)||(!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0));
+   if(['office','entryway'].includes(brief.kind)&&brief.budget!==undefined)candidates.sort((a,b)=>Number(b.review.withinBudget)-Number(a.review.withinBudget)||(!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0));
    return finish(candidates);
   }
   let all=[];
-  const premiumBedroomMeasured=premiumBedroomEligible(brief),premiumLivingMeasured=premiumLivingEligible(brief),premiumOfficeMeasured=premiumOfficeEligible(brief),premiumMeasured=premiumBedroomMeasured||premiumLivingMeasured||premiumOfficeMeasured;
+  const premiumBedroomMeasured=premiumBedroomEligible(brief),premiumLivingMeasured=premiumLivingEligible(brief),premiumOfficeMeasured=premiumOfficeEligible(brief),premiumEntryMeasured=premiumEntrywayEligible(brief),premiumMeasured=premiumBedroomMeasured||premiumLivingMeasured||premiumOfficeMeasured||premiumEntryMeasured;
   // Recheck actual clearances and advisory cabinet operation in the measured
   // orientation, not merely the unrotated template. Never silently present
   // a blocked large luxury bedroom as a clean option.
@@ -693,24 +717,27 @@ export function planOptions(brief){
    for(const angle of [0,90,180,270]){
     const {features,...source}=brief;
     if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
-    if(premiumMeasured&&!fallback&&!(premiumBedroomMeasured?premiumBedroomEligible(source):premiumLivingMeasured?premiumLivingEligible(source):premiumOfficeEligible(source)))continue;
-    for(const o of fallback?(premiumBedroomMeasured?bedroom(source,true,true):premiumLivingMeasured?living(source,true,true):office(source,true,true)):planners[brief.kind](source,true)){
+    if(premiumMeasured&&!fallback&&!(premiumBedroomMeasured?premiumBedroomEligible(source):premiumLivingMeasured?premiumLivingEligible(source):premiumOfficeMeasured?premiumOfficeEligible(source):premiumEntrywayEligible(source)))continue;
+    for(const o of fallback?(premiumBedroomMeasured?bedroom(source,true,true):premiumLivingMeasured?living(source,true,true):premiumOfficeMeasured?office(source,true,true):entryway(source,true,true)):planners[brief.kind](source,true)){
      if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
      const c=orientCandidate(o,brief,angle);
      if(!c)continue;
      const checked=premiumBedroomMeasured?cleanBedroom(c):null;
      const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback?500:400):null;
      const officeRows=brief.kind==='office'?officeReviewRows(c.project,premiumOfficeMeasured&&!fallback?800:600):null;
+     const entryRows=brief.kind==='entryway'?entryReviewRows(c.project,premiumEntryMeasured&&!fallback):null;
      if(premiumBedroomMeasured&&!checked)continue;
      if(brief.kind==='living'&&!livingRows)continue;
      if(brief.kind==='office'&&!officeRows)continue;
+     if(brief.kind==='entryway'&&!entryRows)continue;
      if(fallback){
       c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);
       c.description+=' A simpler validated furniture arrangement keeps access clear; premium storage/seating elements may be omitted to respect the measured openings.';
       c.descriptionAr+=' توزيع أثاث أبسط تم التحقق منه ليبقى الوصول مفتوحاً؛ قد تُستبعد بعض وحدات التخزين أو الجلوس المميزة احتراماً للفتحات المقاسة.';
-      c.review.clearances=premiumBedroomMeasured?checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true})):premiumLivingMeasured?livingRows:officeRows;
+      c.review.clearances=premiumBedroomMeasured?checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true})):premiumLivingMeasured?livingRows:premiumOfficeMeasured?officeRows:entryRows;
       c.review.simplerMeasuredAlternative=true;
      }
+     if(brief.kind==='entryway')c.review.clearances=entryRows;
      if(brief.kind==='kitchen')annotateKitchen(c,brief);
      all.push(c);
     }
@@ -718,7 +745,7 @@ export function planOptions(brief){
   };
   oriented();
   if(premiumMeasured&&all.length<3)oriented(true);
-  const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):brief.kind==='office'&&brief.budget!==undefined&&!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0);
+  const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):['office','entryway'].includes(brief.kind)&&brief.budget!==undefined&&!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0);
   all.sort(order);
   if(brief.kind==='kitchen'){
    const galley=all.find(o=>o.review.topology==='galley'&&o.review.kitchenCompleteness.completeCore);
