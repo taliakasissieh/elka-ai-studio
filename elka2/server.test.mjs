@@ -318,3 +318,53 @@ test('unsafe drawer conversion and stripped unquoted quote fail closed after one
    assert.equal(f.calls.length,2);
  }finally{f.db.close();}
 });
+
+// Exercise the *actual* production handler and its binding normalization with
+// a synthetic env.AI.run implementation. This is not real model inference.
+test('Qwen benchmark requires separate adult flag, uses only bounded real-binding contract and no fallback',async()=>{
+ const f=fixture();try{
+  const model='@cf/qwen/qwen3.8-27b',calls=[];
+  let mode='valid';
+  const args={edits:[{op:'update',id:'component-1',patch:{finish:'oak'}}],explanation:'Oak gives the selected cabinet a warm finish.'};
+  const answer={finish_reason:'tool_calls',message:{role:'assistant',content:null,tool_calls:[{id:'local-qwen-call',type:'function',function:{name:'propose_design',arguments:JSON.stringify(args)}}]}};
+  const env={...f.env,ELKA2_MODEL:model,ELKA2_QWEN_BENCHMARK_APPROVED:'true',ELKA2_AI:{async run(name,payload){
+    calls.push({name,payload:structuredClone(payload)});
+    assert.equal(name,model);assert.equal(payload.reasoning_effort,'low');
+    assert.equal(payload.tool_choice,'required');assert.equal(payload.parallel_tool_calls,false);
+    assert.equal(payload.max_completion_tokens,1800);assert.equal(payload.store,false);
+    assert.equal(payload.tools.length,1);assert.equal(payload.tools[0].function.name,'propose_design');
+    if(mode==='paid')throw Object.assign(Error('private provider text'),{code:'5035'});
+    if(mode==='malformed')return {choices:[answer,answer]};
+    return {choices:[answer],usage:{prompt_tokens:1000,completion_tokens:100}};
+  }}};
+  const req=(path,body,session='',override={})=>{
+   const post=body!==undefined;return worker.fetch(new Request(ORIGIN+path,{method:post?'POST':'GET',
+    headers:{Origin:ORIGIN,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.7',...(session?{Cookie:session}:{}),...(post?{'Content-Type':'application/json'}:{})},
+    ...(post?{body:JSON.stringify(body)}:{})}),{...env,...override});
+  };
+  for(const override of [{ELKA2_QWEN_BENCHMARK_APPROVED:undefined},{ELKA2_QWEN_BENCHMARK_APPROVED:'false'},{ELKA2_QWEN_BENCHMARK_APPROVED:true},
+    {ELKA2_ADULT_APPROVED:'false'},{ELKA2_FREE_PLAN_CONFIRMED:'false'},{ELKA2_MODEL:'@cf/openai/gpt-oss-120b'},{ELKA2_MODEL:'@cf/zai-org/glm-5.3-flash'}]){
+   const r=await req('/api/elka2/status',undefined,'',override);assert.equal(r.status,503);assert.equal((await r.json()).code,'not_configured');
+  }
+  assert.equal(calls.length,0);
+  const login=async()=>{const r=await req('/review/login',{password:PASSWORD});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];};
+  const consent=async(s)=>{const r=await req('/api/elka2/consent',{approved:true,consent:CONSENT},s);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];};
+  const p=newProject('kitchen'),b=body(p),snapshot=projectRevision(p);
+  const s=await login();assert.equal((await req('/api/elka2/proposal',b,s)).status,403);assert.equal(calls.length,0);
+  const a=await consent(s);
+  assert.equal((await req('/api/elka2/proposal',{...b,model:'@cf/qwen/qwen3.8-27b'},a)).status,400);assert.equal(calls.length,0);
+  const first=await req('/api/elka2/proposal',b,a),j=await first.json();
+  assert.equal(first.status,200);assert.equal(j.model,model);assert.equal(j.source,'workers-ai');
+  assert.equal(j.remaining,2);assert.equal(calls.length,1);assert.equal(projectRevision(p),snapshot);
+  assert.equal(j.review.project.pieces[0].finish,'oak');assert.deepEqual(j.review.estimate,estimate(j.review.project));
+  mode='malformed';
+  const next=await req('/api/elka2/proposal',b,a);assert.equal(next.status,502);assert.equal((await next.json()).code,'invalid_response');assert.equal(calls.length,2);
+  // Fresh authenticated session, same account-wide ledger and daily cap.
+  const renewed=await consent(await login());mode='paid';
+  const blocked=await req('/api/elka2/proposal',b,renewed),failure=await blocked.json();
+  assert.equal(blocked.status,503);assert.equal(failure.code,'model_paid_only');assert.equal(failure.remaining,0);
+  assert.ok(!JSON.stringify(failure).includes('private provider text'));assert.equal(calls.length,3);
+  const exhausted=await req('/api/elka2/proposal',b,renewed);assert.equal(exhausted.status,429);assert.equal((await exhausted.json()).code,'quota');
+  assert.equal(calls.length,3);
+ }finally{f.db.close();}
+});

@@ -13,6 +13,8 @@ ELKA2_ADULT_APPROVED = "false"
 ELKA2_FREE_PROVIDER_ENABLED = "false"
 ELKA2_FREE_PLAN_CONFIRMED = "false"
 ELKA2_MODEL = "@cf/zai-org/glm-4.7-flash"
+# Stronger visual/reasoning model only after separate adult benchmark approval.
+ELKA2_QWEN_BENCHMARK_APPROVED = "false"
 
 [ai]
 binding = "ELKA2_AI"

@@ -20,11 +20,11 @@ continues to distinguish paid-only models. Recheck eligibility immediately befor
 activation. Neither a larger paid model nor a fallback provider is enabled.
 The [current terms](https://www.cloudflare.com/terms/) announce new terms effective
 January 15, 2027, and the [age-threshold update](https://blog.cloudflare.com/terms-and-privacy-policy-update/)
-changes the minimum from 18 to 16 subject to local law. Talia is 14, so she cannot
-operate this cloud account/service herself. Dad, the eligible adult and account
+changes the minimum from 18 to 16 subject to local law. Ineligible users cannot
+operate this cloud account/service. The eligible adult account
 owner, must personally authorize the account configuration, keep the review password
 private, sign in himself, and personally approve the online AI consent notice.
-Do not relay or share credentials with Talia or grant her the adult session. This
+Do not relay credentials to ineligible users or grant them the adult session. This
 is not a workaround for age restrictions.
 
 After approval, configure a **new private staging Worker**, for example
@@ -36,7 +36,11 @@ origin. Proposed isolated bindings (not created):
   `ELKA2_FREE_PLAN_CONFIRMED`: all must explicitly be `true` after adult verifies
   permission and Free billing. Defaults are fail-closed; turn off to disable.
 - `ELKA2_MODEL`: exactly `@cf/zai-org/glm-4.7-flash` or
-  `@cf/google/gemma-4-26b-a4b-it` (no automatic fallback).
+  `@cf/google/gemma-4-26b-a4b-it` (no automatic fallback). The optional
+  `@cf/qwen/qwen3.8-27b` model is allowed only with separate explicit
+  `ELKA2_QWEN_BENCHMARK_APPROVED=true` after adult account-owner approval and
+  Free eligibility confirmation; defaults false and fixed reasoning effort low.
+  See [AI-MODEL-BENCHMARK.md](AI-MODEL-BENCHMARK.md) for model/fixture details.
 - distinct secrets `ELKA2_REVIEW_PASSWORD` and `ELKA2_SESSION_SECRET`, each
   generated high-entropy 32–512 chars; only adult account owner sets them in the
   Worker secret UI. No secret goes into GitHub, browser storage, or chat.
@@ -119,7 +123,7 @@ configuration and physical Safari authentication are unverified. Production and
 V15 must stay unchanged.
 
 ## Local build artifacts
-Copy worker-entry.mjs, server.mjs, server.test.mjs, build-ai-review.mjs and wrangler.elka2-review.toml.example beside ELKA2 source. Run only node build-ai-review.mjs locally to build the explicit static allowlist. The example configuration has all three enable/authorization flags false, isolated Worker/bindings, run_worker_first=true and preview_urls=false. No command in this workflow deploys or configures accounts.
+Copy worker-entry.mjs, server.mjs, server.test.mjs, build-ai-review.mjs and wrangler.elka2-review.toml.example beside ELKA2 source. Run only node build-ai-review.mjs locally to build the explicit static allowlist. The example configuration has all three enable/authorization flags and the separate Qwen benchmark flag false, isolated Worker/bindings, run_worker_first=true and preview_urls=false. No command in this workflow deploys or configures accounts.
 
 ## Internal compute isolation (SQLite Durable Object)
 
