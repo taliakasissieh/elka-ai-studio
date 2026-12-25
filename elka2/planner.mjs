@@ -47,14 +47,22 @@ const quoteBudgetFit=(q,budget)=>budget===null?null:q.total>budget?false:q.unquo
 function build(brief,id,label,labelAr,description,descriptionAr,components,reviewFn){
   try{
     const palette=styles[brief.style];
-    const surface=brief.kind==='kitchen'?(id==='wall'?'laminate':brief.style==='luxury'&&id==='island'?'granite':'quartz'):null;
+    const surface=brief.kind==='kitchen'?(id==='wall'?'laminate':'quartz'):null;
     // Detached candidate: all template components come from item(), with
     // canonical dimensions and explicit edits. Match applyEdit's defaults;
     // don't validate or clone every intermediate prefix of a full layout.
     const pieces=components.map((c,i)=>{
       const {accent,...fields}=structuredClone(c);
-      return {id:'piece-'+(i+1),finish:accent?palette[1]:palette[0],...fields,
-        ...(WORKTOP_TYPES.includes(c.type)?{worktop:surface?{material:surface,thicknessMm:30}:(fields.worktop??{material:'quartz',thicknessMm:30})}:{})};
+      let finish=accent?palette[1]:palette[0];
+      // V15-inspired role-based palette: coherent cabinetry and warm tactile
+      // upholstery. No visual-only accessories or unpriced material IDs.
+      if(brief.style==='luxury'){
+       if(brief.kind==='kitchen')finish=c.type==='island'?'charcoal':c.type==='wall'?(c.interior?.front==='glass'?'walnut':'white'):'walnut';
+       else if(['living','bedroom'].includes(brief.kind))finish=['sofa','sectional','chair','lounge-chair','bench','bed'].includes(c.type)?'sand':['media-wall','tv'].includes(c.type)?'charcoal':['coffee-table','side-table','bedside','vanity'].includes(c.type)?'oak':'walnut';
+      }
+      const material=surface&&brief.style==='luxury'&&c.type==='island'?'granite':surface;
+      return {id:'piece-'+(i+1),finish,...fields,
+        ...(WORKTOP_TYPES.includes(c.type)?{worktop:material?{material,thicknessMm:30}:(fields.worktop??{material:'quartz',thicknessMm:30})}:{})};
     });
     const p={id:globalThis.crypto?.randomUUID?.()||'project-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),name:label,kind:brief.kind,room:{w:brief.w,d:brief.d,h:brief.h},pieces};
     if(!p.pieces.length)return null;
@@ -63,6 +71,14 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
     const price=estimate(p),budget=brief.budget??null;
     const review=reviewFn(p);
     if(!review)return null;
+    if(brief.style==='luxury'&&brief.kind==='kitchen'){
+      const glazing=p.pieces.some(c=>c.type==='wall'&&c.interior?.front==='glass');
+      description+=' Coordinated walnut storage'+(glazing?', selective glazed display fronts':'')+' and light '+surface+' perimeter worktops'+(p.pieces.some(c=>c.type==='island')?', with a charcoal/granite island.':'.');
+      descriptionAr+=' تخزين متناسق بلون الجوز'+(glazing?' ودرف عرض زجاجية مختارة':'')+' وأسطح '+(surface==='laminate'?'لامينيت':'كوارتز')+' فاتحة'+(p.pieces.some(c=>c.type==='island')?' مع جزيرة فحمية وسطح جرانيت.':'.');
+    }else if(brief.style==='luxury'&&['living','bedroom'].includes(brief.kind)){
+      description+=' Sand-toned upholstery and coordinated oak/walnut furniture.';
+      descriptionAr+=' تنجيد بلون رملي وأثاث متناسق من البلوط والجوز.';
+    }
     return {id,label,labelAr,description,descriptionAr,project:p,estimate:price,
       review:{...review,storageCount:p.pieces.filter(c=>['base','drawer','wall','tall','island','wardrobe','shelving','sideboard','tv','bedside','desk','dresser','display','media-wall','console','vanity','oven-tower'].includes(c.type)).length,storage:storageMetrics(p),excludedItems:price.excludedItems||[],budgetScope:price.unquotedFronts?.length?'incomplete-baseline-reference':price.excludedItems?.length?'priced-components-only':'priced-components',...(price.unquotedFronts?.length?{unquotedFronts:price.unquotedFronts}:{}),worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],withinBudget:quoteBudgetFit(price,budget),
         budgetJOD:budget,aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100),
@@ -81,12 +97,15 @@ function kitchen(b,all=false){
     const list=[];let cursor=start;
     const place=(type,w,accent=false)=>{
       const c=types.get(type), opts={w,accent};
+      const alignedTop=b.style==='luxury'&&b.h>=2400?Math.min(2500,b.h-100):null;
+      if(alignedTop&&['tall','oven-tower'].includes(type))opts.h=alignedTop;
       const loc=wall==='north'?[cursor,0,0]:wall==='south'?[cursor,b.d-c.d,180]:wall==='west'?[0,cursor,90]:[b.w-c.d,cursor,270];
       const piece=item(type,loc[0],loc[1],{rotation:loc[2],...opts});
       list.push(piece);
-      if(upper&&usableH&&['base','drawer','sink'].includes(type)){
-        const up=item('wall',wall==='east'?b.w-350:loc[0],wall==='south'?b.d-350:loc[1],{w,rotation:loc[2],accent:b.style==='luxury'});
-        list.push(cabinet(up,{front:b.style==='luxury'?'glass':'hinged',shelves:2})||up);
+      if(upper&&usableH&&(['base','drawer','sink'].includes(type)||(b.style==='luxury'&&type==='dishwasher'))){
+        const up=item('wall',wall==='east'?b.w-350:loc[0],wall==='south'?b.d-350:loc[1],{w,rotation:loc[2],accent:b.style==='luxury',...(alignedTop?{h:alignedTop-1450}:{})});
+        const display=b.style==='luxury'&&list.filter(c=>c.type==='wall').length%3===0;
+        list.push(cabinet(up,{front:display?'glass':'hinged',shelves:alignedTop&&up.h>=900?3:2})||up);
       }
       cursor+=w;
     };
@@ -273,7 +292,8 @@ function living(b){
   const mediaType=types.has('media-wall')&&b.w>=3400&&b.h>=2300?'media-wall':'tv',media=types.get(mediaType);
   const sideTables=types.has('side-table')&&b.w>=4400?[item('side-table',center(2200)-500,100),item('side-table',center(2200)+2200,100)]:[];
   const mediaExtras=b.w>=5000&&b.d>=4000?[item('lounge-chair',0,1700,{rotation:90,accent:true}),item('console',b.w-350,1700,{rotation:270})]:[];
-  const out=[build(b,'media','Media lounge','جلسة مع تلفاز','A sofa faces an editable media unit with a central coffee table, side seating and a separate console where space permits.','كنبة تقابل وحدة تلفاز مع طاولة وسط ومقعد جانبي وكونسول حيث تسمح المساحة.',[sofa,coffee,...sideTables,...mediaExtras,item(mediaType,center(media.w),b.d-media.d,{rotation:180}),...(b.w>=5000&&types.has('display')&&b.h>=2100?[item('display',0,b.d-420,{rotation:180,accent:true})]:[])],
+  const pairedDisplay=b.style==='luxury'&&b.w>=5000&&b.h>=2100&&types.has('display');
+  const out=[build(b,'media','Media lounge','جلسة مع تلفاز','A sofa faces an editable media unit with a central coffee table, side seating and a separate console where space permits.','كنبة تقابل وحدة تلفاز مع طاولة وسط ومقعد جانبي وكونسول حيث تسمح المساحة.',[sofa,coffee,...sideTables,...mediaExtras,item(mediaType,center(media.w),b.d-media.d,{rotation:180}),...(b.w>=5000&&types.has('display')&&b.h>=2100?[item('display',0,b.d-420,{rotation:180,accent:true,...(pairedDisplay?{h:Math.min(Math.max(2100,media.h),b.h-50)}:{})})]:[]),...(pairedDisplay?[item('display',b.w-1000,b.d-420,{rotation:180,accent:true,h:Math.min(Math.max(2100,media.h),b.h-50)})]:[])],
     p=>({topology:'media-lounge',storageCount:1,clearances:[pass(p.room.d-2020-media.d,800),pass(Math.floor((p.room.w-2200)/2)-(sideTables.length?500:0),600),...(mediaExtras.length?[pass(center(1200)-860,600),pass(b.w-350-center(1200)-1200,600)]:[])]}))];
   if(b.d>=3500){
     const chairs=[item('lounge-chair',center(1900),b.d-860,{rotation:180,accent:true}),
@@ -469,7 +489,7 @@ function measuredGalleyIsland(galley,brief){
  if(room.w<fw+2000||room.d<fd+2000)return null;
  const counters=galley.project.pieces.filter(p=>WORKTOP_TYPES.includes(p.type));
  const top=worktopFor(counters[0]);if(!top)return null;
- const island=item('island',Math.floor((room.w-fw)/2),Math.floor((room.d-fd)/2),{w,d,rotation,finish:styles[brief.style][1],worktop:{...top}});
+ const island=item('island',Math.floor((room.w-fw)/2),Math.floor((room.d-fd)/2),{w,d,rotation,finish:styles[brief.style][1],worktop:{...top,...(brief.style==='luxury'?{material:'granite'}:{})}});
  island.id='piece-'+(galley.project.pieces.length+1);
  const label='Complete double-run kitchen with island · '+rotation+'° placement',labelAr='مطبخ متكامل بخطين وجزيرة · توزيع '+rotation+'°';
  const p={...structuredClone(galley.project),id:globalThis.crypto?.randomUUID?.()||'project-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),name:label};

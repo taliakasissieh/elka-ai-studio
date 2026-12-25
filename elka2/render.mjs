@@ -51,7 +51,7 @@ export function geometry(project,selected,az,options={}){
  // Actual upholstery silhouette remains inside the exact local part envelope.
  const pillow=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part,axis='y')=>{
    if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
-   const H=axis==='z'?d:h,D=axis==='z'?h:d,ca=Math.cos(theta),sa=Math.sin(theta),round=Math.min(w*.19,D*.19,H*.35),bulge=Math.min(H*.13,Math.min(w,D)*.047);
+   const H=axis==='z'?d:h,D=axis==='z'?h:d,ca=Math.cos(theta),sa=Math.sin(theta),decorative=/styling-pillow|bedding-pillow/.test(part||''),round=Math.min(w*(decorative?.36:.23),D*(decorative?.36:.23),H*(decorative?.65:.42)),bulge=Math.min(H*(decorative?.31:.19),Math.min(w,D)*(decorative?.14:.065));
    const local=([x,y,z])=>axis==='z'?[cx+x,cy+z,cz+y]:[cx+x,cy+y,cz+z],tr=v=>{const [x,y,z]=local(v);return[tx+x*ca+z*sa,y,tz-x*sa+z*ca];},rn=v=>{const [x,y,z]=axis==='z'?[v[0],v[2],v[1]]:v;return norm([x*ca+z*sa,y,-x*sa+z*ca]);};
    const outline=[];for(const [sx,sz,start]of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,3*Math.PI/2]])for(let i=0;i<4;i++){const a=start+i*Math.PI/6,nx=Math.cos(a),nz=Math.sin(a);outline.push({x:sx*(w/2-round)+round*nx,z:sz*(D/2-round)+round*nz,nx,nz});}
    const N=outline.length,center=tr([0,0,0]);
@@ -72,7 +72,7 @@ export function geometry(project,selected,az,options={}){
  const duvet=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part)=>{
    const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]),NX=10,NZ=12;
    const point=(i,j)=>{const u=i/NX,v=j/NZ,x=(u-.5)*w,z=(v-.5)*d,fall=Math.pow(Math.abs(u-.5)*2,7)*.48+Math.pow(Math.abs(v-.5)*2,8)*.18;
-    const ripple=(Math.sin(v*21+u*8)*.08+Math.sin(v*37-u*12)*.035)*Math.sin(Math.PI*u)*Math.sin(Math.PI*v);return [cx+x,cy+h*clamp(.88-fall+ripple,.14,1),cz+z];};
+    const ripple=(Math.sin(v*17+u*7)*.135+Math.sin(v*33-u*12)*.055)*Math.sin(Math.PI*u)*Math.sin(Math.PI*v);return [cx+x,cy+h*clamp(.88-fall+ripple,.14,1),cz+z];};
    const normal=(i,j)=>{const a=point(Math.max(0,i-1),j),b=point(Math.min(NX,i+1),j),c=point(i,Math.max(0,j-1)),d=point(i,Math.min(NZ,j+1)),u=b.map((x,k)=>x-a[k]),v=d.map((x,k)=>x-c[k]);return rn([v[1]*u[2]-v[2]*u[1],v[2]*u[0]-v[0]*u[2],v[0]*u[1]-v[1]*u[0]]);};
    for(let i=0;i<NX;i++)for(let j=0;j<NZ;j++)out.push({vs:[tr(point(i,j)),tr(point(i,j+1)),tr(point(i+1,j+1)),tr(point(i+1,j))],n:[0,1,0],vn:[normal(i,j),normal(i,j+1),normal(i+1,j+1),normal(i+1,j)],c,id,material:4,part});
    // Soft drape falls down to the mattress surface, with closed side faces inside the envelope.
@@ -333,8 +333,8 @@ export function geometry(project,selected,az,options={}){
     for(const sign of [-1,1]){
       plush(sign*w*.235,sleepTop+ph/2,pillowZ,w*.40,ph,pillowD,rgb('#faf6ed'),'bed-bedding-pillow-'+sign);
     }
-    const linenD=mattD*.72,linenZ=deckZ+mattD*.12,linenH=Math.min(65,reserve*.28),linenW=w-gap;
-    duvet(0,Y+sleepTop-5,linenZ,linenW,linenH,linenD,rgb('#e9e1d4'),id,theta,tx,tz,'bed-bedding-duvet');
+    const linenD=mattD*.72,linenZ=deckZ+mattD*.12,linenH=Math.min(65,reserve*.28),linenW=w-gap,drape=Math.min(36,matt*.15);
+    duvet(0,Y+sleepTop-drape,linenZ,linenW,linenH+drape,linenD,rgb('#e9e1d4'),id,theta,tx,tz,'bed-bedding-duvet');
     const throwD=mattD*.22,throwZ=deckZ+mattD*.33,throwH=Math.min(34,reserve*.14);
     duvet(0,Y+sleepTop+linenH*.55,throwZ,linenW*.92,throwH,throwD,tint(cloth,.70),id,theta,tx,tz,'bed-bedding-throw');
    }
@@ -379,7 +379,11 @@ export function geometry(project,selected,az,options={}){
       if(roomy){soft(0,(frameTop+h)/2,-d/2+sd/2,w,h-frameTop,sd,base,35);for(let i=0;i<n;i++)plush(-w/2+sw+cw*(i+.5),sh+backH/2,-d/2+sd*1.04,cw-8,backH-8,sd*.58,cush,kind+'-back-cushion-'+i,'z');}
       else soft(0,sh+backH/2,-d/2+sd/2,w-2*sw,backH,sd,cloth,15);
     }
-    if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])soft(sign*(w-sw)/2,(frameTop+sh+ah)/2,sd/2,sw,sh+ah-frameTop,seatD,cloth,28);}
+    if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])soft(sign*(w-sw)/2,(frameTop+sh+ah)/2,sd/2,sw,sh+ah-frameTop,seatD,cloth,Math.min(46,sw*.24));}
+    if(kind==='sofa'&&options.styledFurniture===true){
+     const pw=Math.min(340,(w-2*sw)*.20),ph=Math.min(300,backH*.68),pd=Math.min(125,seatD*.19);
+     for(const sign of [-1,1])plush(sign*(w/2-sw-pw*.57),sh+ph/2,Math.min(d/2-pd/2,-d/2+sd*1.4+pd/2),pw,ph,pd,sign===-1?rgb('#ded3bc'):rgb('#9b9b81'),'sofa-styling-pillow-'+sign,'z');
+    }
   }
   else {
    const cap=worktop?.config?.thicknessMm??((!upper&&['hob','corner','dishwasher','dw'].includes(kind))?Math.min(h*.05,30):0),pl=upper?0:Math.min(80,h*.12),body=h-pl-cap;

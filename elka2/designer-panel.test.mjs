@@ -340,3 +340,40 @@ await byClass(conversionPanel,'designer-preview').click();await byClass(conversi
 assert.equal(conversionApplied,1);assert.equal(interiorFor(conversion.pieces[0]).front,'sliding-mirror');
 assert.equal(projectRevision(conversion),conversionCandidate);
 console.log('PASS: synthetic model proposal converts actual hinged wardrobe to mirrored sliding, requires preview and approval, unquoted surcharge preserved in estimate.');
+
+
+// Old showroom-style consultant presentation, actual quote and local draft.
+// A disconnected preview may retain a prompt, but never submit one or present
+// suggested examples as live assistant replies.
+let styleProject=newProject('kitchen'),styleLang='en',opened=0;
+const styleOff=mountDesignerPanel({root:doc,getProject:()=>styleProject,getLanguage:()=>styleLang,getDesignContext:()=>({budgetJOD:7000}),onOpenDesign:()=>opened++});
+assert.equal(byClass(styleOff,'designer-title').textContent,'ELKA AI Designer');
+assert.match(byClass(styleOff,'designer-availability').textContent,/Not connected/);
+assert.match(byClass(styleOff,'designer-current-title').textContent,/Kitchen/);
+assert.match(byClass(styleOff,'designer-current-price').textContent,/Illustrative estimate/);
+assert.match(byClass(styleOff,'designer-current-price').textContent,new RegExp(String(estimate(styleProject).total).slice(0,1)));
+assert.match(byClass(styleOff,'designer-current-measures').textContent,/editable pieces/);
+assert.equal(byClass(styleOff,'designer-conversation').children.length,0);
+for(const button of all(styleOff).filter(n=>n.className==='designer-example'))assert.equal(button.disabled,true);
+assert.equal(styleOff.setDraftText('  Design a warm walnut kitchen  '),true);
+assert.equal(byClass(styleOff,'designer-prompt').value,'Design a warm walnut kitchen');
+assert.equal(byClass(styleOff,'designer-prompt').disabled,true);
+assert.equal(byClass(styleOff,'designer-request').disabled,true);
+assert.match(byClass(styleOff,'designer-status').textContent,/Nothing has been sent/);
+assert.equal(await byClass(styleOff,'designer-form').submit(),false);
+assert.equal(byClass(styleOff,'designer-conversation').children.length,0);
+assert.equal(styleOff.setDraftText('x'.repeat(1000)),true);
+assert.equal(byClass(styleOff,'designer-prompt').value.length,800);
+await byClass(styleOff,'designer-open-design').click();assert.equal(opened,1);
+styleLang='ar';styleOff.setLanguage();assert.equal(styleOff.dir,'rtl');
+assert.match(byClass(styleOff,'designer-title').textContent,/مصمّم إلكا الذكي/);
+const styleOn=mountDesignerPanel({root:doc,getProject:()=>styleProject,testOnly:true,service:{
+ status:async()=>status(),proposal:async()=>response(styleProject)
+}});
+await styleOn.refreshStatus();const sample=all(styleOn).find(n=>n.className==='designer-example');assert.equal(sample.disabled,false);
+await sample.click();assert.match(byClass(styleOn,'designer-prompt').value,/Improve storage/);
+assert.equal(byClass(styleOn,'designer-conversation').children.length,0);
+await byClass(styleOn,'designer-form').submit();
+assert.equal(byClass(styleOn,'designer-review').hidden,false);
+assert.equal(styleOn.setDraftText('Do not replace pending review'),false);
+console.log('PASS: old-style bilingual consultant card uses actual model/quote, disconnected local draft is retained but never sent, authorized examples fill only, pending review not overwritten.');

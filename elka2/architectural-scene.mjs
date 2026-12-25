@@ -122,7 +122,14 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   const image=materialMapImage('quartz');let t=null;if(image){t=new THREE.Texture(image);t.needsUpdate=true;t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1.6,1);resources.push(t);}
   const marble=mat('#e8dfce',{map:t,roughness:.38});for(const a of plan.backsplash)plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,marble,.004);
  }
- if(plan.underlights.length){const luminous=new THREE.MeshBasicMaterial({color:'#ffe4b1'});resources.push(luminous);for(const a of plan.underlights)plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,luminous,.005);}
+ if(plan.underlights.length){const luminous=new THREE.MeshBasicMaterial({color:'#ffe4b1'});resources.push(luminous);for(const a of plan.underlights)plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,luminous,.005);
+  // Light from the optional, explicitly presentation-only strip. Bounded count;
+  // real cabinetry and site dimensions still come exclusively from the model.
+  for(const a of [...plan.underlights].sort((a,b)=>b.w-a.w).slice(0,4)){
+   const along=(a.x+a.w/2)/1000,y=a.y/1000-.035,light=new THREE.SpotLight(0xffe3b5,Math.min(4,1.8+a.w*.0025),1.4,Math.PI*.43,.9,2);
+   light.position.set(horiz(a.wall)?along:a.wall==='west'?.20:room.x-.20,y,horiz(a.wall)?a.wall==='north'?.20:room.z-.20:along);light.target.position.copy(light.position);light.target.position.y-=.50;scene.add(light,light.target);
+  }
+ }
  if(plan.rug){const q=plan.rug,t=canvasTexture(THREE,resources,'rug',plan.palette),m=mat('#f0e7d9',{map:t,roughness:1});const a=mesh(new THREE.PlaneGeometry(q.w/1000,q.d/1000),m,(q.x+q.w/2)/1000,.003,(q.z+q.d/2)/1000);a.rotation.x=-Math.PI/2;}
  for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette,project.kind);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
  // Measured window frames only; do not invent a window. No opaque plane over apertures.
@@ -139,15 +146,15 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   for(let i=0;i<4;i++){const t=i*1.53,o=mesh(new THREE.SphereGeometry(.047,10,7),leaf,x+Math.cos(t)*.035,y+s+.06+Math.sin(t)*.025,z+Math.sin(t)*.035);o.scale.set(.43,1.1,.30);o.rotation.z=Math.cos(t)*.45;}
  }
  for(const a of plan.pendants){const x=a.x/1000,z=a.z/1000,y=a.bottom/1000,top=a.top/1000,rad=Math.min(.29,a.width/2000);
-  if(top-y>.20){const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#eadac1',{roughness:.55,emissive:0xb68c4f,emissiveIntensity:.18}),diffuser=mat('#faf0db',{roughness:.62,emissive:0xffe2a8,emissiveIntensity:.26});
+  if(top-y>.20){const bulb=new THREE.SpotLight(0xffebca,a.kind==='ceiling'?18:14,a.kind==='ceiling'?3.8:2.4,Math.PI*.42,.85,2);bulb.position.set(x,y-.065,z);bulb.target.position.set(x,0,z);scene.add(bulb,bulb.target);const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#eadac1',{roughness:.55,emissive:0xb68c4f,emissiveIntensity:.18}),diffuser=mat('#faf0db',{roughness:.62,emissive:0xffe2a8,emissiveIntensity:.46});
    if(a.kind==='ceiling'){
     mesh(new THREE.CylinderGeometry(.084,.084,.045,24),metal,x,top-.023,z);
     mesh(new THREE.CylinderGeometry(.014,.014,Math.max(.04,top-y-.11),12),metal,x,(top+y+.11)/2,z);
-    const globe=mesh(new THREE.SphereGeometry(rad,30,16),diffuser,x,y+.12,z);globe.scale.set(1,.43,1);globe.castShadow=true;
+    const globe=mesh(new THREE.SphereGeometry(rad,30,16),diffuser,x,y+.12,z);globe.scale.set(1,.43,1);globe.castShadow=false;
    }else{
     mesh(new THREE.CylinderGeometry(.008,.008,Math.max(.04,top-y-.11),12),metal,x,(top+y+.11)/2,z);
     const profile=[[rad*.12,.17],[rad*.25,.155],[rad*.47,.12],[rad*.68,.08],[rad*.84,.035],[rad*.96,0],[rad,-.015],[rad*.94,-.022],[rad*.88,.005],[rad*.70,.06],[rad*.48,.10],[rad*.22,.135]].map(([x,y])=>new THREE.Vector2(x,y));
-    mesh(new THREE.LatheGeometry(profile,40),shade,x,y,z).castShadow=true;
+    mesh(new THREE.LatheGeometry(profile,40),shade,x,y,z).castShadow=false;
     const disk=mesh(new THREE.CircleGeometry(rad*.88,32),diffuser,x,y-.015,z);disk.rotation.x=Math.PI/2;
    }
   }

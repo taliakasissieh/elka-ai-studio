@@ -184,3 +184,9 @@
 .brief-front-notice{margin:3px 0 8px;color:#765337;background:#f6ead9;border-inline-start:3px solid #b08b61;padding:8px 10px;font-size:12px;line-height:1.5}
 .brief-front-notice[hidden]{display:none!important}
 .brief-front-notice[data-error=true]{background:#f8e1d2;color:#8b3525;border-inline-start-color:#a44d35;font-weight:650}
+
+.brief-local-note{margin:0 0 15px;padding:13px 15px;border:1px solid #cdbb9f;background:#fffcf7;color:#3b2b20}
+.brief-local-note[hidden]{display:none!important}
+.brief-local-note label{display:block;font-weight:650;margin-bottom:7px}
+.brief-local-note textarea{min-width:0;width:100%;padding:9px 11px;resize:vertical;background:#fffdf8;border:1px solid #d7c7b0;color:#35271d;font-size:15px;line-height:1.45}
+.brief-local-note p{margin-bottom:0}

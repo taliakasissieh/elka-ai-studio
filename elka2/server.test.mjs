@@ -31,7 +31,7 @@ function fixture(){
    if(behaviour==='layout'){
      const schema=payload.tools[0].function.parameters.properties;
      assert.ok(schema.layoutCandidate.enum.includes('layout-1'));
-     assert.ok(Buffer.byteLength(JSON.stringify(payload))<30000);
+     assert.ok(Buffer.byteLength(JSON.stringify(payload))<40000);
      return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated island layout improves working zones.'}}}]}};
    }
    if(behaviour==='clarify'||behaviour==='clarifyBad'){

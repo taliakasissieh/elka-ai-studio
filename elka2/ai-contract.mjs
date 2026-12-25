@@ -42,25 +42,63 @@ const programme={
   office:{essential:{desk:['desk'],deskChair:['chair']},optional:{booksAndFiles:['shelving','display','sideboard'],workSurfaceSupport:['console']},intent:'Create distinct work and storage zones, clear access behind the desk chair and practical desktop space; multiple workstations only when requested and feasible.'},
   entryway:{essential:{landingSurface:['console']},optional:{seating:['bench'],storage:['dresser','display','sideboard']},intent:'Create an uncluttered landing zone with useful storage and optional seating, leaving door access free.'}
 };
+// Adapt the earlier ELKA inspiration palettes to this actual catalogue.
+// These are design suggestions, not new materials, style certifications,
+// images, or permissions to override an explicit finish.
+const STYLE_PLAYBOOK={
+  contemporaryWarm:{dominant:['oak','sand'],accent:['walnut','white'],worktop:'quartz',composition:'Warm timber, calm lighter surfaces and a single darker focal accent; repeat finishes across related pieces.'},
+  contemporaryLuxury:{dominant:['walnut','sand'],accent:['charcoal','white'],worktop:'granite',candidateStyle:'warm-luxury',composition:'Rich timber focal bank with lighter accents and purposeful storage; quartz is also available.'},
+  quietJapandi:{dominant:['oak','white'],accent:['sand','charcoal'],worktop:'quartz',composition:'Natural light timber, restrained neutral contrast and visually continuous storage, with open walking floor rather than scattered small furniture.'},
+  economicalNeutral:{dominant:['white','oak'],accent:['sand'],worktop:'laminate',composition:'Simpler finish coordination and the same necessary functional programme. Recalculate the demonstration subtotal; do not assume affordability.'},
+  naturalSage:{dominant:['sage','oak'],accent:['walnut','sand'],worktop:'quartz',composition:'Muted green with warm timber, balanced neutral surfaces and a deliberate accent rather than colouring every object.'}
+};
+const linkedZones={
+  kitchen:[['sinkToDishwasher',['sink'],['dishwasher']],['hobToPrep',['hob-base'],['base','drawer']],['fridgeToPrep',['fridge'],['base','drawer','island']]],
+  living:[['seatingToCoffeeTable',['sofa','sectional','lounge-chair'],['coffee-table']],['seatingToMediaWall',['sofa','sectional'],['media-wall','tv']]],
+  bedroom:[['bedToBedside',['bed'],['bedside']],['bedToWardrobe',['bed'],['wardrobe']],['bedToDresser',['bed'],['dresser']]],
+  wardrobe:[['wardrobeToShelves',['wardrobe'],['shelving']]],
+  dressing:[['wardrobeToVanity',['wardrobe'],['vanity']],['wardrobeToShelves',['wardrobe'],['shelving']]],
+  dining:[['tableToChair',['dining-table'],['chair']],['tableToServiceStorage',['dining-table'],['sideboard','display']]],
+  office:[['deskToChair',['desk'],['chair']],['deskToStorage',['desk'],['shelving','display','sideboard']]]
+};
+// Minimum straight-line distance between horizontal rectangular envelopes;
+// never present this as an accessible route, door swing or certified aisle.
+function zoneGaps(kind,pieces){
+  const result={};
+  for(const [name,left,right] of linkedZones[kind]??[]){
+    const a=pieces.filter(p=>left.includes(p.type)).map(bounds),b=pieces.filter(p=>right.includes(p.type)).map(bounds);
+    if(!a.length||!b.length)continue;
+    let best=Infinity;
+    for(const x of a)for(const y of b){
+      const dx=Math.max(0,x.x-y.x-y.w,y.x-x.x-x.w),dz=Math.max(0,x.z-y.z-y.d,y.z-x.z-x.d);
+      best=Math.min(best,Math.hypot(dx,dz));
+    }
+    result[name]=Math.round(best);
+  }
+  return result;
+}
 function designSummary(kind,pieces,room,clearances=[]){
-  const typeCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0,slidingFrontUnits:0,slidingMirrorFrontUnits:0};
+  const typeCounts={},finishCounts={},worktopMaterialCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0,slidingFrontUnits:0,slidingMirrorFrontUnits:0};
   let floorEnvelope=0;
   for(const piece of pieces){
     typeCounts[piece.type]=(typeCounts[piece.type]??0)+1;
+    const finish=piece.finish.replace(/^m-/,'');finishCounts[finish]=(finishCounts[finish]??0)+1;
+    const surface=WORKTOP_TYPES.includes(piece.type)?worktopFor(piece)?.material:null;
+    if(surface)worktopMaterialCounts[surface]=(worktopMaterialCounts[surface]??0)+1;
     const i=INTERIOR_TYPES.includes(piece.type)?interiorFor(piece):null;
     if(i){storage.shelves+=i.shelves;storage.drawers+=i.drawers;storage.longHangingBays+=Number(i.hanging==='long');storage.shortHangingBays+=Number(i.hanging==='short');storage.openFrontUnits+=Number(i.front==='open');storage.glassFrontUnits+=Number(i.front==='glass');storage.slidingFrontUnits+=Number(i.front==='sliding');storage.slidingMirrorFrontUnits+=Number(i.front==='sliding-mirror');}
     if((piece.y??0)===0&&piece.type!=='wall'){const b=bounds(piece);floorEnvelope+=b.w*b.d;}
   }
   const p=programme[kind],hasAny=types=>types.some(t=>typeCounts[t]>0);
   const group=(name,types)=>name==='shelfStorage'?storage.shelves>0:name==='drawerStorage'?storage.drawers>0:name==='workstation'?!!typeCounts.desk&&!!typeCounts.chair:hasAny(types);
-  return {componentCount:pieces.length,typeCounts,storage,
+  return {componentCount:pieces.length,typeCounts,storage,finishCounts,worktopMaterialCounts,nearestZoneEnvelopeGapsMm:zoneGaps(kind,pieces),
     reservedFloorEnvelopePercent:Math.round(1000*floorEnvelope/(room.w*room.d))/10,
     essentialZones:p?Object.fromEntries(Object.entries(p.essential).map(([k,types])=>[k,group(k,types)])):{},
     optionalZones:p?Object.fromEntries(Object.entries(p.optional).map(([k,types])=>[k,group(k,types)])):{},
     ...(clearances.length?{minimumReportedPlannerGapMm:Math.min(...clearances.map(c=>c.gapMm)),
       reportedChecksBelowTarget:clearances.filter(c=>!c.meetsPlanningMinimum).length}: {})};
 }
-const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserved items, requested room use, finish and storage requirements; geometry and safety checks override aesthetics. Compare actual candidate programme zones, component counts, storage and reported gaps; choose the best brief match, not blindly the first or largest. Floor envelope is a rectangular reserved footprint, not a verified circulation route. Missing optional zones are not defects unless requested. Do not invent windows, unknown site dimensions, appliance supply, unsupported hardware, lighting or claims of compliance. Use coordinated actual finishes and deliberate focal/secondary zones, not arbitrary clutter or duplicate furniture. A priced subtotal excludes listed supply and unverified site/hardware; alternate palettes and refinements must be repriced by the engine. Preserve the layout on ordinary finish/budget/storage follow-ups and make only necessary exact refinements; never silently remove required functionality to reduce cost. Explanation describes real intended edits in the latest user language, with no quote, guarantees, measurements or claims of completion.';
+const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserved items, requested room use, finish and storage requirements; geometry and safety checks override aesthetics. Compare actual candidate programme zones, component counts, storage and reported gaps; choose the best brief match, not blindly the first or largest. Floor envelope is a rectangular reserved footprint, not a verified circulation route. Missing optional zones are not defects unless requested. Do not invent windows, unknown site dimensions, appliance supply, unsupported hardware, lighting or claims of compliance. Use coordinated actual finishes and deliberate focal/secondary zones, not arbitrary clutter or duplicate furniture. In a generous measured room, prefer a complete functional composition over an isolated cabinet strip when the brief calls for the whole room. Use major furniture to form an anchor and supporting furniture only where it serves a purpose: aligned storage banks, reachable side tables, paired bed sides or a separate service/work area. Compare nearest zone envelope gaps as actual geometric distances only, not verified paths or accessibility. Avoid overfilling or chasing piece counts; preserve explicit user requirements before stylistic suggestions. Earlier inspiration imagery can guide composition and palette, but is not an editable model or a promise of a photorealistic result. A priced subtotal excludes listed supply and unverified site/hardware; alternate palettes and refinements must be repriced by the engine. Preserve the layout on ordinary finish/budget/storage follow-ups and make only necessary exact refinements; never silently remove required functionality to reduce cost. Explanation describes real intended edits in the latest user language, with no quote, guarantees, measurements or claims of completion.';
 
 // The exact project revision binds the positional selection. No raw client
 // component ID, name, arbitrary preferences or metadata enter model context.
@@ -110,7 +148,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     ['type','w','d','h','x','z','rotation','finish']);
   const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
-    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries; compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries and supported stylePlaybook. Select a complete, deliberate functional composition for full-room requests when it fits; prefer a coherent palette and focal element over disconnected furniture. Compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
     parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},clarification:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
   const currentEstimate=estimate(snapshot);
   const currentUnquoted=(currentEstimate.unquotedFronts??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],front:x.front,reason:x.reason}));
@@ -129,7 +167,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
       pricedSubtotalJOD:currentEstimate.total,applianceSupplyExcluded:currentEstimate.excludedItems?.map(x=>x.type)||[],
       componentAmountsJOD:currentEstimate.items.map((x,i)=>[ids[i],x.amount]),...(quoteIncomplete?{quoteIncomplete:true,unquotedSlidingFronts:currentUnquoted}:{})},
-    designPolicy:DESIGN_POLICY,roomProgramme:programme[snapshot.kind]?.intent??'Use the measured project and explicit requested functional zones; do not invent unsupported components.',
+    designPolicy:DESIGN_POLICY,stylePlaybook:STYLE_PLAYBOOK,stylePlaybookInstruction:'Suggestions only. Candidate geometry and actual finish/worktop rows remain authoritative; palette maps only recolour existing components. A suggested worktop must be selected through an exact supported edit, not assumed. Explicit user materials and measured constraints take precedence.',roomProgramme:programme[snapshot.kind]?.intent??'Use the measured project and explicit requested functional zones; do not invent unsupported components.',
     allowRoomChange,allowRemove,...(candidates.length?{
       layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,...(c.storageIntent?{storageIntent:c.storageIntent}:{}),...(c.frontPreference?{frontPreference:c.frontPreference}:{}),
         geometry:c.geometryKey,palette:c.palette,...(c.style==='warm'?{pricedSubtotalJOD:c.baseEstimate.total}:{warmPaletteReferenceSubtotalJOD:c.baseEstimate.total}),

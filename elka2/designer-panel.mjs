@@ -2,7 +2,8 @@
 // No fetch, provider configuration, credentials, login, or microphone lives here.
 // The owner/minor preview mounts without a service and performs zero requests.
 import { validateClarification } from './ai-contract.mjs';
-import { pieceDisplayLabel, unquotedSlidingFrontNote } from './voice.mjs';
+import { estimate } from './model.mjs';
+import { designKindLabel, pieceDisplayLabel, unquotedSlidingFrontNote } from './voice.mjs';
 import { projectRevision, validateProposal, approveProposal } from './ai.mjs';
 const ar=lang=>/^ar(?:[-_]|$)/i.test(String(lang||''));
 const tr=(lang,en,a)=>ar(lang)?a:en;
@@ -52,30 +53,33 @@ export function localHistoryIntent(text){
   return null;
 }
 
-export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,renderPreview,onPreview,service=null,testOnly=false}={}){
+export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,renderPreview,onPreview,service=null,testOnly=false}={}){
   if(!root?.createElement||typeof getProject!=='function')throw new TypeError('Designer panel requires document and current project callback');
   const id='elka-designer-'+(++seq),configured=!!service&&typeof service.status==='function'&&typeof service.proposal==='function';
   const el=(tag,cls,text)=>{const e=root.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
   const rootEl=el('section','designer-panel');rootEl.id=id;rootEl.setAttribute('aria-labelledby',id+'-title');
-  const head=el('header','designer-header'),eyebrow=el('p','designer-eyebrow'),title=el('h3','designer-title'),intro=el('p','designer-intro');title.id=id+'-title';head.append(eyebrow,title,intro);
+  const head=el('header','designer-header'),brand=el('span','designer-brand','E'),eyebrow=el('p','designer-eyebrow'),title=el('h3','designer-title'),intro=el('p','designer-intro');title.id=id+'-title';const heading=el('div','designer-heading');heading.append(eyebrow,title,intro);brand.setAttribute('aria-hidden','true');head.append(brand,heading);
   const availability=el('p','designer-availability'),quota=el('p','designer-quota'),refresh=el('button','outline designer-refresh');refresh.type='button';refresh.hidden=!configured;
-  const availabilityRow=el('div','designer-availability-row');availabilityRow.append(availability,quota,refresh);
+  const availabilityRow=el('div','designer-availability-row'),badge=el('span','designer-badge'),statusDot=el('span','designer-status-dot'),badgeText=el('span');statusDot.setAttribute('aria-hidden','true');badge.append(statusDot,badgeText);availabilityRow.append(badge,availability,quota,refresh);
+  const currentCard=el('section','designer-current'),currentOverline=el('p','designer-current-overline'),currentTitle=el('h4','designer-current-title'),currentMeasures=el('p','designer-current-measures'),currentPrice=el('p','designer-current-price'),currentWarning=el('p','designer-current-warning'),openDesign=el('button','outline designer-open-design');openDesign.type='button';openDesign.hidden=typeof onOpenDesign!=='function';currentCard.append(currentOverline,currentTitle,currentMeasures,currentPrice,currentWarning,openDesign);
+  const welcome=el('div','designer-welcome'),welcomeTitle=el('p','designer-welcome-title'),welcomeBody=el('p','designer-welcome-body');welcome.append(welcomeTitle,welcomeBody);
   const conversation=el('div','designer-conversation');conversation.setAttribute('role','log');conversation.setAttribute('aria-live','polite');conversation.setAttribute('aria-relevant','additions text');
   const contextNote=el('p','designer-context');contextNote.id=id+'-context';
   const form=el('form','designer-form'),label=el('label','designer-label'),prompt=el('textarea','designer-prompt');prompt.id=id+'-prompt';prompt.rows=4;prompt.maxLength=800;prompt.required=true;label.htmlFor=prompt.id;
   const briefHint=el('p','designer-privacy');briefHint.id=id+'-brief-hint';const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id);
+  const examples=el('div','designer-examples'),examplesLabel=el('p','designer-examples-label'),exampleList=el('div','designer-example-list');examples.append(examplesLabel,exampleList);const exampleButtons=Array.from({length:3},()=>{const button=el('button','designer-example');button.type='button';exampleList.append(button);return button;});
   const scope=el('fieldset','designer-scope'),scopeLegend=el('legend');scope.append(scopeLegend);
   const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text};};
   const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange');
   const commandHint=el('p','designer-privacy');commandHint.id=id+'-commands';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id+' '+commandHint.id+' '+contextNote.id);
   const scopeHint=el('p','designer-scope-hint');scopeHint.id=id+'-scope-hint';scope.append(scopeHint);remove.box.setAttribute('aria-describedby',scopeHint.id);
-  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,contextNote,prompt,briefHint,privacy,commandHint,scope,actions);
-  const statusLine=el('p','designer-status');statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
+  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,contextNote,prompt,examples,briefHint,privacy,commandHint,scope,actions);
+  const actionCard=el('div','designer-action-card'),actionTitle=el('p','designer-action-title'),statusLine=el('p','designer-status');actionCard.append(actionTitle,statusLine);statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
   const reviewPanel=el('section','designer-review');reviewPanel.hidden=true;reviewPanel.setAttribute('aria-labelledby',id+'-review-title');
   const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const draftContext=el('p','designer-context'),budgetNote=el('p','designer-budget-note');const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
   previewImage.hidden=true;
   const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,draftContext,explanation,price,budgetNote,editCount,reviewNote,previewImage,reviewActions);
-  rootEl.append(head,availabilityRow,conversation,form,statusLine,reviewPanel);
+  rootEl.append(head,availabilityRow,currentCard,welcome,conversation,form,actionCard,reviewPanel);
 
   let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,history=[],messages=[],notice='initial';
   const lang=()=>getLanguage()||'en';const t=(en,a)=>tr(lang(),en,a);
@@ -108,6 +112,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       cancelled:['Proposal discarded. The design is unchanged.','تم تجاهل المقترح. لم يتغيّر التصميم.'],
       stopped:['Stopped waiting. A request may still count; check the server allowance before trying again.','تم إيقاف الانتظار. قد يُحتسب الطلب؛ تحقق من حصة الخادم قبل المحاولة مجدداً.'],
       no_project:['Open an editable project first.','افتح مشروعاً قابلاً للتعديل أولاً.'],
+      draft_local:['Design brief retained locally. Nothing has been sent to a model.','تم الاحتفاظ بطلب التصميم محلياً. لم يُرسل أي شيء إلى نموذج.'],
       undone:['Last design edit undone locally. No AI request used.','تم التراجع عن آخر تعديل محلياً دون استخدام طلب ذكاء اصطناعي.'],
       redone:['Last design edit redone locally. No AI request used.','تمت إعادة آخر تعديل محلياً دون استخدام طلب ذكاء اصطناعي.'],
       clarification:['One detail is needed before a proposal can be prepared. Answer the question or start a new request. No design changed; this used one request.','يلزم توضيح قبل إعداد المقترح. أجب عن السؤال أو ابدأ طلباً جديداً. لم يتغيّر التصميم؛ تم استخدام طلب واحد.'],
@@ -125,32 +130,58 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     if(context.budgetJOD!=null)bits.push(t('Target budget: ','الميزانية المستهدفة: ')+money(context.budgetJOD));
     return bits.join(' · ');
   }
+  function examplePrompts(project,context){
+    return [
+      {label:t('Improve storage','تحسين التخزين'),prompt:t('Improve storage in this room while keeping measured openings and existing layout.','حسّن التخزين في هذه الغرفة مع الحفاظ على الفتحات المقاسة والتوزيع الحالي.')},
+      {label:context.selectedComponentIndex!=null?t('Light oak finish','تشطيب بلوط فاتح'):t('Warm timber finish','تشطيب خشبي دافئ'),prompt:context.selectedComponentIndex!=null?t('Change the selected furniture finish to light oak without changing its dimensions.','غيّر تشطيب القطعة المحددة إلى البلوط الفاتح دون تغيير قياساتها.'):t('Suggest coordinated warm timber finishes for the current design without changing its layout.','اقترح تشطيبات خشبية دافئة ومتناسقة للتصميم الحالي دون تغيير توزيعه.')},
+      {label:context.budgetJOD!=null?t('Review my budget','مراجعة الميزانية'):t('Refine the room design','تحسين تصميم الغرفة'),prompt:context.budgetJOD!=null?t('Suggest changes to reduce the priced subtotal while keeping the room layout and important furniture.','اقترح تعديلات لتخفيض المجموع الجزئي المسعّر مع الحفاظ على التوزيع والأثاث الأساسي.'):t('Refine the current room for a more sophisticated, functional design while preserving measured openings.','حسّن تصميم الغرفة الحالي ليصبح أكثر أناقة وعملية مع الحفاظ على الفتحات المقاسة.')}
+    ];
+  }
+  function updateCurrentCard(project){
+    currentCard.hidden=!project||!Array.isArray(project.pieces);
+    if(currentCard.hidden)return;
+    const n=new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+    currentOverline.textContent=t('CURRENT EDITABLE DESIGN','التصميم الحالي القابل للتعديل');
+    currentTitle.textContent=designKindLabel(project.kind,lang());
+    const dims=[project.room?.w,project.room?.d,project.room?.h];
+    currentMeasures.textContent=dims.every(Number.isFinite)?dims.map(x=>n.format(x)).join(' × ')+t(' mm · ',' مم · ')+n.format(project.pieces.length)+t(' editable pieces',' قطعة قابلة للتعديل'):n.format(project.pieces.length)+t(' editable pieces',' قطعة قابلة للتعديل');
+    try{const quote=estimate(project),unquoted=quote.excludedItems?.length||quote.unquotedFronts?.length;currentPrice.textContent=(unquoted?t('Priced subtotal · ','المجموع الجزئي المسعّر · '):t('Illustrative estimate · ','التقدير الإرشادي · '))+money(quote.total);currentWarning.textContent=quote.unquotedFronts?.length?t('Sliding-front hardware and mirror/finish surcharges require supplier and factory pricing. Not a final price.','تتطلب آليات الأبواب السحّابة وفرق تكلفة المرايا والتشطيب تسعير المورد والمصنع؛ ليس سعراً نهائياً.'):unquoted?t('Exclusions require a separate quote; not a final price.','تتطلب المستثنيات تسعيراً منفصلاً؛ ليس سعراً نهائياً.'):t('Demonstration estimate · not an ELKA quotation.','تقدير تجريبي · ليس عرض سعر معتمداً.');}catch{currentPrice.textContent=t('Estimate unavailable','التقدير غير متاح');currentWarning.textContent='';}
+    openDesign.textContent=t('Open design tools','افتح أدوات التصميم');openDesign.hidden=typeof onOpenDesign!=='function';
+  }
   function addMessage(role,text,source='local'){
     const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);conversation.append(row);messages.push({row,who,role,source});
     if(messages.length>12){messages.shift().row.remove();}
+    if(typeof conversation.scrollTo==='function')conversation.scrollTo({top:conversation.scrollHeight,behavior:'auto'});
   }
   function clearConversation(){messages=[];conversation.replaceChildren();history=[];clarification=null;}
   function paint(){
     if(disposed)return;
-    eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('AI DESIGNER · PRIVATE REVIEW','المصمّم الذكي · مراجعة خاصة');
-    title.textContent=t('Design through conversation','صمّم عبر المحادثة');
-    intro.textContent=t('Ask for a measured editable design proposal, review the actual model and estimate, then choose whether to apply.','اطلب مقترح تصميم قابلاً للتعديل وفق القياسات، وراجع النموذج الفعلي والتقدير، ثم اختر ما إذا كنت تريد التطبيق.');
+    rootEl.dir=ar(lang())?'rtl':'ltr';
+    eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('ELKA · DESIGN STUDIO','إلكا · استوديو التصميم');
+    title.textContent=t('ELKA AI Designer','مصمّم إلكا الذكي');
+    intro.textContent=t('Design through conversation. Review the measured, editable model before applying changes.','صمّم عبر المحادثة. راجع النموذج المقاس والقابل للتعديل قبل تطبيق التغييرات.');
+    badgeText.textContent=!configured?t('Offline preview','معاينة غير متصلة'):authorized()?isTest()?t('Test fixture only','محاكاة اختبار فقط'):t('AI review authorized','مراجعة الذكاء الاصطناعي مصرح بها'):t('Private adult review','مراجعة خاصة بالبالغين');
+    badge.className='designer-badge'+(authorized()&&!isTest()?' designer-badge-on':'');
+    welcome.hidden=messages.length>0;welcomeTitle.textContent=t('Let’s make this space yours.','لنجعل هذه المساحة تناسبك.');
+    welcomeBody.textContent=authorized()?t('Ask about the layout, materials or storage, then review the actual proposed design. Each change is yours to approve.','اطلب تعديل التوزيع أو المواد أو التخزين، ثم راجع التصميم الفعلي المقترح. وافق على التغييرات التي تناسبك.'):t('Your design is ready to explore with the local editor. Online design requests are disabled in this preview; examples below show what an authorized consultation can request.','يمكنك استكشاف تصميمك وتعديله بالأدوات المحلية. الطلبات عبر الإنترنت غير مفعّلة في هذه المعاينة؛ توضّح الأمثلة أدناه الطلبات الممكنة في الاستشارة المصرّح بها.');
+
     availability.textContent=!configured?t('Not connected in this preview. A separately authorized adult review service is required. No request is sent.','غير متصل في هذه المعاينة. يلزم خادم مراجعة منفصل ومصرّح للبالغين. لا يُرسل أي طلب.'):authorized()?isTest()?t('Test fixture only. No genuine model request.','اختبار محاكاة فقط. لا يوجد طلب لنموذج حقيقي.'):t('Authorized designer service: ','خدمة المصمّم المصرّح بها: ')+serverStatus.model:t('Server authorization and adult consent are not verified.','صلاحية الخادم وموافقة البالغ غير مثبتتين.');
     refresh.textContent=t('Check server access','تحقق من صلاحية الخادم');refresh.disabled=busy()||!!pending;
     updateQuota();conversation.setAttribute('aria-label',t('Design conversation','محادثة التصميم'));
     for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.role==='question'?(m.source===SOURCE_TEST?t('Test question — not live AI','سؤال اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('Model clarification question','سؤال توضيحي من النموذج')):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
     label.textContent=t('Design request','طلب التصميم');
-    const contextProject=projectOf(getProject),context=snapshotDesignContext(contextProject,getDesignContext);contextNote.textContent=contextText(contextProject,context)||t('No furniture selected or target budget recorded.','لا توجد قطعة محددة أو ميزانية مستهدفة مسجّلة.');prompt.placeholder=clarification?t('Answer the clarification question','أجب عن سؤال التوضيح'):t('Describe the design or change you want','صف التصميم أو التعديل المطلوب');
+    const contextProject=projectOf(getProject),context=snapshotDesignContext(contextProject,getDesignContext);updateCurrentCard(contextProject);contextNote.textContent=contextText(contextProject,context)||t('No furniture selected or target budget recorded.','لا توجد قطعة محددة أو ميزانية مستهدفة مسجّلة.');prompt.placeholder=clarification?t('Answer the clarification question','أجب عن سؤال التوضيح'):t('Describe the design or change you want','صف التصميم أو التعديل المطلوب');
+    examples.hidden=!!clarification;examplesLabel.textContent=t('Ideas to start a design request','أفكار لبدء طلب تصميم');examplePrompts(contextProject,context).forEach((item,i)=>{exampleButtons[i].textContent=item.label;exampleButtons[i].disabled=!requestable();exampleButtons[i].setAttribute('aria-label',item.prompt);});
     briefHint.textContent=t('Include room dimensions, measured doors and windows, proposed cooking and appliance locations, storage and layout priorities, finishes and target budget. Verify actual utility connections with the site team.','اذكر قياسات الغرفة والأبواب والنوافذ المقاسة، ومواقع الطبخ والأجهزة المقترحة، وأولويات التخزين والتوزيع، والتشطيبات والميزانية المستهدفة. تحقّق من مواقع الخدمات الفعلية مع فريق الموقع.');
     commandHint.hidden=typeof onHistory!=='function';commandHint.textContent=!authorized()?t('Undo and Redo are available directly in the editor without an AI request.','يمكن استخدام التراجع والإعادة مباشرة في المحرر دون طلب ذكاء اصطناعي.'):t('Type exactly Undo or Redo to restore a prior design revision locally; no model request is used. For a new design, write a full request.','اكتب تراجع أو إعادة آخر تعديل لاستعادة مراجعة تصميم محلياً دون إرسال طلب للنموذج. لتصميم جديد، اكتب طلباً كاملاً.');
     privacy.textContent=t('Demonstration designs only. Do not enter names, contact information, addresses or confidential customer details.','للتصاميم التجريبية فقط. لا تُدخل أسماء أو بيانات اتصال أو عناوين أو تفاصيل عملاء سرية.');
-    scopeLegend.textContent=t('Proposal scope — approval is still required','نطاق المقترح — لا يزال التطبيق بحاجة إلى موافقة');
+    scope.hidden=!authorized();scopeLegend.textContent=t('Proposal scope — approval is still required','نطاق المقترح — لا يزال التطبيق بحاجة إلى موافقة');
     remove.text.textContent=t('Allow proposed removals, including replacement of the existing layout','السماح باقتراح إزالة قطع، بما في ذلك استبدال التوزيع الحالي');
     const hasPieces=(projectOf(getProject)?.pieces?.length||0)>0;scopeHint.textContent=hasPieces?t('For this request, a complete new layout may replace the existing furniture only if you enable this option. Measured room openings are preserved, and every proposal requires your approval.','لهذا الطلب فقط، لا يمكن اقتراح توزيع جديد كامل يحل محل الأثاث الحالي إلا عند تفعيل هذا الخيار. تُحفظ فتحات الغرفة المقاسة، ويتطلب كل مقترح موافقتك.'):t('This empty project may receive a complete measured layout without enabling removals. Every proposal requires your approval.','يمكن اقتراح توزيع كامل وفق القياسات لهذا المشروع الفارغ دون تفعيل إزالة القطع. يتطلب كل مقترح موافقتك.');
     room.text.textContent=t('Allow proposed room dimensions','السماح باقتراح تعديل قياسات الغرفة');
     const localCommand=historyIntent();send.textContent=localCommand==='undo'?t('Undo locally','تراجع محلياً'):localCommand==='redo'?t('Redo locally','أعد التعديل محلياً'):(clarification?t('Send answer','أرسل الإجابة'):t('Request design proposal','اطلب مقترح تصميم'));cancel.textContent=mode==='requesting'?t('Stop waiting','إيقاف الانتظار'):t('Discard clarification','تجاهل التوضيح');
     prompt.disabled=!(canType()&&(serverStatus.remaining>0||typeof onHistory==='function'));remove.box.disabled=room.box.disabled=!requestable();send.disabled=!(requestable()||canType()&&!!localCommand);cancel.hidden=mode!=='requesting'&&!clarification;cancel.disabled=mode!=='requesting'&&(busy()||!clarification);
-    statusLine.textContent=statusText();
+    statusLine.textContent=statusText();actionTitle.textContent=t('LATEST CONSULTANT ACTION','آخر إجراء في الاستشارة');actionCard.hidden=!statusLine.textContent;
     reviewPanel.hidden=!pending;
     if(pending){
       reviewTitle.textContent=t('Validated proposal — not applied','مقترح صالح — لم يُطبّق');
@@ -283,7 +314,15 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   function cancelPendingRequest(){if(mode==='requesting')return stopWaiting();if(mode==='checking'){invalidate();serverStatus=null;mode='idle';notice='initial';paint();return true;}return false;}
   function discardClarification(){if(!clarification||busy())return false;clarification=null;notice='clarification_cancelled';paint();return true;}
   function cancelPanel(){const cancelled=cancelPendingRequest()||discardReview();if(cancelled){clarification=null;paint();return true;}return discardClarification();}
+  openDesign.addEventListener('click',()=>{if(typeof onOpenDesign==='function'&&projectOf(getProject))onOpenDesign();});
+  exampleButtons.forEach((button,i)=>button.addEventListener('click',()=>{if(!requestable()||clarification)return;const p=projectOf(getProject),c=snapshotDesignContext(p,getDesignContext);prompt.value=examplePrompts(p,c)[i].prompt;paint();prompt.focus?.();}));
   refresh.addEventListener('click',refreshStatus);prompt.addEventListener('input',paint);form.addEventListener('submit',submit);cancel.addEventListener('click',()=>mode==='requesting'?stopWaiting():discardClarification());preview.addEventListener('click',openPreview);apply.addEventListener('click',applyReview);discard.addEventListener('click',discardReview);
+  rootEl.setDraftText=text=>{
+    if(disposed||busy()||pending||clarification||typeof text!=='string')return false;
+    syncProject();if(busy()||pending||clarification||!projectOf(getProject))return false;
+    const draft=text.trim().slice(0,800);if(!draft)return false;
+    prompt.value=draft;notice='draft_local';paint();return true;
+  };
   rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=cancelPanel;
   rootEl.dispose=()=>{if(disposed)return;disposed=true;invalidate();clearProposal();clearConversation();};
   syncProject();return rootEl;

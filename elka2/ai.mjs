@@ -164,7 +164,7 @@ export function layoutCandidates(project){
     }
   }
   const roomRevision=canonical(project.room);
-  const palettes={warm:{oak:'oak',walnut:'walnut'},minimal:{oak:'white',walnut:'oak'},luxury:{oak:'walnut',walnut:'charcoal'}};
+  const palettes={warm:{oak:'oak',walnut:'walnut'},minimal:{oak:'white',walnut:'oak'},luxury:{oak:'walnut',walnut:'charcoal'},'warm-luxury':{oak:'walnut',walnut:'sand'}};
   // Normalize shared geometry only once. Palette variants reference this
   // same immutable internal component array; no per-variant expansion.
   const geometries=options.flatMap(({option,storageIntent,frontPreference},index)=>{
@@ -178,7 +178,11 @@ export function layoutCandidates(project){
     return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,frontPreference,
       baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases}];
   });
-  for(const style of ['warm','minimal','luxury'])for(const geometry of geometries)
+  // An additional genuine light-accent palette evokes the earlier ELKA warm
+  // luxury look without inventing materials or another layout. Restrict to
+  // the three primary full-room types to bound provider context.
+  const paletteStyles=['warm','minimal','luxury',...(['kitchen','living','bedroom'].includes(project.kind)?['warm-luxury']:[])];
+  for(const style of paletteStyles)for(const geometry of geometries)
     result.push({id:'layout-'+(result.length+1),style,palette:palettes[style],...geometry});
   return result;
 }

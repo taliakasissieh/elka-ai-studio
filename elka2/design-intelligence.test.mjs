@@ -10,7 +10,9 @@ test('professional kitchen options differ in real wall storage and worktop mater
   const [island,u,galley]=planOptions(kitchen);
   assert.ok(galley.project.pieces.length>island.project.pieces.length);
   assert.ok(u.project.pieces.some(p=>p.rotation===270));
-  assert.deepEqual([island,u,galley].map(o=>o.review.worktopMaterials),[['granite'],['quartz'],['quartz']]);
+  assert.deepEqual([island,u,galley].map(o=>o.review.worktopMaterials),[['quartz','granite'],['quartz'],['quartz']]);
+  assert.equal(worktopFor(island.project.pieces.find(p=>p.type==='island')).material,'granite');
+  assert.ok(island.project.pieces.filter(p=>p.type!=='island'&&worktopFor(p)).every(p=>worktopFor(p).material==='quartz'));
   for(const o of [island,u,galley]){
     assert.deepEqual(validate(o.project),[]);
     assert.deepEqual(o.estimate,estimate(o.project));

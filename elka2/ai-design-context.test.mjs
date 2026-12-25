@@ -1,7 +1,7 @@
 // Synthetic provider outputs exercise real component/price geometry. No AI call.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newProject,estimate,validate,interiorFor,bounds} from './model.mjs';
+import {newProject,estimate,validate,interiorFor,bounds,FINISHES,WORKTOP_MATERIALS} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {approveProposal,projectRevision} from './ai.mjs';
 
@@ -99,7 +99,7 @@ test('dressing and wardrobe offer real fitting-specific no-drawer and drawer-ric
   assert.deepEqual(r.review.estimate,estimate(r.review.project));
   assert.deepEqual(t.review.estimate,estimate(t.review.project));
   assert.equal(p.pieces.length,0);
-  assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<30000);
+  assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<40000);
  }
 });
 
@@ -111,4 +111,35 @@ test('price and programme context contains actual aliases and no project names o
  assert.equal(c.context.currentDesign.pricedSubtotalJOD,estimate(p).total);
  assert.ok(c.context.designPolicy.includes('not a verified circulation route'));
  assert.ok(c.context.roomProgramme.includes('seating'));
+});
+
+test('earlier ELKA warm luxury choice is a real supported palette and functional zone metrics match measured geometry',()=>{
+ const p=blank('kitchen',5000,4000,2700),c=proposalContract(p,{}, {budgetJOD:7000});
+ const playbook=c.context.stylePlaybook;
+ assert.equal(playbook.contemporaryLuxury.candidateStyle,'warm-luxury');
+ for(const recipe of Object.values(playbook)){
+   assert.ok(recipe.dominant.every(f=>Object.hasOwn(FINISHES,f)));
+   assert.ok(recipe.accent.every(f=>Object.hasOwn(FINISHES,f)));
+   assert.ok(Object.hasOwn(WORKTOP_MATERIALS,recipe.worktop));
+ }
+ const [warm,g]=select(c,a=>a.style==='warm'&&a.topology==='island');
+ const [luxury,h]=select(c,a=>a.style==='warm-luxury'&&a.topology==='island');
+ assert.equal(warm.geometry,luxury.geometry);
+ assert.deepEqual(luxury.palette,{oak:'walnut',walnut:'sand'});
+ assert.ok(g.program.componentCount>=16);
+ assert.equal(g.program.nearestZoneEnvelopeGapsMm.sinkToDishwasher,0);
+ assert.equal(g.program.nearestZoneEnvelopeGapsMm.hobToPrep,0);
+ const base=c.read(result({layoutCandidate:warm.id,edits:[]}),p);
+ const styled=c.read(result({layoutCandidate:luxury.id,edits:[]}),p);
+ assert.deepEqual(styled.review.project.pieces.map(({finish,...piece})=>piece),base.review.project.pieces.map(({finish,...piece})=>piece));
+ assert.deepEqual(styled.review.project.room,p.room);
+ assert.ok(styled.review.project.pieces.some(x=>x.finish==='walnut'));
+ assert.ok(styled.review.project.pieces.some(x=>x.finish==='sand'));
+ assert.deepEqual(styled.review.estimate,estimate(styled.review.project));
+ assert.equal(luxury.pricedSubtotalJOD,undefined);
+ assert.equal(luxury.warmPaletteReferenceSubtotalJOD,base.review.estimate.total);
+ assert.ok(c.context.stylePlaybookInstruction.includes('not assumed'));
+ assert.ok(c.context.designPolicy.includes('not an editable model'));
+ const counts=base.review.project.pieces.reduce((out,x)=>(out[x.finish]=(out[x.finish]??0)+1,out),{});
+ assert.deepEqual(g.program.finishCounts,counts);
 });

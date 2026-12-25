@@ -15,7 +15,7 @@ const measured=(option,b)=>{
     assert.equal(option.review.aboveBudgetJOD,Math.max(0,Math.round((option.estimate.total-b.budget)*100)/100));
   } else assert.equal(option.review.withinBudget,null);
   assert.ok(option.review.clearances.every(c=>c.gapMm>=c.planningMinimumMm&&c.meetsPlanningMinimum));
-  assert.ok(option.project.pieces.every(p=>['oak','walnut','white','charcoal'].includes(p.finish)));
+  assert.ok(option.project.pieces.every(p=>['oak','walnut','white','charcoal','sand'].includes(p.finish)));
 };
 test('three distinct kitchen designs use exact room and actual estimate',()=>{
   const options=planOptions(kitchen);
