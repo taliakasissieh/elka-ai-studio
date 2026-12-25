@@ -43,3 +43,5 @@ Next: actual editable door and internal partitions, real room openings/obstacles
 - Browser regression: pbr-smoke.py exercises real increased-fidelity output and deliberately unavailable WebGL2 fallback; baseline, guided and rendered-options-smoke remain mandatory. Physical iPad hardware performance and photoreal fidelity not yet verified.
 
 - Mobile rendering performance: shared render queue yields between jobs, thumbnail shadow resolution 1024 vs detailed 2048; off-screen showroom cards defer rendering until visible.
+
+- Touch/low-memory devices use honest quick native model thumbnails by default and request enhanced eye-level PBR renders only upon opening the full presentation. This avoids background PBR contention on tablets, preserving meaningful render-before-edit access. Desktop non-touch uses enhanced thumbnails where supported.

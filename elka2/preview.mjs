@@ -13,6 +13,8 @@ async function renderNow(project,options={}){
  if(validate(project).length)throw Error('Valid editable project required');
  const view=Object.hasOwn(cameras,options.view)?options.view:'room';
  const opts={...cameras[view],...options,view};
+ const mobileQuick=options.quality==='thumbnail'&&(Number(globalThis.navigator?.maxTouchPoints)>0||(Number(globalThis.navigator?.deviceMemory)>0&&Number(globalThis.navigator?.deviceMemory)<4));
+ if(mobileQuick){const dataURL=renderConceptPreview(project,opts);if(!good(dataURL))throw Error('Model preview unavailable');return {dataURL,quality:'concept',reason:'mobile-quick',view,actualView:view==='room'?'perspective':view};}
  try{
    if(project.pieces.length>120)throw Error('Large model requires simplified preview');
    modulePromise??=import('./pbr.mjs');
@@ -26,6 +28,6 @@ async function renderNow(project,options={}){
    // not a photograph or an eye-level camera, and the UI labels it accordingly.
    const dataURL=renderConceptPreview(project,opts);
    if(!good(dataURL))throw Error('Model preview unavailable');
-   return {dataURL,quality:'concept',view,actualView:view==='room'?'perspective':view};
+   return {dataURL,quality:'concept',reason:'enhanced-unavailable',view,actualView:view==='room'?'perspective':view};
  }
 }

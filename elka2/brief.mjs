@@ -66,11 +66,11 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   // supplied local renderer. Never substitute a marketing concept.
   const previewKey=o=>JSON.stringify(o.project);
   function refreshPreview(container,state){
-    container.replaceChildren();container.dataset.previewState=state.status;container.dataset.previewQuality=state.quality||'';
+    container.replaceChildren();container.dataset.previewState=state.status;container.dataset.previewQuality=state.quality||'';container.dataset.previewReason=state.reason||'';
     if(state.status==='ready'){
       const img=el('img','brief-render-image');img.src=state.src;img.alt=tr('Rendered 3D concept of this exact editable option','تصور ثلاثي الأبعاد لهذا الخيار القابل للتعديل نفسه');
       img.addEventListener('error',()=>{if(container.isConnected){state.status='unavailable';refreshPreview(container,state)}},{once:true});container.append(img);
-      container.append(el('figcaption','brief-render-caption',state.quality==='enhanced'?tr('Enhanced 3D render · actual editable model','عرض ثلاثي الأبعاد محسّن · النموذج الفعلي القابل للتعديل'):tr('Simplified 3D fallback · actual model','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي')));
+      container.append(el('figcaption','brief-render-caption',state.quality==='enhanced'?tr('Enhanced 3D render · actual editable model','عرض ثلاثي الأبعاد محسّن · النموذج الفعلي القابل للتعديل'):state.reason==='mobile-quick'?tr('Quick 3D model · open full render for enhanced lighting','نموذج ثلاثي الأبعاد سريع · افتح العرض الكامل للإضاءة المحسّنة'):tr('Simplified 3D fallback · actual model','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي')));
     }else{
       const message=state.status==='pending'?tr('Rendering this exact design…','يجري عرض هذا التصميم…'):tr('3D preview unavailable. Review the measured plan below.','العرض ثلاثي الأبعاد غير متاح. راجع المخطط بالقياسات أدناه.');
       container.append(el('p','brief-render-message',message));if(state.status==='unavailable'){const plan=container.closest('.brief-card')?.querySelector('.brief-plan');if(plan)plan.open=true;}
@@ -86,10 +86,10 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
         previewQueue=previewQueue.catch(()=>{}).then(async()=>{
           if(cycle!==request||cache!==previewCache)return;
           try{
-            let rendered=await renderPreview(structuredClone(o.project),{width:640,height:440});
+            let rendered=await renderPreview(structuredClone(o.project),{width:640,height:440,quality:'thumbnail'});
             if(cycle!==request||cache!==previewCache)return;
             if(rendered&&typeof rendered.toDataURL==='function')rendered=rendered.toDataURL('image/png');
-            else if(rendered&&typeof rendered==='object'){state.quality=rendered.quality==='enhanced'?'enhanced':'concept';rendered=rendered.currentSrc||rendered.src||rendered.dataURL;}
+            else if(rendered&&typeof rendered==='object'){state.quality=rendered.quality==='enhanced'?'enhanced':'concept';state.reason=rendered.reason;rendered=rendered.currentSrc||rendered.src||rendered.dataURL;}
             if(typeof rendered!=='string'||!(/^(data:image\/(png|jpeg|webp);base64,|blob:)/i.test(rendered)))throw Error('No local rendered image');
             state.src=rendered;state.quality??='concept';state.status='ready';
           }catch{if(cycle!==request||cache!==previewCache)return;state.status='unavailable';}
