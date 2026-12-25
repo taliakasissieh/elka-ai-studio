@@ -90,6 +90,41 @@ export function deskConceptPlan(p){
  }
  return {boxes,drawers,issues,visualOnly:true,knee:{widthMm:w-cw-2*t,heightMm:ih,depthMm:d,leftMm:cw,rightMm:2*t}};
 }
+// Shared view-only entry console assembly. Original envelope, visible front IDs
+// and support silhouettes stay unchanged. Shell and hollow drawer volumes are
+// conceptual display geometry only, not approved joinery or cut-list parts.
+export function consoleConceptPlan(p){
+ if(!p||p.type!=='console'||![p.w,p.h,p.d].every(v=>Number.isFinite(v)&&v>0))return null;
+ const {w,h,d}=p,ct=h*.075,topY=h-ct,bh=h*.20,legH=topY-bh,legW=Math.min(w*.062,d*.16,65),cw=w*.92,
+  reveal=Math.min(4,w*.008,bh*.08),faceD=d*.105,frontZ=d*.435,faceBack=frontZ-faceD/2,
+  shellBack=-d*.465,shellFront=faceBack,shellD=shellFront-shellBack,shellZ=(shellBack+shellFront)/2,
+  pt=Math.min(18,cw*.04,shellD*.065,bh*.12),gap=Math.min(4,cw*.015,bh*.045,shellD*.025);
+ const boxes=[],drawers=[],issues=[];
+ const box=(part,x,y,z,w,h,d,material='panel',tone=1,extra={})=>{
+  if(![x,y,z,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0){issues.push('invalid conceptual console part');return;}
+  boxes.push({part,x,y,z,w,h,d,material,tone,finish:p.finish,...extra});
+ };
+ box('console-top',0,h-ct/2,0,w,ct,d,'panel',1,{radiusMm:Math.min(42,ct*.25)});
+ for(const x of [-1,1])for(const z of [-1,1])box('console-leg-'+x+'-'+z,x*(w/2-legW*1.55),legH/2,z*(d/2-legW*1.20),legW,legH,legW,'panel',1,{shape:'tapered-leg',taper:.58});
+ for(const sign of [-1,1])box('console-shell-side-'+(sign<0?'left':'right'),sign*(cw-pt)/2,legH+bh/2,shellZ,pt,bh,shellD,'panel',.83);
+ box('console-shell-back',0,legH+bh/2,shellBack+pt/2,cw-2*pt,bh,pt,'panel',.83);
+ box('console-shell-bottom',0,legH+pt/2,shellZ,cw-2*pt,pt,shellD,'panel',.83);
+ box('console-shell-divider',0,legH+pt+(bh-pt)/2,shellZ,pt,bh-pt,shellD,'panel',.83);
+ for(let j=0;j<2;j++){
+  const sign=j===0?-1:1,part='console-drawer-body-'+j,frontPart='console-drawer-'+j,
+   bodyW=cw/2-1.5*pt-2*gap,bodyX=sign*(cw/4-pt/4),
+   z0=shellBack+pt+gap,z1=faceBack+Math.min(1,gap*.25),bodyD=z1-z0,
+   y0=legH+pt+gap,y1=topY-gap,bodyH=y1-y0,
+   wallMm=Math.min(14,bodyW*.12,bodyH*.22,bodyD*.12);
+  box(part,bodyX,(y0+y1)/2,(z0+z1)/2,bodyW,bodyH,bodyD,'drawer',.88,{wallMm});
+  box(frontPart,sign*w*.23,legH+bh/2,frontZ,w*.46-reveal,bh-2*reveal,faceD,'front');
+  if(bodyW>=100&&bodyD>=140&&bodyH>=40&&wallMm>0)drawers.push({part,frontPart,maxExtensionMm:bodyD*.75});
+ }
+ // Small permissible decorative consoles remain closed; never expose an
+ // opening operation for an implausibly small hollow visualization.
+ if(w<400||d<250||h<400||drawers.length!==2)issues.push('console drawer inspection requires at least 400 mm width, 250 mm depth, 400 mm height and viable drawer envelopes');
+ return {boxes,drawers:issues.length?[]:drawers,issues,visualOnly:true};
+}
 // Optional manual interior LED intent. The five-field cabinet interior
 // remains unchanged; this is a visual surface placement, NOT a fixture SKU,
 // cable/driver route, electrical specification or approved installation.

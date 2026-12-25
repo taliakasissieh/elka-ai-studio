@@ -77,3 +77,22 @@ test('desk-specific bilingual controls identify bottom middle and top drawers an
   assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),before);
  }finally{globalThis.document=savedDoc}
 });
+test('console-specific bilingual selected, half, all and close controls reflect actual drawer obstruction without mutation',async()=>{
+ const savedDoc=globalThis.document;globalThis.document={createElement:t=>new Element(t)};
+ try{
+  let project=applyEdit(newProject('custom'),{op:'add',piece:{id:'console',type:'console',x:0,z:0,w:1200,d:350,h:800,rotation:0,finish:'walnut'}});project=applyEdit(project,{op:'add',piece:{id:'private-obstacle',type:'shelving',x:100,z:400,w:300,d:250,h:2100,rotation:0,finish:'oak'}});
+  const piece=project.pieces[0],before=JSON.stringify({project,quote:estimate(project),bom:bom(project)}),cap=cabinetOperationPlan(piece);assert.equal(cap.drawers.length,2);
+  for(const lang of ['en','ar']){
+   const calls=[],ui=mountOperationControls({project,piece,lang,capabilities:cap,operationClearance:cabinetOperationClearance,onOperation:async(id,state)=>{assert.equal(id,piece.id);calls.push(structuredClone(state));return {state,warnings:cabinetOperationClearance(project,id,state).warnings}}});const get=id=>findAll(ui,x=>x.id===id)[0],part=id=>findAll(ui,x=>x.dataset.operationPart===id)[0];
+   assert.equal(findAll(ui,x=>x.className==='operation-title')[0].textContent,lang==='ar'?'فتح أدراج الكونسول':'Open console drawers');
+   assert.deepEqual(findAll(ui,x=>x.className==='operation-part-option').map(x=>x.children[1].textContent),lang==='ar'?['الدرج الأيسر (١)','الدرج الأيمن (٢)']:['Left drawer (1)','Right drawer (2)']);assert.equal(get('open-doors'),undefined);
+   const list=findAll(ui,x=>x.className==='operation-warning-details')[0],summary=findAll(ui,x=>x.className==='operation-part-summary')[0];assert.match(summary.textContent,lang==='ar'?/واجهة الكونسول/:/facing the console front/);
+   part('console-drawer-body-0').checked=false;part('console-drawer-body-0').events.change();assert.equal(calls.length,0);get('half-drawers').events.click();await settle();assert.deepEqual(calls.at(-1).drawerParts,['console-drawer-body-1']);assert.equal(calls.at(-1).drawer,.5);let t=cabinetOperationPlan(piece,calls.at(-1)).transforms;assert.ok(t['console-drawer-body-1']&&t['console-drawer-1']);assert.ok(!t['console-drawer-body-0']&&!t['console-drawer-0']);assert.equal(list.hidden,true);
+   get('open-drawers').events.click();await settle();assert.equal(calls.at(-1).drawer,1);assert.deepEqual(calls.at(-1).drawerParts,['console-drawer-body-1']);assert.equal(list.hidden,true);get('close-drawers').events.click();await settle();assert.equal(calls.at(-1).drawer,0);
+   part('console-drawer-body-1').checked=false;part('console-drawer-body-1').events.change();assert.ok(get('open-drawers').disabled&&get('half-drawers').disabled&&!get('all-drawers').disabled);
+   get('all-drawers').events.click();await settle();assert.equal(calls.at(-1).drawer,1);assert.ok(!Object.hasOwn(calls.at(-1),'drawerParts'));assert.ok(part('console-drawer-body-0').checked&&part('console-drawer-body-1').checked);t=cabinetOperationPlan(piece,calls.at(-1)).transforms;assert.ok(t['console-drawer-body-0']&&t['console-drawer-body-1']);assert.equal(list.hidden,false);assert.match(list.children[0].textContent,lang==='ar'?/الدرج الأيسر \(١\).*ملم/:/Left drawer \(1\).*mm/);assert.doesNotMatch(list.children[0].textContent,/private-obstacle|console-drawer-body/);assert.equal(list.children.length,1);
+   part('console-drawer-body-1').checked=false;part('console-drawer-body-1').events.change();await settle();assert.deepEqual(calls.at(-1).drawerParts,['console-drawer-body-0']);get('half-drawers').events.click();await settle();assert.equal(calls.at(-1).drawer,.5);assert.deepEqual(calls.at(-1).drawerParts,['console-drawer-body-0']);assert.equal(list.hidden,false);get('close-drawers').events.click();await settle();assert.equal(calls.at(-1).drawer,0);assert.equal(list.hidden,true);
+  }
+  assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),before);const tiny={...piece,w:300,d:250,h:400},tinyUI=mountOperationControls({project,piece:tiny,capabilities:cabinetOperationPlan(tiny),onOperation:()=>{throw Error('unsupported operation')}});assert.equal(findAll(tinyUI,x=>x.id==='open-drawers').length,0);assert.equal(findAll(tinyUI,x=>x.id==='all-drawers').length,0);assert.match(findAll(tinyUI,x=>x.className==='operation-note')[0].textContent,/400 mm wide/);
+ }finally{globalThis.document=savedDoc}
+});

@@ -102,6 +102,24 @@ try{
  const fedit=structuredClone(fbad);fedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-1',patch:{finish:'oak'}}];
  const fe=await call('resolve',{...foyerInput,result:fedit});assert.equal(fe.status,200);const fcv=await fe.json(),fca=approveProposal(foyer,fcv.envelope,fcv.review);
  assert.equal(fca.project.pieces[0].finish,'oak');assert.deepEqual(fca.project.pieces.slice(1),foyer.pieces.slice(1));assert.deepEqual(fcv.review.estimate,estimate(fca.project));
+ // Actual local custom console fixed drawer envelopes. Synthetic model
+ // proposals cannot worsen the same target, or resize away operability.
+ const consoleRoom={...newProject('custom'),room:{w:4000,d:3000,h:2700},pieces:[
+  {id:'private-console-fixture',type:'console',x:1000,z:500,w:1200,d:350,h:800,rotation:0,finish:'oak'},
+  {id:'private-target-fixture',type:'dresser',x:1000,z:950,w:1200,d:500,h:900,rotation:0,finish:'oak'}
+ ]};
+ const consoleInput={project:consoleRoom,baseRevision:projectRevision(consoleRoom),scope};
+ const cop=await call('prepare',consoleInput);assert.equal(cop.status,200);const coc=(await cop.json()).context;
+ assert.equal(coc.currentDesign.consoleDrawerConceptCount,2);
+ assert.ok(coc.currentDesign.consoleDrawerConcepts[0].warnings.every(w=>w.target==='component-2'&&w.obstructedTravelMm===102.34375));
+ assert.ok(!JSON.stringify(coc).includes('private-console-fixture')&&!JSON.stringify(coc).includes('private-target-fixture'));
+ const coblocked={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:925}}],explanation:'Adjust the console spacing.'}}}]}};
+ assert.equal((await call('resolve',{...consoleInput,result:coblocked})).status,400);
+ const coshrink=structuredClone(coblocked);coshrink.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-1',patch:{w:300}}];
+ assert.equal((await call('resolve',{...consoleInput,result:coshrink})).status,400);
+ const coedit=structuredClone(coblocked);coedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-2',patch:{z:975}}];
+ const coe=await call('resolve',{...consoleInput,result:coedit});assert.equal(coe.status,200);const coev=await coe.json(),coea=approveProposal(consoleRoom,coev.envelope,coev.review);
+ assert.equal(coea.project.pieces[1].z,975);assert.deepEqual(coea.project.pieces[0],consoleRoom.pieces[0]);assert.deepEqual(coev.review.estimate,estimate(coea.project));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -142,5 +160,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk drawer numeric sweep guard, canonical luxury entryway and access follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk and console drawer numeric sweep guards, canonical luxury entryway and access follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

@@ -1,0 +1,85 @@
+// Synthetic model proposals only; actual shared console operation and quote.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,validate,estimate} from './model.mjs';
+import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {approveProposal,projectRevision} from './ai.mjs';
+const consolePiece={id:'private-console',type:'console',x:1000,z:500,w:1200,d:350,h:800,rotation:0,finish:'oak'};
+const target={id:'private-target',type:'dresser',x:1000,z:1600,w:1200,d:500,h:900,rotation:0,finish:'oak'};
+const setup=(kind,room={w:4000,d:3000,h:2700})=>({...newProject(kind),room,pieces:[{...consolePiece},{...target}]});
+const msg=edits=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'Adjust the console and arrival storage arrangement.'}}}]}});
+const move=(p,id,patch)=>applyEdit(p,{op:'update',id,patch});
+const warnings=p=>cabinetOperationClearance(p,consolePiece.id,{door:0,drawer:1}).warnings;
+test('all project categories protect actual fixed console drawers from new and numerically worsening obstructions',()=>{
+ for(const kind of ['custom','office','bedroom','dressing','wardrobe','living','dining','entryway','kitchen','full']){
+   const p=setup(kind),rev=projectRevision(p),c=proposalContract(p);
+   assert.equal(cabinetOperationPlan(p.pieces[0]).drawers.length,2);
+   assert.equal(warnings(p).length,0);
+   assert.equal(c.context.currentDesign.consoleDrawerConceptCount,2);
+   assert.equal(c.context.currentDesign.consoleDrawerConcepts[0].component,'component-1');
+   assert.ok(!JSON.stringify(c.context).includes(consolePiece.id)&&!JSON.stringify(c.context).includes(target.id));
+   const blocked=move(p,target.id,{z:950});assert.deepEqual(validate(blocked),[]);
+   const wb=warnings(blocked);assert.equal(wb.length,2);assert.ok(wb.every(x=>x.obstructedTravelMm===102.34375));
+   assert.throws(()=>c.read(msg([{op:'update',id:'component-2',patch:{z:950}}]),p),/console drawer concept travel/);
+   const old=proposalContract(blocked,{allowRemove:true}),before=projectRevision(blocked);
+   assert.ok(old.context.currentDesign.consoleDrawerConcepts[0].warnings.every(x=>x.target==='component-2'&&x.obstructedTravelMm>0));
+   const worse=move(blocked,target.id,{z:925}),ww=warnings(worse);
+   assert.deepEqual(ww.map(x=>x.part).sort(),wb.map(x=>x.part).sort());
+   assert.ok(ww.every(x=>x.obstructedTravelMm===127.34375&&x.obstructedTravelMm>wb.find(b=>b.part===x.part).obstructedTravelMm));
+   assert.throws(()=>old.read(msg([{op:'update',id:'component-2',patch:{z:925}}]),blocked),/console drawer concept travel/);
+   const better=old.read(msg([{op:'update',id:'component-2',patch:{z:975}}]),blocked);
+   assert.ok(warnings(better.review.project).every(x=>x.obstructedTravelMm===77.34375&&x.obstructedTravelMm<wb.find(b=>b.part===x.part).obstructedTravelMm));
+   const finish=old.read(msg([{op:'update',id:'component-1',patch:{finish:'white'}}]),blocked);
+   assert.equal(finish.review.project.pieces[0].finish,'white');assert.deepEqual(warnings(finish.review.project),wb);
+   assert.deepEqual(finish.review.estimate,estimate(finish.review.project));assert.deepEqual(approveProposal(blocked,finish.envelope,finish.review).project,finish.review.project);
+   const removed=old.read(msg([{op:'remove',id:'component-2'}]),blocked);
+   assert.equal(removed.review.project.pieces.length,1);assert.equal(warnings(removed.review.project).length,0);
+   assert.equal(projectRevision(blocked),before);assert.equal(projectRevision(p),rev);
+ }
+});
+test('console drawer sweeps into measured openings, room boundaries and rotated neighbor geometry are rejected by actual numeric deltas',()=>{
+ const room={w:4000,d:2500,h:2700,features:[{id:'private-opening',type:'door',wall:'south',offsetMm:1000,widthMm:900,sillMm:0,heightMm:2100}]};
+ const p={...setup('custom',room),pieces:[{...consolePiece,z:900}]},c=proposalContract(p);
+ assert.equal(warnings(p).length,0);
+ const blocked=move(p,consolePiece.id,{z:1150});assert.deepEqual(validate(blocked),[]);
+ assert.ok(warnings(blocked).every(w=>w.code==='POSSIBLE_OPENING_SWEEP'&&w.obstructedTravelMm===102.34375));
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{z:1150}}]),p),/console drawer concept travel/);
+ const old=proposalContract(blocked);
+ assert.ok(old.context.currentDesign.consoleDrawerConcepts[0].warnings.every(w=>w.target==='opening-1'));
+ assert.ok(!JSON.stringify(old.context).includes('private-opening'));
+ assert.throws(()=>old.read(msg([{op:'update',id:'component-1',patch:{z:1175}}]),blocked),/console drawer concept travel/);
+ assert.equal(old.read(msg([{op:'update',id:'component-1',patch:{z:1125}}]),blocked).review.project.pieces[0].z,1125);
+ const boundary={...setup('custom',{w:4000,d:2500,h:2700}),pieces:[{...consolePiece,z:1800}]};
+ assert.equal(warnings(boundary).length,0);
+ const wall=move(boundary,consolePiece.id,{z:2000}),wallC=proposalContract(wall);
+ assert.ok(warnings(wall).every(w=>w.code==='POSSIBLE_ROOM_SWEEP'&&w.obstructedTravelMm===52.34375));
+ assert.ok(wallC.context.currentDesign.consoleDrawerConcepts[0].warnings.every(w=>w.target==='room-boundary'));
+ assert.throws(()=>wallC.read(msg([{op:'update',id:'component-1',patch:{z:2025}}]),wall),/console drawer concept travel/);
+ assert.equal(wallC.read(msg([{op:'update',id:'component-1',patch:{z:1975}}]),wall).review.project.pieces[0].z,1975);
+ const rotated={...setup('custom'),pieces:[{...consolePiece,rotation:90},{...target,x:1800,z:500,rotation:90}]},rot=proposalContract(rotated);
+ const rotBlocked=move(rotated,target.id,{x:1450});assert.deepEqual(validate(rotBlocked),[]);
+ assert.ok(warnings(rotBlocked).every(x=>x.obstructedTravelMm===102.34375));
+ assert.throws(()=>rot.read(msg([{op:'update',id:'component-2',patch:{x:1450}}]),rotated),/console drawer concept travel/);
+ const rOld=proposalContract(rotBlocked,{allowRemove:true});
+ assert.throws(()=>rOld.read(msg([{op:'update',id:'component-2',patch:{x:1425}}]),rotBlocked),/console drawer concept travel/);
+ assert.equal(rOld.read(msg([{op:'update',id:'component-2',patch:{x:1475}}]),rotBlocked).review.project.pieces[1].x,1475);
+ const cleaned=rOld.read(msg([{op:'remove',id:'component-2'}]),rotBlocked);assert.equal(warnings(cleaned.review.project).length,0);
+ const noConsole={...rotBlocked,pieces:[rotBlocked.pieces[1]]},only=proposalContract(noConsole),{id,...newConsole}=rotBlocked.pieces[0];
+ assert.throws(()=>only.read(msg([{op:'add',piece:newConsole}]),noConsole),/console drawer concept travel/);
+});
+test('unsupported tiny console is not presented as operable and console interior settings remain unavailable',()=>{
+ const p={...setup('custom'),pieces:[{...consolePiece,w:300,d:200,h:350}]};
+ assert.deepEqual(validate(p),[]);assert.equal(cabinetOperationPlan(p.pieces[0]).drawers.length,0);
+ const c=proposalContract(p);
+ assert.equal(c.context.currentDesign.consoleDrawerConceptCount,undefined);
+ assert.equal(c.context.currentDesign.consoleDrawerConcepts,undefined);
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{interior:{front:'hinged',shelves:0,drawers:2,hanging:'none',panelMm:18}}}]),p),/interior configuration is not supported/);
+ const full={...p,pieces:[{...consolePiece}]},f=proposalContract(full);
+ const manual=applyEdit(full,{op:'update',id:consolePiece.id,patch:{w:300,d:200,h:350}});
+ assert.deepEqual(validate(manual),[]);assert.equal(cabinetOperationPlan(manual.pieces[0]).drawers.length,0);
+ for(const patch of [{w:300},{d:200},{h:350}])
+   assert.throws(()=>f.read(msg([{op:'update',id:'component-1',patch}]),full),/console drawer concept geometry must be preserved/);
+ const allowed=proposalContract(manual).read(msg([{op:'update',id:'component-1',patch:{finish:'white'}}]),manual);
+ assert.equal(allowed.review.project.pieces[0].finish,'white');
+});

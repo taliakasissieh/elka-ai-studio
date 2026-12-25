@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
-import {newProject,estimate,applyEdit,deskConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote} from './voice.mjs';
+import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,bom} from './model.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -361,3 +361,33 @@ assert.ok(designSpeechSummary(narrowEntry,{estimate:estimate(narrowEntry)}).incl
 narrowEntry=applyEdit(narrowEntry,{op:'update',id:'private-bench',patch:{x:600,z:1000,rotation:180}});
 assert.notEqual(entrywayClearanceNote(narrowEntry),foyerEn);
 console.log('PASS: measured bilingual entryway front access from shared geometry after edit, warning count, no linked path/code claim or IDs.');
+
+
+// Console geometry, not the catalogue label, determines whether the two
+// independently inspectable concept drawers are actually available.
+let consoleRoom={...newProject('entryway'),pieces:[]};
+consoleRoom=applyEdit(consoleRoom,{op:'add',piece:{type:'console',id:'private-normal-console',x:0,z:0,rotation:90}});
+consoleRoom=applyEdit(consoleRoom,{op:'add',piece:{type:'console',id:'private-small-console',x:1200,z:0,w:350,d:200,h:350}});
+const consoleBefore=structuredClone(consoleRoom),consolePrice=estimate(consoleRoom),consoleBom=bom(consoleRoom);
+const goodConsole=consoleRoom.pieces[0],smallConsole=consoleRoom.pieces[1];
+const consolePlan=consoleConceptPlan(goodConsole);
+assert.equal(consolePlan.drawers.length,2);
+assert.equal(cabinetOperationPlan(smallConsole).supported,false);
+const enConsole=consoleDrawerViewNote(consoleRoom),arConsole=consoleDrawerViewNote(consoleRoom,'ar-JO');
+assert.match(enConsole,/Console drawers available for individual inspection: 2 in 1 supported console unit\./);
+assert.match(enConsole,/left or right drawer relative to the console front/);
+assert.match(enConsole,/Viewing only; the model, estimate and bill of materials remain unchanged/);
+assert.match(enConsole,/drawer runners and clearances require factory verification/);
+assert.match(arConsole,/عدد أدراج الكونسول المتاحة للمعاينة الفردية: ٢ في ١ من الوحدات/);
+assert.match(arConsole,/الدرج الأيسر أو الأيمن بالنسبة لواجهة الكونسول/);
+assert.match(arConsole,/المعاينة لا تغيّر النموذج أو التقدير أو قائمة المواد/);
+assert.doesNotMatch(enConsole,/private-normal-console|private-small-console/);
+assert.ok(designSpeechSummary(consoleRoom,{estimate:consolePrice}).includes(enConsole));
+for(const drawer of consolePlan.drawers){
+ const op=cabinetOperationPlan(goodConsole,{drawer:1,drawerParts:[drawer.part]});
+ assert.equal(op.supported,true);assert.equal(op.drawers.length,consolePlan.drawers.length);
+ assert.deepEqual(Object.keys(op.transforms).sort(),[drawer.part,drawer.frontPart].sort());
+}
+assert.deepEqual(consoleRoom,consoleBefore);assert.deepEqual(estimate(consoleRoom),consolePrice);assert.deepEqual(bom(consoleRoom),consoleBom);
+assert.equal(consoleDrawerViewNote({...consoleRoom,pieces:[smallConsole]}),'');
+console.log('PASS: actual supported console drawer counts, rotated left/right relative to front, unsupported sizes omitted, unchanged model/estimate/BOM, bilingual factory warning.');

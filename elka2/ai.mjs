@@ -4,7 +4,7 @@
 // geometry authority.
 import {planOptions} from './planner.mjs';
 import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
-import {cabinetOperationClearance} from './cabinet-operation.mjs';
+import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
@@ -408,28 +408,39 @@ function validateEntrywayAccess(original,candidate,selected){
   for(const [key,amount] of access(candidate))
     if(amount>(baseline.get(key)??0))fail('entryway concept access would be obstructed or worsened; preserve measured arrival, storage and operation');
 }
-// Every project kind can contain an editable desk. Review the exact
+// Every project kind can contain an editable desk or console. Review the exact
 // canonical concept drawer translation against walls, measured openings
 // and actual other furniture, independently of the room-specific AI guard.
-function deskOperationIssues(project){
+function conceptDrawerOperationIssues(project,type){
   const result=new Map();
-  for(const desk of project.pieces.filter(p=>p.type==='desk')){
-    const plan=cabinetOperationClearance(project,desk.id,{door:0,drawer:1});
+  for(const piece of project.pieces.filter(p=>p.type===type)){
+    const plan=cabinetOperationClearance(project,piece.id,{door:0,drawer:1});
     for(const warning of plan.warnings??[]){
-      const key=canonical([desk.id,warning.code,warning.part,warning.targetId??null]);
+      const key=canonical([piece.id,warning.code,warning.part,warning.targetId??null]);
       const amount=Number.isFinite(warning.obstructedTravelMm)?warning.obstructedTravelMm:1;
       result.set(key,Math.max(result.get(key)??0,amount));
     }
   }
   return result;
 }
-function validateDeskOperation(original,candidate,selected){
-  if(!candidate.pieces.some(p=>p.type==='desk'))return;
+function validateConceptDrawerOperation(original,candidate,selected){
+  const types=['desk','console'].filter(type=>candidate.pieces.some(p=>p.type===type));
+  if(!types.length)return;
   const geometry=p=>canonical({room:p.room,pieces:p.pieces.map(({finish,...piece})=>piece)});
   if(!selected&&geometry(original)===geometry(candidate))return;
-  const baseline=selected?new Map():deskOperationIssues(original);
-  for(const [key,amount] of deskOperationIssues(candidate))
-    if(amount>(baseline.get(key)??0)+1e-6)fail('desk drawer concept travel would be obstructed or worsened; preserve measured operation clearance');
+  // A retained console must not lose its actual fixed drawer assembly as
+  // an AI workaround for an obstruction. An intentionally smaller manual
+  // console remains supported by the domain model and can be edited there.
+  for(const before of original.pieces.filter(p=>p.type==='console')){
+    const after=candidate.pieces.find(p=>p.id===before.id&&p.type==='console');
+    if(after&&cabinetOperationPlan(before).drawers.length>cabinetOperationPlan(after).drawers.length)
+      fail('console drawer concept geometry must be preserved; choose an intentionally smaller console manually first');
+  }
+  for(const type of types){
+    const baseline=selected?new Map():conceptDrawerOperationIssues(original,type);
+    for(const [key,amount] of conceptDrawerOperationIssues(candidate,type))
+      if(amount>(baseline.get(key)??0)+1e-6)fail(type+' drawer concept travel would be obstructed or worsened; preserve measured operation clearance');
+  }
 }
 /**
  * Accept exactly {version:1,projectId,baseRevision,edits,explanation}.
@@ -512,7 +523,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       fail('refinement violates selected sliding-front programme');
   }
   validateManualLightingPreservation(project,candidate);
-  validateDeskOperation(project,candidate,selected);
+  validateConceptDrawerOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);
   validateOfficeAccess(project,candidate,selected);

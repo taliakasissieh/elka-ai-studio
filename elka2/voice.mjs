@@ -4,6 +4,7 @@
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
 import { CATALOG, interiorFor, deskConceptPlan } from './model.mjs';
+import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { reviewProject } from './review.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
@@ -115,6 +116,21 @@ export function deskDrawerViewNote(project,lang='en'){
   return ar?`عدد أدراج المكاتب المتاحة للمعاينة الفردية: ${n.format(count)}. استخدم أدوات فتح الأدراج في العرض ثلاثي الأبعاد للمعاينة فقط؛ لا يتغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
     `Desk drawers available for individual inspection: ${n.format(count)}. Use the 3D drawer opening controls for viewing only; the model, estimate and bill of materials do not change. The assembly is conceptual; actual drawer runners and clearance require factory verification.`;
 }
+// The same operation plan used by 3D controls determines whether console
+// drawer inspection is actually supported at the current dimensions.
+export function consoleDrawerViewNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  let consoles=0,count=0;
+  for(const piece of pieces.filter(p=>p?.type==='console')){
+    try{const operation=cabinetOperationPlan(piece);
+      if(operation.supported&&operation.drawers.length){consoles++;count+=operation.drawers.length;}
+    }catch{/* Unsupported or invalid geometry must not advertise controls. */}
+  }
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد أدراج الكونسول المتاحة للمعاينة الفردية: ${n.format(count)} في ${n.format(consoles)} من الوحدات. يمكن معاينة الدرج الأيسر أو الأيمن بالنسبة لواجهة الكونسول باستخدام أدوات العرض ثلاثي الأبعاد؛ المعاينة لا تغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
+    `Console drawers available for individual inspection: ${n.format(count)} in ${n.format(consoles)} supported console unit${consoles===1?'':'s'}. Use the 3D opening controls for the left or right drawer relative to the console front. Viewing only; the model, estimate and bill of materials remain unchanged. The assembly is conceptual; drawer runners and clearances require factory verification.`;
+}
 // Report only measured model review rows from the shared geometry check.
 // A front-access measurement is not a connected accessible path or code approval.
 export function entrywayClearanceNote(project,lang='en'){
@@ -163,6 +179,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
   text += actualInventory(pieces,lang,n);
   const deskNote=deskDrawerViewNote(project,lang);if(deskNote)text += ' '+deskNote;
+  const consoleNote=consoleDrawerViewNote(project,lang);if(consoleNote)text += ' '+consoleNote;
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');

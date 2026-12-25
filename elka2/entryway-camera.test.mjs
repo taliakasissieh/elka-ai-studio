@@ -3,7 +3,7 @@ import * as THREE from './vendor/three.module.min.js';
 import {planOptions} from './planner.mjs';
 import {photographicCameraPose,photographicViewInfo} from './pbr.mjs';
 import {geometry} from './render.mjs';
-import {estimate,bom,validate,newProject} from './model.mjs';
+import {estimate,bom,validate,newProject,consoleConceptPlan} from './model.mjs';
 const dims=[{width:840,height:560},{width:880,height:560},{width:1400,height:900}],ext=o=>({x:o.x/1000,z:o.z/1000,w:(o.rotation%180?o.d:o.w)/1000,d:(o.rotation%180?o.w:o.d)/1000,y:(o.y??0)/1000,h:o.h/1000});
 let poses=0,fallbacks=0;
 for(const [style,w,d] of [['luxury',3500,2500],['luxury',4500,3000],['warm',3500,2500],['warm',2600,2100]])for(const option of planOptions({kind:'entryway',style,w,d,h:2700,budget:10000})){
@@ -27,7 +27,7 @@ for(const type of ['bench','console'])for(const rotation of [0,90,180,270])for(c
  const p={id:type,type,x:100,z:120,w,h,d,rotation,finish},q={...newProject('entryway'),room:{w:6000,d:6000,h:3000},pieces:[p]},snapshot=JSON.stringify([q,estimate(q),bom(q)]),g=geometry(q,null,.58,{styledFurniture:false}).filter(f=>f.id===p.id),W=rotation%180?d:w,D=rotation%180?w:d;
  assert.deepEqual(g,geometry(q,null,.58,{styledFurniture:true}).filter(f=>f.id===p.id));
  for(const f of g)for(const [x,y,z] of f.vs)assert.ok(x>=p.x-1e-6&&x<=p.x+W+1e-6&&y>=-1e-6&&y<=h+1e-6&&z>=p.z-1e-6&&z<=p.z+D+1e-6,f.part);
- const parts=new Set(g.map(f=>f.part));assert.ok(parts.has(type+'-top')&&parts.size=== (type==='bench'?7:8));
+ const parts=new Set(g.map(f=>f.part));assert.ok(parts.has(type+'-top'));if(type==='bench')assert.equal(parts.size,7);else assert.deepEqual(parts,new Set(consoleConceptPlan(p).boxes.map(b=>b.part)));
  const top=g.filter(f=>f.part===type+'-top'),bottom=h-h*(type==='bench'?.24:.075);
  if(type==='bench'){
   assert.ok(top.some(f=>f.vn&&f.vn.some(n=>n[1]>.9)), 'actual crowned upholstery');

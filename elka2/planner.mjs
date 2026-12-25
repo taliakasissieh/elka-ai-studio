@@ -1,7 +1,7 @@
 import {reviewProject} from './review.mjs';
 // Deterministic design proposals for measured rooms, not model-generated AI.
 import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor,hasUnquotedOptions} from './model.mjs';
-import {validateRoomFeatures} from './room-features.mjs';
+import {validateRoomFeatures,featureZone} from './room-features.mjs';
 
 const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','charcoal']};
 const types=new Map(CATALOG.map(c=>[c.type,c]));
@@ -526,6 +526,29 @@ function entryReviewRows(p,premium=false){
  const rows=r.clearances.filter(c=>['ENTRY_STORAGE_FRONT_ACCESS','ENTRY_CONSOLE_FRONT_ACCESS','ENTRY_BENCH_FRONT_ACCESS','WARDROBE_FRONT_ACCESS'].includes(c.code)).map(c=>{const min=c.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(premium?800:600):c.code==='ENTRY_BENCH_FRONT_ACCESS'?(premium?600:400):800;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:min,meetsPlanningMinimum:c.mm>=min};});
  return rows.every(c=>c.meetsPlanningMinimum)?rows:null;
 }
+// Real full drawer movement can intersect a measured doorway reserve even
+// when the closed console fits. Try only parallel translation of the existing
+// console to the nearest reserve edge; never change size, finish, rotation,
+// door position or other furniture. Recheck the entire authoritative model.
+function adjustEntryConsole(candidate,premium){
+ const p=candidate.project,r=reviewProject(p),warnings=r.checks.filter(c=>c.severity==='warning'),console=p.pieces.find(c=>c.type==='console'),doors=p.room.features?.filter(f=>f.type==='door')??[];
+ if(r.counts.errors||!console||p.pieces.filter(c=>c.type==='console').length!==1||!warnings.length||!warnings.every(w=>w.code==='POSSIBLE_OPENING_SWEEP'&&w.pieceId===console.id&&w.targetType==='door'))return null;
+ const b=bounds(console),alongX=console.rotation%180===0,axis=alongX?'x':'z',size=alongX?b.w:b.d,dim=alongX?p.room.w:p.room.d,backAtWall=console.rotation===0?b.z===0:console.rotation===180?b.z+b.d===p.room.d:console.rotation===90?b.x===0:b.x+b.w===p.room.w;
+ if(!backAtWall)return null;
+ const positions=new Set();
+ for(const f of doors.filter(f=>warnings.some(w=>w.nearestId===f.id))){
+  const zone=featureZone(p.room,f,Math.min(f.widthMm,900)),start=zone[axis],span=alongX?zone.w:zone.d;
+  positions.add(start-size);positions.add(start+span);
+ }
+ for(const pos of [...positions].filter(n=>Number.isInteger(n)&&n>=0&&n+size<=dim&&n!==console[axis]).sort((a,b)=>Math.abs(a-console[axis])-Math.abs(b-console[axis])||a-b)){
+  const next=structuredClone(p);next.pieces.find(c=>c.id===console.id)[axis]=pos;
+  const clearances=entryReviewRows(next,premium);if(!clearances)continue;
+  const price=estimate(next);if(price.total!==candidate.estimate.total)continue;
+  const label=candidate.label+' · drawer clearance placement',labelAr=candidate.labelAr+' · توزيع لخلوص الأدراج';next.name=label.slice(0,100);
+  return {...candidate,id:'adjusted-'+candidate.id,label,labelAr,project:next,estimate:price,description:candidate.description+' Console repositioned along the same wall to keep modeled drawer travel clear of the measured doorway reserve.',descriptionAr:candidate.descriptionAr+' تم تحريك الكونسول بمحاذاة الجدار نفسه لإبعاد حركة الأدراج التصورية عن مساحة المدخل المقاسة.',review:{...candidate.review,clearances,consoleClearanceAdjusted:true}};
+ }
+ return null;
+}
 function entryReview(p,topology,premium=false){const clearances=entryReviewRows(p,premium);return clearances?{topology,clearances}:null;}
 function luxuryEntryway(b){
  const center=w=>Math.floor((b.w-w)/2),h=Math.min(2500,b.h-80),dh=Math.min(2300,b.h-80),bench=item('bench',center(1400),b.d-450,{w:1400,rotation:180,accent:true});
@@ -720,12 +743,13 @@ export function planOptions(brief){
     if(premiumMeasured&&!fallback&&!(premiumBedroomMeasured?premiumBedroomEligible(source):premiumLivingMeasured?premiumLivingEligible(source):premiumOfficeMeasured?premiumOfficeEligible(source):premiumEntrywayEligible(source)))continue;
     for(const o of fallback?(premiumBedroomMeasured?bedroom(source,true,true):premiumLivingMeasured?living(source,true,true):premiumOfficeMeasured?office(source,true,true):entryway(source,true,true)):planners[brief.kind](source,true)){
      if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
-     const c=orientCandidate(o,brief,angle);
+     let c=orientCandidate(o,brief,angle);
      if(!c)continue;
      const checked=premiumBedroomMeasured?cleanBedroom(c):null;
      const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback?500:400):null;
      const officeRows=brief.kind==='office'?officeReviewRows(c.project,premiumOfficeMeasured&&!fallback?800:600):null;
-     const entryRows=brief.kind==='entryway'?entryReviewRows(c.project,premiumEntryMeasured&&!fallback):null;
+     let entryRows=brief.kind==='entryway'?entryReviewRows(c.project,premiumEntryMeasured&&!fallback):null;
+     if(brief.kind==='entryway'&&!entryRows){const adjusted=adjustEntryConsole(c,premiumEntryMeasured&&!fallback);if(adjusted){c=adjusted;entryRows=c.review.clearances;}}
      if(premiumBedroomMeasured&&!checked)continue;
      if(brief.kind==='living'&&!livingRows)continue;
      if(brief.kind==='office'&&!officeRows)continue;

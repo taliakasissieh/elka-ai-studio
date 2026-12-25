@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -17,7 +17,7 @@ export function geometry(project,selected,az,options={}){
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
-    const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
+    const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-|console-drawer-\d+$|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     // The exposed front end of an existing canonical carcass panel gets the
     // same millimetre-scale surface edge cue, never new trims, grips or mesh.
     const carcassEdge=/^(side-left|side-right|top|bottom|shelf-\d+)$/.test(part||'');
@@ -228,6 +228,27 @@ export function geometry(project,selected,az,options={}){
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null,grip=0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part,grip);
   const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1,segments=32)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper,segments);
   const wm=timber?1:0,tagged=(part,x,y,z,W,H,D,C=wood,mat=wm)=>b(x,y,z,W,H,D,C,mat,part);
+  // Shared visual-only assembly plan adapter. A hollow drawer's five walls
+  // and its original front move together; all other canonical members stay
+  // stationary. The plan is not a priced or approved joinery template.
+  const renderConceptAssembly=(planned,tone)=>{
+   const state=options.operations&&Object.hasOwn(options.operations,id)?options.operations[id]:null,movement=state?cabinetOperationPlan(p,state).transforms:{};
+   for(const member of planned?.boxes||[]){
+    const {part,x,y,z,w:pw,h:ph,d:pd,material}=member,tMove=movement[part],dz=tMove?.kind==='translate'?tMove.dz:0,color=tint(tone,member.tone??1);
+    if(part==='desk-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(12,ph*.30),part,wm);continue;}
+    if(part==='desk-support'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(4,pw*.14),part,wm);continue;}
+    if(part==='console-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(42,ph*.25),part,wm);continue;}
+    if(part.startsWith('console-leg-')){e(x,y,z,pw,ph,pd,color,wm,part,'y',member.taper??.58);continue;}
+    if(material==='drawer'){
+     const wall=member.wallMm??Math.min(14,pw*.12,ph*.22,pd*.12),z0=z+dz;
+     tagged(part,x,y-ph/2+wall/2,z0,pw,wall,pd,color,wm);
+     for(const sign of [-1,1]){
+      tagged(part,x+sign*(pw-wall)/2,y+wall/2,z0,wall,ph-wall,pd,color,wm);
+      tagged(part,x,y+wall/2,z0+sign*(pd-wall)/2,pw-2*wall,ph-wall,wall,color,wm);
+     }
+    }else tagged(part,x,y,z+dz,pw,ph,pd,color,wm);
+   }
+  };
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
   const plan=interiorPlan(p),worktop=worktopPlan(p);
@@ -330,20 +351,16 @@ export function geometry(project,selected,az,options={}){
    const backW=(w-2*armW)/3;for(let i=0;i<3;i++)plush(-w/2+armW+backW*(i+.5),sh+backH*.48,-d/2+backD*.80,backW-13,backH*.94,backD*.58,cloth,'sectional-back-'+i,'z');
    const ah=backH*.58;for(const sign of [-1,1])arm(sign*(w-armW)/2,(frameTop+sh+ah)/2,-d/2+backD+(mainD-backD)/2,armW,sh+ah-frameTop,mainD-backD-8,cloth,'sectional-arm-'+sign);
   }
-  else if(kind==='console'||kind==='bench'){
-   const bench=kind==='bench',seatH=h*(bench?.24:.075),topY=h-seatH,bodyH=bench?0:h*.20,legH=topY-bodyH,legW=Math.min(w*.062,d*.16,65),tone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.14):wood,cap=bench?wood.map(v=>clamp(v*.72+.28,0,1)):tone;
-   // The existing seat acquires a shaped crown, tailored surface seam and
-   // genuinely flat underside, retaining its original support/contact plane.
-   if(bench)pillow(0,Y+h-seatH/2,0,w,seatH,d,cap,id,theta,tx,tz,'bench-top','y',true);
-   else soft(0,h-seatH/2,0,w,seatH,d,cap,Math.min(42,seatH*.25),'console-top',wm);
-   for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-legW*1.55),legH/2,z*(d/2-legW*1.20),legW,legH,legW,tone,wm,kind+'-leg-'+x+'-'+z,'y',.58);
-   if(!bench){
-    // Existing two fixed concept fronts meet a modestly recessed body;
-    // narrow reveals show the real distinct panels, not new hardware.
-    const reveal=Math.min(4,w*.008,bodyH*.08);
-    tagged('console-body',0,legH+bodyH/2,-d*.025,w*.92,bodyH,d*.88,tint(tone,.83),wm);
-    for(let i=0;i<2;i++)tagged('console-drawer-'+i,-w*.23+w*.46*i,legH+bodyH/2,d*.435,w*.46-reveal,bodyH-2*reveal,d*.105,tone,wm);
-   }else for(const z of [-1,1])tagged('bench-stretcher-'+z,0,legH*.28,z*(d/2-legW*1.20),w-3.1*legW,Math.min(48,h*.09),legW*.65,tone,wm);
+  else if(kind==='console'){
+   const tone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.14):wood;
+   renderConceptAssembly(consoleConceptPlan(p),tone);
+  }
+  else if(kind==='bench'){
+   const seatH=h*.24,legH=h-seatH,legW=Math.min(w*.062,d*.16,65),tone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.14):wood,cap=wood.map(v=>clamp(v*.72+.28,0,1));
+   // Existing seat crown, seam and genuinely flat support plane.
+   pillow(0,Y+h-seatH/2,0,w,seatH,d,cap,id,theta,tx,tz,'bench-top','y',true);
+   for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-legW*1.55),legH/2,z*(d/2-legW*1.20),legW,legH,legW,tone,wm,'bench-leg-'+x+'-'+z,'y',.58);
+   for(const z of [-1,1])tagged('bench-stretcher-'+z,0,legH*.28,z*(d/2-legW*1.20),w-3.1*legW,Math.min(48,h*.09),legW*.65,tone,wm);
   }
   else if(kind==='side-table'){
    const capH=Math.min(36,h*.11),baseH=Math.min(42,h*.12),pillarH=h-capH-baseH,pw=w*.31,pd=d*.31;
@@ -437,28 +454,8 @@ export function geometry(project,selected,az,options={}){
     const n=Math.max(2,Math.min(7,Math.floor(h/350)));for(let i=0;i<=n;i++)b(0,t/2+i*(h-t)/n,0,w-2*t,t,d,wood);
   }
   else if(desk){
-    // All stationary shell and movable desk members use one shared assembly
-    // CONCEPT plan. The desk is still an assembly-only template review; no
-    // verified runner, hinge, construction cut-list or priced hardware.
-    const planned=deskConceptPlan(p),deskTone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.16):wood;
-    const state=options.operations&&Object.hasOwn(options.operations,id)?options.operations[id]:null,movement=state?cabinetOperationPlan(p,state).transforms:{};
-    for(const member of planned?.boxes||[]){
-      const {part,x,y,z,w:pw,h:ph,d:pd,material}=member,tMove=movement[part],dz=tMove?.kind==='translate'?tMove.dz:0;
-      const color=tint(deskTone,member.tone??1);
-      if(part==='desk-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(12,ph*.30),part,wm);continue;}
-      if(part==='desk-support'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(4,pw*.14),part,wm);continue;}
-      if(material==='drawer'){
-        // Five real visual walls within the exact shared body envelope, in
-        // both closed and open states. The whole body and its original face
-        // translate together while the other drawers/shell remain stationary.
-        const wall=member.wallMm??Math.min(14,pw*.12,ph*.22,pd*.12),z0=z+dz;
-        tagged(part,x,y-ph/2+wall/2,z0,pw,wall,pd,color,wm);
-        for(const sign of [-1,1]){
-          tagged(part,x+sign*(pw-wall)/2,y+wall/2,z0,wall,ph-wall,pd,color,wm);
-          tagged(part,x,y+wall/2,z0+sign*(pd-wall)/2,pw-2*wall,ph-wall,wall,color,wm);
-        }
-      }else tagged(part,x,y,z+dz,pw,ph,pd,color,wm);
-    }
+   const deskTone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.16):wood;
+   renderConceptAssembly(deskConceptPlan(p),deskTone);
   }
   else if(table){
     // Existing table envelope and four leg silhouettes, with a gently softened

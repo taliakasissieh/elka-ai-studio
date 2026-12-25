@@ -117,6 +117,7 @@ export function reviewProject(project,budget,site={}){
  // Check the same full illustrative opening state as the cabinet viewer.
  // Group multiple leaves on the same obstruction so the review stays readable.
  const opPlan=cabinetOperationPlan(p),operationWarnings=opPlan.doorMode==='sliding'?opPlan.doors.flatMap(leaf=>cabinetOperationClearance(project,p.id,{door:1,drawer:0,doorParts:[leaf.part]}).warnings):cabinetOperationClearance(project,p.id,{door:1,drawer:1}).warnings;
+ if(p.type==='console'&&opPlan.conceptAssembly===true&&opPlan.drawers.length)add('info','CONSOLE_DRAWER_CONCEPT','Console drawers have separate illustrative body and front movement. Verify actual construction, runner travel, hardware and access with staff.','لأدراج الكونسول حركة منفصلة توضيحية للصندوق والواجهة. يجب التحقق من التصنيع والسحب والسكك والخلوص مع المختصين.',{pieceId:p.id,visualOnly:true});
  const grouped=new Map();
  for(const w of operationWarnings){const key=w.code+'|'+w.targetId;if(!grouped.has(key))grouped.set(key,{warning:w,parts:[]});const group=grouped.get(key);group.parts.push(w.part);if(Number.isFinite(w.obstructedTravelMm))group.obstructedTravelMm=Math.max(group.obstructedTravelMm??0,w.obstructedTravelMm);}
  for(const {warning:w,parts,obstructedTravelMm} of grouped.values())add('warning',w.code,p.id+' — '+w.detail,p.id+' — '+w.detailAr,{pieceId:p.id,nearestId:w.targetId,parts:[...new Set(parts)],targetType:w.targetType,approximate:true,...(Number.isFinite(obstructedTravelMm)?{obstructedTravelMm}:{})});

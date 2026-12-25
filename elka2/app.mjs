@@ -47,6 +47,7 @@ function setCabinetOperation(id,next){
  const capabilities=cabinetOperationPlan(p),clamp=n=>Number.isFinite(n)?Math.min(1,Math.max(0,n)):0;
  const state={door:capabilities.doors.length?clamp(next?.door):0,drawer:capabilities.drawers.length?clamp(next?.drawer):0};
  for(const [key,parts]of [['doorParts',capabilities.doors],['drawerParts',capabilities.drawers]])if(Array.isArray(next?.[key]))state[key]=[...new Set(next[key].filter(id=>parts.some(p=>p.part===id)))];
+ if(state.drawerParts?.length===0)state.drawer=0;if(state.doorParts?.length===0)state.door=0;
  if(capabilities.doorMode==='sliding'){const requested=state.doorParts??[capabilities.doors[0]?.part];state.doorParts=requested.filter(id=>capabilities.doors.some(p=>p.part===id)).slice(0,1);if(!state.doorParts.length)state.door=0;state.drawer=0;delete state.drawerParts;}
  if(state.door||state.drawer)operations[id]=state;else delete operations[id];
  inspectId=null;$('#interior-inspect')?.setAttribute('aria-pressed','false');pendingAdd=null;mode='3d';const review=cabinetOperationClearance(project,id,state);
