@@ -1,0 +1,71 @@
+import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom } from './model.mjs';
+import { createRenderer } from './render.mjs';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const clone=o=>JSON.parse(JSON.stringify(o));
+const KEY='elka2.project.v1', LANG='elka2.lang.v1';
+let project=null, pendingAdd=null, selected=null, history=[], future=[], mode='3d', lang='en';
+try { lang=localStorage.getItem(LANG)==='ar'?'ar':'en'; } catch {}
+const tr=(a,b)=>lang==='ar'?b:a;
+const label=(entry)=>typeof entry?.label==='object'?entry.label[lang]||entry.label.en:lang==='ar'?(entry?.labelAr||entry?.ar||entry?.label||entry?.type):entry?.label||entry?.type;
+const finishes={walnut:['Warm walnut','جوز دافئ','#75503b'],oak:['Natural oak','سنديان طبيعي','#bca177'],white:['Ivory','عاجي','#f3eee4'],sage:['Sage','أخضر هادئ','#6e8171'],charcoal:['Charcoal','فحمي','#38403b'],sand:['Sand','رملي','#d6bd9b']};
+const money=n=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:0}).format(n);
+const uid=()=>globalThis.crypto?.randomUUID?.()||'p-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
+function status(en,ar,error=false){const e=$('#studio').hidden?($('#welcome-status')||$('#status')):$('#status');e.textContent=tr(en,ar);e.dataset.error=String(error);}
+function translate(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';for(const el of $$('[data-en][data-ar]'))el.textContent=el.dataset[lang];for(const el of $$('[data-placeholder-en][data-placeholder-ar]'))el.placeholder=el.dataset[lang==='en'?'placeholderEn':'placeholderAr'];try{localStorage.setItem(LANG,lang)}catch{};if($('#lang'))$('#lang').textContent=lang==='ar'?'English':'العربية';}
+const make=(tag,attrs={},text='')=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(k==='class')e.className=v;else e.setAttribute(k,String(v))}if(text)e.textContent=text;return e};
+const svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attrs))e.setAttribute(k,String(v));return e};
+const current=()=>project?.pieces.find(p=>p.id===selected);
+function titleFor(p){return label(CATALOG.find(x=>x.type===p.type))||p.type}
+function boot(kind){project=newProject(kind);history=[];future=[];selected=null;pendingAdd=null;$('#welcome').hidden=true;$('#studio').hidden=false;mode='3d';renderer?.reset();render();status('Your editable project is ready.','تم تجهيز مشروعك القابل للتعديل.');}
+function commit(next){if(!project)return;const errors=validate(next);if(errors.length)throw Error(errors.join('; '));if(JSON.stringify(project)===JSON.stringify(next))return;history.push(clone(project));if(history.length>60)history.shift();future=[];project=next;if(selected&&!current())selected=null;render();status('Design updated.','تم تحديث التصميم.');}
+function edit(action){try{commit(applyEdit(project,action));return true}catch(e){status('Change not applied: '+e.message,'لم يُطبّق التعديل: '+e.message,true);return false}}
+function travel(from,to){if(!from.length)return;const next=from.at(-1);if(next?.id!==project.id||validate(next).length){from.pop();render();status('Invalid revision ignored.','تم تجاهل مراجعة غير صالحة.',true);return;}to.push(clone(project));project=from.pop();pendingAdd=null;if(selected&&!current())selected=null;render();status('Revision restored.','تمت استعادة المراجعة.');}
+function choose(id){selected=id;pendingAdd=null;render();}
+function drawPlan(){
+ const p=project, plan=$('#plan'), pad=260;plan.setAttribute('viewBox',[-pad,-pad,p.room.w+pad*2,p.room.d+pad*2]);plan.replaceChildren();
+ const defs=svg('defs',{}),grid=svg('pattern',{id:'draft-grid',width:100,height:100,patternUnits:'userSpaceOnUse'});grid.append(svg('path',{d:'M100 0H0V100',fill:'none',stroke:'#e5e1d9','stroke-width':2}));defs.append(grid);plan.append(defs);
+ plan.append(svg('rect',{x:0,y:0,width:p.room.w,height:p.room.d,fill:'#fbfaf7',stroke:'#6f7469','stroke-width':16}));plan.append(svg('rect',{x:0,y:0,width:p.room.w,height:p.room.d,fill:'url(#draft-grid)','pointer-events':'none'}));
+ const ordered=[...p.pieces].sort((a,b)=>(a.y||0)-(b.y||0));
+ for(const piece of ordered){const b=bounds(piece);const g=svg('g',{'data-piece':piece.id,tabindex:0,role:'button','aria-label':titleFor(piece)});const isSelected=piece.id===selected;const r=svg('rect',{x:b.x,z:b.z,y:b.z,width:b.w,height:b.d,rx:8,fill:finishes[piece.finish]?.[2]||'#a28e74','fill-opacity':piece.y>0?'0.45':'0.94',stroke:isSelected?'#14291f':'#6c6254','stroke-width':isSelected?20:8,'stroke-dasharray':piece.y>0?'30 18':'none'});g.append(r);
+ const size=Math.max(38,Math.min(110,b.w*.15,b.d*.20));const txt=svg('text',{x:b.x+b.w/2,y:b.z+b.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:'#222a22','pointer-events':'none'});txt.textContent=titleFor(piece);g.append(txt);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(piece.id)}});plan.append(g)}
+ const dims=[{x:p.room.w/2,y:-100,v:p.room.w+' mm'},{x:-110,y:p.room.d/2,v:p.room.d+' mm'}];for(const [i,d]of dims.entries()){const t=svg('text',{x:d.x,y:d.y,'text-anchor':'middle','font-size':75,fill:'#67716a',...(i?{transform:'rotate(-90 '+d.x+' '+d.y+')'}:{})});t.textContent=d.v;plan.append(t)}
+ plan.classList.toggle('placing',!!pendingAdd);
+}
+function place(type,x,z){const c=CATALOG.find(c=>c.type===type);if(!c)return;const p={id:uid(),type:c.type,x:Math.max(0,Math.min(project.room.w-c.w,Math.round((x-c.w/2)/50)*50)),z:Math.max(0,Math.min(project.room.d-c.d,Math.round((z-c.d/2)/50)*50)),w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:c.type==='wall'?1450:0};
+ if(edit({op:'add',piece:p})){pendingAdd=null;selected=p.id;render();}}
+function point(e){const p=$('#plan'),r=p.createSVGPoint();r.x=e.clientX;r.y=e.clientY;return r.matrixTransform(p.getScreenCTM().inverse());}
+$('#plan').addEventListener('click',e=>{if(!project)return;if(pendingAdd){const q=point(e);place(pendingAdd,q.x,q.y);return;}const g=e.target.closest('[data-piece]');if(g)choose(g.dataset.piece);else choose(null)});
+$('#plan').addEventListener('dragover',e=>e.preventDefault());
+$('#plan').addEventListener('drop',e=>{e.preventDefault();if(!project)return;const type=e.dataTransfer.getData('text/plain');if(CATALOG.some(c=>c.type===type)){const q=point(e);place(type,q.x,q.y)}});
+function renderCatalog(){const box=$('#catalog'),filter=$('#search').value.trim().toLowerCase();box.replaceChildren();for(const c of CATALOG.filter(c=>[label(c),c.category,c.type].join(' ').toLowerCase().includes(filter))){const b=make('button',{type:'button','data-add':c.type,class:'catalog-item',draggable:true,'aria-pressed':pendingAdd===c.type});const thumb=make('span',{'aria-hidden':'true',class:'catalog-thumbnail '+c.type});const icon=make('span',{class:'cabinet-icon'});thumb.append(icon);const meta=make('span',{class:'catalog-meta'});meta.append(make('strong',{},label(c)),make('small',{},c.w+' × '+c.d+' × '+c.h+' mm'));b.append(thumb,meta);b.addEventListener('click',()=>{pendingAdd=c.type;mode='plan';render();status('Tap a clear position on the plan.','المس مكاناً فارغاً على المخطط.')});b.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',c.type);pendingAdd=c.type;mode='plan';renderViews()});box.append(b)}}
+function renderProperties(){const box=$('#select-panel'),p=current();box.replaceChildren();if(!p){box.append(make('p',{class:'muted'},tr('Select a piece in the plan or 3D view to edit its dimensions and finish.','اختر قطعة في المخطط أو المشهد ثلاثي الأبعاد لتعديل القياسات والخامة.')));return}
+ const f=make('form',{'aria-label':tr('Piece properties','خصائص القطعة')});f.append(make('h3',{},titleFor(p)));
+ const labels={x:['X position','الموضع X'],z:['Depth position','الموضع Z'],y:['Elevation','الارتفاع عن الأرض'],w:['Width','العرض'],d:['Depth','العمق'],h:['Height','الارتفاع'],rotation:['Rotation','الدوران'],finish:['Finish','الخامة']};
+ const fields=make('div',{class:'property-fields'});
+ for(const k of Object.keys(labels)){const wrap=make('label',{});wrap.append(make('span',{},tr(...labels[k])));let input;if(k==='finish'||k==='rotation'){input=make('select',{'data-field':k,'aria-label':tr(...labels[k])});const vals=k==='finish'?Object.entries(finishes).map(([v,a])=>[v,tr(a[0],a[1])]):[0,90,180,270].map(v=>[v,v+'°']);for(const [v,n]of vals)input.append(make('option',{value:v},String(n)));input.value=String(p[k]??0);}else{input=make('input',{type:'number',min:['w','d','h'].includes(k)?50:0,step:1,required:'required','data-field':k,'aria-label':tr(...labels[k])});input.value=p[k]??(k==='y'&&p.type==='wall'?1450:0)}wrap.append(input);fields.append(wrap)}
+ f.append(fields);const controls=make('div',{class:'property-actions'});controls.append(make('button',{id:'apply-piece',type:'submit',class:'primary'},tr('Apply changes','تطبيق التعديلات')));const del=make('button',{id:'remove-piece',type:'button',class:'secondary'},tr('Remove piece','حذف القطعة'));del.onclick=()=>edit({op:'remove',id:p.id});controls.append(del);f.append(controls);
+ f.addEventListener('submit',e=>{e.preventDefault();const patch={};for(const el of f.querySelectorAll('[data-field]'))patch[el.dataset.field]=el.dataset.field==='finish'?el.value:Number(el.value);edit({op:'update',id:p.id,patch})});box.append(f)
+}
+function renderQuote(){const q=estimate(project),e=$('#estimate');e.replaceChildren();e.append(make('strong',{class:'estimate-value'},money(q.total)),make('p',{class:'muted'},tr('Provisional estimate • not an ELKA quotation','تقدير مبدئي • ليس عرض سعر معتمداً')));const dl=make('div',{class:'price-lines'});for(const i of q.items){const p=project.pieces.find(p=>p.id===i.id);if(!p)continue;const row=make('div',{class:'price-row'});row.append(make('span',{},titleFor(p)),make('b',{},money(i.amount)));dl.append(row)}e.append(dl)}
+function renderViews(){$('#plan').hidden=mode==='3d';$('#viewport').hidden=mode!=='3d';$('#view-plan').setAttribute('aria-pressed',String(mode==='plan'));$('#view-3d').setAttribute('aria-pressed',String(mode==='3d'));if(mode==='3d')requestAnimationFrame(()=>{if(project&&mode==='3d')renderer?.render(project,selected)})}
+function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderCatalog();renderProperties();renderQuote();renderViews();}
+const renderer=createRenderer($('#viewport'),id=>choose(id));
+for(const b of $$('[data-start]'))b.addEventListener('click',()=>boot(b.dataset.start));
+$('#home').addEventListener('click',()=>{$('#studio').hidden=true;$('#welcome').hidden=false;pendingAdd=null});
+$('#lang').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';translate();render();status('Language changed.','تم تغيير اللغة.')});
+$('#view-plan').addEventListener('click',()=>{mode='plan';renderViews()});
+$('#view-3d').addEventListener('click',()=>{mode='3d';pendingAdd=null;renderViews()});
+$('#search').addEventListener('input',renderCatalog);
+$('#undo').addEventListener('click',()=>travel(history,future));
+$('#redo').addEventListener('click',()=>travel(future,history));
+$('#room-apply').addEventListener('click',e=>{e.preventDefault();edit({op:'room',patch:{w:Number($('#room-w').value),d:Number($('#room-d').value),h:Number($('#room-h').value)}})});
+$('#project-name').addEventListener('change',()=>{const name=$('#project-name').value.trim().slice(0,100);if(name&&name!==project.name)commit({...clone(project),name});else render()});
+function save(){try{if(!project)throw Error('empty');localStorage.setItem(KEY,JSON.stringify({project,history,future}));status('Saved on this device.','تم الحفظ على هذا الجهاز.')}catch{status('Could not save on this device.','تعذّر الحفظ على هذا الجهاز.',true)}}
+function load(){try{const data=JSON.parse(localStorage.getItem(KEY)||'null');if(!data?.project||validate(data.project).length)throw Error('invalid');project=clone(data.project);history=Array.isArray(data.history)?data.history.filter(x=>x?.id===data.project.id&&!validate(x).length).slice(-60):[];future=Array.isArray(data.future)?data.future.filter(x=>x?.id===data.project.id&&!validate(x).length).slice(-60):[];selected=null;pendingAdd=null;mode='3d';$('#welcome').hidden=true;$('#studio').hidden=false;renderer.reset();render();status('Saved project reopened.','تم فتح المشروع المحفوظ.')}catch{status('No valid saved project on this device.','لا يوجد مشروع محفوظ صالح على هذا الجهاز.',true)}}
+$('#save').addEventListener('click',save);$('#load').addEventListener('click',load);
+$('#export').addEventListener('click',()=>{if(!project)return;const data={format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project,estimate:estimate(project),bom:bom(project)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=make('a',{href:url,download:'elka-concept-'+project.id+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Concept package exported. Factory review required.','تم تصدير ملف التصميم المبدئي. يلزم تدقيق المصنع.')});
+document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'){pendingAdd=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
+window.addEventListener('resize',()=>{if(project&&mode==='3d'&&!$('#studio').hidden)renderer.render(project,selected)});
+translate();
+if($('#resume-project'))$('#resume-project').addEventListener('click',load);
+// New project model only. No requests to V15, API keys, provider calls or consent bypass.
