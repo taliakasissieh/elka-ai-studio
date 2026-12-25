@@ -31,7 +31,7 @@ def begin(browser,origin,kind):
     context.route('**/*',route)
     page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
     page.goto(origin+'/',wait_until='domcontentloaded')
-    page.locator(f'[data-start="{kind}"]').click()
+    page.locator(f'[data-start="{kind}"]').first.click()
     page.locator('#catalog').wait_for(state='visible')
     page.locator('#viewport').wait_for(state='visible')
     page.wait_for_function("document.querySelector('#viewport').width>300")

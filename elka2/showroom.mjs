@@ -1,12 +1,12 @@
 // Original ELKA showroom cards, generated only from actual editable starter models.
 const categories=[
  ['kitchen','The kitchen atelier','استوديو المطابخ','Cabinetry, pantry and island concepts','تصاميم الخزائن ووحدة المؤن والجزيرة'],
- ['wardrobe','Built-in wardrobes','خزائن الملابس المدمجة','Storage tailored to your space','تخزين يناسب مساحتك'],
+ ['wardrobe','Built-in wardrobes','خزائن الملابس المدمجة','Editable shelves, drawers, hanging and doors','رفوف وأدراج وتعليق ودرف قابلة للتعديل'],
  ['bedroom','The bedroom collection','مجموعة غرف النوم','Bed platforms and bedside storage','أسرّة ووحدات تخزين جانبية'],
  ['living','Living spaces','غرف المعيشة','Sofas, lounge chairs, coffee tables and media units','كنب وكراسي وطاولات قهوة ووحدات تلفاز'],
  ['dining','Dining spaces','غرف الطعام','Dining tables, chairs and sideboards','طاولات وكراسي ووحدات سفرة'],
  ['office','Home offices','المكاتب المنزلية','Desks and shelving','مكاتب ورفوف'],
- ['dressing','Dressing rooms','غرف الملابس','Corner wardrobes, shelves and seated storage area','خزائن زاوية ورفوف ومنطقة جلوس وتخزين'],
+ ['dressing','Dressing rooms','غرف الملابس','Corner wardrobes, adjustable storage and seated area','خزائن زاوية وتخزين قابل للتعديل ومنطقة جلوس'],
  ['custom','Custom furniture','أثاث حسب الطلب','Start with an empty measured room','ابدأ بغرفة فارغة بالقياسات']
 ];
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};

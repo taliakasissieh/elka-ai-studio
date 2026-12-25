@@ -80,22 +80,22 @@ function cameraFor(project,aspect,az,el,view){
  const cam=new THREE.PerspectiveCamera(fov,aspect,.025,Math.max(50,distance*3));cam.position.copy(target).addScaledVector(direction,distance);cam.lookAt(target);
  return {cam,angle,room};
 }
-function addMeshes(scene,project,angle,resources){
+function addMeshes(scene,project,angle,resources,inspectId){
  const groups=new Map(),tex=new Map(),materialFor=(f,key)=>{
-  let map=null;if(f.material>0){if(!tex.has(f.material)){const t=texture(f.material);tex.set(f.material,t);resources.push(t);}map=tex.get(f.material);}
+  let map=null;if(f.material>0&&f.material<5){if(!tex.has(f.material)){const t=texture(f.material);tex.set(f.material,t);resources.push(t);}map=tex.get(f.material);}
   const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.49,2:.30,3:.63,4:.93})[f.material]??.70;
   // Geometry only encodes concept colors, not hardware SKUs. Never infer a physical material specification.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:0,bumpMap:map,bumpScale:f.material===4?.0008:f.material===1?.0015:0});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness:f.material===5?.12:f.material===6?.28:roughness,metalness:f.material===6?.7:0,transparent:f.material===5,opacity:f.material===5?.30:1,depthWrite:f.material!==5,bumpMap:map,bumpScale:f.material===4?.0008:f.material===1?.0015:0});
   resources.push(m);return m;
  };
- for(const f of geometry(project,null,angle)){
+ for(const f of geometry(project,null,angle,{inspectId})){
   if(!f.vs?.every(v=>v.every(Number.isFinite)))continue;
   const fixture=f.id!==null&&f.id!==undefined;
   // Replace the native renderer's illustrative contact-shadow rectangles and plank seams with
   // actual light shadows and a procedural floor surface; retain every editable furniture face.
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
   const key=(fixture?'f':'r')+'|'+f.material+'|'+f.c.join(',');
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],fixture,mat:materialFor(f,key)};groups.set(key,g);}
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],fixture:fixture&&f.material!==5,mat:materialFor(f,key)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
@@ -109,7 +109,7 @@ function addMeshes(scene,project,angle,resources){
   const mesh=new THREE.Mesh(geo,g.mat);mesh.castShadow=g.fixture;mesh.receiveShadow=true;scene.add(mesh);
  }
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room'}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -124,7 +124,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   const scene=new THREE.Scene();scene.background=new THREE.Color('#eeeae3');
   const {cam,angle,room}=cameraFor(project,width/height,az,el,view);
-  addMeshes(scene,project,angle,resources);
+  addMeshes(scene,project,angle,resources,inspectId);
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
   if(view==='room'){
    const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,roughness:.95,emissive:0xfff8ec,emissiveIntensity:.28});

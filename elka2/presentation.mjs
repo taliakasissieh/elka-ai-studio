@@ -95,6 +95,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     const viewLabel=actualView==='perspective'&&cameras[angle].key==='room'?tr(lang,'Full model fallback','بديل عرض النموذج الكامل'):tr(lang,cameras[angle].en,cameras[angle].ar);image.alt=m.alt+' '+viewLabel+'.';
     status.textContent=state==='loading'?tr(lang,'Rendering the editable model…','يجري عرض النموذج القابل للتعديل…'):state==='error'?tr(lang,'Preview unavailable. Try another view or Quick.','المعاينة غير متاحة. جرّب منظراً آخر أو المعاينة السريعة.'):state==='ready'?
       (fallback?tr(lang,'Detailed preview unavailable; showing Quick. ','تعذّرت المعاينة المفصّلة؛ يُعرض النموذج السريع. '):'')+(renderQuality==='enhanced'?tr(lang,'Enhanced materials and lighting · actual editable model, not a photograph.','خامات وإضاءة محسنة · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'):tr(lang,'Simplified 3D fallback · actual editable model, not a photograph.','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'))+(renderQuality==='concept'&&actualView!==cameras[angle].key?tr(lang,' Room view unavailable; showing full model.',' منظر الغرفة غير متاح؛ يعرض النموذج الكامل.'):''):'';
+    if(state==='ready'&&current.details?.inspectId)status.textContent+=' '+tr(lang,'Inside inspection only; cabinet fronts hidden for viewing.','معاينة داخلية فقط؛ الدرف مخفية للعرض.');
     stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');edit.disabled=state!=='ready';
   }
   function cleanup(){
@@ -113,7 +114,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     const camera=cameras[i];
     async function capture(index){
       const {width,height}=tiers[index];
-      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective});
+      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,inspectId:current.details?.inspectId||undefined});
       if(!live())return false;
       const url=typeof result==='string'?result:result?.dataURL;
       if(typeof url!=='string'||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(url))throw new Error('No trusted local preview image');

@@ -1,3 +1,4 @@
+import {interiorPlan} from './model.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 const colors={walnut:'#795037',oak:'#bf9568','light oak':'#d5bb93',white:'#e6e2db',black:'#333433',charcoal:'#333433',sand:'#d6bd9b',cream:'#e3d5bd',sage:'#9ba696',grey:'#96999a',gray:'#96999a',ash:'#b3a894',marble:'#e7e6e1',quartz:'#e2d8c8'};
@@ -6,13 +7,21 @@ const tint=(c,v)=>c.map(q=>clamp(q*v,0,1)), norm=v=>{const l=Math.hypot(...v)||1
 const faces=[[0,3,2,1],[4,5,6,7],[0,4,7,3],[1,2,6,5],[0,1,5,4],[3,7,6,2]];
 const normals=[[0,0,-1],[0,0,1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
 const floor=rgb('#d7c8b6'), wall=rgb('#f0ebe4'), steel=rgb('#a99c84'), dark=rgb('#393430'), top=rgb('#eee9df');
-export function geometry(project,selected,az){
+export function geometry(project,selected,az,options={}){
  const out=[],r=project.room, W=r.w,D=r.d,H=r.h;
- const box=(cx,cy,cz,w,h,d,c,id=null,theta=0,tx=0,tz=0,material=0)=>{
+ const box=(cx,cy,cz,w,h,d,c,id=null,theta=0,tx=0,tz=0,material=0,part=null)=>{
    if(![cx,cy,cz,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0)return;
    const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca];
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
-   faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];out.push({vs:f.map(j=>vs[j]),n,c,id,material});});
+   faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];out.push({vs:f.map(j=>vs[j]),n,c,id,material,part});});
+ };
+ // Actual model rail cylinder along local X, clip-free within the supplied diameter and span.
+ const rail=(r,col,id,theta,tx,tz,Y)=>{
+  if(![r.x,r.y,r.z,r.w,r.diameter].every(Number.isFinite)||r.w<=0||r.diameter<=0)return;
+  const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,Y+y,tz-x*sa+z*ca],rn=([x,y,z])=>[x*ca+z*sa,y,-x*sa+z*ca],R=r.diameter/2,N=16;
+  const pt=(sign,i)=>{const a=i*Math.PI*2/N;return tr([r.x+sign*r.w/2,r.y+R*Math.cos(a),r.z+R*Math.sin(a)])};
+  for(let i=0;i<N;i++){const j=i+1,a=(i+.5)*Math.PI*2/N;out.push({vs:[pt(-1,i),pt(1,i),pt(1,j),pt(-1,j)],n:rn([0,Math.cos(a),Math.sin(a)]),c:col,id,material:6,part:r.part});
+   for(const sign of [-1,1])out.push({vs:[tr([r.x+sign*r.w/2,r.y,r.z]),pt(sign,i),pt(sign,j),pt(sign,j)],n:rn([sign,0,0]),c:col,id,material:6,part:r.part});}
  };
  // Chamfered loft mesh for upholstered cushions and soft furniture silhouettes.
  // All vertices stay inside the exact supplied local box; shared projected face/picking path.
@@ -39,7 +48,21 @@ export function geometry(project,selected,az){
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material);
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
-  if(bed){
+  const plan=interiorPlan(p);
+  if(plan){
+   // Use the model's actual local BOM geometry, never a second inferred shelf/door count.
+   const inspect=options.inspectId===id;
+   for(const boxPlan of plan.boxes||[]){
+    const {part,x,y,z,w:pw,h:ph,d:pd,material,finish:pf}=boxPlan;
+    // View-only inspection removes fronts without changing the underlying config, price or BOM.
+    if(inspect&&(/^door-/.test(part)||/^drawer-front-/.test(part)))continue;
+    const glass=material==='glass',col=glass?rgb('#a5bdb7'):material==='drawer'?tint(finish(pf||p.finish),.88):finish(pf||p.finish);
+    const code=glass?5:material==='stone'?2:/walnut|oak|ash/.test(String(pf||p.finish))?1:0;
+    box(x,Y+y,z,pw,ph,pd,col,id,theta,tx,tz,code,part);
+   }
+   for(const r of plan.rails||[])rail(r,steel,id,theta,tx,tz,Y);
+  }
+  else if(bed){
  const leg=Math.min(120,h*.13),baseH=Math.min(250,h*.28),matt=Math.min(230,h*.25),headD=Math.min(105,d*.08),gap=Math.min(16,w*.025,d*.025),deckD=d-headD,mattD=deckD-2*gap,deckZ=headD/2,sleepTop=leg+baseH+matt;
  const cloth=wood.map(v=>clamp(v*.45+.48,0,1));
  for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-w*.12),leg/2,deckZ+z*(deckD/2-deckD*.12),Math.min(65,w*.12),leg,Math.min(65,deckD*.12),wood);
@@ -122,7 +145,7 @@ export function geometry(project,selected,az){
  return out;
 }
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,frame=0,projected=[],listeners=[];
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId},az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,frame=0,projected=[],listeners=[];
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
@@ -132,8 +155,8 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
    void main(){vec3 q=vMat.xyz;float shade=1.;
    if(vMat.w>.5&&vMat.w<1.5){float g=sin(q.x*37.+q.z*39.+sin(q.y*2.7)*1.8)+.45*sin(q.x*103.+q.z*97.+sin(q.y*11.));shade=.995+g*.023;}
    if(vMat.w>1.5&&vMat.w<2.5){float v=sin(q.x*8.+q.z*11.+sin(q.x*5.-q.z*7.)*1.1);shade=.994-.018*pow(abs(v),17.);}
-   if(vMat.w>2.5&&vMat.w<3.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}if(vMat.w>3.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
-   gl_FragColor=vec4(clamp(vCol*shade,0.,1.),1.);}`));
+   if(vMat.w>2.5&&vMat.w<3.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}if(vMat.w>3.5&&vMat.w<4.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
+   gl_FragColor=vec4(clamp(vCol*shade,0.,1.),vMat.w>4.5&&vMat.w<5.5?.30:1.);}`));
   gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');buf=gl.createBuffer();
  }}catch(e){gl=null;}
  if(!gl)ctx=canvas.getContext('2d');
@@ -152,11 +175,15 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const extent=v=>Math.max(...corners.map(p=>component(p,v)))-Math.min(...corners.map(p=>component(p,v))),mid=v=>(Math.max(...corners.map(p=>component(p,v)))+Math.min(...corners.map(p=>component(p,v))))/2;
   const scale=Math.min(ww*.89/extent(right),hh*.89/extent(up))*zoom,rx=mid(right),uy=mid(up);
   const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
-  projected=geometry(project,selected,az).filter(f=>{if(!options.perspective)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,center.map((v,i)=>v+cam[i]*cameraDistance-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))}));
+  projected=geometry(project,selected,az,viewOptions).filter(f=>{if(!options.perspective)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,center.map((v,i)=>v+cam[i]*cameraDistance-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))}));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
-   const verts=[];for(const f of projected)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...f.color,...f.vs[i].map(q=>q/1000),f.material);}
-   gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,40,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,40,24);gl.drawArrays(gl.TRIANGLES,0,verts.length/10);
-  } else if(ctx){ctx.fillStyle='#f1eee8';ctx.fillRect(0,0,ww,hh);let sorted=projected.slice().sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));for(const f of sorted){ctx.beginPath();f.p.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='rgb('+f.color.map(v=>Math.round(v*255)).join(',')+')';ctx.fill();}}
+   const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...f.color,...f.vs[i].map(q=>q/1000),f.material);}
+    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,40,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,40,24);gl.drawArrays(gl.TRIANGLES,0,verts.length/10);};
+   gl.depthMask(true);gl.disable(gl.BLEND);paint(projected.filter(f=>f.material!==5));
+   const transparent=projected.filter(f=>f.material===5).sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));
+   if(transparent.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);paint(transparent);gl.depthMask(true);gl.disable(gl.BLEND);}
+
+  } else if(ctx){ctx.fillStyle='#f1eee8';ctx.fillRect(0,0,ww,hh);let sorted=projected.slice().sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));for(const f of sorted){ctx.beginPath();f.p.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='rgb('+f.color.map(v=>Math.round(v*255)).join(',')+')';ctx.globalAlpha=f.material===5?.30:1;ctx.fill();ctx.globalAlpha=1;}}
  }
  const choose=(x,y)=>{const rect=canvas.getBoundingClientRect();x=(x-rect.left)*canvas.width/rect.width;y=(y-rect.top)*canvas.height/rect.height;let best=null,zbest=-Infinity;for(const f of projected){for(const ind of [[0,1,2],[0,2,3]]){const [a,b,c]=ind.map(i=>f.p[i]);const den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(den)<1e-8)continue;const u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/den,v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/den;if(u>=0&&v>=0&&u+v<=1){const z=u*a[2]+v*b[2]+(1-u-v)*c[2];if(z>zbest){zbest=z;best=f.id;}}}}if(best!==null)onSelect(best);};
  const points=new Map();let moved=false,origin=null,lastPinch=0;
@@ -171,20 +198,20 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  function reset(){az=options.az??.58;el=options.el??.47;zoom=1;pan=[0,0];schedule();}
  listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else if(k==='ArrowUp')el=clamp(el+.12,.14,1.49);else if(k==='ArrowDown')el=clamp(el-.12,.14,1.49);else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
- return {render(p,s){project=p;selected=s;draw();},reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+ return {render(p,s,opts={}){project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId};draw();},reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
 }
 
 // The proposed-design preview draws the identical editable object, not an AI-generated image.
 // Synchronous PNG capture is await-compatible. A fresh canvas and bounded context are released every time.
-export function renderPreview(project,{width=640,height=420,az=.58,el=.47,perspective=true}={}){
+export function renderPreview(project,{width=640,height=420,az=.58,el=.47,perspective=true,inspectId}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces))throw new TypeError('Valid editable project required');
  let canvas,renderer;
  const make=()=>{const el=document.createElement('canvas');el.width=width;el.height=height;Object.assign(el.style,{position:'fixed',left:'-20000px',top:'0',width:width+'px',height:height+'px',maxWidth:'none',maxHeight:'none',display:'block',visibility:'hidden',pointerEvents:'none'});el.setAttribute('aria-hidden','true');(document.body||document.documentElement).appendChild(el);return el;};
  try{
-  canvas=make();renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective});
-  if(renderer.backend==='unavailable'){renderer.dispose();canvas.remove();canvas=make();const original=canvas.getContext.bind(canvas);canvas.getContext=(kind,...args)=>kind==='webgl'?null:original(kind,...args);renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective});}
+  canvas=make();renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective,inspectId});
+  if(renderer.backend==='unavailable'){renderer.dispose();canvas.remove();canvas=make();const original=canvas.getContext.bind(canvas);canvas.getContext=(kind,...args)=>kind==='webgl'?null:original(kind,...args);renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective,inspectId});}
   if(renderer.backend==='unavailable')throw new Error('Design preview unavailable');
-  renderer.render(project,null);const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('Design preview capture unavailable');return data;
+  renderer.render(project,null,{inspectId});const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('Design preview capture unavailable');return data;
  }finally{renderer?.dispose();canvas?.remove();}
 }

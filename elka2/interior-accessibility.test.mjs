@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {cabinetInteriorLabels,cabinetInteriorSummary,applyCabinetInteriorAccessibility} from './interior-accessibility.mjs';
+const p={id:'w',type:'wardrobe',interior:{front:'glass',shelves:3,drawers:0,hanging:'long',panelMm:18}};
+const snapshot=JSON.stringify(p),en=cabinetInteriorSummary(p,'en'),ar=cabinetInteriorSummary(p,'ar-JO');
+assert.match(en,/Glass doors/);assert.match(en,/Number of drawers: 0/);assert.match(ar,/درف زجاجية/);assert.match(ar,/عدد الأدراج: ٠/);assert.match(ar,/تعليق طويل/);assert.match(ar,/١٨/);
+assert.equal(cabinetInteriorSummary({type:'bed'}),null);assert.equal(cabinetInteriorSummary({...p,interior:{...p.interior,shelves:13}}),null);assert.equal(cabinetInteriorSummary({...p,interior:{...p.interior,drawers:1.5}}),null);
+const mk=id=>({id,attrs:{},setAttribute(k,v){this.attrs[k]=v;}});
+const b=mk('interior-inspect'),r=mk('interior-summary'),v=mk('viewport');
+const root={querySelector:s=>({'#interior-inspect':b,'#interior-summary':r,'#viewport':v}[s])};
+assert.equal(applyCabinetInteriorAccessibility({root,piece:p,lang:'ar',inspecting:true}),true);
+assert.equal(b.disabled,false);assert.equal(b.attrs['aria-pressed'],'true');assert.equal(b.attrs['aria-label'],'معاينة داخل الخزانة');assert.equal(b.attrs['aria-controls'],'viewport');assert.equal(b.attrs['aria-describedby'],'interior-summary');assert.match(r.textContent,/معاينة فقط/);
+assert.equal(applyCabinetInteriorAccessibility({root,piece:{type:'bed'},lang:'en',inspecting:true}),false);assert.equal(b.disabled,true);assert.equal(b.attrs['aria-pressed'],'false');assert.match(r.textContent,/Select a cabinet/);
+assert.equal(JSON.stringify(p),snapshot);
+assert.equal(cabinetInteriorLabels('en').frontOptions.open,'Open front (no doors)');
+console.log('PASS: canonical interior counts, Arabic labels and digits, invalid/missing metadata rejected, inspected selection ARIA, no mutation.');

@@ -1,4 +1,4 @@
-import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom } from './model.mjs';
+import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom, interiorFor } from './model.mjs';
 import { createRenderer } from './render.mjs';
 import { renderDesignPreview as renderPreview } from './preview.mjs';
 import { planOptions } from './planner.mjs';
@@ -6,11 +6,13 @@ import { mountBrief } from './brief.mjs';
 import { mountShowroom } from './showroom.mjs';
 import {mountPresentation} from './presentation.mjs';
 import { reviewProject } from './review.mjs';
+import {mountInteriorControls} from './interior-ui.mjs';
+import {cabinetInteriorSummary} from './interior-accessibility.mjs';
 import {applyLocalizedAccessibility} from './accessibility.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clone=o=>JSON.parse(JSON.stringify(o));
 const KEY='elka2.project.v1', LANG='elka2.lang.v1';
-let project=null, pendingAdd=null, selected=null, history=[], future=[], mode='3d', lang='en', dirty=false, briefView=null, showroomView=null, presentationView=null, activeBudget=null;
+let project=null, pendingAdd=null, selected=null, inspectId=null, history=[], future=[], mode='3d', lang='en', dirty=false, briefView=null, showroomView=null, presentationView=null, activeBudget=null;
 try { lang=localStorage.getItem(LANG)==='ar'?'ar':'en'; } catch {}
 const tr=(a,b)=>lang==='ar'?b:a;
 const label=(entry)=>typeof entry?.label==='object'?entry.label[lang]||entry.label.en:lang==='ar'?(entry?.labelAr||entry?.ar||entry?.label||entry?.type):entry?.label||entry?.type;
@@ -25,11 +27,11 @@ const current=()=>project?.pieces.find(p=>p.id===selected);
 function titleFor(p){return label(CATALOG.find(x=>x.type===p.type))||p.type}
 function mayReplace(){return !dirty||confirm(tr('You have unsaved changes. Start or reopen another project and discard these changes?','لديك تعديلات غير محفوظة. هل تريد فتح مشروع آخر وتجاهل هذه التعديلات؟'));}
 function boot(kind){if(!mayReplace())return;activeBudget=null;openProject(newProject(kind));}
-function openProject(next,budget=null){if(validate(next).length){status('Invalid project.','مشروع غير صالح.',true);return false;}project=clone(next);activeBudget=budget;dirty=false;history=[];future=[];selected=null;pendingAdd=null;$('#welcome').hidden=true;$('#studio').hidden=false;mode='3d';renderer?.reset();render();status('Your editable project is ready.','تم تجهيز مشروعك القابل للتعديل.');return true;}
-function commit(next){if(!project)return;const errors=validate(next);if(errors.length)throw Error(errors.join('; '));if(JSON.stringify(project)===JSON.stringify(next))return;history.push(clone(project));if(history.length>60)history.shift();future=[];project=next;dirty=true;if(selected&&!current())selected=null;render();status('Design updated.','تم تحديث التصميم.');}
+function openProject(next,budget=null){if(validate(next).length){status('Invalid project.','مشروع غير صالح.',true);return false;}project=clone(next);activeBudget=budget;dirty=false;history=[];future=[];selected=null;inspectId=null;pendingAdd=null;$('#welcome').hidden=true;$('#studio').hidden=false;mode='3d';renderer?.reset();render();status('Your editable project is ready.','تم تجهيز مشروعك القابل للتعديل.');return true;}
+function commit(next){if(!project)return;const errors=validate(next);if(errors.length)throw Error(errors.join('; '));if(JSON.stringify(project)===JSON.stringify(next))return;history.push(clone(project));if(history.length>60)history.shift();future=[];project=next;dirty=true;if(selected&&!current()){selected=null;inspectId=null;}render();status('Design updated.','تم تحديث التصميم.');}
 function edit(action){try{commit(applyEdit(project,action));return true}catch(e){status('Change not applied: '+e.message,'لم يُطبّق التعديل: '+e.message,true);return false}}
-function travel(from,to){if(!from.length)return;const next=from.at(-1);if(next?.id!==project.id||validate(next).length){from.pop();render();status('Invalid revision ignored.','تم تجاهل مراجعة غير صالحة.',true);return;}to.push(clone(project));project=from.pop();dirty=true;pendingAdd=null;if(selected&&!current())selected=null;render();status('Revision restored.','تمت استعادة المراجعة.');}
-function choose(id){selected=id;pendingAdd=null;render();}
+function travel(from,to){if(!from.length)return;const next=from.at(-1);if(next?.id!==project.id||validate(next).length){from.pop();render();status('Invalid revision ignored.','تم تجاهل مراجعة غير صالحة.',true);return;}to.push(clone(project));project=from.pop();dirty=true;pendingAdd=null;if(selected&&!current()){selected=null;inspectId=null;}render();status('Revision restored.','تمت استعادة المراجعة.');}
+function choose(id){if(id!==selected)inspectId=null;selected=id;pendingAdd=null;render();}
 function drawPlan(){
  const p=project, plan=$('#plan'), pad=260;const focused=plan.contains(document.activeElement)?document.activeElement.closest('[data-piece]')?.dataset.piece:null;plan.setAttribute('viewBox',[-pad,-pad,p.room.w+pad*2,p.room.d+pad*2]);plan.replaceChildren();
  const defs=svg('defs',{}),grid=svg('pattern',{id:'draft-grid',width:100,height:100,patternUnits:'userSpaceOnUse'});grid.append(svg('path',{d:'M100 0H0V100',fill:'none',stroke:'#e5e1d9','stroke-width':2}));defs.append(grid);plan.append(defs);
@@ -41,14 +43,14 @@ function drawPlan(){
  plan.classList.toggle('placing',!!pendingAdd);if(focused){[...plan.querySelectorAll('[data-piece]')].find(g=>g.dataset.piece===focused)?.focus({preventScroll:true})}
 }
 function place(type,x,z){const c=CATALOG.find(c=>c.type===type);if(!c)return;const p={id:uid(),type:c.type,x:Math.max(0,Math.min(project.room.w-c.w,Math.round((x-c.w/2)/50)*50)),z:Math.max(0,Math.min(project.room.d-c.d,Math.round((z-c.d/2)/50)*50)),w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:c.type==='wall'?1450:0};
- if(edit({op:'add',piece:p})){pendingAdd=null;selected=p.id;render();}}
+ if(edit({op:'add',piece:p})){pendingAdd=null;inspectId=null;selected=p.id;render();}}
 function quickPlace(){
   const c=CATALOG.find(c=>c.type===pendingAdd);if(!c||!project)return;
   const p=project, xs=new Set([0,p.room.w-c.w]),zs=new Set([0,p.room.d-c.d]);
   for(const item of p.pieces){const b=bounds(item);xs.add(b.x+b.w);xs.add(b.x-c.w);zs.add(b.z+b.d);zs.add(b.z-c.d);}
   for(let v=0;v<=p.room.w-c.w;v+=600)xs.add(v);for(let v=0;v<=p.room.d-c.d;v+=600)zs.add(v);
   const X=[...xs].filter(v=>v>=0&&v+c.w<=p.room.w).sort((a,b)=>a-b),Z=[...zs].filter(v=>v>=0&&v+c.d<=p.room.d).sort((a,b)=>a-b);
-  let n=0;for(const z of Z)for(const x of X){if(++n>600)break;const piece={id:uid(),type:c.type,x,z,w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:c.type==='wall'?1450:0};try{const next=applyEdit(p,{op:'add',piece});pendingAdd=null;selected=piece.id;commit(next);return;}catch{}}
+  let n=0;for(const z of Z)for(const x of X){if(++n>600)break;const piece={id:uid(),type:c.type,x,z,w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:c.type==='wall'?1450:0};try{const next=applyEdit(p,{op:'add',piece});pendingAdd=null;inspectId=null;selected=piece.id;commit(next);return;}catch{}}
   status('No clear position found in the quick search. Try placing on the plan.','لم نجد مكاناً خالياً بالبحث السريع. جرّب الوضع على المخطط.',true);
 }
 $('#quick-place').addEventListener('click',quickPlace);
@@ -63,10 +65,20 @@ function renderProperties(){const box=$('#select-panel'),p=current();box.replace
  const fields=make('div',{class:'property-fields'});
  for(const k of Object.keys(labels)){const wrap=make('label',{});wrap.append(make('span',{},tr(...labels[k])));let input;if(k==='finish'||k==='rotation'){input=make('select',{'data-field':k,'aria-label':tr(...labels[k])});const vals=k==='finish'?Object.entries(finishes).map(([v,a])=>[v,tr(a[0],a[1])]):[0,90,180,270].map(v=>[v,v+'°']);for(const [v,n]of vals)input.append(make('option',{value:v},String(n)));input.value=String(p[k]??0);}else{input=make('input',{type:'number',min:['w','d','h'].includes(k)?50:0,step:1,required:'required','data-field':k,'aria-label':tr(...labels[k])});input.value=p[k]??(k==='y'&&p.type==='wall'?1450:0)}wrap.append(input);fields.append(wrap)}
  f.append(fields);const controls=make('div',{class:'property-actions'});controls.append(make('button',{id:'apply-piece',type:'submit',class:'primary'},tr('Apply changes','تطبيق التعديلات')));const del=make('button',{id:'remove-piece',type:'button',class:'secondary'},tr('Remove piece','حذف القطعة'));del.onclick=()=>edit({op:'remove',id:p.id});controls.append(del);f.append(controls);
- f.addEventListener('submit',e=>{e.preventDefault();const patch={};for(const el of f.querySelectorAll('[data-field]'))patch[el.dataset.field]=el.dataset.field==='finish'?el.value:Number(el.value);edit({op:'update',id:p.id,patch})});box.append(f)
+ f.addEventListener('submit',e=>{e.preventDefault();const patch={};for(const el of f.querySelectorAll('[data-field]'))patch[el.dataset.field]=el.dataset.field==='finish'?el.value:Number(el.value);edit({op:'update',id:p.id,patch})});box.append(f);
+ const controlsInside=mountInteriorControls({piece:p,lang,inspected:inspectId===p.id,defaultInterior:interiorFor,onApply:spec=>{
+   if(current()?.id!==p.id)return false;
+   return edit({op:'update',id:p.id,patch:{interior:spec}});
+ },onInspect:next=>{
+   if(current()?.id!==p.id)return false;
+   inspectId=next?p.id:null;mode='3d';renderViews();
+   status(next?'Inside view only. Design and estimate unchanged.':'Exterior view restored.',next?'معاينة الداخل فقط. لم يتغير التصميم أو التقدير.':'تمت استعادة عرض الواجهة.');
+   return true;
+ }});
+ if(controlsInside){box.append(controlsInside);const summary=cabinetInteriorSummary({...p,interior:interiorFor(p)},lang);if(summary)box.append(make('p',{id:'interior-summary',class:'muted'},summary));}
 }
 function renderQuote(){const q=estimate(project),e=$('#estimate');e.replaceChildren();e.append(make('strong',{class:'estimate-value'},money(q.total)),make('p',{class:'muted'},tr('Provisional estimate • not an ELKA quotation','تقدير مبدئي • ليس عرض سعر معتمداً')));const dl=make('div',{class:'price-lines'});for(const i of q.items){const p=project.pieces.find(p=>p.id===i.id);if(!p)continue;const row=make('div',{class:'price-row'});row.append(make('span',{},titleFor(p)),make('b',{},money(i.amount)));dl.append(row)}e.append(dl)}
-function renderViews(){$('#quick-place').hidden=!pendingAdd||mode!=='plan';$('#plan').hidden=mode==='3d';$('#viewport').hidden=mode!=='3d';$('#view-plan').setAttribute('aria-pressed',String(mode==='plan'));$('#view-3d').setAttribute('aria-pressed',String(mode==='3d'));if(mode==='3d')requestAnimationFrame(()=>{if(project&&mode==='3d')renderer?.render(project,selected)})}
+function renderViews(){const inspectButton=$('#inspect-selected');inspectButton.hidden=!current()||!interiorFor(current());inspectButton.setAttribute('aria-pressed',String(!!inspectId&&inspectId===selected));if(current())inspectButton.setAttribute('aria-label',tr('Inspect inside: ','عاين الداخل: ')+titleFor(current()));$('#quick-place').hidden=!pendingAdd||mode!=='plan';$('#plan').hidden=mode==='3d';$('#viewport').hidden=mode!=='3d';$('#view-plan').setAttribute('aria-pressed',String(mode==='plan'));$('#view-3d').setAttribute('aria-pressed',String(mode==='3d'));if(mode==='3d')requestAnimationFrame(()=>{if(project&&mode==='3d')renderer?.render(project,selected,{inspectId})})}
 function renderReview(){const e=$('#project-review');if(!e||!project)return;const r=reviewProject(project,activeBudget);e.replaceChildren();const h=make('h3',{},tr('Design review','مراجعة التصميم'));e.append(h);const order={error:0,warning:1,info:2};for(const c of [...(r.checks||[])].sort((a,b)=>order[a.severity]-order[b.severity])){const p=make('p',{class:'review-check','data-severity':c.severity},lang==='ar'?(c.detailAr||c.detail):c.detail);e.append(p)}if(!r.checks?.length)e.append(make('p',{},tr('No checked geometry conflicts found.','لا توجد تعارضات هندسية ضمن الفحوص المتاحة.')));}
 function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderCatalog();renderProperties();renderQuote();renderReview();renderViews();applyLocalizedAccessibility({lang,project,selected,titleFor});}
 const renderer=createRenderer($('#viewport'),id=>choose(id));
@@ -74,6 +86,7 @@ for(const b of $$('[data-start]'))b.addEventListener('click',()=>boot(b.dataset.
 $('#home').addEventListener('click',()=>{$('#studio').hidden=true;$('#welcome').hidden=false;$('#continue-project').hidden=!project;pendingAdd=null});
 $('#continue-project').addEventListener('click',()=>{if(!project)return;$('#welcome').hidden=true;$('#studio').hidden=false;render();status('Current project continued.','تمت متابعة المشروع الحالي.');});
 $('#lang').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';translate();briefView?.setLanguage?.(lang);showroomView?.setLanguage?.(lang);presentationView?.setLanguage?.(lang);render();status('Language changed.','تم تغيير اللغة.')});
+$('#inspect-selected').addEventListener('click',()=>$('#interior-inspect')?.click());
 $('#view-plan').addEventListener('click',()=>{mode='plan';renderViews()});
 $('#view-3d').addEventListener('click',()=>{mode='3d';pendingAdd=null;renderViews()});
 $('#search').addEventListener('input',renderCatalog);
@@ -82,14 +95,14 @@ $('#redo').addEventListener('click',()=>travel(future,history));
 $('#room-apply').addEventListener('click',e=>{e.preventDefault();edit({op:'room',patch:{w:Number($('#room-w').value),d:Number($('#room-d').value),h:Number($('#room-h').value)}})});
 $('#project-name').addEventListener('change',()=>{const name=$('#project-name').value.trim().slice(0,100);if(name&&name!==project.name)commit({...clone(project),name});else render()});
 function save(){try{if(!project)throw Error('empty');localStorage.setItem(KEY,JSON.stringify({project,history,future,...(activeBudget?{budget:activeBudget}:{})}));dirty=false;status('Saved on this device.','تم الحفظ على هذا الجهاز.')}catch{status('Could not save on this device.','تعذّر الحفظ على هذا الجهاز.',true)}}
-function load(){if(!mayReplace())return;try{const data=JSON.parse(localStorage.getItem(KEY)||'null');if(!data?.project||validate(data.project).length)throw Error('invalid');project=clone(data.project);activeBudget=Number.isFinite(data.budget)&&data.budget>0?data.budget:null;dirty=false;history=Array.isArray(data.history)?data.history.filter(x=>x?.id===data.project.id&&!validate(x).length).slice(-60):[];future=Array.isArray(data.future)?data.future.filter(x=>x?.id===data.project.id&&!validate(x).length).slice(-60):[];selected=null;pendingAdd=null;mode='3d';$('#welcome').hidden=true;$('#studio').hidden=false;renderer.reset();render();status('Saved project reopened.','تم فتح المشروع المحفوظ.')}catch{status('No valid saved project on this device.','لا يوجد مشروع محفوظ صالح على هذا الجهاز.',true)}}
+function load(){if(!mayReplace())return;try{const data=JSON.parse(localStorage.getItem(KEY)||'null');if(!data?.project||validate(data.project).length)throw Error('invalid');project=clone(data.project);activeBudget=Number.isFinite(data.budget)&&data.budget>0?data.budget:null;dirty=false;history=Array.isArray(data.history)?data.history.filter(x=>x?.id===data.project.id&&!validate(x).length).slice(-60):[];future=Array.isArray(data.future)?data.future.filter(x=>x?.id===data.project.id&&!validate(x).length).slice(-60):[];selected=null;inspectId=null;pendingAdd=null;mode='3d';$('#welcome').hidden=true;$('#studio').hidden=false;renderer.reset();render();status('Saved project reopened.','تم فتح المشروع المحفوظ.')}catch{status('No valid saved project on this device.','لا يوجد مشروع محفوظ صالح على هذا الجهاز.',true)}}
 $('#save').addEventListener('click',save);$('#load').addEventListener('click',load);
 $('#export').addEventListener('click',()=>{if(!project)return;const data={format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project,estimate:estimate(project),review:reviewProject(project,activeBudget),bom:bom(project)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=make('a',{href:url,download:'elka-concept-'+project.id+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Concept package exported. Factory review required.','تم تصدير ملف التصميم المبدئي. يلزم تدقيق المصنع.')});
 document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'){pendingAdd=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
-window.addEventListener('resize',()=>{if(project&&mode==='3d'&&!$('#studio').hidden)renderer.render(project,selected)});
+window.addEventListener('resize',()=>{if(project&&mode==='3d'&&!$('#studio').hidden)renderer.render(project,selected,{inspectId})});
 translate();
 presentationView=mountPresentation({renderPreview,getLanguage:()=>lang,onEdit:(next,details)=>{if(details?.existing){if(project?.id===next.id){mode='3d';renderViews();$('#viewport').focus()}return;}if(mayReplace())openProject(next,Number.isFinite(details?.budget)?details.budget:null);}});
-$('#presentation').addEventListener('click',()=>{if(project)presentationView.show(project,project.name,{existing:true});});
+$('#presentation').addEventListener('click',()=>{if(project)presentationView.show(project,project.name,{existing:true,inspectId});});
 briefView=mountBrief({lang,planOptions,renderPreview,onPreview:(next,label,brief)=>presentationView.show(next,label,{budget:brief?.budget??null}),kinds:['kitchen','wardrobe','bedroom','living','dining','office','dressing'],onChoose:(next,brief)=>{if(!mayReplace())return false;return openProject(next,Number.isFinite(brief?.budget)?brief.budget:null);}});$('#brief-mount')?.append(briefView);
 showroomView=mountShowroom({lang,newProject,renderPreview,onPreview:(next,label)=>presentationView.show(next,label),onChoose:(next)=>{if(!mayReplace())return false;return openProject(next);}});$('#showroom-mount')?.append(showroomView);
 $('#showroom-start')?.addEventListener('click',()=>{const target=$('#showroom-mount');target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});target.querySelector('button')?.focus({preventScroll:true});});

@@ -79,3 +79,5 @@ explicit consent, rejection before quota reservation, per-attempt accounting,
 same-origin behavior, server-owned schema and route, no model access to hidden
 metadata, safe error codes, preview/approval/undo, and exact revision binding.
 Only then adult-authorized live tests on a synthetic measured design.
+
+Milestone 0.5: interior proposals now support the full exact set of front, shelves, drawers, hanging and panelMm (fixed 18) on the eight interior-capable component types. The model context emits effective defaults from the canonical interiorFor function even for legacy objects. Nested partial or arbitrary model tool fields are refused; no client-set prices; explicit approvals still validate plan geometry/quote and reject stale projects. Offline regression only.

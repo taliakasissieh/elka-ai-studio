@@ -1,0 +1,25 @@
+.interior-controls{margin-block:18px;padding:15px;border:1px solid #d6c8b7;background:#f8f2e9;color:#382b22;min-width:0}
+.interior-header{display:grid;gap:6px;margin-bottom:14px}
+.interior-eyebrow{font-size:11px;font-weight:700;letter-spacing:.1em;color:#866448;margin:0}
+.interior-title{font:400 23px/1.2 Georgia,'Times New Roman',serif;margin:0}
+.interior-intro,.interior-fit-hint,.interior-inspect-note,.interior-disclaimer{font-size:12px;line-height:1.55;color:#66584c;margin:0}
+.interior-inspection{display:grid;gap:8px;padding-bottom:14px;border-bottom:1px solid #d6c8b7;margin-bottom:14px}
+.interior-inspect{min-height:46px;border:1px solid #705039;background:#fffdf8;color:#433024;font-weight:600}
+.interior-inspect[aria-pressed=true]{background:#443226;color:#fff;border-color:#443226}
+.interior-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;border:0;min-inline-size:0;margin:0}
+.interior-legend{font-size:12px;font-weight:700;margin-bottom:9px;color:#66584c}
+.interior-field{display:grid;min-width:0;gap:5px;align-content:start}
+.interior-field-label{font-size:12px;color:#66584c}
+.interior-field input,.interior-field select{width:100%;margin:0!important;min-width:0;min-height:44px;font-size:14px;border:1px solid #cbbda9;background:#fffdf8;padding:8px 6px}
+.interior-panel-note{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid #d6c8b7;padding-top:9px;font-size:12px;color:#66584c}
+.interior-panel-note strong{font-size:15px;color:#443226}
+.interior-fit-hint{margin:12px 0}
+.interior-apply{min-height:48px;width:100%;font-size:14px}
+.interior-status{font-size:13px;line-height:1.5;margin:8px 0 0;color:#48634d}
+.interior-status:empty{display:none}
+.interior-status[data-error=true]{color:#9b3b30}
+.interior-disclaimer{border-top:1px solid #d6c8b7;padding-top:10px;margin-top:13px}
+.interior-controls[dir=rtl] .interior-title{font-family:Arial,Tahoma,sans-serif}.interior-controls[dir=rtl] .interior-eyebrow{letter-spacing:0}
+@media(max-width:400px){.interior-controls{padding:12px}}
+
+.interior-presets{display:flex;flex-wrap:wrap;gap:6px;margin:.6rem 0}.interior-presets[hidden]{display:none}.interior-preset-label{flex:0 0 100%;font-size:.8rem;font-weight:600;color:#655347;margin:0 0 .15rem}.interior-preset{background:#f8f3ea;border:1px solid #cfc2b0;padding:8px 10px;min-height:40px;color:#554335;cursor:pointer;font:inherit;font-size:.83rem}.interior-preset:hover{background:#e8dccb}

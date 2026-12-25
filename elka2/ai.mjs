@@ -2,7 +2,7 @@
 // This validates a future authenticated, server-wrapped model proposal against
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
-import { applyEdit, validate, estimate } from './model.mjs';
+import { applyEdit, validate, estimate, INTERIOR_TYPES, interiorFor } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
   online:false, mode:'manual',
@@ -23,21 +23,37 @@ function shape(o, required, optional=[]){
 }
 const mm=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const DIM=['w','d','h'], POS=['x','z','y'];
-const PIECE_FIELDS=[...DIM,...POS,'rotation','finish'];
+const PIECE_FIELDS=[...DIM,...POS,'rotation','finish','interior'];
+// A configurator edit must carry a complete, bounded interior record. The
+// model still enforces its category and dimension/rail/shelf constraints.
+export {INTERIOR_TYPES};
+export function validateInteriorProposal(interior){
+  shape(interior,['front','shelves','drawers','hanging','panelMm']);
+  if(!['hinged','open','glass'].includes(interior.front)||
+    !mm(interior.shelves,0,12)||!mm(interior.drawers,0,6)||
+    !['none','short','long'].includes(interior.hanging)||interior.panelMm!==18)
+    fail('invalid exact interior configuration');
+}
+
 function validateFields(o){
   for(const k of DIM)if(own(o,k)&&!mm(o[k],1,30000))fail('invalid millimetre dimension');
   for(const k of POS)if(own(o,k)&&!mm(o[k],-30000,30000))fail('invalid millimetre position');
   if(own(o,'rotation')&&![0,90,180,270].includes(o.rotation))fail('invalid rotation');
   if(own(o,'finish')&&!id(o.finish))fail('invalid finish identifier');
+  if(own(o,'interior'))validateInteriorProposal(o.interior);
+}
+function checkInteriorType(type,interior){
+  if(!INTERIOR_TYPES.includes(type)||type!=='wardrobe'&&interior.hanging!=='none')fail('interior configuration is not supported for this component');
 }
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
     case 'add':
       shape(e,['op','piece']);
-      shape(e.piece,['id','type','x','z','w','d','h','rotation','finish'],['y']);
+      shape(e.piece,['id','type','x','z','w','d','h','rotation','finish'],['y','interior']);
       if(!id(e.piece.id)||!id(e.piece.type))fail('invalid component identifier');
-      validateFields(e.piece);break;
+      validateFields(e.piece);
+      if(own(e.piece,'interior'))checkInteriorType(e.piece.type,e.piece.interior);break;
     case 'update':
       shape(e,['op','id','patch']);
       if(!id(e.id))fail('invalid component identifier');
@@ -100,9 +116,13 @@ export function validateProposal(project, proposal){
   proposal.edits.forEach(validateEdit);
   let candidate=structuredClone(project);
   for(const edit of proposal.edits){
+    if(edit.op==='update'&&own(edit.patch,'interior'))checkInteriorType(candidate.pieces.find(p=>p.id===edit.id)?.type,edit.patch.interior);
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
     if(candidate.id!==project.id)fail('project identity changed');
+    const interior=edit.op==='add'?edit.piece.interior:edit.op==='update'?edit.patch.interior:undefined;
+    if(interior!==undefined&&canonical(interiorFor(candidate.pieces.find(p=>p.id===(edit.op==='add'?edit.piece.id:edit.id))))!==canonical(interior))
+      fail('the resulting interior differs from the exact proposal');
   }
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);
