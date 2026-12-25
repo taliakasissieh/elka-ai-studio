@@ -49,11 +49,19 @@ function materialSurface(kind,key){
  if(![1,3].includes(kind))return source;const id='surface-'+key;if(textureImages.has(id))return textureImages.get(id);
  const cv=document.createElement('canvas');cv.width=source.naturalWidth||source.width;cv.height=source.naturalHeight||source.height;const c=cv.getContext('2d');c.drawImage(source,0,0);
  const w=cv.width,h=cv.height,input=c.getImageData(0,0,w,h),out=c.createImageData(w,h);
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,u=x/w,v=y/h,warp=kind===1?Math.round(3*Math.sin(TAU*v)+2*Math.sin(TAU*(v*2+u*2))):0,ix=((x+warp)%w+w)%w,src=(y*w+ix)*4,q=input.data[src];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,u=x/w,v=y/h,warp=kind===1?Math.round(6*Math.sin(TAU*v)+4*Math.sin(TAU*(v*2+u*2))+2*Math.sin(TAU*(v*3-u))):0,ix=((x+warp)%w+w)%w,src=(y*w+ix)*4,q=input.data[src];
   const variation=kind===1?2.5*Math.sin(TAU*(u*2+Math.sin(TAU*v)*.1)):((Math.floor(u*6)%3)-1)*2;
-  const luminance=clamp(Math.round(244+(q-235)*(kind===1?.55:.58)+variation),0,255);
+  const luminance=clamp(Math.round(244+(q-235)*(kind===1?.72:.58)+variation),0,255);
   out.data[i]=out.data[i+1]=out.data[i+2]=luminance;out.data[i+3]=255;
  }c.putImageData(out,0,0);textureImages.set(id,cv);return cv;
+}
+function roughnessTexture(kind,key){
+ const cache='roughness-'+kind+'-'+(key||'procedural');let cv=textureImages.get(cache);
+ if(!cv){cv=document.createElement('canvas');cv.width=cv.height=256;const c=cv.getContext('2d');c.drawImage(materialSurface(kind,key),0,0,256,256);const im=c.getImageData(0,0,256,256);
+  for(let i=0;i<im.data.length;i+=4){const q=im.data[i],v=clamp(Math.round((kind===1?194:211)+(q-235)*(kind===1?1.65:1.2)),95,248);im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;}
+  c.putImageData(im,0,0);textureImages.set(cache,cv);
+ }
+ const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.NoColorSpace;t.anisotropy=4;return t;
 }
 function texture(kind,key){const source=materialSurface(kind,key);const t=new THREE.CanvasTexture(source);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;t.needsUpdate=true;return t;}
 // Small procedural studio environment for reflective concept surfaces. No image source or remote asset.
@@ -239,21 +247,22 @@ export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47
  const {inside}=cameraFor(project,width/height,az,el,view);return {actualView:inside?'room':'room-cutaway',inside:!!inside};
 }
 function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap){
- const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
+ const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
+ const roughFor=(kind,key)=>{const cacheKey=kind+'|'+(key||'procedural');if(!roughTex.has(cacheKey)){const t=roughnessTexture(kind,key);roughTex.set(cacheKey,t);resources.push(t);}return roughTex.get(cacheKey);};
  const materialFor=(f,kind,edge,mapKey,grip)=>{
   const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14&&kind!==15?mapFor(kind,mapKey):null;
-  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.35,2:.20,3:.68,4:.84,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16,13:.10,14:.69,15:.035})[kind]??.68;
+  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.25,3:.68,4:.84,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16,13:.10,14:.69,15:.035})[kind]??.68;
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?.31:1,depthWrite:kind!==5&&kind!==13,envMap:kind===15?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.8:kind===10?1.25:kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0016:kind===1?.0008:kind===3?.0004:kind===2?.00012:0,vertexColors:true});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,roughnessMap:[1,2,8].includes(kind)?roughFor(kind,mapKey):null,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?.31:1,depthWrite:kind!==5&&kind!==13,envMap:kind===15?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.8:kind===10?1.25:kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0016:kind===1?.00055:kind===3?.0004:kind===2?.00012:0,vertexColors:true});
   if(edge){
    // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
    m.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPanelEdge; varying vec4 vPanelEdge;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPanelEdge=aPanelEdge;');
-    const cue=kind===5?'float pf=smoothstep(15.0,23.0,elkaEdge);diffuseColor.rgb=mix(vec3(.045,.035,.026),diffuseColor.rgb,pf);diffuseColor.a=mix(.92,.30,pf);':'diffuseColor.rgb *= .61+.39*smoothstep(0.0,7.0,elkaEdge);';
+    const cue=kind===5?'float pf=smoothstep(15.0,23.0,elkaEdge);diffuseColor.rgb=mix(vec3(.045,.035,.026),diffuseColor.rgb,pf);diffuseColor.a=mix(.92,.30,pf);':'float seam=1.0-smoothstep(0.4,3.0,elkaEdge);float bevelLight=(1.0-smoothstep(3.0,5.5,elkaEdge))*smoothstep(0.5,2.5,elkaEdge);float topSide=step(vPanelEdge.w-vPanelEdge.y,min(vPanelEdge.x,vPanelEdge.z-vPanelEdge.x));diffuseColor.rgb*=1.0-.36*seam+.11*bevelLight*topSide;';
     const gripCue=grip===1?'float gx=abs(vPanelEdge.x-vPanelEdge.z*.5), gy=abs(vPanelEdge.y-(vPanelEdge.w-min(28.0,vPanelEdge.w*.15)));float sx=min(85.0,vPanelEdge.z*.27),sy=4.0;':grip===2||grip===3?'float gx=abs(vPanelEdge.x-'+(grip===2?'(vPanelEdge.z-min(34.0,vPanelEdge.z*.12))':'min(34.0,vPanelEdge.z*.12)')+'), gy=abs(vPanelEdge.y-vPanelEdge.w*.56);float sx=5.0,sy=min(86.0,vPanelEdge.w*.16);':'';
-    const gripShade=gripCue?gripCue+' float gp=(1.0-smoothstep(sx-1.0,sx+1.0,gx))*(1.0-smoothstep(sy-1.0,sy+1.0,gy));diffuseColor.rgb*=1.0-.57*gp;':'';
+    const gripShade=gripCue?gripCue+' float gp=(1.0-smoothstep(sx-1.0,sx+1.0,gx))*(1.0-smoothstep(sy-1.0,sy+1.0,gy));float rim=(1.0-smoothstep(sx+1.0,sx+3.0,gx))*(1.0-smoothstep(sy+1.0,sy+3.0,gy));diffuseColor.rgb*=1.0-.59*gp+.16*max(0.0,rim-gp);':'';
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vPanelEdge;').replace('#include <color_fragment>','#include <color_fragment>\nfloat elkaEdge=min(min(vPanelEdge.x,vPanelEdge.y),min(vPanelEdge.z-vPanelEdge.x,vPanelEdge.w-vPanelEdge.y)); '+cue+gripShade);};
-   m.customProgramCacheKey=()=> kind===5?'elka-glass-frame-v1':'elka-panel-edge-v2-'+(grip||0);
+   m.customProgramCacheKey=()=> kind===5?'elka-glass-frame-v1':'elka-panel-edge-v3-'+(grip||0);
   }
   resources.push(m);return m;
  };
@@ -302,7 +311,74 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
  }
  return mapFor(7);
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId}={}){
+// Bounded screen-space ambient occlusion for requested large stills. This is a
+// local geometric visibility approximation, not ray tracing or a photograph.
+// The source is the actual rendered scene's depth; no extra furniture or fake
+// contact decals are introduced. Half-float HDR preserves PBR exposure.
+let lastRenderInfo={ambientOcclusion:'not-requested'};
+export function lastPhotographicRenderInfo(){return {...lastRenderInfo};}
+function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
+ if(!renderer.extensions.has('EXT_color_buffer_float'))return false;
+ const resources=[];let target;const prior=renderer.getRenderTarget(),debug=renderer.debug.onShaderError;
+ try{
+  const scale=Math.max(1,Math.min(1.15,1600/width,1600/height,Math.sqrt(1800000/(width*height)))),w=Math.round(width*scale),h=Math.round(height*scale);
+  target=new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true,stencilBuffer:false,generateMipmaps:false});
+  target.samples=Math.min(w*h>900000?2:4,renderer.capabilities.maxSamples||0);target.resolveDepthBuffer=true;target.texture.colorSpace=THREE.LinearSRGBColorSpace;target.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);target.depthTexture.format=THREE.DepthFormat;target.depthTexture.minFilter=target.depthTexture.magFilter=THREE.NearestFilter;
+  resources.push(target);renderer.setRenderTarget(target);const gl=renderer.getContext();if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return false;
+  renderer.render(scene,cam);renderer.setRenderTarget(prior);
+  const pass=new THREE.Scene(),screen=new THREE.OrthographicCamera(-1,1,1,-1,0,2);screen.position.z=1;
+  const aoW=Math.max(1,Math.ceil(w/2)),aoH=Math.max(1,Math.ceil(h/2)),aoTarget=new THREE.WebGLRenderTarget(aoW,aoH,{type:THREE.UnsignedByteType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,stencilBuffer:false});
+  resources.push(aoTarget);
+  const quad=new THREE.PlaneGeometry(2,2),vertexShader=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,mat=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,toneMapped:false,
+   uniforms:{tDepth:{value:target.depthTexture},invProjection:{value:cam.projectionMatrixInverse},projection:{value:cam.projectionMatrix},texel:{value:new THREE.Vector2(1/w,1/h)},radius:{value:detail?.13:.28}},
+   vertexShader,
+   fragmentShader:`uniform sampler2D tDepth;uniform mat4 invProjection,projection;uniform vec2 texel;uniform float radius;varying vec2 vUv;
+    vec2 snapUV(vec2 uv){return (floor(clamp(uv,texel*.5,1.-texel*.5)/texel)+.5)*texel;}
+    float depthAt(vec2 uv){return texture2D(tDepth,snapUV(uv)).r;}
+    vec3 positionAt(vec2 uv,float d){vec4 p=invProjection*vec4(snapUV(uv)*2.-1.,d*2.-1.,1.);return p.xyz/p.w;}
+    float visibility(vec2 uv){
+     uv=snapUV(uv);float d=depthAt(uv);if(d>=.999999)return 1.;
+     vec3 p=positionAt(uv,d);
+     vec2 ex=vec2(texel.x,0.),ey=vec2(0.,texel.y);
+     vec3 l=positionAt(uv-ex,depthAt(uv-ex)),r=positionAt(uv+ex,depthAt(uv+ex)),b=positionAt(uv-ey,depthAt(uv-ey)),t=positionAt(uv+ey,depthAt(uv+ey));
+     vec3 dx=abs(l.z-p.z)<abs(r.z-p.z)?p-l:r-p,dy=abs(b.z-p.z)<abs(t.z-p.z)?p-b:t-p;
+     vec3 normal=cross(dx,dy);float nl=length(normal);if(nl<.00000001)return 1.;normal/=nl;if(normal.z<0.)normal=-normal;
+     float perspective=abs(projection[3][3])<.5?max(-p.z,.10):1.;
+     vec2 offset=radius*vec2(projection[0][0],projection[1][1])/(2.*perspective);
+     // Avoid sampling beyond the visible near corridor and reject distant silhouette edges.
+     offset=min(offset,vec2(.09));float occ=0.;
+     for(int i=0;i<12;i++){float fi=float(i),a=fi*2.39996323,dist=.18+.82*sqrt((fi+.5)/12.);
+      vec2 qUv=uv+vec2(cos(a),sin(a))*offset*dist;
+      if(any(lessThan(qUv,vec2(0.)))||any(greaterThan(qUv,vec2(1.))))continue;
+      float qDepth=depthAt(qUv);if(qDepth>=.999999)continue;
+      vec3 delta=positionAt(qUv,qDepth)-p;float len=length(delta);
+      if(len>.003&&len<radius){float hemisphere=max(0.,dot(normal,delta/len)-.10);float falloff=1.-smoothstep(radius*.20,radius,len);occ+=hemisphere*falloff;}
+     }
+     return 1.-min(.36,occ*.17);
+    }
+    void main(){float ao=visibility(vUv);gl_FragColor=vec4(vec3(ao),1.);}`});
+  const combine=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,toneMapped:true,vertexShader,
+   uniforms:{tColor:{value:target.texture},tDepth:{value:target.depthTexture},tAO:{value:aoTarget.texture},invProjection:{value:cam.projectionMatrixInverse},aoTexel:{value:new THREE.Vector2(1/aoW,1/aoH)},radius:{value:detail?.13:.28}},
+   fragmentShader:`uniform sampler2D tColor,tDepth,tAO;uniform mat4 invProjection;uniform vec2 aoTexel;uniform float radius;varying vec2 vUv;
+    float viewDepth(vec2 uv){float d=texture2D(tDepth,clamp(uv,vec2(0.),vec2(1.))).r;vec4 p=invProjection*vec4(uv*2.-1.,d*2.-1.,1.);return p.z/p.w;}
+    void main(){
+     vec3 color=texture2D(tColor,vUv).rgb;float depth=viewDepth(vUv),sum=0.,weight=0.;
+     // A small depth-aware bilateral reconstruction suppresses sampling bands and
+     // avoids dark halos across unrelated silhouettes and antialiased edges.
+     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 offset=vec2(float(i),float(j))*aoTexel;vec2 uv=clamp(vUv+offset,vec2(0.),vec2(1.));float dz=abs(viewDepth(uv)-depth);float w=(1.-smoothstep(radius*.04,radius*.20,dz))/(1.+float(i*i+j*j));sum+=texture2D(tAO,uv).r*w;weight+=w;}
+     float ao=weight>.001?sum/weight:1.;gl_FragColor=vec4(color*ao,1.);
+     #include <tonemapping_fragment>
+     #include <colorspace_fragment>
+    }`});
+  resources.push(quad,mat,combine);const mesh=new THREE.Mesh(quad,mat);pass.add(mesh);
+  // Fail closed to the known PBR renderer if this device cannot compile the optional pass.
+  renderer.debug.onShaderError=()=>{throw Error('Geometry AO shader unavailable');};
+  renderer.setRenderTarget(aoTarget);renderer.render(pass,screen);renderer.setRenderTarget(prior);mesh.material=combine;
+  renderer.render(pass,screen);if(gl.getError()!==gl.NO_ERROR)return false;
+  lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples};return true;
+ }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
+}
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -318,7 +394,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const scene=new THREE.Scene();scene.background=new THREE.Color(view==='room'&&(project.room.features||[]).some(f=>f.type==='window')?'#e5edf1':'#eeeae3');
   // Apply the inexpensive environment only when reflective actual furniture is present.
   const softInterior=['bedroom','living','dressing','wardrobe'].includes(project.kind),roomView=view==='room';
-  if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=roomView?.46:softInterior?.36:.48;}
+  if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=roomView?.49:softInterior?.36:.48;}
   const {cam,angle,room,inside,detail,target:detailTarget,span:detailSpan}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId});
   const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
   const hasMirror=project.pieces.some(p=>p.interior?.front==='sliding-mirror'&&(!detail||p.id===focusId));
@@ -334,8 +410,8 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
 
   }
-  scene.add(new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,roomView?(softInterior?.82:1.02):softInterior?1.28:1.54));
-  const sun=new THREE.DirectionalLight(0xfff1df,roomView?(softInterior?1.95:2.18):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
+  scene.add(new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,roomView?(softInterior?.92:1.08):softInterior?1.28:1.54));
+  const sun=new THREE.DirectionalLight(0xfff1df,roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
   const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm),window=windows[0];
   if(window&&!detail){
    const along=(window.offsetMm+window.widthMm/2)/1000,y=(window.sillMm+window.heightMm*.62)*.001;
@@ -343,11 +419,12 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    sun.position.copy(pos);
   }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+(roomView?.90:.55))*span,span*(roomView?1.0:1.35),Math.cos(angle+(roomView?.90:.55))*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
-  shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=detail?.003:.007;shadow.radius=roomView?4:3;
-  const fill=new THREE.DirectionalLight(0xe9f1ff,roomView?.42:softInterior?.66:.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=detail?.003:.007;shadow.radius=roomView?7:3;
+  const fill=new THREE.DirectionalLight(0xe9f1ff,roomView?.49:softInterior?.66:.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true},resources);
-  renderer.render(scene,cam);
+  const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
+  if(!useAO||!renderWithGeometryAO(renderer,scene,cam,width,height,!!detail))renderer.render(scene,cam);
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

@@ -44,3 +44,19 @@
  .elka-image-presentation .elka-image-presentation-angles[data-has-detail=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
  .elka-image-presentation [data-preview-camera=detail]{grid-column:1/-1}
 }
+
+/* Save the exact current model image without leaving the presentation.
+   Keep two distinct final actions compact and reachable on touch screens. */
+.elka-image-presentation .elka-render-presentation-footer{grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr) auto auto}
+.elka-image-presentation .elka-preview-save{min-height:44px;white-space:normal;line-height:1.3;color:#f1dfc5;background:#493528;border:1px solid #a78a68;font-weight:600}
+.elka-image-presentation .elka-preview-save:not(:disabled):hover{background:#614a37}
+.elka-image-presentation .elka-preview-save:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:1120px){
+ .elka-image-presentation .elka-render-presentation-footer{grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr)}
+ .elka-image-presentation .elka-render-presentation-footer>.primary{grid-column:auto;width:auto}
+}
+@media(max-width:560px){
+ .elka-image-presentation .elka-render-presentation-footer{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elka-image-presentation .elka-render-presentation-footer>.elka-image-presentation-angles{grid-column:1/-1}
+ .elka-image-presentation .elka-render-presentation-footer>.primary,.elka-image-presentation .elka-preview-save{min-width:0;font-size:12px;padding:8px 6px}
+}

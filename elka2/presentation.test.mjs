@@ -96,3 +96,29 @@ assert.equal(await detailModal.show(dp,'Invalid',{existing:true,selectedId:'miss
 assert.equal(await detailModal.show(dp,'Wide sofa',{existing:true,selectedId:'cabinet-2',initialView:'detail'}),true);assert.equal(detailsCalls.at(-1).opts.width,1400);assert.equal(detailsCalls.at(-1).opts.height,900);assert.equal(dstage.attrs['data-preview-orientation'],'landscape');detailModal.close();
 const failedDetail=mountPresentation({root,renderPreview:()=>{throw Error('unavailable')},onEdit:(...x)=>detailHandoffs.push(x)});assert.equal(await failedDetail.show(dp,'Current room',ds),false);const fd=root.body.children.at(-1);assert.equal(fd.children[3].children[2].disabled,false);fd.children[3].children[2].click();assert.deepEqual(detailHandoffs.at(-1)[0],dp);
 console.log('PASS exact selected furniture detail, operation state, bilingual heading, isolated/no styling, no forced renders, portrait tall detail/landscape wide detail, valid return even after capture failure.');
+
+// Save is a user gesture against the latest decoded local image, not another
+// model capture or project export. The stub captures the native anchor request.
+let downloadRequests=[],saveCaptures=[],allowNativeDownload=true,resolveSave;
+const saveRoot={body:new Element('body'),get activeElement(){return active},createElement(tag){
+ const e=new Element(tag);
+ if(tag==='a'&&allowNativeDownload){e.download='';e.click=()=>downloadRequests.push({href:e.href,filename:e.download,element:e});}
+ return e;
+}};
+let saveLang='en';
+const saveModal=mountPresentation({root:saveRoot,getLanguage:()=>saveLang,renderPreview:(_model,opts)=>{saveCaptures.push(opts);return new Promise(resolve=>resolveSave=resolve);}});
+const openingSave=saveModal.show(dp,'Private project title',ds);await Promise.resolve();
+const saveDialog=saveRoot.body.children[0],saveStage=saveDialog.children[1],saveImage=saveStage.children[0],saveAction=saveDialog.children[3].children[3];
+assert.equal(saveAction.disabled,true);saveAction.click();assert.equal(downloadRequests.length,0);
+resolveSave({dataURL:'data:image/png;base64,abc=',quality:'enhanced',actualView:'detail'});
+assert.equal(await openingSave,true);assert.equal(saveAction.disabled,false);saveAction.click();
+assert.equal(downloadRequests.length,1);assert.equal(downloadRequests[0].href,saveImage.src);assert.equal(downloadRequests[0].filename,'ELKA-render.png');assert.equal(downloadRequests[0].element.isConnected,false);assert.equal(saveCaptures.length,1);assert.match(saveStage.children[1].textContent,/Image download requested/);
+saveLang='ar';saveModal.setLanguage();assert.equal(saveAction.textContent,'حفظ صورة العرض');assert.match(saveStage.children[1].textContent,/تم طلب تنزيل الصورة/);
+saveDialog.children[3].children[0].children[1].click();await Promise.resolve();assert.equal(saveAction.disabled,true);saveAction.click();assert.equal(downloadRequests.length,1);
+resolveSave({dataURL:'data:image/jpeg;base64,xyz=',quality:'concept',actualView:'perspective'});
+await new Promise(r=>setTimeout(r,0));assert.equal(saveAction.disabled,false);saveAction.click();assert.equal(downloadRequests.at(-1).filename,'ELKA-render.jpg');assert.equal(downloadRequests.at(-1).href,'data:image/jpeg;base64,xyz=');assert.equal(saveCaptures.length,2);
+allowNativeDownload=false;saveAction.click();assert.equal(downloadRequests.length,2);assert.match(saveStage.children[1].textContent,/التنزيل غير متاح هنا/);assert.equal(saveImage.hidden,false);
+saveModal.close();assert.equal(saveAction.disabled,true);saveAction.click();assert.equal(downloadRequests.length,2);
+const badSaveModal=mountPresentation({root:saveRoot,renderPreview:()=>{throw Error('GPU failed')}});
+assert.equal(await badSaveModal.show(p),false);const badSaveAction=saveRoot.body.children.at(-1).children[3].children[3];assert.equal(badSaveAction.disabled,true);badSaveAction.click();assert.equal(downloadRequests.length,2);badSaveModal.close();
+console.log('PASS exact current local image download, neutral file/type, EN/AR live status, unsupported-browser fallback, no extra render or stale/failed download.');
