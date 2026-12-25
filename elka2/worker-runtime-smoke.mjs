@@ -1,0 +1,40 @@
+// Optional local workerd/Miniflare smoke against the real Wrangler dry-run
+// bundle. No real AI or external bindings; all activation flags stay false.
+// Run after wrangler deploy --dry-run --outdir PATH:
+// ELKA2_WORKER_BUNDLE=PATH/worker-entry.js ELKA2_MINIFLARE=PATH_TO_MINIFLARE_ENTRY node worker-runtime-smoke.mjs
+import assert from 'node:assert/strict';
+import {newProject,validate,estimate} from './model.mjs';
+import {projectRevision,approveProposal} from './ai.mjs';
+import {pathToFileURL} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {dirname,basename} from 'node:path';
+const {Miniflare}=await import(process.env.ELKA2_MINIFLARE?pathToFileURL(process.env.ELKA2_MINIFLARE):'miniflare');
+const scriptPath=process.env.ELKA2_WORKER_BUNDLE;if(!scriptPath)throw Error('Provide the local Wrangler dry-run bundle path');
+const file=basename(scriptPath),worker='local';
+const mf=new Miniflare({telemetry:{enabled:false},workers:[{config:{name:worker,compatibilityDate:'2026-11-01',
+ manifest:{mainModule:file,modulesRoot:dirname(scriptPath),modules:{[file]:{type:'esm',contents:readFileSync(scriptPath,'utf8')}}},
+ env:{ELKA2_PLANNER:{type:'durable-object',worker,exportName:'ELKA2Planner'},ELKA2_QUOTA:{type:'durable-object',worker,exportName:'ELKA2Quota'},
+  ...Object.fromEntries(Object.entries({ELKA2_ADULT_APPROVED:'false',ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_FREE_PLAN_CONFIRMED:'false',ELKA2_REVIEW_ORIGIN:'https://elka2-ai-review.talia-kasissieh.workers.dev'}).map(([k,value])=>[k,{type:'json',value}]))},
+ exports:{ELKA2Planner:{type:'durable-object',storage:'sqlite'},ELKA2Quota:{type:'durable-object',storage:'sqlite'}}},dev:{unsafeRegisterWorker:false}}]});
+try{
+ const denied=await mf.dispatchFetch('https://elka2-ai-review.talia-kasissieh.workers.dev/api/elka2/status',{headers:{Origin:'https://elka2-ai-review.talia-kasissieh.workers.dev'}});assert.equal(denied.status,503);assert.equal((await denied.json()).code,'not_configured');
+ const ns=await mf.getDurableObjectNamespace('ELKA2_PLANNER','local'),stub=ns.get(ns.idFromName('local-test-only'));
+ const project={...newProject('bedroom'),pieces:[]},baseRevision=projectRevision(project),scope={allowRoomChange:false,allowRemove:false};
+ const input={project,baseRevision,scope},call=async(path,b)=>stub.fetch('https://planner.internal/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+ const prep=await call('prepare',input);assert.equal(prep.status,200);const contract=await prep.json();assert.ok(contract.context.layoutCandidates.length>=3);
+ const candidate=contract.context.layoutCandidates.find(c=>c.style==='warm');assert.ok(candidate);
+ // Synthetic tool result only; no model/provider is configured or called.
+ const result={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:candidate.id,edits:[],explanation:'A balanced bedroom composition'}}}]}};
+ const completed=await call('resolve',{...input,result});assert.equal(completed.status,200);const resolved=await completed.json();
+ assert.ok(resolved.review.requiresApproval);const applied=approveProposal(project,resolved.envelope,resolved.review);assert.deepEqual(validate(applied.project),[]);assert.deepEqual(estimate(applied.project),resolved.review.estimate);
+ assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
+ assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);
+ const quota=await mf.getDurableObjectNamespace('ELKA2_QUOTA','local'),qs=quota.get(quota.idFromName('local-test-only'));
+ const qcall=async(path,session)=>qs.fetch('https://quota.internal/'+path,{method:'POST',body:JSON.stringify({visitor:'0'.repeat(24),session})});
+ const s1='00000000-0000-4000-8000-000000000001',s2='00000000-0000-4000-8000-000000000002';
+ assert.equal((await (await qcall('usage',s1)).json()).remaining,3);
+ for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
+ const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
+ await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes; synthetic tool result creates '+applied.project.pieces.length+' validated editable components; no provider call.');
+}finally{await mf.dispose();}

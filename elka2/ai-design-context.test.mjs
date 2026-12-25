@@ -1,0 +1,114 @@
+// Synthetic provider outputs exercise real component/price geometry. No AI call.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,estimate,validate,interiorFor,bounds} from './model.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {approveProposal,projectRevision} from './ai.mjs';
+
+const blank=(kind,w,d,h)=>({...newProject(kind),room:{w,d,h},pieces:[]});
+const result=(args)=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{...args,explanation:'Coordinated materials and distinct functional zones support the room.'}}}]}});
+const select=(contract,pick)=>{const c=contract.context.layoutCandidates.find(pick);assert.ok(c);return [c,contract.context.layoutGeometries.find(g=>g.id===c.geometry)];};
+const alias=(geometry,type)=>{const row=geometry.components.find(r=>r[1]===type);assert.ok(row,type);return row[0];};
+const actualMetrics=(project,program)=>{
+ const types={};let shelves=0,drawers=0,long=0,short=0,floor=0;
+ for(const p of project.pieces){types[p.type]=(types[p.type]??0)+1;const i=interiorFor(p);if(i){shelves+=i.shelves;drawers+=i.drawers;long+=Number(i.hanging==='long');short+=Number(i.hanging==='short');}
+  if((p.y??0)===0&&p.type!=='wall'){const b=bounds(p);floor+=b.w*b.d;}
+ }
+ assert.deepEqual(program.typeCounts,types);
+ assert.equal(program.componentCount,project.pieces.length);
+ assert.equal(program.storage.shelves,shelves);assert.equal(program.storage.drawers,drawers);
+ assert.equal(program.storage.longHangingBays,long);assert.equal(program.storage.shortHangingBays,short);
+ assert.equal(program.reservedFloorEnvelopePercent,Math.round(1000*floor/(project.room.w*project.room.d))/10);
+};
+
+test('living fixture selects a distinctive actual focal-wall composition and refines upholstery finish',()=>{
+ const p=blank('living',5000,4200,2700),contract=proposalContract(p);
+ const [media,m]=select(contract,c=>c.style==='warm'&&c.topology==='media-lounge');
+ const [conversation,g]=select(contract,c=>c.style==='warm'&&c.topology==='conversation-group');
+ const [sectional,s]=select(contract,c=>c.style==='minimal'&&c.topology==='sectional-feature-wall');
+ assert.ok(m.program.optionalZones.mediaFocalWall&&m.program.essentialZones.centralTable);
+ assert.ok(g.program.optionalZones.conversationSeating);
+ assert.ok(g.program.typeCounts['lounge-chair']>=2);
+ assert.ok(s.program.optionalZones.mediaFocalWall&&s.program.essentialZones.seating);
+ assert.notEqual(media.geometry,conversation.geometry);assert.notEqual(sectional.geometry,conversation.geometry);
+ const r=contract.read(result({layoutCandidate:sectional.id,edits:[{op:'update',id:alias(s,'sectional'),patch:{finish:'sand'}}]}),p);
+ assert.equal(r.review.project.pieces.find(x=>x.type==='sectional').finish,'sand');
+ assert.ok(r.review.project.pieces.some(x=>x.type==='media-wall'));
+ assert.equal(r.review.project.pieces.find(x=>x.type==='media-wall').w,2600);
+ assert.deepEqual(validate(r.review.project),[]);assert.deepEqual(r.review.estimate,estimate(r.review.project));
+ actualMetrics(r.review.project,s.program);
+ assert.ok(r.review.requiresApproval);
+ assert.equal(sectional.pricedSubtotalJOD,undefined);assert.ok(sectional.warmPaletteReferenceSubtotalJOD>0);
+});
+
+test('bedroom fixture chooses full sleep/storage/dressing composition, then preserves geometry on a price-directed finish edit',()=>{
+ const p=blank('bedroom',5000,4000,2700),c=proposalContract(p);
+ const [candidate,g]=select(c,x=>x.style==='warm'&&x.topology==='bed-and-opposing-storage');
+ assert.ok(g.program.essentialZones.bed&&g.program.essentialZones.bedsideSupport);
+ assert.ok(g.program.typeCounts.bedside>=2);assert.ok(g.program.optionalZones.clothingStorage&&g.program.optionalZones.dressingStation);
+ const initial=c.read(result({layoutCandidate:candidate.id,edits:[]}),p);
+ actualMetrics(initial.review.project,g.program);
+ let approved=approveProposal(p,initial.envelope,initial.review).project;
+ const q=proposalContract(approved),wardrobeIndex=approved.pieces.findIndex(x=>x.type==='wardrobe');
+ assert.ok(wardrobeIndex>=0);
+ const c0=q.context.currentDesign,actual=estimate(approved);
+ assert.equal(c0.pricedSubtotalJOD,actual.total);
+ assert.deepEqual(c0.componentAmountsJOD,actual.items.map((x,i)=>['component-'+(i+1),x.amount]));
+ const old=projectRevision(approved);
+ const next=q.read(result({edits:[{op:'update',id:'component-'+(wardrobeIndex+1),patch:{finish:'white'}}]}),approved);
+ assert.equal(projectRevision(approved),old);
+ assert.deepEqual(next.review.project.room,approved.room);
+ assert.deepEqual(next.review.project.pieces.map(({finish,...x})=>x),approved.pieces.map(({finish,...x})=>x));
+ assert.equal(next.review.project.pieces[wardrobeIndex].finish,'white');
+ assert.ok(next.review.estimate.total<actual.total);
+ assert.deepEqual(next.review.estimate,estimate(next.review.project));
+ assert.equal(q.context.layoutCandidates,undefined);
+ assert.ok(q.context.designPolicy.includes('never silently remove required functionality'));
+});
+
+test('dressing and wardrobe offer real fitting-specific no-drawer and drawer-rich alternatives',()=>{
+ for(const kind of ['dressing','wardrobe']){
+  const p=blank(kind,4000,3300,2800),c=proposalContract(p);
+  const [noDrawers,g]=select(c,a=>a.style==='warm'&&a.storageIntent==='hanging-shelves');
+  const [drawerRich,h]=select(c,a=>a.style==='warm'&&a.storageIntent==='drawer-rich');
+  assert.ok(g.program.storage.shelves>0&&g.program.storage.longHangingBays>0);
+  assert.equal(g.program.storage.drawers,0);assert.equal(g.program.optionalZones.drawerStorage,false);
+  assert.ok(h.program.storage.drawers>0&&h.program.optionalZones.drawerStorage);
+  const r=c.read(result({layoutCandidate:noDrawers.id,edits:[]}),p);
+  const t=c.read(result({layoutCandidate:drawerRich.id,edits:[]}),p);
+  actualMetrics(r.review.project,g.program);actualMetrics(t.review.project,h.program);
+  assert.ok(r.review.project.pieces.every(x=>(interiorFor(x)?.drawers??0)===0));
+  assert.ok(r.review.project.pieces.some(x=>interiorFor(x)?.hanging==='long'));
+  assert.ok(r.review.project.pieces.some(x=>interiorFor(x)?.shelves>0));
+  assert.ok(t.review.project.pieces.some(x=>interiorFor(x)?.drawers>0));
+  // A nominal no-drawer selection cannot be invalidated by a geometrically
+  // valid refinement that introduces a drawer; the actual fitting programme
+  // remains locked through approval.
+  const shelf=g.components.find(row=>row[1]==='shelving');
+  assert.ok(shelf);
+  {
+   const config=interiorFor(r.review.project.pieces[g.components.indexOf(shelf)]);
+   assert.throws(()=>c.read(result({layoutCandidate:noDrawers.id,edits:[{op:'update',id:shelf[0],patch:{interior:{...config,drawers:1,shelves:2}}}]}),p),/selected hanging-shelves programme/);
+  }
+  const removeAllDrawers=h.components.flatMap((row,i)=>{
+   const config=interiorFor(t.review.project.pieces[i]);return config?.drawers?[{op:'update',id:row[0],patch:{interior:{...config,drawers:0}}}]:[];
+  });
+  assert.ok(removeAllDrawers.length);
+  assert.throws(()=>c.read(result({layoutCandidate:drawerRich.id,edits:removeAllDrawers}),p),/selected drawer-rich programme/);
+  assert.deepEqual(validate(r.review.project),[]);assert.deepEqual(validate(t.review.project),[]);
+  assert.deepEqual(r.review.estimate,estimate(r.review.project));
+  assert.deepEqual(t.review.estimate,estimate(t.review.project));
+  assert.equal(p.pieces.length,0);
+  assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<30000);
+ }
+});
+
+test('price and programme context contains actual aliases and no project names or original IDs',()=>{
+ const p=newProject('living');p.name='PRIVATE NAME';p.pieces[0].id='private-component';
+ const c=proposalContract(p),serialized=JSON.stringify(c.context);
+ assert.ok(!serialized.includes(p.id)&&!serialized.includes('PRIVATE NAME')&&!serialized.includes('private-component'));
+ assert.ok(c.context.catalogue.some(x=>x.type==='sectional'&&x.baselineDemoRateJOD>0));
+ assert.equal(c.context.currentDesign.pricedSubtotalJOD,estimate(p).total);
+ assert.ok(c.context.designPolicy.includes('not a verified circulation route'));
+ assert.ok(c.context.roomProgramme.includes('seating'));
+});

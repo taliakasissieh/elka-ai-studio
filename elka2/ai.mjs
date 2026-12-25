@@ -111,11 +111,30 @@ export function layoutCandidates(project){
   // recolorings of the same measured footprints, not extra layout searches.
   const brief={kind:project.kind,w:project.room.w,d:project.room.d,h:project.room.h,style:'warm',
     ...(own(project.room,'features')?{features:structuredClone(project.room.features)}:{})};
-  const options=planOptions(brief),roomRevision=canonical(project.room);
+  const options=planOptions(brief).map(option=>({option,storageIntent:['wardrobe','dressing'].includes(project.kind)?'balanced':null}));
+  // A room programme is more than a finish palette: for storage-focused
+  // requests offer genuinely different, validated fitting configurations.
+  // Keep the model context bounded: at most one additional measured layout
+  // per storage intent, chosen by the actual number of fitting zones (not an
+  // aesthetic score or a hidden model decision).
+  if(['wardrobe','dressing'].includes(project.kind)){
+    for(const storageIntent of ['hanging-shelves','drawer-rich']){
+      const alternatives=planOptions({...brief,storageIntent});
+      const ranked=alternatives.map((option,index)=>({option,index,storage:option.review.storage??{}}))
+        .sort((a,b)=>{
+          const score=x=>storageIntent==='hanging-shelves'?
+            (x.storage.longHanging??0)+(x.storage.shortHanging??0)+(x.storage.shelves??0):
+            (x.storage.drawers??0);
+          return score(b)-score(a)||a.index-b.index;
+        });
+      if(ranked.length)options.push({option:ranked[0].option,storageIntent});
+    }
+  }
+  const roomRevision=canonical(project.room);
   const palettes={warm:{oak:'oak',walnut:'walnut'},minimal:{oak:'white',walnut:'oak'},luxury:{oak:'walnut',walnut:'charcoal'}};
   // Normalize shared geometry only once. Palette variants reference this
   // same immutable internal component array; no per-variant expansion.
-  const geometries=options.flatMap((option,index)=>{
+  const geometries=options.flatMap(({option,storageIntent},index)=>{
     if(project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
     const componentAliases=option.project.pieces.map((piece,i)=>{
       const copy={...piece};
@@ -123,7 +142,7 @@ export function layoutCandidates(project){
       if(WORKTOP_TYPES.includes(copy.type)){const config=worktopFor(copy);if(config)copy.worktop=config;}
       return {alias:'selected-piece-'+(i+1),piece:copy};
     });
-    return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,
+    return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,
       baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases}];
   });
   for(const style of ['warm','minimal','luxury'])for(const geometry of geometries)
@@ -141,7 +160,7 @@ function expandLayout(project,selected){
     return {alias,id,piece:{...structuredClone(piece),id,finish:selected.palette[piece.finish]??piece.finish}};
   });
   const edits=[...project.pieces.map(p=>({op:'remove',id:p.id})),...componentAliases.map(a=>({op:'add',piece:a.piece}))];
-  return {id:selected.id,edits,componentAliases};
+  return {id:selected.id,storageIntent:selected.storageIntent,edits,componentAliases};
 }
 /**
  * Accept exactly {version:1,projectId,baseRevision,edits,explanation}.
@@ -193,6 +212,16 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(worktop!==undefined&&canonical(worktopFor(candidate.pieces.find(p=>p.id===(edit.op==='add'?edit.piece.id:edit.id))))!==canonical(worktop))
       fail('the resulting worktop differs from the exact proposal');
     if(canonical(candidate.room.features??[])!==canonical(project.room.features??[]))fail('measured room openings changed');
+  }
+  // A selected fitting-specific macro is a real design choice, not merely
+  // a marketing label. Refinements cannot silently violate its advertised
+  // hanging/shelf/no-drawer programme or remove every drawer from drawer-rich.
+  if(selected?.storageIntent==='hanging-shelves'||selected?.storageIntent==='drawer-rich'){
+    const interiors=candidate.pieces.map(interiorFor).filter(Boolean);
+    const drawers=interiors.reduce((n,i)=>n+i.drawers,0);
+    if(selected.storageIntent==='hanging-shelves'&&(drawers!==0||!interiors.some(i=>i.hanging==='long')||!interiors.some(i=>i.shelves>0)))
+      fail('refinement violates selected hanging-shelves programme');
+    if(selected.storageIntent==='drawer-rich'&&!drawers)fail('refinement violates selected drawer-rich programme');
   }
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);

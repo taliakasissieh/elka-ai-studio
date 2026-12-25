@@ -197,6 +197,7 @@ function wardrobe(b){
   const bank=[tower(0,0,'long')];
   if(b.w>=2100)bank.push(cabinet(item('shelving',1200,0,{h:Math.min(2200,b.h-50),accent:true}),{front:'open',drawers:0,shelves:5}));
   if(b.w>=3300)bank.push(tower(2100,0,'short'));
+  if(b.w>=4500)bank.push(tower(3300,0,'long',{accent:true}));
   if(bank.some(c=>!c))return [];
   const accept=(p,topology,clearances)=>{
     const m=storageMetrics(p);
@@ -205,17 +206,22 @@ function wardrobe(b){
     return {clearances,topology,storageCount:p.pieces.length,storageIntent:intent};
   };
   const dressing=b.kind==='dressing'&&intent!=='hanging-shelves'&&types.has('vanity')&&b.w>=3400&&b.d>=2800;
-  const vanity=dressing?item('vanity',b.w-500,900,{rotation:90,accent:true}):null;
-  const out=[build(b,'linear','Single-wall storage','تخزين على جدار واحد','A dedicated hanging bay and open shelving where the measured wall permits.','قسم تعليق مخصص مع رفوف مفتوحة حيث تسمح القياسات.',[...bank,...(vanity?[vanity]:[])],p=>accept(p,'single-wall',[pass(p.room.d-600)]))];
+  const vanity=dressing?item('vanity',b.w-500,900,{rotation:270,accent:true}):null;
+  const vanityChair=vanity?item('chair',b.w-1050,1250,{rotation:90}):null;
+  const linearBench=dressing&&b.w>=3400&&b.d>=3000?item('bench',Math.floor((b.w-1200)/2),b.d-450,{rotation:180,accent:true}):null;
+  const centralBench=dressing&&b.w>=4000&&b.d>=3450?item('bench',Math.floor((b.w-1200)/2),Math.floor((b.d-450)/2),{accent:true}):null;
+  const oppositeVanity=dressing&&b.w>=3000?item('vanity',b.w-1200,b.d-500,{rotation:180,accent:true}):null;
+  const oppositeChair=oppositeVanity?item('chair',b.w-850,b.d-1050):null;
+  const out=[build(b,'linear','Single-wall storage','تخزين على جدار واحد','A dedicated hanging bay and open shelving, with a separate seated dressing station and bench where space permits.','قسم تعليق مخصص ورفوف مفتوحة مع تسريحة ومقعد منفصلين حيث تسمح المساحة.',[...bank,...(vanity?[vanity,vanityChair]:[]),...(linearBench?[linearBench]:[])],p=>accept(p,'single-wall',[pass(p.room.d-(linearBench?1050:600)),...(vanity?[pass(p.room.w-1050)]:[])]))];
   if(b.w>=1800&&b.d>=2800){
     const side=tower(0,600,'short',{rotation:90,accent:true});
-    if(side)out.push(build(b,'corner','Corner dressing layout','توزيع خزانة زاوية','Perpendicular banks separate long clothing and short hanging or shelves.','خطا خزائن متعامدان يفصلان الملابس الطويلة والتعليق القصير أو الرفوف.',[...bank,side,...(vanity&&b.w>=3600?[vanity]:[])],
-      p=>accept(p,'L-shape',[pass(p.room.w-(vanity?1100:600)),pass(p.room.d-1800)])));
+    if(side)out.push(build(b,'corner','Corner dressing layout','توزيع خزانة زاوية','Perpendicular banks separate long clothing and short hanging or shelves.','خطا خزائن متعامدان يفصلان الملابس الطويلة والتعليق القصير أو الرفوف.',[...bank,side,...(vanity&&b.w>=3600?[vanity,vanityChair]:[]),...(linearBench&&b.d>=3300?[linearBench]:[])],
+      p=>accept(p,'L-shape',[pass(p.room.w-(vanity&&b.w>=3600?1650:600)),pass(p.room.d-1800-(linearBench&&b.d>=3300?450:0))])));
   }
   if(b.d>=2200){
     const opposite=tower(0,b.d-600,'short',{rotation:180,accent:true});
-    if(opposite)out.push(build(b,'double','Opposing wardrobe banks','خزائن متقابلة','Opposing banks distinguish long and short hanging across a measured passage.','صفا خزائن للتعليق الطويل والقصير مع ممر محسوب.',[...bank,opposite,...(dressing&&b.w>=3000?[item('vanity',b.w-1200,b.d-500,{rotation:180,accent:true})]:[])],
-      p=>accept(p,'opposing-banks',[pass(p.room.d-1200)])));
+    if(opposite)out.push(build(b,'double','Opposing wardrobe banks','خزائن متقابلة','Opposing banks distinguish long and short hanging across a measured passage.','صفا خزائن للتعليق الطويل والقصير مع ممر محسوب.',[...bank,opposite,...(oppositeVanity?[oppositeVanity,oppositeChair]:[]),...(centralBench?[centralBench]:[])],
+      p=>accept(p,'opposing-banks',centralBench?[pass(Math.floor((p.room.d-1650)/2),900),pass(p.room.d-1650-Math.floor((p.room.d-1650)/2),900)]:[pass(p.room.d-(oppositeChair?1650:1200),900)])));
   }
   return out.filter(Boolean);
 }
@@ -229,19 +235,27 @@ function bedroom(b){
     const restful=[...basic];
     if(types.has('bench')&&b.d>=3350)restful.push(item('bench',Math.floor((b.w-1200)/2),2300,{accent:true}));
     if(types.has('dresser')&&b.d>=4000)restful.push(item('dresser',Math.floor((b.w-1200)/2),b.d-500,{rotation:180}));
-    out.push(build(b,'rest','Balanced bedroom','غرفة نوم متوازنة','A coordinated bed and bedside pair, with a foot bench and dresser where the room fits.','سرير وكومدينات متناسقة مع مقعد وتسريحة حيث تسمح القياسات.',restful,p=>({clearances:[pass(restful.some(c=>c.type==='dresser')?p.room.d-3250:restful.some(c=>c.type==='bench')?p.room.d-2750:p.room.d-2100,600)],topology:'centred-bed',storageCount:2})));
+    const restVanity=b.w>=4800&&b.d>=4000&&b.h>=1800;
+    if(restVanity)restful.push(item('vanity',0,2700,{rotation:90,accent:true}),item('chair',500,3050,{rotation:270}));
+    const restWardrobe=restVanity&&b.h>=1900;
+    if(restWardrobe)restful.push(item('wardrobe',b.w-600,1800,{rotation:270,h:Math.min(2400,b.h-50)}));
+    out.push(build(b,'rest','Balanced bedroom','غرفة نوم متوازنة','A coordinated bed and bedside pair, with a foot bench, dresser, seated vanity and side wardrobe where room dimensions permit.','سرير وكومدينات متناسقة مع مقعد وخزانة أدراج وتسريحة بكرسي وخزانة ملابس جانبية حيث تسمح القياسات.',restful,p=>({clearances:[pass(restful.some(c=>c.type==='dresser')?p.room.d-3250:restful.some(c=>c.type==='bench')?p.room.d-2750:p.room.d-2100,600),...(restVanity?[pass(Math.floor((p.room.w-1200)/2)-1050,600)]:[]),...(restWardrobe?[pass(p.room.w-600-x-1900,800)]:[])],topology:'centred-bed',storageCount:2})));
     if(b.d>=3600){
-      const wardrobe=item('wardrobe',Math.floor((b.w-1200)/2),b.d-600,{rotation:180,h:Math.min(2400,b.h-50)});
-      out.push(build(b,'storage','Bedroom with wardrobe wall','غرفة نوم مع جدار خزائن','The bed faces a separate wardrobe bank with walking space between.','السرير يقابل خزانة مستقلة مع ممر بينهما.',[...basic,wardrobe,...(b.w>=4300&&types.has('vanity')&&b.h>=1800?[item('vanity',0,1700,{rotation:90,accent:true})]:[]),...(b.w>=4200?[item('shelving',0,b.d-350,{rotation:180,h:Math.min(2200,b.h-50),accent:true})]:[])],
+      const two=b.w>=4600,wardrobe=item('wardrobe',Math.floor((b.w-(two?2400:1200))/2),b.d-600,{rotation:180,h:Math.min(2400,b.h-50)});
+      const wardrobes=two?[wardrobe,item('wardrobe',wardrobe.x+1200,b.d-600,{rotation:180,h:Math.min(2400,b.h-50),accent:true})]:[wardrobe];
+      const seated=b.w>=4300&&b.d>=4000&&b.h>=1800;
+      const vanityZone=seated?[item('vanity',0,2100,{rotation:90,accent:true}),item('chair',500,2450,{rotation:270})]:b.w>=4300&&b.h>=1800?[item('vanity',0,1700,{rotation:90,accent:true})]:[];
+      out.push(build(b,'storage','Bedroom with wardrobe wall','غرفة نوم مع جدار خزائن','The bed faces a separate wardrobe bank with walking space between.','السرير يقابل خزانة مستقلة مع ممر بينهما.',[...basic,...wardrobes,...vanityZone,...(b.w>=4200?[item('shelving',0,b.d-350,{rotation:180,h:Math.min(2200,b.h-50),accent:true})]:[])],
         p=>({clearances:[pass(p.room.d-2700,900)],topology:'bed-and-opposing-storage',storageCount:3})));
     }
   }
   if(b.w>=3950&&b.d>=3100){
-    const z=Math.floor((b.d-1900)/2),bed=item('bed',b.w-2100,z,{rotation:90,accent:true});
-    const table=item('bedside',b.w-400,z-550,{rotation:90});
+    const z=Math.floor((b.d-1900)/2),bed=item('bed',b.w-2100,z,{rotation:270,accent:true});
+    const table=item('bedside',b.w-400,z-550,{rotation:270});
+    const table2=z+1900+550<=b.d?item('bedside',b.w-400,z+1900,{rotation:270}):null;
     const desk=item('desk',0,Math.floor((b.d-1600)/2),{rotation:90});
     // Side table bounds are rotated; the 400 mm head-side footprint fits east wall.
-    out.push(build(b,'suite','Side-oriented bedroom studio','غرفة نوم مع مكتب','A rotated bed and separate editable desk divide rest and work zones.','سرير باتجاه جانبي ومكتب مستقل لمنطقتي النوم والعمل.',[bed,table,desk,item('chair',700,z+700,{rotation:90}),...(b.d>=3600&&types.has('dresser')?[item('dresser',0,0,{accent:true})]:[])],
+    out.push(build(b,'suite','Side-oriented bedroom studio','غرفة نوم مع مكتب','A rotated bed and separate editable desk divide rest and work zones.','سرير باتجاه جانبي ومكتب مستقل لمنطقتي النوم والعمل.',[bed,table,...(table2?[table2]:[]),desk,item('chair',700,z+700,{rotation:270}),...(b.d>=3600&&types.has('dresser')?[item('dresser',0,0,{accent:true})]:[])],
       p=>({clearances:[pass(p.room.w-3350,600)],topology:'rotated-bed-work-zone',storageCount:2})));
   }
   return out.filter(Boolean);
@@ -253,8 +267,9 @@ function living(b){
   const coffee=item('coffee-table',center(1200),1400);
   const mediaType=types.has('media-wall')&&b.w>=3400&&b.h>=2300?'media-wall':'tv',media=types.get(mediaType);
   const sideTables=types.has('side-table')&&b.w>=4400?[item('side-table',center(2200)-500,100),item('side-table',center(2200)+2200,100)]:[];
-  const out=[build(b,'media','Media lounge','جلسة مع تلفاز','A sofa faces an editable media unit with a central coffee table.','كنبة تقابل وحدة تلفاز مع طاولة وسط.',[sofa,coffee,...sideTables,item(mediaType,center(media.w),b.d-media.d,{rotation:180}),...(b.w>=5000&&types.has('display')&&b.h>=2100?[item('display',0,b.d-420,{rotation:180,accent:true})]:[])],
-    p=>({topology:'media-lounge',storageCount:1,clearances:[pass(p.room.d-2020-media.d,800),pass(Math.floor((p.room.w-2200)/2)-(sideTables.length?500:0),600)]}))];
+  const mediaExtras=b.w>=5000&&b.d>=4000?[item('lounge-chair',0,1700,{rotation:90,accent:true}),item('console',b.w-350,1700,{rotation:270})]:[];
+  const out=[build(b,'media','Media lounge','جلسة مع تلفاز','A sofa faces an editable media unit with a central coffee table, side seating and a separate console where space permits.','كنبة تقابل وحدة تلفاز مع طاولة وسط ومقعد جانبي وكونسول حيث تسمح المساحة.',[sofa,coffee,...sideTables,...mediaExtras,item(mediaType,center(media.w),b.d-media.d,{rotation:180}),...(b.w>=5000&&types.has('display')&&b.h>=2100?[item('display',0,b.d-420,{rotation:180,accent:true})]:[])],
+    p=>({topology:'media-lounge',storageCount:1,clearances:[pass(p.room.d-2020-media.d,800),pass(Math.floor((p.room.w-2200)/2)-(sideTables.length?500:0),600),...(mediaExtras.length?[pass(center(1200)-860,600),pass(b.w-350-center(1200)-1200,600)]:[])]}))];
   if(b.d>=3500){
     const chairs=[item('lounge-chair',center(1900),b.d-860,{rotation:180,accent:true}),
       item('lounge-chair',center(1900)+1040,b.d-860,{rotation:180,accent:true})];
@@ -265,8 +280,13 @@ function living(b){
     const sectional=item('sectional',center(2900),0,{accent:true}),group=[sectional,item('coffee-table',center(1200),2200),
       item(mediaType,center(media.w),b.d-media.d,{rotation:180})];
     if(b.w>=5000&&types.has('display')&&b.h>=2100)group.push(item('display',0,b.d-420,{rotation:180}));
-    out.push(build(b,'corner','Sectional and feature wall','كنبة زاوية وجدار مميز','A real sectional, coffee table and distinct media wall create a layered lounge scene.','كنبة زاوية وطاولة وسط وجدار تلفاز مميز تشكل جلسة متكاملة.',group,
-      p=>({topology:'sectional-feature-wall',storageCount:1,clearances:[pass(p.room.d-2820-media.d,600),pass(Math.floor((p.room.w-2900)/2),600)]})));
+    const layered=b.w>=5000&&b.d>=4000;
+    if(layered){
+      group.push(item('lounge-chair',0,2000,{rotation:90,accent:true}),item('side-table',b.w-500,2100));
+      if(b.h>=2100)group.push(item('display',b.w-1000,b.d-420,{rotation:180,accent:true}));
+    }
+    out.push(build(b,'corner','Sectional and feature wall','كنبة زاوية وجدار مميز','A real sectional, coffee table and coordinated media wall, with independent side seating and display cabinets where space permits.','كنبة زاوية وطاولة وسط وجدار تلفاز متناسق مع مقعد جانبي وخزائن عرض حيث تسمح المساحة.',group,
+      p=>({topology:'sectional-feature-wall',storageCount:1,clearances:[pass(p.room.d-2820-media.d,600),pass(Math.floor((p.room.w-2900)/2),600),...(layered?[pass(center(1200)-860,600),pass(b.w-500-center(1200)-1200,600)]:[])]})));
   } else if(b.w>=4200&&b.d>=3800){
     const chair=item('lounge-chair',0,1800,{rotation:90,accent:true});
     out.push(build(b,'corner','Side lounge and display','جلسة جانبية مع تخزين','A perpendicular lounge chair, central table and separate display storage create distinct zones.','كرسي استرخاء جانبي وطاولة وسط وتخزين مستقل.',[sofa,coffee,chair,item('sideboard',center(1800),b.d-480,{rotation:180})],p=>({topology:'corner-lounge',storageCount:1,clearances:[pass(center(1200)-860,600),pass(p.room.d-2500,800)]})));
@@ -385,6 +405,52 @@ function kitchenCompleteness(project){
  const storage=pieces.filter(p=>['base','drawer','wall','tall','island'].includes(p.type));
  return {zones,missingCoreZones:Object.keys(zones).filter(key=>!zones[key]),completeCore:Object.values(zones).every(Boolean),coreZoneCount:Object.values(zones).filter(Boolean).length,ovenAllowance:has('oven-tower'),dishwasherAllowance:has('dishwasher'),additionalApplianceCount:Number(has('oven-tower'))+Number(has('dishwasher')),storageModules:storage.length,storageWidthMm:storage.reduce((sum,p)=>sum+p.w,0),longestWorktopRunMm,longestPrepRunMm};
 }
+// A price cap never turns a missing hob/sink/fridge/preparation zone into a
+// complete recommendation. Clearly separate a cheaper partial concept from
+// the least expensive fully modeled option.
+function annotateKitchen(candidate,brief,metrics=kitchenCompleteness(candidate.project)){
+ candidate.review.kitchenCompleteness=metrics;
+ if(!metrics.completeCore){
+  candidate.label+=metrics.zones.cooking?' · Partial layout':' · Partial (cooking unresolved)';
+  candidate.labelAr+=metrics.zones.cooking?' · توزيع جزئي':' · توزيع جزئي (منطقة الطبخ غير محلولة)';
+  candidate.project.name=candidate.label.slice(0,100);
+  const names={washing:'washing zone',cooking:'cooking zone',coldStorageAllowance:'refrigerator allowance',preparation:'preparation surface'};
+  const namesAr={washing:'منطقة الغسيل',cooking:'منطقة الطبخ',coldStorageAllowance:'حيز الثلاجة',preparation:'سطح التحضير'};
+  candidate.description+=' Partial layout: unresolved '+metrics.missingCoreZones.map(k=>names[k]).join(', ')+'.';
+  candidate.descriptionAr+=' توزيع جزئي: لم يتم حل '+metrics.missingCoreZones.map(k=>namesAr[k]).join('، ')+'.';
+ }
+ return candidate;
+}
+function budgetKitchenOrder(all,brief){
+ if(!all.length)return all;
+ if(brief.budget===undefined){
+  if(all.every(o=>o.review.kitchenCompleteness?.completeCore===false))for(const o of all){
+   o.review.completeOptionAvailable=false;o.review.recommendationStatus='partial-compromise';
+   o.description+=' No complete validated layout was found among these templates.';
+   o.descriptionAr+=' لم يتم العثور على توزيع متكامل صالح ضمن هذه النماذج.';
+  }
+  return all;
+ }
+ const full=all.filter(o=>o.review.kitchenCompleteness.completeCore),fit=full.filter(o=>o.review.withinBudget),partial=all.filter(o=>!o.review.kitchenCompleteness.completeCore&&o.review.withinBudget);
+ let ordered=all;
+ if(fit.length){const winner=fit[0];ordered=[winner,...all.filter(o=>o!==winner)];}
+ else if(full.length){
+  const winner=full.reduce((a,b)=>a.estimate.total<=b.estimate.total?a:b);
+  const lowerPartial=partial.length?partial:all.filter(o=>!o.review.kitchenCompleteness.completeCore&&o.estimate.total<winner.estimate.total);
+  const compromise=lowerPartial.reduce((a,b)=>!a||b.estimate.total<a.estimate.total?b:a,null);
+  ordered=[winner,...(compromise?[compromise]:[]),...all.filter(o=>o!==winner&&o!==compromise)];
+ }else if(partial.length){ordered=[partial[0],...all.filter(o=>o!==partial[0])];}
+ for(const o of ordered){
+  const complete=o.review.kitchenCompleteness.completeCore,within=o.review.withinBudget;
+  o.review.completeOptionAvailable=full.length>0;
+  o.review.completeWithinBudgetAvailable=fit.length>0;
+  o.review.recommendationStatus=complete?(within?'complete-within-budget':'complete-over-budget'):'partial-compromise';
+  if(complete&&!within){o.description+=' The modeled components exceed the budget by '+o.review.aboveBudgetJOD+' JOD; appliance supply remains excluded.';o.descriptionAr+=' المكونات المقدرة تتجاوز الميزانية بمقدار '+o.review.aboveBudgetJOD+' دينار؛ الأجهزة غير مشمولة.';}
+  if(!complete&&within){o.description+=' Affordable compromise only; it does not satisfy all core kitchen functions.';o.descriptionAr+=' حل جزئي ضمن الميزانية فقط؛ لا يحقق كل وظائف المطبخ الأساسية.';}
+  if(!full.length){o.description+=' No complete validated layout was found among these templates.';o.descriptionAr+=' لم يتم العثور على توزيع متكامل صالح ضمن هذه النماذج.';}
+ }
+ return ordered;
+}
 const rankKitchen=(a,b)=>{
  const x=a.review.kitchenCompleteness,y=b.review.kitchenCompleteness;
  return y.coreZoneCount-x.coreZoneCount||y.additionalApplianceCount-x.additionalApplianceCount||y.longestWorktopRunMm-x.longestWorktopRunMm||y.storageWidthMm-x.storageWidthMm||y.longestPrepRunMm-x.longestPrepRunMm||y.storageModules-x.storageModules;
@@ -419,9 +485,17 @@ export function planOptions(brief){
   validateBrief(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
   const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
-  if(brief.features===undefined)return finish(planners[brief.kind](brief));
-  if(!brief.features.length)return finish(planners[brief.kind](brief).map(o=>orientCandidate(o,brief,0)).filter(Boolean));
-  const all=[];
+  if(brief.features===undefined||!brief.features.length){
+   const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
+   let candidates=planners[brief.kind](brief,ranked);
+   if(hasFeatures)candidates=candidates.map(o=>orientCandidate(o,brief,0)).filter(Boolean);
+   if(brief.kind==='kitchen'){
+    for(const candidate of candidates){const metrics=kitchenCompleteness(candidate.project);if(ranked||!metrics.completeCore)annotateKitchen(candidate,brief,metrics);}
+    candidates=budgetKitchenOrder(candidates,brief);
+   }
+   return finish(candidates);
+  }
+  let all=[];
   for(const angle of [0,90,180,270]){
    const {features,...source}=brief;
    if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
@@ -429,18 +503,7 @@ export function planOptions(brief){
     if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
     const candidate=orientCandidate(o,brief,angle);
     if(candidate){
-     if(brief.kind==='kitchen'){
-      const m=kitchenCompleteness(candidate.project);candidate.review.kitchenCompleteness=m;
-      if(!m.completeCore){
-       candidate.label+=m.zones.cooking?' · Partial layout':' · Partial (cooking unresolved)';
-       candidate.labelAr+=m.zones.cooking?' · توزيع جزئي':' · توزيع جزئي (منطقة الطبخ غير محلولة)';
-       candidate.project.name=candidate.label.slice(0,100);
-       const names={washing:'washing zone',cooking:'cooking zone',coldStorageAllowance:'refrigerator allowance',preparation:'preparation surface'};
-       const namesAr={washing:'منطقة الغسيل',cooking:'منطقة الطبخ',coldStorageAllowance:'حيز الثلاجة',preparation:'سطح التحضير'};
-       candidate.description+=' Partial layout: unresolved '+m.missingCoreZones.map(k=>names[k]).join(', ')+'.';
-       candidate.descriptionAr+=' توزيع جزئي: لم يتم حل '+m.missingCoreZones.map(k=>namesAr[k]).join('، ')+'.';
-      }
-     }
+     if(brief.kind==='kitchen')annotateKitchen(candidate,brief);
      all.push(candidate);
     }
    }
@@ -451,6 +514,7 @@ export function planOptions(brief){
    const galley=all.find(o=>o.review.topology==='galley'&&o.review.kitchenCompleteness.completeCore);
    if(galley&&(brief.budget===undefined||galley.review.withinBudget)){const plus=measuredGalleyIsland(galley,brief);if(plus&&(brief.budget===undefined||plus.review.withinBudget)){all.push(plus);all.sort(order);}}
   }
+  if(brief.kind==='kitchen')all=budgetKitchenOrder(all,brief);
   // Prefer distinct topologies first, but offer safe alternate orientations
   // if there are not three distinct topologies in the measured room.
   const chosen=[],used=new Set(),signatures=new Set();

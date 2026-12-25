@@ -1,6 +1,6 @@
-// Pure ELKA 2.0 model-tool contract. NOT connected to a provider or endpoint.
-// Intended for a future server-owned, authenticated and consent-gated relay.
-import {CATALOG,FINISHES,validate,interiorFor,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
+// ELKA 2.0 pure model-tool contract, used by the isolated consent-gated
+// server planner. This module does not contact any provider.
+import {CATALOG,FINISHES,validate,estimate,bounds,interiorFor,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
 import {projectRevision,validateProposal,INTERIOR_TYPES,prepareLayoutValidation} from './ai.mjs';
 
 const fail=msg=>{throw new Error('Invalid model proposal: '+msg);};
@@ -23,6 +23,44 @@ const interior=obj({
 const fields={...dimensions,x:integer,z:integer,y:integer,rotation:{type:'integer',enum:[0,90,180,270]},
   finish:{type:'string',enum:Object.keys(FINISHES)},interior,worktop:obj({material:{type:'string',enum:Object.keys(WORKTOP_MATERIALS)},thicknessMm:{type:'integer',enum:[20,30,40]}},['material','thicknessMm'])};
 const modelFields=['w','d','h','x','z','y','rotation','finish','interior','worktop'];
+
+// Programmes describe basic functional zones, never a fabricated aesthetic
+// score or an assertion of complete architecture. All programme indicators
+// below are derived from the actual editable pieces/fittings.
+const programme={
+  kitchen:{essential:{wash:['sink'],cook:['hob-base','oven-tower'],storage:['base','drawer','tall','wall'],cold:['fridge'],prep:['base','drawer','island']},optional:{dishwashing:['dishwasher'],independentIsland:['island'],upperStorage:['wall'],pantry:['tall']},
+    intent:'Group sink/dishwasher, usable preparation and cooking landings; include actual fridge and tall storage where feasible. Respect work aisles and measured appliance envelopes; no unsupported hood, appliance supply, services or seating claims.'},
+  living:{essential:{seating:['sofa','sectional','lounge-chair'],centralTable:['coffee-table']},optional:{mediaFocalWall:['media-wall','tv'],conversationSeating:['lounge-chair'],accentTables:['side-table'],displayStorage:['display','sideboard','console']},
+    intent:'Choose a clearly defined entertaining or media-facing arrangement, proportionate seating group, reachable tables and a deliberate focal wall where requested. Avoid placing seating facing an inaccessible wall or inventing TV/screens, soft furnishings or decor outside the catalogue.'},
+  bedroom:{essential:{bed:['bed'],bedsideSupport:['bedside']},optional:{clothingStorage:['wardrobe','dresser','shelving'],dressingStation:['vanity'],footBench:['bench'],workstation:['desk','chair']},
+    intent:'Anchor the bed, favour paired bedside storage when feasible, leave accessible movement around it and provide a separate clothing, dressing or work zone as requested. Do not substitute a cabinet for a bed or claim unsupported headboards, mirrors or lighting.'},
+  wardrobe:{essential:{clothingBay:['wardrobe'],shelfStorage:['wardrobe','shelving']},optional:{openShelving:['shelving'],drawerStorage:['dresser','wardrobe'],dressingStation:['vanity']},
+    intent:'Use actual long/short hanging, shelves and drawer counts, not nominal wardrobe width alone. Honour no-drawer and long-dress requests exactly; unsupported shelf starting height, shoe-floor access and hardware require explicit review, not fabricated capabilities.'},
+  dressing:{essential:{clothingBay:['wardrobe'],shelfStorage:['wardrobe','shelving']},optional:{openShelving:['shelving'],drawerStorage:['dresser','wardrobe'],dressingStation:['vanity']},
+    intent:'Separate long garments from shirts and folded storage. Choose an actual hanging-shelves or drawer-rich fitting layout that matches the request; include a dressing station only if requested or suitable and measured circulation allows. No-drawer means actual zero drawers.'},
+  dining:{essential:{diningTable:['dining-table'],chairs:['chair']},optional:{serviceStorage:['sideboard','display']},intent:'Use a real dining table and separate editable chairs with appropriate circulation; chair count is actual components. Include service storage if room and brief allow.'},
+  office:{essential:{desk:['desk'],deskChair:['chair']},optional:{booksAndFiles:['shelving','display','sideboard'],workSurfaceSupport:['console']},intent:'Create distinct work and storage zones, clear access behind the desk chair and practical desktop space; multiple workstations only when requested and feasible.'},
+  entryway:{essential:{landingSurface:['console']},optional:{seating:['bench'],storage:['dresser','display','sideboard']},intent:'Create an uncluttered landing zone with useful storage and optional seating, leaving door access free.'}
+};
+function designSummary(kind,pieces,room,clearances=[]){
+  const typeCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0};
+  let floorEnvelope=0;
+  for(const piece of pieces){
+    typeCounts[piece.type]=(typeCounts[piece.type]??0)+1;
+    const i=INTERIOR_TYPES.includes(piece.type)?interiorFor(piece):null;
+    if(i){storage.shelves+=i.shelves;storage.drawers+=i.drawers;storage.longHangingBays+=Number(i.hanging==='long');storage.shortHangingBays+=Number(i.hanging==='short');storage.openFrontUnits+=Number(i.front==='open');storage.glassFrontUnits+=Number(i.front==='glass');}
+    if((piece.y??0)===0&&piece.type!=='wall'){const b=bounds(piece);floorEnvelope+=b.w*b.d;}
+  }
+  const p=programme[kind],hasAny=types=>types.some(t=>typeCounts[t]>0);
+  const group=(name,types)=>name==='shelfStorage'?storage.shelves>0:name==='drawerStorage'?storage.drawers>0:name==='workstation'?!!typeCounts.desk&&!!typeCounts.chair:hasAny(types);
+  return {componentCount:pieces.length,typeCounts,storage,
+    reservedFloorEnvelopePercent:Math.round(1000*floorEnvelope/(room.w*room.d))/10,
+    essentialZones:p?Object.fromEntries(Object.entries(p.essential).map(([k,types])=>[k,group(k,types)])):{},
+    optionalZones:p?Object.fromEntries(Object.entries(p.optional).map(([k,types])=>[k,group(k,types)])):{},
+    ...(clearances.length?{minimumReportedPlannerGapMm:Math.min(...clearances.map(c=>c.gapMm)),
+      reportedChecksBelowTarget:clearances.filter(c=>!c.meetsPlanningMinimum).length}: {})};
+}
+const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserved items, requested room use, finish and storage requirements; geometry and safety checks override aesthetics. Compare actual candidate programme zones, component counts, storage and reported gaps; choose the best brief match, not blindly the first or largest. Floor envelope is a rectangular reserved footprint, not a verified circulation route. Missing optional zones are not defects unless requested. Do not invent windows, unknown site dimensions, appliance supply, unsupported hardware, lighting or claims of compliance. Use coordinated actual finishes and deliberate focal/secondary zones, not arbitrary clutter or duplicate furniture. A priced subtotal excludes listed supply and unverified site/hardware; alternate palettes and refinements must be repriced by the engine. Preserve the layout on ordinary finish/budget/storage follow-ups and make only necessary exact refinements; never silently remove required functionality to reduce cost. Explanation describes real intended edits in the latest user language, with no quote, guarantees, measurements or claims of completion.';
 
 /**
  * Build one server-owned tool schema and a minimal design context.
@@ -48,16 +86,21 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     ['type','w','d','h','x','z','rotation','finish']);
   const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
-    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. Do not select a layout for an ordinary follow-up edit. Explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries; compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. Do not select a layout for an ordinary follow-up edit. Explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
     parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
+  const currentEstimate=estimate(snapshot);
   const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm}))},pieces:snapshot.pieces.map((p,i)=>({
     id:ids[i],type:p.type,...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
-  })),catalogue:CATALOG.map(({type,w,d,h})=>({type,w,d,h,supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type)})),finishes:Object.keys(FINISHES),
+  })),catalogue:CATALOG.map(({type,w,d,h,category,rate,priceStatus})=>({type,category,w,d,h,baselineDemoRateJOD:rate,...(priceStatus?{priceStatus}:{}),supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type)})),finishes:Object.keys(FINISHES),finishPriceMultipliers:FINISHES,
+    currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
+      pricedSubtotalJOD:currentEstimate.total,applianceSupplyExcluded:currentEstimate.excludedItems?.map(x=>x.type)||[],
+      componentAmountsJOD:currentEstimate.items.map((x,i)=>[ids[i],x.amount])},
+    designPolicy:DESIGN_POLICY,roomProgramme:programme[snapshot.kind]?.intent??'Use the measured project and explicit requested functional zones; do not invent unsupported components.',
     allowRoomChange,allowRemove,...(candidates.length?{
-      layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,
+      layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,...(c.storageIntent?{storageIntent:c.storageIntent}:{}),
         geometry:c.geometryKey,palette:c.palette,...(c.style==='warm'?{pricedSubtotalJOD:c.baseEstimate.total}:{warmPaletteReferenceSubtotalJOD:c.baseEstimate.total}),
         applianceSupplyExcluded:c.baseEstimate.excludedItems?.map(x=>x.type)||[]})),
-      layoutGeometries:candidates.filter(c=>c.style==='warm').map(c=>({id:c.geometryKey,clearances:c.clearances.map(a=>[a.side,a.gapMm,a.planningMinimumMm]),
+      layoutGeometries:candidates.filter(c=>c.style==='warm').map(c=>({id:c.geometryKey,program:designSummary(snapshot.kind,c.componentAliases.map(a=>a.piece),snapshot.room,c.clearances),clearances:c.clearances.map(a=>[a.side,a.gapMm,a.planningMinimumMm]),
         components:c.componentAliases.map(({alias,piece:p})=>[alias,p.type,p.x,p.z,p.w,p.d,p.h,p.rotation,p.finish,p.y??0,
           p.interior?[p.interior.front,p.interior.shelves,p.interior.drawers,p.interior.hanging,p.interior.panelMm]:null,
           p.worktop?[p.worktop.material,p.worktop.thicknessMm]:null])})),

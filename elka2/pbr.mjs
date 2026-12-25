@@ -74,26 +74,41 @@ function cameraFor(project,aspect,az,el,view){
   }
   const target=bb.isEmpty()?new THREE.Vector3(room.x*.5,1.2,room.z*.5):bb.getCenter(new THREE.Vector3());
   target.y=clamp(target.y,.8,Math.min(1.45,room.y*.60));
+  const hero=project.kind==='bedroom'?obstacles.find(o=>o.p.type==='bed'):project.kind==='living'?obstacles.find(o=>['sofa','sectional'].includes(o.p.type)):null;
+  const media=project.kind==='living'?obstacles.find(o=>['media-wall','tv'].includes(o.p.type)):null;
+  const centerOf=o=>o.lo.clone().add(o.hi).multiplyScalar(.5);
+  if(hero&&project.kind==='bedroom'){const c=centerOf(hero);target.x=target.x*.68+c.x*.32;target.z=target.z*.68+c.z*.32;}
+  if(hero&&media){const c=centerOf(hero).add(centerOf(media)).multiplyScalar(.5);target.x=target.x*.60+c.x*.40;target.z=target.z*.60+c.z*.40;}
+
   const eyeY=Math.min(1.55,room.y*.76),dir=new THREE.Vector3(Math.sin(az),0,Math.cos(az)),edge=.16;
   // Rank clear camera locations by visibility of model surfaces, not only distance from their centre.
   // Front-face and occlusion checks use the current bounding envelopes and rotations.
-  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','vanity','media-wall','tv','fridge','oven-tower','hob-base','dishwasher','sink','console','sectional','sofa','lounge-chair','chair']);
+  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','vanity','media-wall','tv','fridge','oven-tower','hob-base','dishwasher','sink','console','bed','sectional','sofa','lounge-chair','chair']);
   const blocks=(from,to,o)=>{
    let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+.012,hi=o.hi[axis]-.012;if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return near>.008&&near<.96&&far>.008;
   };
   const qualityAt=pos=>{
    let visible=0,frontScore=0,total=0,nearby=0;
    for(const o of obstacles){const {p,lo,hi}=o,center=lo.clone().add(hi).multiplyScalar(.5),rad=(p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),depth=p.d/2000;
-    const surface=center.clone().addScaledVector(n,depth-.005),front=frontTypes.has(p.type),weight=clamp(Math.sqrt((hi.x-lo.x)*(hi.z-lo.z))+(hi.y-lo.y)*.22,.4,2.1);
+    const surface=center.clone().addScaledVector(n,depth-.005),front=frontTypes.has(p.type),weight=clamp(Math.sqrt((hi.x-lo.x)*(hi.z-lo.z))+(hi.y-lo.y)*.22,.4,2.1)*(['bed','sectional','sofa','media-wall','wardrobe','vanity'].includes(p.type)?1.22:1);
     const targetPoint=front?surface:center.clone();targetPoint.y=lo.y+(hi.y-lo.y)*.63;
     const topPoint=center.clone();topPoint.y=hi.y-.015;
     const seen1=!obstacles.some(other=>other!==o&&blocks(pos,targetPoint,other)),seen2=!obstacles.some(other=>other!==o&&blocks(pos,topPoint,other));
     visible+=weight*(seen1?.68:0)+(seen2?weight*.32:0);
     if(front){const toward=pos.clone().sub(surface);toward.y=0;toward.normalize();frontScore+=weight*Math.max(-.5,toward.dot(n))*(seen1?1:.2);}
     total+=weight;
-    const dx=Math.max(lo.x-pos.x,0,pos.x-hi.x),dz=Math.max(lo.z-pos.z,0,pos.z-hi.z);nearby=Math.max(nearby,Math.max(0,.48-Math.hypot(dx,dz)));
+    const dx=Math.max(lo.x-pos.x,0,pos.x-hi.x),dz=Math.max(lo.z-pos.z,0,pos.z-hi.z);nearby=Math.max(nearby,Math.max(0,(['bedroom','living','dressing','wardrobe'].includes(project.kind)?.85:.48)-Math.hypot(dx,dz)));
    }
    return total?visible/total*5+frontScore/total*2-nearby*5:0;
+  };
+  const focusAt=pos=>{
+   if(!hero)return 0;
+   const view=o=>{const c=centerOf(o),a=(o.p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(a),0,Math.cos(a)),v=pos.clone().sub(c);v.y=0;const length=v.length();v.normalize();const front=c.clone().addScaledVector(n,o.p.d/2000-.01);front.y=o.lo.y+(o.hi.y-o.lo.y)*.65;
+    const seen=!obstacles.some(other=>other!==o&&blocks(pos,front,other));return {facing:v.dot(n),seen,length};};
+   const a=view(hero);
+   if(project.kind==='bedroom')return 3.0*Math.max(-.6,a.facing)+(a.seen?1.7:0)-Math.max(0,1.45-a.length)*2;
+   if(media){const b=view(media);return 1.7*Math.max(0,a.facing)+1.3*Math.max(0,b.facing)+3.0*Math.max(-.5,Math.min(a.facing,b.facing))+(a.seen?1.3:0)+(b.seen?1.0:0)-Math.max(0,1.1-Math.min(a.length,b.length))*2;}
+   return 2.2*Math.max(0,a.facing)+(a.seen?1:0);
   };
   const framingAt=pos=>{
    const forward=target.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();let required=.38;
@@ -107,7 +122,7 @@ function cameraFor(project,aspect,az,el,view){
    const pos=new THREE.Vector3(x,eyeY,z),delta=pos.clone().sub(target),horizontal=Math.hypot(delta.x,delta.z),heading=horizontal>0?(delta.x*dir.x+delta.z*dir.z)/horizontal:0,required=framingAt(pos);
    // If an in-room eye view crops the actual furniture, step behind one cutaway wall at
    // the same eye level. This is an explicitly model-derived camera, not a photograph.
-   let score=horizontal*.40+heading*.65+qualityAt(pos)-Math.max(0,required-.58)*9-(outside?1.05+outside*.65:0)+portal;
+   let score=horizontal*.40+heading*.65+qualityAt(pos)+focusAt(pos)-Math.max(0,required-.58)*9-(outside?1.05+outside*.65:0)+portal;
    if(horizontal<1.3)score-=2;candidates.push({pos,score,required,outside,portal,heading});
   };
   for(const x of [edge,room.x*.20,room.x*.50,room.x*.80,room.x-edge])for(const z of [edge,room.z*.20,room.z*.50,room.z*.80,room.z-edge]){
@@ -139,14 +154,15 @@ function cameraFor(project,aspect,az,el,view){
   // In a genuinely roomy kitchen use a physically in-room viewpoint if available.
   // The Full model camera is the explicit alternative for an uncropped cutaway.
   const roomyKitchen=project.kind==='kitchen'&&room.x>=3.8&&room.z>=3.6;
-  const doorway=measured&&project.kind==='kitchen'?candidates.find(c=>c.portal>=2&&c.heading>.18&&!c.outside):null;
-  const best=doorway||(roomyKitchen?(candidates.find(c=>!c.outside)||candidates[0]):candidates[0]);
+  const immersive=['bedroom','living','dressing','wardrobe'].includes(project.kind);
+  const doorway=measured&&(project.kind==='kitchen'||immersive)?candidates.find(c=>c.portal>=2&&c.heading>.18&&!c.outside&&c.required<1.45):null;
+  const best=doorway||(roomyKitchen?(candidates.find(c=>!c.outside)||candidates[0]):immersive?(candidates.find(c=>!c.outside)||candidates[0]):candidates[0]);
   let pos=best?.pos||new THREE.Vector3(dir.x>=0?room.x+.10:-.10,eyeY,dir.z>=0?room.z+.10:-.10);
   const angle=Math.atan2(pos.x-target.x,pos.z-target.z),forward=target.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();
   let required=.42;for(const o of obstacles)for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z]){
    const q=new THREE.Vector3(x,y,z).sub(pos),depth=q.dot(forward);if(depth>.25)required=Math.max(required,Math.abs(q.dot(up))/depth,Math.abs(q.dot(right))/depth/aspect);
   }
-  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,measured?84:76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
+  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,measured||immersive?82:76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
   cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room,inside:pos.x>=0&&pos.x<=room.x&&pos.z>=0&&pos.z<=room.z};
  }
  let elevation=el,angle=az;
@@ -182,7 +198,13 @@ function cameraFor(project,aspect,az,el,view){
  const cam=new THREE.PerspectiveCamera(fov,aspect,.025,Math.max(50,distance*3));cam.position.copy(target).addScaledVector(direction,distance);cam.lookAt(target);
  return {cam,angle,room};
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations){
+// Presentation metadata uses the very same deterministic camera selection as rendering.
+// An eye-height cutaway retreat must not be described as an actual in-room viewpoint.
+export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47,view='room'}={}){
+ if(view!=='room')return {actualView:view,inside:null};
+ const {inside}=cameraFor(project,width/height,az,el,view);return {actualView:inside?'room':'room-cutaway',inside:!!inside};
+}
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture){
  const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const materialFor=(f,kind,edge,mapKey,grip)=>{
@@ -201,7 +223,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   }
   resources.push(m);return m;
  };
- for(const f of geometry(project,null,angle,{inspectId,fullWalls,operations})){
+ for(const f of geometry(project,null,angle,{inspectId,fullWalls,operations,styledFurniture})){
   if(!f.vs?.every(v=>v.every(Number.isFinite)))continue;
   const fixture=f.id!==null&&f.id!==undefined;
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
@@ -259,17 +281,19 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.background=new THREE.Color(view==='room'&&(project.room.features||[]).some(f=>f.type==='window')?'#e5edf1':'#eeeae3');
   // Apply the inexpensive environment only when reflective actual furniture is present.
-  if(project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type))||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=.48;}
+  const softInterior=['bedroom','living','dressing','wardrobe'].includes(project.kind);
+  if(softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type))||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=softInterior?.36:.48;}
   const {cam,angle,room,inside}=cameraFor(project,width/height,az,el,view);
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations);
+  const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling);
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
   if(view==='room'){
    const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,map:plaster,roughness:.95,emissive:0xfff8ec,emissiveIntensity:.19});
    resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
 
   }
-  scene.add(new THREE.HemisphereLight(0xfff4e4,0xc9c1b6,1.54));
-  const sun=new THREE.DirectionalLight(0xffedda,1.92),span=Math.hypot(room.x,room.z)*.72+room.y*.35,target=new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
+  scene.add(new THREE.HemisphereLight(0xfff4e8,0xc9c1b6,softInterior?1.28:1.54));
+  const sun=new THREE.DirectionalLight(0xffedda,softInterior?1.62:1.92),span=Math.hypot(room.x,room.z)*.72+room.y*.35,target=new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
   const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm),window=windows[0];
   if(window){
    const along=(window.offsetMm+window.widthMm/2)/1000,y=(window.sillMm+window.heightMm*.62)*.001;
@@ -278,7 +302,8 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+.55)*span,span*1.35,Math.cos(angle+.55)*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.012;shadow.radius=3;
-  const fill=new THREE.DirectionalLight(0xe9f1ff,.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  const fill=new THREE.DirectionalLight(0xe9f1ff,softInterior?.66:.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true},resources);
   renderer.render(scene,cam);
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;

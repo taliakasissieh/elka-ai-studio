@@ -191,3 +191,14 @@ test('planner has exact internal route, bounded payload, strict scope/revision a
  const invalid=await request('/resolve',{...input,result:{message:{role:'assistant',tool_calls:[]}}});assert.equal(invalid.status,400);
  assert.equal((await invalid.json()).code,'invalid_response');
 });
+
+// workerd treats top-level named exports as entrypoints/DO classes. Never
+// expose non-handler protocol constants or unit-test factories from its entry.
+test('runtime module exports only fetch handler and Durable Object classes',async()=>{
+ const runtime=await import('./worker-entry.mjs');
+ assert.deepEqual(Object.keys(runtime).sort(),['ELKA2Planner','ELKA2Quota','default']);
+ assert.equal(runtime.default,worker);
+ assert.equal(typeof runtime.default.fetch,'function');
+ assert.equal(runtime.ELKA2Planner,ELKA2Planner);
+ assert.equal(runtime.ELKA2Quota,ELKA2Quota);
+});

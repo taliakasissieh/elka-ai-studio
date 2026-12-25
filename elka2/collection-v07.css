@@ -102,3 +102,7 @@
 .estimate-box .reader-controls button{min-width:0;min-height:44px;font-size:12px;white-space:normal;padding:7px;color:#fbf2e6;border-color:#c9ac8b;background:transparent}
 .estimate-box .reader-controls button:not(:disabled):hover{background:#654a36}
 .estimate-box .reader-controls .muted{font-size:12px;line-height:1.45;color:#eadfcf;grid-column:1/-1;margin:0}
+
+.showroom-enhance-btn {background:#58432f;border:1px solid #907150;color:#fff0db;min-height:44px;font-size:14px;line-height:1.4;font-weight:600}
+.showroom-enhance-btn:hover{background:#755b40}
+.showroom-enhance-btn[hidden]{display:none!important}

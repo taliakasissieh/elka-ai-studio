@@ -1,3 +1,28 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {newProject,applyEdit,estimate} from './model.mjs';import {reviewProject} from './review.mjs';
 test('actual concept island clearances and budget',()=>{const p=newProject('kitchen'),initial=JSON.stringify(p),r=reviewProject(p,2000);assert.deepEqual(r.clearances.map(c=>c.mm),[1200,1300,1450,1750]);assert.equal(r.estimate.total,estimate(p).total);assert.equal(r.checks.find(c=>c.code==='BUDGET_OVER').gapJOD,r.estimate.total-2000);const island=p.pieces.find(x=>x.type==='island');const q=applyEdit(p,{op:'update',id:island.id,patch:{z:1400}});assert.ok(reviewProject(q).checks.some(c=>c.code==='ISLAND_CLEARANCE'&&c.valueMm===800&&c.severity==='warning'));assert.equal(JSON.stringify(p),initial);});
 test('reserved zone overlap and invalid data safe',()=>{const p=newProject('kitchen'),r=reviewProject(p,null,{obstacles:[{x:1450,z:1800,w:100,d:100,h:100}]});assert.ok(r.checks.some(c=>c.code==='SITE_ZONE_COLLISION'));assert.ok(reviewProject(p,null,{obstacles:[{x:-1}]}).checks.some(x=>x.code==='INVALID_SITE_ZONE'));assert.ok(reviewProject(null).checks.some(x=>x.code==='INVALID_MODEL'));});
+
+test('actual bed access ignores adjacent bedside cabinets at the head and measures the occupied sleeping zone, rotation included',()=>{
+ let p=newProject('custom');
+ p=applyEdit(p,{op:'add',piece:{id:'bed',type:'bed',x:1550,z:0}});
+ p=applyEdit(p,{op:'add',piece:{id:'night',type:'bedside',x:1000,z:0}});
+ p=applyEdit(p,{op:'add',piece:{id:'obstruction',type:'side-table',x:1050,z:1000}});
+ const a=reviewProject(p);const left=a.clearances.find(c=>c.pieceId==='bed'&&c.direction==='west');
+ assert.equal(left.mm,0);assert.equal(left.nearestId,'obstruction');
+ assert.ok(a.checks.some(c=>c.code==='BED_SIDE_ACCESS'&&c.nearestId==='obstruction'));
+ const q=applyEdit(p,{op:'remove',id:'obstruction'});assert.equal(reviewProject(q).clearances.find(c=>c.pieceId==='bed'&&c.direction==='west').mm,1550);
+ let rot=newProject('custom');rot=applyEdit(rot,{op:'add',piece:{id:'bed',type:'bed',x:0,z:1050,rotation:90}});
+ rot=applyEdit(rot,{op:'add',piece:{id:'obstruction',type:'side-table',x:1000,z:2950}});
+ assert.equal(reviewProject(rot).clearances.find(c=>c.pieceId==='bed'&&c.direction==='south').mm,0);
+});
+test('wardrobe and seating front directions use rotated actual footprints, not nominal clearance',()=>{
+ let p=newProject('custom');
+ p=applyEdit(p,{op:'add',piece:{id:'wardrobe',type:'wardrobe',x:0,z:1000,rotation:90}});
+ p=applyEdit(p,{op:'add',piece:{id:'bench',type:'bench',x:1100,z:1000,rotation:90}});
+ p=applyEdit(p,{op:'add',piece:{id:'sofa',type:'sofa',x:2000,z:2800,rotation:180}});
+ p=applyEdit(p,{op:'add',piece:{id:'coffee',type:'coffee-table',x:2400,z:1950}});
+ const r=reviewProject(p);
+ assert.ok(r.checks.some(c=>c.code==='WARDROBE_FRONT_ACCESS'&&c.direction==='east'&&c.valueMm===500));
+ assert.ok(r.checks.some(c=>c.code==='SEATING_FRONT_ACCESS'&&c.direction==='north'&&c.valueMm===230));
+ assert.equal(r.estimate.total,estimate(p).total);
+});

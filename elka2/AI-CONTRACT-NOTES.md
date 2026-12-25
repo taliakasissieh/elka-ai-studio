@@ -119,3 +119,7 @@ Cloudflare's Free Worker limit must be verified during authorized isolated
 staging. The standalone deterministic planner cannot prove a genuine AI model
 is available or working; the model must actually choose or refine a candidate
 and pass the contract before genuine inference is credited.
+
+### 0.11 richer design decisions and conversation safety
+
+The internal planner supplies real functional programme, type counts, shelf/drawer and hanging metrics, provisional subtotal and safe alias-based per-component prices. Model guidance distinguishes reserved footprint from verified circulation, emphasizes geometry-preserving refinements, and validates selected no-drawer/long-hanging/shelves or drawer-rich programme after refinement. The conversation surface stores only applied turns; manual revisions reset prior conversation context. Exact bilingual undo/redo is a local editor command. All current validation fixtures use synthetic provider responses: provider performance and genuine multi-turn generation have not been established for the owner Site. No live provider is enabled.

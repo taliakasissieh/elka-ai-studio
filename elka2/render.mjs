@@ -47,6 +47,40 @@ export function geometry(project,selected,az,options={}){
    for(let i=0;i<3;i++)for(let j=0;j<N;j++){const k=(j+1)%N,r=rings[i],q=rings[i+1];push([r.vertices[j],r.vertices[k],q.vertices[k],q.vertices[j]],[r.normals[j],r.normals[k],q.normals[k],q.normals[j]]);}
    for(const [r,sign] of [[rings[0],-1],[rings[3],1]])for(let j=1;j<N-1;j++)push([r.vertices[0],r.vertices[j],r.vertices[j+1],r.vertices[j+1]],Array(4).fill([0,sign,0]));
  };
+ // Crowned pillow/seat mesh, rounded perimeter and gently curved broad faces.
+ // Actual upholstery silhouette remains inside the exact local part envelope.
+ const pillow=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part,axis='y')=>{
+   if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
+   const H=axis==='z'?d:h,D=axis==='z'?h:d,ca=Math.cos(theta),sa=Math.sin(theta),round=Math.min(w*.19,D*.19,H*.35),bulge=Math.min(H*.13,Math.min(w,D)*.047);
+   const local=([x,y,z])=>axis==='z'?[cx+x,cy+z,cz+y]:[cx+x,cy+y,cz+z],tr=v=>{const [x,y,z]=local(v);return[tx+x*ca+z*sa,y,tz-x*sa+z*ca];},rn=v=>{const [x,y,z]=axis==='z'?[v[0],v[2],v[1]]:v;return norm([x*ca+z*sa,y,-x*sa+z*ca]);};
+   const outline=[];for(const [sx,sz,start]of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,3*Math.PI/2]])for(let i=0;i<4;i++){const a=start+i*Math.PI/6,nx=Math.cos(a),nz=Math.sin(a);outline.push({x:sx*(w/2-round)+round*nx,z:sz*(D/2-round)+round*nz,nx,nz});}
+   const N=outline.length,center=tr([0,0,0]);
+   const face=(vs,vn,C)=>{const a=vs[1].map((v,i)=>v-vs[0][i]),b=vs[2].map((v,i)=>v-vs[0][i]);let n=norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);const mid=vs[0].map((_,i)=>vs.reduce((sum,v)=>sum+v[i],0)/vs.length);if(dot(n,mid.map((v,i)=>v-center[i]))<0)n=n.map(v=>-v);out.push({vs,n,vn,c:C,id,material:4,part});};
+   const top=(sign,r,i)=>{const q=outline[i];return tr([q.x*r,sign*(H/2-bulge*r*r),q.z*r]);};
+   const normal=(sign,r,i)=>{const q=outline[i];return rn([q.nx*r*Math.min(.5,bulge*4/w),sign,q.nz*r*Math.min(.5,bulge*4/D)]);};
+   for(const sign of [-1,1])for(let i=0;i<N;i++){const j=(i+1)%N;
+    for(const [lo,hi]of [[.30,.65],[.65,1]])face([top(sign,lo,i),top(sign,hi,i),top(sign,hi,j),top(sign,lo,j)],[normal(sign,lo,i),normal(sign,hi,i),normal(sign,hi,j),normal(sign,lo,j)],c);
+    face([tr([0,sign*H/2,0]),top(sign,.30,i),top(sign,.30,j),top(sign,.30,j)],[rn([0,sign,0]),normal(sign,.30,i),normal(sign,.30,j),normal(sign,.30,j)],c);
+   }
+   // Narrow continuous piping/seam shading is part of the upholstered surface, not an added SKU.
+   const side=(y,i)=>{const q=outline[i];return tr([q.x,y,q.z]);};
+   const sideN=i=>rn([outline[i].nx,0,outline[i].nz]),yEdge=H/2-bulge,seam=Math.min(2.5,H*.04);
+   for(let i=0;i<N;i++){const j=(i+1)%N;for(const [lo,hi,C] of [[-yEdge,-seam,c],[-seam,seam,tint(c,.81)],[seam,yEdge,c]])face([side(lo,i),side(lo,j),side(hi,j),side(hi,i)],[sideN(i),sideN(j),sideN(j),sideN(i)],C);}
+ };
+ // A draped, softly wrinkled duvet within the bed envelope. Decorative bedding is explicitly
+ // presentation-only and can be omitted; mattress and headboard remain actual furniture visuals.
+ const duvet=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part)=>{
+   const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]),NX=10,NZ=12;
+   const point=(i,j)=>{const u=i/NX,v=j/NZ,x=(u-.5)*w,z=(v-.5)*d,fall=Math.pow(Math.abs(u-.5)*2,7)*.48+Math.pow(Math.abs(v-.5)*2,8)*.18;
+    const ripple=(Math.sin(v*21+u*8)*.08+Math.sin(v*37-u*12)*.035)*Math.sin(Math.PI*u)*Math.sin(Math.PI*v);return [cx+x,cy+h*clamp(.88-fall+ripple,.14,1),cz+z];};
+   const normal=(i,j)=>{const a=point(Math.max(0,i-1),j),b=point(Math.min(NX,i+1),j),c=point(i,Math.max(0,j-1)),d=point(i,Math.min(NZ,j+1)),u=b.map((x,k)=>x-a[k]),v=d.map((x,k)=>x-c[k]);return rn([v[1]*u[2]-v[2]*u[1],v[2]*u[0]-v[0]*u[2],v[0]*u[1]-v[1]*u[0]]);};
+   for(let i=0;i<NX;i++)for(let j=0;j<NZ;j++)out.push({vs:[tr(point(i,j)),tr(point(i,j+1)),tr(point(i+1,j+1)),tr(point(i+1,j))],n:[0,1,0],vn:[normal(i,j),normal(i,j+1),normal(i+1,j+1),normal(i+1,j)],c,id,material:4,part});
+   // Soft drape falls down to the mattress surface, with closed side faces inside the envelope.
+   for(const [axis,end,N]of [['x',0,NZ],['x',NX,NZ],['z',0,NX],['z',NZ,NX]])for(let i=0;i<N;i++){
+    const a=axis==='x'?point(end,i):point(i,end),b=axis==='x'?point(end,i+1):point(i+1,end),n=rn(axis==='x'?[end?1:-1,0,0]:[0,0,end?1:-1]);
+    out.push({vs:[tr(a),tr(b),tr([b[0],cy,b[2]]),tr([a[0],cy,a[2]])],n,c:tint(c,.93),id,material:4,part});
+   }
+ };
  // Smooth elliptical or tapered column/disk. A vertical disk (axis='z') models the vanity mirror
  // within its integral envelope; no physical specification or separate accessory is inferred.
  const ellipse=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,material,part,axis='y',taper=1)=>{
@@ -120,6 +154,7 @@ export function geometry(project,selected,az,options={}){
   const tx=p.x+(sw?d:w)/2,tz=p.z+(sw?w:d)/2,Y=Number.isFinite(p.y)?p.y:(p.type==='wall'||p.type==='glass'||p.type==='hood'?1450:0);
   const wood=finish(p.finish),t=Math.min(18,w*.08,d*.08,h*.06),kind=String(p.type||'base').toLowerCase(),island=kind==='island',draw=kind==='drawer'||kind==='drawers',bed=kind==='bed'||kind==='bedframe',desk=kind==='desk'||kind==='table',upper=['wall','glass','hood'].includes(kind),seat=['chair','stool','sofa','lounge-chair'].includes(kind),table=['dining-table','coffee-table'].includes(kind);
   const soft=(x,y,z,W,H,D,C,e,part=null,mat=4)=>cushion(x,Y+y,z,W,H,D,C,id,theta,tx,tz,e,mat,part);
+  const plush=(x,y,z,W,H,D,C,part,axis='y')=>pillow(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part,axis);
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null,grip=0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part,grip);
   const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper);
   const wm=timber?1:0,tagged=(part,x,y,z,W,H,D,C=wood,mat=wm)=>b(x,y,z,W,H,D,C,mat,part);
@@ -205,11 +240,11 @@ export function geometry(project,selected,az,options={}){
    // Separate legs on the real occupied portions (conservative rectangular layout bounds unchanged).
    let li=0;for(const [x,z] of [[-w/2+armW*.5,-d/2+mainD*.12],[-w/2+armW*.5,d/2-mainD*.12],[-w/2+chaiseW-armW*.55,d/2-mainD*.12],[w/2-armW*.5,-d/2+mainD*.12],[w/2-armW*.5,-d/2+mainD*.88],[mainX,-d/2+mainD*.88]])e(x,leg/2,z,Math.min(55,w*.04),leg,Math.min(55,d*.05),dark,6,'sectional-leg-'+(++li),'y',.76);
    const leftSeatW=chaiseW-armW-12,sz0=-d/2+backD+8,sz1=d/2-9;
-   soft(-w/2+armW+leftSeatW/2,frameTop+seatH/2,(sz0+sz1)/2,leftSeatW,seatH,sz1-sz0,cush,edge,'sectional-seat-chaise');
+   plush(-w/2+armW+leftSeatW/2,frameTop+seatH/2,(sz0+sz1)/2,leftSeatW,seatH,sz1-sz0,cush,'sectional-seat-chaise');
    const rightSeatW=(w-chaiseW-armW)/2;
-   for(let i=0;i<2;i++)soft(-w/2+chaiseW+rightSeatW*(i+.5),frameTop+seatH/2,-d/2+backD+(mainD-backD)/2,rightSeatW-9,seatH,mainD-backD-14,cush,edge,'sectional-seat-'+i);
+   for(let i=0;i<2;i++)plush(-w/2+chaiseW+rightSeatW*(i+.5),frameTop+seatH/2,-d/2+backD+(mainD-backD)/2,rightSeatW-9,seatH,mainD-backD-14,cush,'sectional-seat-'+i);
    const backH=h-sh;soft(0,(frameTop+h)/2,-d/2+backD*.48,w,h-frameTop,backD*.96,base,edge,'sectional-back-frame');
-   const backW=(w-2*armW)/3;for(let i=0;i<3;i++)soft(-w/2+armW+backW*(i+.5),sh+backH*.48,-d/2+backD*.80,backW-13,backH*.94,backD*.58,cloth,edge,'sectional-back-'+i);
+   const backW=(w-2*armW)/3;for(let i=0;i<3;i++)plush(-w/2+armW+backW*(i+.5),sh+backH*.48,-d/2+backD*.80,backW-13,backH*.94,backD*.58,cloth,'sectional-back-'+i,'z');
    const ah=backH*.58;for(const sign of [-1,1])soft(sign*(w-armW)/2,(frameTop+sh+ah)/2,-d/2+backD+(mainD-backD)/2,armW,sh+ah-frameTop,mainD-backD-8,cloth,edge,'sectional-arm-'+sign);
   }
   else if(kind==='console'||kind==='bench'){
@@ -276,17 +311,29 @@ export function geometry(project,selected,az,options={}){
    tagged('oven-aperture-back',0,apY,-d/2+t*1.4,w-2*t,apH,t,rgb('#494744'),0);
   }
   else if(bed){
- const leg=Math.min(120,h*.13),baseH=Math.min(250,h*.28),matt=Math.min(230,h*.25),headD=Math.min(105,d*.08),gap=Math.min(16,w*.025,d*.025),deckD=d-headD,mattD=deckD-2*gap,deckZ=headD/2,sleepTop=leg+baseH+matt;
- const cloth=wood.map(v=>clamp(v*.45+.48,0,1));
- for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-w*.12),leg/2,deckZ+z*(deckD/2-deckD*.12),Math.min(65,w*.12),leg,Math.min(65,deckD*.12),wood);
- b(0,leg+baseH/2,deckZ,w,baseH,deckD,wood);
- b(0,h/2,-d/2+headD*.2,w,h,headD*.4,wood);
- soft(0,h*.61,-d/2+headD*.68,w-2*gap,h*.76,headD*.64,cloth,Math.min(28,headD*.2));
- soft(0,leg+baseH+matt/2,deckZ,w-2*gap,matt,mattD,rgb('#ece7dc'),24);
- // Illustrative bedding, not a quoted product or manufacturing part.
- const ph=Math.min(70,h*.1),pd=Math.min(480,mattD*.25);
- for(const x of [-1,1])soft(x*w*.24,sleepTop+ph/2,-d/2+headD+gap+pd*.6,w*.36,ph,pd,rgb('#faf6ef'),18);
-}
+   const leg=Math.min(105,h*.115),baseH=Math.min(250,h*.28),matt=Math.min(240,h*.24),headD=Math.min(125,d*.085),gap=Math.min(18,w*.025,d*.025),deckD=d-headD,mattD=deckD-2*gap,deckZ=headD/2,sleepTop=leg+baseH+matt;
+   const cloth=wood.map(v=>clamp(v*.40+.50,0,1)),baseCloth=tint(cloth,.87),linen=rgb('#f5f0e6');
+   // Deep upholstered bed platform and plinth at its actual measured size, not a floating mattress.
+   for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-w*.13),leg/2,deckZ+z*(deckD/2-deckD*.13),Math.min(63,w*.12),leg,Math.min(63,deckD*.12),wood,wm,'bed-leg-'+x+'-'+z,'y',.76);
+   soft(0,leg+baseH/2,deckZ,w,baseH,deckD,baseCloth,Math.min(45,baseH*.18),'bed-upholstered-base');
+   // Actual headboard envelope with six upholstered channels and narrow upholstered reveal.
+   const headBack=headD*.30,headZ=-d/2+headBack/2;
+   soft(0,h/2,headZ,w,h,headBack,baseCloth,Math.min(24,headBack*.3),'bed-headboard-frame');
+   const n=Math.max(3,Math.min(6,Math.floor(w/280))),channelW=(w-2*gap)/n,channelH=h-leg-gap*2;
+   for(let j=0;j<n;j++)plush(-w/2+gap+channelW*(j+.5),leg+gap+channelH/2,-d/2+headD*.63,channelW-Math.min(5,channelW*.045),channelH,headD*.73,tint(cloth,.99+(j%2)*.035),'bed-headboard-channel-'+j,'z');
+   soft(0,leg+baseH+matt/2,deckZ,w-2*gap,matt,mattD,linen,Math.min(36,matt*.15),'bed-mattress');
+   // Decorative linens are illustrative presentation layers, not sold/engineered bed parts.
+   if(options.styledFurniture!==false){
+    const reserve=Math.max(1,h-sleepTop),pillowD=Math.min(460,mattD*.25),ph=Math.min(115,h*.105,reserve*.4),pillowZ=-d/2+headD+gap+pillowD*.55;
+    for(const sign of [-1,1]){
+      plush(sign*w*.235,sleepTop+ph/2,pillowZ,w*.40,ph,pillowD,rgb('#faf6ed'),'bed-bedding-pillow-'+sign);
+    }
+    const linenD=mattD*.72,linenZ=deckZ+mattD*.12,linenH=Math.min(65,reserve*.28),linenW=w-gap;
+    duvet(0,Y+sleepTop-5,linenZ,linenW,linenH,linenD,rgb('#e9e1d4'),id,theta,tx,tz,'bed-bedding-duvet');
+    const throwD=mattD*.22,throwZ=deckZ+mattD*.33,throwH=Math.min(34,reserve*.14);
+    duvet(0,Y+sleepTop+linenH*.55,throwZ,linenW*.92,throwH,throwD,tint(cloth,.70),id,theta,tx,tz,'bed-bedding-throw');
+   }
+  }
   else if(kind==='shelving'){
     b(-w/2+t/2,h/2,0,t,h,d,wood);b(w/2-t/2,h/2,0,t,h,d,wood);b(0,h/2,-d/2+t/2,w-2*t,h,t,tint(wood,.78));
     const n=Math.max(2,Math.min(7,Math.floor(h/350)));for(let i=0;i<=n;i++)b(0,t/2+i*(h-t)/n,0,w-2*t,t,d,wood);
@@ -321,10 +368,10 @@ export function geometry(project,selected,az,options={}){
     else b(0,frameTop-20,0,w-sw,40,d,wood);
     for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-Math.min(w*.09,110)),leg/2,z*(d/2-Math.min(d*.09,90)),Math.min(45,w*.08),leg,Math.min(45,d*.08),timber?wood:dark);
     const cw=(w-2*sw)/n;
-    for(let i=0;i<n;i++)soft(-w/2+sw+cw*(i+.5),frameTop+seatH/2,sd/2,cw-6,seatH,seatD-10,cush,roomy?32:15);
+    for(let i=0;i<n;i++)plush(-w/2+sw+cw*(i+.5),frameTop+seatH/2,sd/2,cw-6,seatH,seatD-10,cush,kind+'-seat-'+i);
     const backH=h-sh;
     if(kind!=='stool'){
-      if(roomy){soft(0,(frameTop+h)/2,-d/2+sd/2,w,h-frameTop,sd,base,35);for(let i=0;i<n;i++)soft(-w/2+sw+cw*(i+.5),sh+backH/2,-d/2+sd*.72,cw-8,backH-8,sd*.55,cush,30);}
+      if(roomy){soft(0,(frameTop+h)/2,-d/2+sd/2,w,h-frameTop,sd,base,35);for(let i=0;i<n;i++)plush(-w/2+sw+cw*(i+.5),sh+backH/2,-d/2+sd*1.04,cw-8,backH-8,sd*.58,cush,kind+'-back-cushion-'+i,'z');}
       else soft(0,sh+backH/2,-d/2+sd/2,w-2*sw,backH,sd,cloth,15);
     }
     if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])soft(sign*(w-sw)/2,(frameTop+sh+ah)/2,sd/2,sw,sh+ah-frameTop,seatD,cloth,28);}

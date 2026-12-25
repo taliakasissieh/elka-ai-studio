@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {projectRevision,validateProposal,approveProposal} from './ai.mjs';
@@ -162,3 +162,58 @@ for(const replace of [false,true]){
  assert.ok(layoutProject.pieces.length>1);
 }
 console.log('PASS: explicit full layout selection and real candidate/quote for blank and authorized replacement; preview then apply only, test fixture labeled.');
+
+
+for(const value of ['undo',' Undo last edit! ','تَرَاجَع عن آخر تعديل؟','الغاء التعديل الاخير'])assert.equal(localHistoryIntent(value),'undo',value);
+for(const value of ['Redo','redo the last change','إعادة آخر تعديل','أعد آخر تغيير'])assert.equal(localHistoryIntent(value),'redo',value);
+for(const value of ['redo kitchen in green','do not undo','undo and change the finish','إعادة تصميم المطبخ','تراجع ثم غيّر اللون','إعادة','undo? redo'])assert.equal(localHistoryIntent(value),null,value);
+let localProject=newProject('kitchen'),nextLocal=applyEdit(localProject,{op:'update',id:localProject.pieces[0].id,patch:{finish:'sage'}}),oldLocal=localProject,localCalls=0,historyCommands=[];
+const localPanel=mountDesignerPanel({root:doc,getProject:()=>localProject,testOnly:true,service:{status:async()=>status('fixture',0),proposal:async()=>{localCalls++;throw Error('No quota');}},
+ onHistory:command=>{historyCommands.push(command);if(command==='undo'&&localProject===nextLocal){localProject=oldLocal;return true;}if(command==='redo'&&localProject===oldLocal){localProject=nextLocal;return true;}return false;}});
+localProject=nextLocal;await localPanel.refreshStatus();
+assert.equal(byClass(localPanel,'designer-prompt').disabled,false);
+const localText=byClass(localPanel,'designer-prompt');
+localText.value='تراجع عن آخر تعديل';localText.handlers.input();
+assert.match(byClass(localPanel,'designer-request').textContent,/Undo locally/);
+assert.equal(await byClass(localPanel,'designer-form').submit(),true);
+localText.value='undo';assert.equal(await byClass(localPanel,'designer-form').submit(),false);
+assert.match(byClass(localPanel,'designer-status').textContent,/No matching design revision/);
+localText.value='redo';assert.equal(await byClass(localPanel,'designer-form').submit(),true);
+assert.equal(projectRevision(localProject),projectRevision(nextLocal));
+assert.deepEqual(historyCommands,['undo','undo','redo']);assert.equal(localCalls,0);
+localText.value='Redo kitchen in green';localText.handlers.input();
+assert.equal(byClass(localPanel,'designer-request').disabled,true);
+assert.equal(await byClass(localPanel,'designer-form').submit(),false);assert.equal(localCalls,0);
+console.log('PASS: exact bilingual local history, no false empty-history success, quota-zero local command, no redesign/compound interception.');
+
+let contextProject=newProject('kitchen'),contexts=[],contextPanel;
+contextPanel=mountDesignerPanel({root:doc,getProject:()=>contextProject,testOnly:true,service:{
+ status:async()=>status('fixture',10),proposal:async request=>{contexts.push(request.priorRequests);return response(contextProject,10-contexts.length);}
+},onPreview:async()=>true,onApply:(proposal,review)=>{contextProject=approveProposal(contextProject,proposal,review).project;contextPanel.refresh();return true;}});
+await contextPanel.refreshStatus();
+const contextSubmit=async text=>{byClass(contextPanel,'designer-prompt').value=text;await byClass(contextPanel,'designer-form').submit();};
+await contextSubmit('Rejected finish');await byClass(contextPanel,'designer-discard').click();
+await contextSubmit('Accepted finish');await byClass(contextPanel,'designer-preview').click();await byClass(contextPanel,'designer-apply').click();
+await contextSubmit('Next finish');await byClass(contextPanel,'designer-discard').click();
+assert.deepEqual(contexts,[[],[],['Accepted finish']]);
+contextProject=applyEdit(contextProject,{op:'update',id:contextProject.pieces[0].id,patch:{finish:'sage'}});contextPanel.refresh();
+await contextSubmit('After manual edit');assert.deepEqual(contexts.at(-1),[]);
+console.log('PASS: follow-up context includes only actually applied requests and resets after manual revision.');
+
+let switchProject=newProject('kitchen'),switchResolve,switchSignal;
+const switchPanel=mountDesignerPanel({root:doc,getProject:()=>switchProject,testOnly:true,service:{status:async()=>status(),proposal:(request,{signal})=>{switchSignal=signal;return new Promise(resolve=>switchResolve=resolve);}}});
+await switchPanel.refreshStatus();byClass(switchPanel,'designer-prompt').value='A different layout';
+const switchWait=byClass(switchPanel,'designer-form').submit();await Promise.resolve();
+const oldSwitch=switchProject;switchProject=newProject('bedroom');switchPanel.refresh();
+assert.equal(switchSignal.aborted,true);
+switchResolve(response(oldSwitch));await switchWait;
+assert.equal(byClass(switchPanel,'designer-review').hidden,true);
+assert.equal(byClass(switchPanel,'designer-request').disabled,true);
+assert.equal(byClass(switchPanel,'designer-quota').textContent,'');
+console.log('PASS: project switch aborts late request and marks allowance unknown, no cross-project context.');
+
+const unavailable=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:async()=>{throw Object.assign(Error(),{code:'planner_unavailable'});}}});
+await unavailable.refreshStatus();byClass(unavailable,'designer-prompt').value='Change finish';await byClass(unavailable,'designer-form').submit();
+assert.match(byClass(unavailable,'designer-status').textContent,/design validation service is temporarily unavailable/);
+assert.equal(byClass(unavailable,'designer-request').disabled,true);
+console.log('PASS: planner outage reports no mutation, forces allowance refresh.');

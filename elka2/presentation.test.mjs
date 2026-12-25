@@ -55,7 +55,7 @@ assert.equal(captures04.length,2);assert.equal(captures04[0][1].view,'room');ass
 assert.match(stage5.children[1].textContent,/Detailed preview unavailable/);
 assert.match(stage5.children[1].textContent,/Simplified 3D fallback/);
 assert.equal(res5.children[1].attrs['aria-pressed'],'true');
-assert.deepEqual(angles5.children.map(x=>x.textContent),['Room view','Full model','Front','Top']);
+assert.deepEqual(angles5.children.map(x=>x.textContent),['Eye-level room','Full model','Front','Top']);
 failDetailed=false;angles5.children[1].click();await new Promise(r=>setTimeout(r,0));
 assert.equal(captures04.at(-1)[1].view,'perspective');assert.match(stage5.children[1].textContent,/Enhanced materials and lighting/);
 res5.children[0].click();await new Promise(r=>setTimeout(r,0));assert.equal(captures04.at(-1)[1].width,1400);
@@ -74,3 +74,8 @@ assert.equal(stylingOptions.at(-1).styled,true);assert.equal(stage6.attrs['data-
 check6.checked=false;check6.events.change();await new Promise(r=>setTimeout(r,0));
 assert.equal(stylingOptions.at(-1).styled,false);assert.equal(stage6.attrs['data-styled'],'false');assert.doesNotMatch(stage6.children[1].textContent,/staging only/);
 ui6.close();console.log('PASS optional presentation styling explicitly disclosed, pure-model toggle, same project.');
+const cutaway=mountPresentation({root,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',quality:'enhanced',actualView:'room-cutaway'})});
+assert.equal(await cutaway.show(p,'Small room'),true);
+const cs=root.body.children.at(-1).children[1];
+assert.match(cs.children[0].alt,/Enhanced cutaway/);assert.match(cs.children[1].textContent,/camera is outside the room/);assert.equal(cs.attrs['data-actual-view'],'room-cutaway');cutaway.close();
+console.log('PASS enhanced exterior cutaway truthfully identified, not claimed as inside-room view.');

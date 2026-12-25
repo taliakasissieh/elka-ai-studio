@@ -14,3 +14,42 @@
 .elka-image-presentation-status{margin:0;padding:4px 8px;font-size:.88rem}
 .elka-image-presentation-angles{display:flex;flex-wrap:wrap;gap:6px}
 .elka-image-presentation-angles button[aria-pressed=true]{background:#76503b;color:#fff}
+
+/* Immersive atelier preview. Keep room-level imagery distinct from the exact
+   full-model/technical views; no cropping or substitutions. */
+.elka-render-presentation.elka-image-presentation{background:#2c211a;color:#f7ead6;padding:clamp(12px,2vw,24px)}
+.elka-image-presentation .elka-render-presentation-header{padding:0 0 8px;border-bottom:1px solid #68513a}
+.elka-image-presentation .elka-render-presentation-header h2{color:#fff6e8;font-weight:400}
+.elka-image-presentation .elka-render-presentation-header p{color:#dac2a7}
+.elka-image-presentation .elka-render-presentation-header .quiet{background:#463326;color:#f9e9d4;border:1px solid #8e7053}
+.elka-image-presentation .elka-image-presentation-stage{background:#38291e;border:1px solid #70563c;position:relative;gap:0}
+.elka-image-presentation .elka-image-presentation-render{background:#38291e;object-fit:contain}
+.elka-image-presentation .elka-image-presentation-status{background:#453126;color:#f0dcc2;font-size:12px;line-height:1.45;padding:9px 12px}
+.elka-image-presentation .elka-styling-toggle{color:#ead7bc;background:#39291e;border:1px solid #70563c;padding:8px 10px;min-height:40px;line-height:1.3}
+.elka-image-presentation .elka-styling-toggle[hidden]{display:none}
+.elka-image-presentation .elka-image-presentation-angles{background:#39291f;border:1px solid #75593d}
+.elka-image-presentation .elka-image-presentation-angles button{color:#f2dfc2;background:transparent;border-color:transparent}
+.elka-image-presentation .elka-image-presentation-angles button[aria-pressed=true]{color:#39281a;background:#e0c19a;border-color:#e0c19a;font-weight:700}
+.elka-image-presentation .elka-render-presentation-footer>.primary{background:#dfc29e;border-color:#dfc29e;color:#3c2a1b;font-weight:700}
+.elka-image-presentation .elka-render-presentation-footer>.primary:not(:disabled):hover{background:#f4dab8}
+.elka-image-presentation button:focus-visible,.elka-image-presentation input:focus-visible{outline:2px solid #e6c59b;outline-offset:2px}
+.elka-image-presentation [data-preview-camera=room]{font-weight:700}
+@media(max-width:640px) and (orientation:portrait){
+ .elka-render-presentation.elka-image-presentation{padding:12px;align-content:start}
+ .elka-render-presentation.elka-image-presentation[open]{grid-template-rows:auto auto auto auto;gap:9px}
+ .elka-image-presentation .elka-render-presentation-header{gap:6px}
+ .elka-image-presentation .elka-render-presentation-header h2{font-size:23px}
+ .elka-image-presentation .elka-render-presentation-header p{font-size:12px;max-width:32ch}
+ .elka-image-presentation .elka-image-presentation-stage{grid-template-rows:auto auto;min-height:0}
+ .elka-image-presentation .elka-image-presentation-render:not([hidden]){width:100%;height:auto;max-height:none;aspect-ratio:14/9}
+ .elka-image-presentation .elka-image-presentation-stage[aria-busy=true]{min-height:160px;grid-template-rows:minmax(115px,1fr) auto}
+ .elka-image-presentation .elka-image-presentation-status{font-size:11px;line-height:1.45}
+ .elka-image-presentation .elka-image-presentation-angles button{font-size:12px;min-height:44px}
+ .elka-image-presentation .elka-render-presentation-footer>.primary{min-height:46px}
+}
+@media(max-width:640px) and (orientation:portrait){
+ .elka-image-presentation .elka-render-presentation-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+ .elka-image-presentation .elka-render-presentation-header .quiet{align-self:start;white-space:normal;max-width:105px;font-size:12px}
+ .elka-image-presentation .elka-render-presentation-header h2{font-size:22px;line-height:1.2}
+ .elka-image-presentation .elka-render-presentation-header p{font-size:11px}
+}

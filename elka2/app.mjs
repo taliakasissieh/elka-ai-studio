@@ -1,4 +1,4 @@
-import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom, interiorFor, worktopFor } from './model.mjs';
+import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom, interiorFor, worktopFor, duplicateComponent } from './model.mjs';
 import { createRenderer } from './render.mjs';
 import { renderDesignPreview as renderPreview } from './preview.mjs';
 import { planOptions } from './planner.mjs';
@@ -15,7 +15,7 @@ import {createLocalReader} from './voice.mjs';
 import {catalogMatches,catalogCardContent} from './catalog-ui.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import {mountOperationControls,mountViewControls} from './operation-ui.mjs';
-import {validateProposal,approveProposal} from './ai.mjs';
+import {validateProposal,approveProposal,projectRevision} from './ai.mjs';
 import {mountDesignerPanel} from './designer-panel.mjs';
 import {createReviewDesignerService} from './designer-service.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -107,9 +107,24 @@ function renderProperties(){const box=$('#select-panel'),p=current();box.replace
  const f=make('form',{'aria-label':tr('Piece properties','خصائص القطعة')});f.append(make('h3',{},titleFor(p)));
  const labels={x:['X position','الموضع X'],z:['Depth position','الموضع Z'],y:['Elevation','الارتفاع عن الأرض'],w:['Width','العرض'],d:['Depth','العمق'],h:['Height','الارتفاع'],rotation:['Rotation','الدوران'],finish:['Finish','الخامة']};
  const fields=make('div',{class:'property-fields'});
- for(const k of Object.keys(labels)){const wrap=make('label',{});wrap.append(make('span',{},tr(...labels[k])));let input;if(k==='finish'||k==='rotation'){input=make('select',{'data-field':k,'aria-label':tr(...labels[k])});const vals=k==='finish'?Object.entries(finishes).map(([v,a])=>[v,tr(a[0],a[1])]):[0,90,180,270].map(v=>[v,v+'°']);for(const [v,n]of vals)input.append(make('option',{value:v},String(n)));input.value=String(p[k]??0);}else{input=make('input',{type:'number',min:['w','d','h'].includes(k)?50:0,step:1,required:'required','data-field':k,'aria-label':tr(...labels[k])});input.value=p[k]??(k==='y'&&p.type==='wall'?1450:0)}wrap.append(input);fields.append(wrap)}
- f.append(fields);const controls=make('div',{class:'property-actions'});controls.append(make('button',{id:'apply-piece',type:'submit',class:'primary'},tr('Apply changes','تطبيق التعديلات')));const del=make('button',{id:'remove-piece',type:'button',class:'secondary'},tr('Remove piece','حذف القطعة'));del.onclick=()=>edit({op:'remove',id:p.id});controls.append(del);f.append(controls);
- f.addEventListener('submit',e=>{e.preventDefault();const patch={};for(const el of f.querySelectorAll('[data-field]'))patch[el.dataset.field]=el.dataset.field==='finish'?el.value:Number(el.value);edit({op:'update',id:p.id,patch})});box.append(f);
+ for(const k of Object.keys(labels)){const wrap=make('label',{});wrap.append(make('span',{},tr(...labels[k])));let input;if(k==='finish'||k==='rotation'){input=make('select',{'data-field':k,'aria-label':tr(...labels[k])});const vals=k==='finish'?Object.entries(finishes).map(([v,a])=>[v,tr(a[0],a[1])]):[0,90,180,270].map(v=>[v,v+'°']);for(const [v,n]of vals)input.append(make('option',{value:v},String(n)));input.value=k==='finish'?String(p[k]??'walnut').replace(/^m-/,''):String(p[k]??0);}else{input=make('input',{type:'number',min:['w','d','h'].includes(k)?50:0,step:1,required:'required','data-field':k,'aria-label':tr(...labels[k])});input.value=p[k]??(k==='y'&&p.type==='wall'?1450:0)}wrap.append(input);fields.append(wrap)}
+ f.append(fields);
+ // Same canonical finish as the precise select, with actual local appearance maps.
+ // These are illustration swatches, not physical sample or approved stock claims.
+ const finishInput=fields.querySelector('[data-field=finish]'),palette=make('fieldset',{class:'finish-palette','data-finish-palette':'true'});
+ palette.append(make('legend',{},tr('Finish palette','مجموعة الخامات')));
+ const swatchGrid=make('div',{class:'finish-palette-grid'}),swatchStatus=make('p',{class:'finish-palette-note',role:'status'});
+ const swatches=[],fabric=['sofa','sectional','bed','chair','lounge-chair','bench'].includes(p.type),textured=fabric?(['sectional','lounge-chair','bench'].includes(p.type)?'boucle':'linen'):null;
+ for(const [key,entry] of Object.entries(finishes)){
+  const button=make('button',{type:'button',class:'finish-swatch','data-finish-swatch':key,'aria-pressed':'false'}),surface=make('span',{class:'finish-sample','aria-hidden':'true'});
+  surface.style.backgroundColor=entry[2];const map=textured||(['walnut','oak'].includes(key)?key:null);
+  if(map)surface.style.backgroundImage='url(assets/finishes/'+map+'.jpg)';
+  button.append(surface,make('span',{},tr(entry[0],entry[1])));button.addEventListener('click',()=>{finishInput.value=key;finishInput.dispatchEvent(new Event('change',{bubbles:true}));});swatches.push(button);swatchGrid.append(button);
+ }
+ const syncSwatches=()=>{for(const b of swatches)b.setAttribute('aria-pressed',String(b.dataset.finishSwatch===finishInput.value));const pending=finishInput.value!==String(p.finish??'walnut').replace(/^m-/,'');swatchStatus.textContent=pending?tr('Selected finish is a draft. Apply changes to update this model and estimate.','الخامة المختارة مسودة. طبّق التعديلات لتحديث النموذج والتقدير.'):tr('Illustrative colors and textures. Confirm physical material samples with ELKA.','ألوان وملمس إرشاديان. تحقق من العينات الفعلية للخامات مع إلكا.');};
+ finishInput.addEventListener('change',syncSwatches);palette.append(swatchGrid,swatchStatus);syncSwatches();f.append(palette);
+ const controls=make('div',{class:'property-actions'});controls.append(make('button',{id:'apply-piece',type:'submit',class:'primary'},tr('Apply changes','تطبيق التعديلات')));const del=make('button',{id:'remove-piece',type:'button',class:'secondary'},tr('Remove piece','حذف القطعة'));del.onclick=()=>edit({op:'remove',id:p.id});const duplicate=make('button',{id:'duplicate-piece',type:'button',class:'outline'},tr('Duplicate piece','نسخ القطعة'));duplicate.addEventListener('click',()=>{try{const id=uid(),next=duplicateComponent(project,p.id,id);selected=id;pendingAdd=null;inspectId=null;commit(next);status('Exact duplicate placed in a clear nearby position.','تم وضع نسخة مطابقة في مكان قريب خالٍ.');}catch(e){status('Duplicate not placed: '+e.message,'لم توضع النسخة: '+e.message,true);}});controls.append(duplicate,del);f.append(controls);
+ f.addEventListener('submit',e=>{e.preventDefault();const patch={};for(const el of f.querySelectorAll('[data-field]')){const k=el.dataset.field,value=k==='finish'?el.value:Number(el.value),before=k==='finish'?String(p.finish??'walnut').replace(/^m-/,''):p[k]??(k==='y'&&p.type==='wall'?1450:0);if(value!==before)patch[k]=value;}if(Object.keys(patch).length)edit({op:'update',id:p.id,patch});else status('No property changes to apply.','لا توجد تغييرات في الخصائص لتطبيقها.');});box.append(f);
  const controlsInside=mountInteriorControls({piece:p,lang,inspected:inspectId===p.id,defaultInterior:interiorFor,onApply:spec=>{
    if(current()?.id!==p.id)return false;
    return edit({op:'update',id:p.id,patch:{interior:spec}});
@@ -170,6 +185,7 @@ $('#presentation').addEventListener('click',()=>{if(project)presentationView.sho
 const designerMount=$('#ai-panel'),reviewDesignerService=createReviewDesignerService();
 designerView=mountDesignerPanel({
  getProject:()=>project,getLanguage:()=>lang,service:reviewDesignerService,
+ onHistory:command=>{if(!project||!['undo','redo'].includes(command))return false;const before=projectRevision(project);command==='undo'?travel(history,future):travel(future,history);return projectRevision(project)!==before;},
  onPrepare:proposal=>validateProposal(project,proposal),
  onPreview:(candidate,title,details)=>presentationView.show(candidate,title,{...details,aiDraft:true}),
  onApply:(proposal,reviewed)=>{try{const next=approveProposal(project,proposal,reviewed);commit(next.project);return true;}catch(e){status('AI proposal was not applied: '+e.message,'لم يتم تطبيق اقتراح الذكاء الاصطناعي: '+e.message,true);return false;}}

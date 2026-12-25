@@ -121,7 +121,7 @@ configuration and physical Safari authentication are unverified. Production and
 V15 must stay unchanged.
 
 ## Local build artifacts
-Copy server.mjs, server.test.mjs, build-ai-review.mjs and wrangler.elka2-review.toml.example beside ELKA2 source. Run only node build-ai-review.mjs locally to build the explicit static allowlist. The example configuration has all three enable/authorization flags false, isolated Worker/bindings, run_worker_first=true and preview_urls=false. No command in this workflow deploys or configures accounts.
+Copy worker-entry.mjs, server.mjs, server.test.mjs, build-ai-review.mjs and wrangler.elka2-review.toml.example beside ELKA2 source. Run only node build-ai-review.mjs locally to build the explicit static allowlist. The example configuration has all three enable/authorization flags false, isolated Worker/bindings, run_worker_first=true and preview_urls=false. No command in this workflow deploys or configures accounts.
 
 ## Internal compute isolation (SQLite Durable Object)
 
@@ -170,3 +170,14 @@ Actual Cloudflare free-runtime CPU, deployment and adult-authenticated model
 execution remain unverified. Local tests instantiate the actual internal DO
 class via a namespace fixture and demonstrate pre/post generation failure
 accounting and statelessness; they are not live inference or deployment proof.
+
+The Wrangler entry point is `worker-entry.mjs`, exporting only the default
+fetch handler and the two Durable Object classes. `server.mjs` intentionally
+retains test-only helpers and protocol constants for offline unit tests.
+Exporting a non-handler constant such as `CONSENT` directly from the deployed
+module caused workerd startup to fail; the thin entry prevents that invalid
+runtime export while preserving test imports.
+
+### 0.11 local Worker runtime verification (no provider or account access)
+
+Wrangler 4.177.0 dry-run bundled the corrected entry point and both SQLite Durable Object bindings with all activation flags false. The earlier actual workerd launch failed because its module namespace included the exported `CONSENT` protocol constant; the runtime entry now exposes only valid handlers/classes. `worker-runtime-smoke.mjs` starts the exact dry-run bundle in local Miniflare 5.20261217.1/workerd, verifies the disabled API returns 503, invokes the internal Planner with a synthetic tool result, revalidates/approves the actual 8-component bedroom, checks stale/direct invalid routes, then exercises the actual SQLite daily quota and revocation ledger. No remote deployment, provider request, real credential, customer data or paid resource is used.

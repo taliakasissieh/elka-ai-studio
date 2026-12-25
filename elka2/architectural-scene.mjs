@@ -66,22 +66,32 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  const table=f.find(q=>q.p.type==='island')||f.find(q=>q.p.type==='dining-table')||f.find(q=>q.p.type==='coffee-table')||f.find(q=>q.p.type==='console')||f.find(q=>q.p.type==='side-table');
  const accessory=table&&table.b.w>=400&&table.b.d>=350?{x:table.b.x+table.b.w/2,z:table.b.z+table.b.d/2,y:baseY(table.p)+table.p.h,size:Math.min(table.b.w,table.b.d)}:null;
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
- const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:null;
- const pendants=pendant?(above.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
+ const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
+ const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
  return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights};
 }
-function canvasTexture(THREE,resources,kind,colors){
+function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
  if(!c)return null;let seed=37231;const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
  const w=canvas.width,h=canvas.height;c.fillStyle=colors[0];c.fillRect(0,0,w,h);
  if(kind==='slats'){
   for(let x=0;x<w;x+=32){const g=c.createLinearGradient(x,0,x+32,0);g.addColorStop(0,'#6b5846');g.addColorStop(.09,colors[2]);g.addColorStop(.18,colors[0]);g.addColorStop(.82,colors[0]);g.addColorStop(.94,colors[2]);g.addColorStop(1,'#665443');c.fillStyle=g;c.fillRect(x,0,32,h);for(let k=0;k<12;k++){c.strokeStyle='rgba(60,40,25,0.07)';c.beginPath();c.moveTo(x+rnd()*25,0);c.lineTo(x+rnd()*25,h);c.stroke();}}
  }else if(kind==='rug'){
-  for(let y=0;y<h;y+=2){for(let x=0;x<w;x+=2){const q=Math.round(196+rnd()*20+4*Math.sin(x*.42)+3*Math.sin(y*.60));c.fillStyle='rgb('+q+','+(q-8)+','+(q-18)+')';c.fillRect(x,y,2,2);}}
-  c.strokeStyle=colors[2];c.lineWidth=2;c.strokeRect(9,9,w-18,h-18);c.strokeStyle='rgba(115,91,69,.32)';c.lineWidth=1;c.strokeRect(16,16,w-32,h-32);
+  // Reuse the authorized local textile texture as a restrained woven appearance layer.
+  const woven=materialMapImage('boucle')||materialMapImage('linen');c.fillStyle='#e5d9c5';c.fillRect(0,0,w,h);
+  if(woven){c.globalAlpha=.62;c.globalCompositeOperation='multiply';for(let y=0;y<h;y+=128)for(let x=0;x<w;x+=128)c.drawImage(woven,x,y,128,128);c.globalCompositeOperation='source-over';c.globalAlpha=1;}
+  else for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){const q=Math.round(225+rnd()*7+2*Math.sin(x*.55)+2*Math.sin(y*.60));c.fillStyle='rgb('+q+','+(q-8)+','+(q-18)+')';c.fillRect(x,y,2,2);}
+  c.strokeStyle=colors[2];c.lineWidth=1.5;c.strokeRect(9,9,w-18,h-18);c.strokeStyle='rgba(115,91,69,.27)';c.lineWidth=1;c.strokeRect(16,16,w-32,h-32);
  }else{
   // Original abstract composition, generated locally, not a real artwork reproduction.
-  c.fillStyle='#eee6d9';c.fillRect(0,0,w,h);c.fillStyle=colors[0];c.beginPath();c.ellipse(w*.40,h*.60,w*.23,h*.40,-.3,0,Math.PI*2);c.fill();c.fillStyle='#9e7252';c.beginPath();c.ellipse(w*.67,h*.56,w*.18,h*.32,.4,0,Math.PI*2);c.fill();c.strokeStyle=colors[2];c.lineWidth=3;c.beginPath();c.moveTo(w*.12,h*.78);c.bezierCurveTo(w*.42,h*.10,w*.79,h*.98,w*.92,h*.24);c.stroke();
+  c.fillStyle='#eee6d9';c.fillRect(0,0,w,h);
+  if(variant==='bedroom'||variant==='dressing'||variant==='wardrobe'){
+   c.fillStyle=colors[0];c.beginPath();c.moveTo(0,h*.76);c.bezierCurveTo(w*.28,h*.18,w*.71,h*.15,w,h*.55);c.lineTo(w,h);c.lineTo(0,h);c.fill();
+   c.fillStyle='#d0b59a';c.beginPath();c.ellipse(w*.68,h*.34,w*.18,h*.23,.15,0,Math.PI*2);c.fill();
+   c.strokeStyle=colors[2];c.lineWidth=2.3;c.beginPath();c.moveTo(w*.12,h*.64);c.bezierCurveTo(w*.36,h*.16,w*.72,h*.80,w*.91,h*.38);c.stroke();
+  }else if(variant==='living'){
+   c.fillStyle=colors[0];c.fillRect(w*.13,h*.14,w*.43,h*.72);c.fillStyle='#9e7252';c.beginPath();c.arc(w*.62,h*.48,w*.25,Math.PI*.50,Math.PI*1.50,false);c.closePath();c.fill();c.strokeStyle=colors[2];c.lineWidth=2.5;c.strokeRect(w*.54,h*.19,w*.33,h*.60);
+  }else{c.fillStyle=colors[0];c.beginPath();c.ellipse(w*.40,h*.60,w*.23,h*.40,-.3,0,Math.PI*2);c.fill();c.fillStyle='#9e7252';c.beginPath();c.ellipse(w*.67,h*.56,w*.18,h*.32,.4,0,Math.PI*2);c.fill();c.strokeStyle=colors[2];c.lineWidth=3;c.beginPath();c.moveTo(w*.12,h*.78);c.bezierCurveTo(w*.42,h*.10,w*.79,h*.98,w*.92,h*.24);c.stroke();}
  }
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;resources.push(texture);return texture;
 }
@@ -114,7 +124,7 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
  }
  if(plan.underlights.length){const luminous=new THREE.MeshBasicMaterial({color:'#ffe4b1'});resources.push(luminous);for(const a of plan.underlights)plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,luminous,.005);}
  if(plan.rug){const q=plan.rug,t=canvasTexture(THREE,resources,'rug',plan.palette),m=mat('#f0e7d9',{map:t,roughness:1});const a=mesh(new THREE.PlaneGeometry(q.w/1000,q.d/1000),m,(q.x+q.w/2)/1000,.003,(q.z+q.d/2)/1000);a.rotation.x=-Math.PI/2;}
- for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
+ for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette,project.kind);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
  // Measured window frames only; do not invent a window. No opaque plane over apertures.
  const frameMat=mat('#514c44');
  for(const a of siteOpenings?[]:project.room.features??[]){if(a.type!=='window'||!plan.walls.some(w=>w.wall===a.wall))continue;
@@ -129,10 +139,17 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   for(let i=0;i<4;i++){const t=i*1.53,o=mesh(new THREE.SphereGeometry(.047,10,7),leaf,x+Math.cos(t)*.035,y+s+.06+Math.sin(t)*.025,z+Math.sin(t)*.035);o.scale.set(.43,1.1,.30);o.rotation.z=Math.cos(t)*.45;}
  }
  for(const a of plan.pendants){const x=a.x/1000,z=a.z/1000,y=a.bottom/1000,top=a.top/1000,rad=Math.min(.29,a.width/2000);
-  if(top-y>.20){const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#e4d1b4',{roughness:.5,emissive:0xb68c4f,emissiveIntensity:.18});
-   mesh(new THREE.CylinderGeometry(.008,.008,top-y-.10,10),metal,x,(top+y+.10)/2,z);
-   const p=[new THREE.Vector2(rad*.25,.17),new THREE.Vector2(rad*.54,.13),new THREE.Vector2(rad,0),new THREE.Vector2(rad*.92,-.02),new THREE.Vector2(rad*.22,.12)];
-   mesh(new THREE.LatheGeometry(p,28),shade,x,y,z).castShadow=true;
+  if(top-y>.20){const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#eadac1',{roughness:.55,emissive:0xb68c4f,emissiveIntensity:.18}),diffuser=mat('#faf0db',{roughness:.62,emissive:0xffe2a8,emissiveIntensity:.26});
+   if(a.kind==='ceiling'){
+    mesh(new THREE.CylinderGeometry(.084,.084,.045,24),metal,x,top-.023,z);
+    mesh(new THREE.CylinderGeometry(.014,.014,Math.max(.04,top-y-.11),12),metal,x,(top+y+.11)/2,z);
+    const globe=mesh(new THREE.SphereGeometry(rad,30,16),diffuser,x,y+.12,z);globe.scale.set(1,.43,1);globe.castShadow=true;
+   }else{
+    mesh(new THREE.CylinderGeometry(.008,.008,Math.max(.04,top-y-.11),12),metal,x,(top+y+.11)/2,z);
+    const profile=[[rad*.12,.17],[rad*.25,.155],[rad*.47,.12],[rad*.68,.08],[rad*.84,.035],[rad*.96,0],[rad,-.015],[rad*.94,-.022],[rad*.88,.005],[rad*.70,.06],[rad*.48,.10],[rad*.22,.135]].map(([x,y])=>new THREE.Vector2(x,y));
+    mesh(new THREE.LatheGeometry(profile,40),shade,x,y,z).castShadow=true;
+    const disk=mesh(new THREE.CircleGeometry(rad*.88,32),diffuser,x,y-.015,z);disk.rotation.x=Math.PI/2;
+   }
   }
  }
 }

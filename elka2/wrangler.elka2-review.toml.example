@@ -2,7 +2,7 @@
 # All activation flags intentionally false. Adult account owner must approve and
 # confirm Workers Free before configuring secrets or enabling actual inference.
 name = "elka2-ai-review"
-main = "server.mjs"
+main = "worker-entry.mjs"
 workers_dev = true
 preview_urls = false
 compatibility_date = "2026-11-01"

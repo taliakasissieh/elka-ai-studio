@@ -124,9 +124,15 @@ def mobile_ui(browser,origin):
         page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=enhanced]').length===1")
         assert page.locator('[data-select-option]').count()==3
         assert page.evaluate("window.__glContexts.length")==1,'Compare rendered more than one alternative'
-        base.select_brief_option(page,'island')
+        selected=page.locator('[data-select-option][aria-pressed=true]').get_attribute('data-select-option')
+        others=page.locator('[data-select-option]').evaluate_all('(es)=>es.map(x=>x.dataset.selectOption)')
+        alternate='island' if selected!='island' else next(x for x in others if x!='island')
+        base.select_brief_option(page,alternate)
         page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=enhanced]').length===1")
         assert page.evaluate("window.__glContexts.length")==2,'Explicit alternate did not render exactly once'
+        if alternate!='island':
+            base.select_brief_option(page,'island')
+            assert page.evaluate("window.__glContexts.length")==2,'Cached recommended layout rendered again'
         page.locator('[data-preview-option=island]').tap()
         dialog=page.locator('dialog.elka-image-presentation[open]')
         dialog.locator('.elka-image-presentation-render').wait_for(state='visible')
