@@ -7,35 +7,76 @@
   const $ = s => document.querySelector(s), TH = E._th = E._th || {};
   const isK = p => p.type === 'kitchen' || p.type === 'full';
   const build = (p, cfg) => { const q = E.clone(p); delete q.history; Object.assign(q, cfg); q.manual = false; q.modules = E.generateLayout(q); return q; };
-  const valid = q => q.modules.length && !E.validate(q, 0).some(x => x.sev === 'err');
+  const issues = q => [...E.validate(q, 0), ...(E.Kit12?.analyse(q).issues || [])];
+  const valid = q => q.modules.length && !issues(q).some(x => x.sev === 'err');
+  const signature = q => JSON.stringify(q.modules.map(m=>[m.type,m.run,m.x,m.y,m.w,m.d,m.rot||0,!!m.oven,!!m.pen]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const source = p => JSON.stringify([E.kitchenHistorySnapshot(p,true),p.furniture,p.extras,p.discountPct]);
+  const lockConfig=(p,cfg)=>{
+    const lk=p.locks||{}, req=p.req||{};
+    for(const f of ['cabMat','counterMat','layout','colour','handle','storage','extraTall','hidden','lighting','coffee','islandOn'])if(lk[f]&&p[f]!==undefined)cfg[f]=E.clone(p[f]);
+    for(const f of ['cabMat','counterMat'])if(req.materials?.[f]?.locked)cfg[f]=req.materials[f].id;
+    if(lk.cabMat||req.materials?.cabMat?.locked)cfg.colour=p.colour;
+    if(req.layout?.locked)cfg.layout=req.layout.id;
+    if(req.island?.want===false)cfg.islandOn=false;
+    else if(req.island?.locked||lk.islandWanted||lk.islandMin)cfg.islandOn=true;
+    return cfg;
+  };
+  const respects=(p,q)=> {
+    const lk=p.locks||{}, req=p.req||{}, island=q.modules.find(m=>m.type==='island'&&!m.pen);
+    if(req.island?.want===false&&island)return false;
+    if((lk.islandWanted||lk.islandMin||req.island?.locked&&req.island.want)&&(!island||island.w<Math.max(Number(lk.islandMin)||0,Number(req.island?.min)||0)))return false;
+    for(const ty of ['fridge','hob','hood','dw','micro','wine'])if(p.appliances?.[ty]&&p.modules.some(m=>m.type===ty)&&!q.modules.some(m=>m.type===ty))return false;
+    if(p.appliances?.oven&&p.modules.some(m=>m.type==='oven'||m.oven)&&!q.modules.some(m=>m.type==='oven'||m.oven))return false;
+    return !(E.Req?.check && E.Req.check(q,p,{}).length);
+  };
   const hasIsl = q => q.modules.some(m => m.type === 'island' && !m.pen);
-  function first(p, tries) { for (const cfg of tries) { const q = build(p, cfg); if (valid(q) && (!cfg.islandOn && cfg.layout !== 'island' || hasIsl(q))) return { cfg, q }; } return null; }
+  function first(p, tries, seen, cheapest=false) {
+    let best=null;
+    for (const raw of tries) {
+      const cfg=lockConfig(p,raw), q=build(p,cfg), key=signature(q);
+      if(valid(q)&&respects(p,q)&&!seen.has(key)&&(!cfg.islandOn&&cfg.layout!=='island'||hasIsl(q))) {
+        if(cfg.coffee&&!q.modules.some(m=>m.type==='coffee')) {if(p.locks?.coffee)continue;cfg.coffee=q.coffee=false;}
+        if(!cheapest){seen.add(key);return {cfg,q};}
+        const total=E.total(q);if(!best||total<best.total)best={cfg,q,key,total};
+      }
+    }
+    if(best){seen.add(best.key);return best;}
+    return null;
+  }
   function storage(q) { const n = ty => q.modules.filter(m => m.type === ty).length, lm = lv => Math.round(q.modules.filter(m => E.MOD[m.type].level === lv && m.type !== 'island').reduce((a, m) => a + m.w, 0)) / 100;
-    const drawers = n('drawer') * 3 + n('hob') * 2 + q.modules.filter(m => m.type === 'island').reduce((a, m) => a + 3 * Math.max(1, Math.floor(m.w / 60)), 0);
+    const drawers = q.modules.reduce((a,m)=>a+E.kitchenFrontConfig(m,q).drawers,0);
     return { base: lm('base'), wall: lm('wall'), tall: q.modules.filter(m => ['tall', 'coffee'].includes(m.type)).length, drawers, island: (q.modules.find(m => m.type === 'island') || {}).w || 0 }; }
   E.designOptions = p => {
-    const own = (p.answered || {}).materials, cab = own ? p.cabMat : null, top = own ? p.counterMat : null;
-    const A = first(p, ['L', 'straight', 'galley', 'U'].map(layout => ({ layout, islandOn: false, storage: 'medium', extraTall: 0, cabMat: 'm-melamine', colour: 'ivory', counterMat: E.mat('m-hpl') ? 'm-hpl' : 'm-quartz', handle: 'h-profile', hidden: {}, lighting: {}, coffee: false })));
-    const B = first(p, [['L', true], ['straight', true], ['U', false], ['galley', false], ['L', false]].map(([layout, isl]) => ({ layout, islandOn: isl, storage: 'medium', extraTall: 0, cabMat: cab || 'm-oak', colour: '', counterMat: top || 'm-quartz', handle: 'h-profile', hidden: { fridge: true, hood: true }, lighting: { pendants: isl }, coffee: false })));
-    const C = first(p, [['U', false], ['L', true], ['galley', false], ['L', false]].map(([layout, isl]) => ({ layout, islandOn: isl, storage: 'high', extraTall: 1, cabMat: cab && E.mat(cab).tier >= 3 ? cab : 'm-walnut', colour: '', counterMat: E.mat('m-marble') ? 'm-marble' : 'm-quartz', handle: 'h-profile', hidden: { fridge: true, hood: true }, lighting: { plinth: true, inside: true, pendants: isl }, coffee: true })));
+    const own = (p.answered || {}).materials, cab = own ? p.cabMat : null, top = own ? p.counterMat : null, seen=new Set(), origin=source(p);
+    const A = first(p, ['L', 'straight', 'galley', 'U'].map(layout => ({ layout, islandOn: false, storage: 'medium', extraTall: 0, cabMat: 'm-melamine', colour: 'ivory', counterMat: E.mat('m-hpl') ? 'm-hpl' : 'm-quartz', handle: 'h-profile', hidden: {}, lighting: {}, coffee: false })),seen,true);
+    const B = first(p, [['L', true], ['straight', true], ['U', false], ['galley', false], ['L', false]].map(([layout, isl]) => ({ layout, islandOn: isl, storage: 'medium', extraTall: 0, cabMat: cab || 'm-oak', colour: '', counterMat: top || 'm-quartz', handle: 'h-profile', hidden: { fridge: true, hood: true }, lighting: { pendants: isl }, coffee: false })),seen);
+    const C = first(p, [['U', false], ['L', true], ['galley', false], ['L', false]].map(([layout, isl]) => ({ layout, islandOn: isl, storage: 'high', extraTall: 1, cabMat: cab && E.mat(cab).tier >= 3 ? cab : 'm-walnut', colour: '', counterMat: E.mat('m-marble') ? 'm-marble' : 'm-quartz', handle: 'h-profile', hidden: { fridge: true, hood: true }, lighting: { plinth: true, inside: true, pendants: isl }, coffee: true })),seen);
     const out = [['A', 'budget', A], ['B', 'recommended', B], ['C', 'premium', C]].filter(x => x[2]).map(([id, key, r]) => {
-      const q = r.q; if (r.cfg.coffee && !q.modules.some(m => m.type === 'coffee')) { r.cfg.coffee = false; } const total = E.total(q), st = storage(q);
+      const q = r.q; const total = E.total(q), st = storage(q);
       const adv = [], lim = [];
       if (id === 'A') { adv.push(t('o4.a.adv1'), t('o4.a.adv2')); lim.push(t('o4.a.lim1')); if (!hasIsl(q)) lim.push(t('o4.lim.noIsl')); }
       if (id === 'B') { adv.push(t(hasIsl(q) ? 'o4.b.adv1' : 'o4.b.adv1n'), t('o4.b.adv2')); lim.push(hasIsl(q) ? t('o4.b.lim1') : t('o4.lim.noIsl')); }
       if (id === 'C') { adv.push(t('o4.c.adv1', { t: st.tall }), t('o4.c.adv2')); if (q.modules.some(m => m.type === 'coffee')) adv.push(t('o4.c.adv3')); lim.push(t('o4.c.lim1')); }
       if (p.budget && total > p.budget) lim.push(t('ws.over', { d: money(total - p.budget) }));
+      for(const x of issues(q).filter(x=>x.sev==='warn'))lim.push(t(x.k,x.v));
       const why = t('o4.' + id.toLowerCase() + '.why', { lay: t('lay.' + q.layout), cab: L(E.mat(q.cabMat).name), top: L(E.mat(q.counterMat).name) });
-      return { id, key, cfg: r.cfg, q, total, st, adv, lim, why, fits: p.budget ? total <= p.budget : null, lines: E.buildQuote(q).sections };
+      return { id, key, origin, cfg: r.cfg, q, total, st, adv, lim, why, fits: p.budget ? total <= p.budget : null, lines: E.buildQuote(q).sections };
     });
     return out;
   };
-  E.applyDesignOption = o => { const p = S.project; E.Hist && E.Hist.ensureBase(); E.pushUndo(); Object.assign(p, E.clone(o.cfg)); p.modules = E.clone(o.q.modules); p.manual = false; p.draft = false; p.answered.materials = p.answered.layout = true; E.Hist && E.Hist.push(t('o4.applied', { v: t('o4.name.' + o.id) })); };
+  E.applyDesignOption = o => { const p = S.project;
+    if(!o||!isK(p)||E.Agent?.busy?.()||o.origin!==source(p)||!valid(o.q)||!respects(p,o.q)||E.total(o.q)!==o.total)return false;
+    E.Hist && E.Hist.ensureBase(); E.pushUndo(E.kitchenHistorySnapshot(p,true));
+    Object.assign(p,E.clone(o.cfg));p.modules=E.clone(o.q.modules);p.manual=false;p.draft=false;p.answered.materials=p.answered.layout=true;
+    S.sel=null;S.aiContextEpoch=(S.aiContextEpoch||0)+1;S.libPlacement=null;
+    if(S.aiPending){const m=S.chat.find(x=>x.id===S.aiPending.msgId);if(m?.confirm)m.confirm.done='superseded';S.aiPending=null;E.Agent?.paint?.();}
+    E.Hist && E.Hist.push(t('o4.applied',{v:t('o4.name.'+o.id)}));return true;
+  };
   const v0 = E.views.options, a0 = E.after.options;
   E.views.options = () => {
     const p = S.project; if (!isK(p) || (E.isDraft && E.isDraft(p)) || !p.modules.length) return v0();
     const O = E._opt4 = E.designOptions(p), cur = E.total(p);
-    if (!O.length) return v0();
+    if (!O.length) return '<section class="band opt4"><h1>'+esc(t('o4.title'))+'</h1><p>'+esc(t('o4.none'))+'</p><a class="btn" href="#studio">'+esc(t('nav4.designer'))+'</a></section>';
     const pal = q => `<span class="pal4">${[q.cabMat, q.counterMat].map(m => `<i title="${esc(L(E.mat(m).name))}" style="${E.swatchStyle(m, m === q.cabMat ? q.colour : '')}"></i>`).join('')}<i style="background:${esc((E.handle(q.handle) || {}).colour || '#888')}"></i></span>`;
     const card = o => `<article class="o4 reveal in" data-o="${o.id}"><header><span class="o4-id">${o.id}</span><div><h2>${t('o4.name.' + o.id)}</h2><p class="mute sm">${t('lay.' + o.q.layout)}${hasIsl(o.q) ? ' + ' + t('mod.island') : ''}</p></div><span class="tag ${o.key}">${t('o.' + o.key)}</span></header>
       <figure class="o4-3d"><img data-o4="${o.id}" alt="${esc(t('o4.name.' + o.id))}"><figcaption>${t('d4.render')}</figcaption></figure>
@@ -48,12 +89,12 @@
       <p class="o4-why"><b>${t('o4.whyT')}</b> ${esc(o.why)}</p>
       <details class="o4-lines"><summary>${t('k.breakdown')}</summary><table class="tbl">${o.lines.flatMap(s => s.lines).slice(0, 14).map(l => `<tr><td>${esc(L(l.label))}</td><td class="num">${money(l.total)}</td></tr>`).join('')}</table></details>
       <div class="row wrap"><button class="btn" data-act="o4apply" data-v="${o.id}">${t('o4.choose')}</button><button class="btn ghost sm" data-act="o4view" data-v="${o.id}">${ic('expand')}${t('o4.large')}</button></div></article>`;
-    return `<section class="band opt4"><div class="page-h row between wrap"><div><p class="eyebrow">${t('nav4.designer')}</p><h1>${t('o4.title')}</h1><p class="mute">${t('o4.sub')}</p></div><div class="mute">${t('o.current')}: <b>${money(cur)}</b>${p.budget ? ` · ${t('s.budget')}: <b>${money(p.budget)}</b>` : ''}</div></div>
+    return `<section class="band opt4"><div class="page-h row between wrap"><div><p class="eyebrow">${t('nav4.designer')}</p><h1>${t('o4.title')}</h1><p class="mute">${t('o4.sub',{n:O.length})}</p></div><div class="mute">${t('o.current')}: <b>${money(cur)}</b>${p.budget ? ` · ${t('s.budget')}: <b>${money(p.budget)}</b>` : ''}</div></div>
       <div class="o4-grid">${O.map(card).join('')}</div><p class="help">${t('o4.note')}</p></section>`;
   };
   E.after.options = () => { if (!E._opt4 || !$('.opt4')) return a0 && a0(); if (!E.K3D || !E.K3D.thumb) return;
-    E.texReady().then(() => E._opt4.forEach((o, i) => setTimeout(() => { const img = $(`img[data-o4="${o.id}"]`); if (!img) return; const key = 'o4:' + o.id + ':' + JSON.stringify([o.q.layout, o.q.cabMat, o.q.counterMat, o.q.room.L, o.q.room.W]); if (!TH[key]) TH[key] = E.K3D.thumb(o.q, 720, 460, { ph: 1.02 }); if (TH[key]) img.src = TH[key]; }, i * 60))); };
-  ACT.o4apply = el => { const o = (E._opt4 || []).find(x => x.id === el.dataset.v); if (!o) return; E.applyDesignOption(o); E.toast(t('o4.appliedT', { v: t('o4.name.' + o.id), total: money(E.total(S.project)) })); E.go('studio'); };
+    E.texReady().then(() => E._opt4.forEach((o, i) => setTimeout(() => { const img = $(`img[data-o4="${o.id}"]`); if (!img) return; const key = 'o4:' + o.id + ':' + JSON.stringify([signature(o.q),o.q.cabMat,o.q.colour,o.q.counterMat,o.q.handle,o.q.lighting,o.q.hidden,o.q.room]); if (!TH[key]) TH[key] = E.K3D.thumb(o.q, 720, 460, { ph: 1.02 }); if (TH[key]) img.src = TH[key]; }, i * 60))); };
+  ACT.o4apply = el => { const o = (E._opt4 || []).find(x => x.id === el.dataset.v); if (!o) return; if(!E.applyDesignOption(o)){E.toast(t('o4.stale'));E.render();return;} E.toast(t('o4.appliedT', { v: t('o4.name.' + o.id), total: money(E.total(S.project)) })); E.go('studio'); };
   ACT.o4view = el => { const o = (E._opt4 || []).find(x => x.id === el.dataset.v); if (!o) return; const img = $(`img[data-o4="${o.id}"]`);
     E.modal(`<h3 class="mdl-t">${t('o4.name.' + o.id)}</h3><img class="o4-big" src="${img && img.src ? img.src : ''}" alt=""><div class="o4-plan big">${E.planSVG(o.q, { px: 900 })}</div><div class="row end"><button class="btn" data-act="o4apply" data-v="${o.id}">${t('o4.choose')}</button></div>`, 'wide'); };
 })(window.ELKA);

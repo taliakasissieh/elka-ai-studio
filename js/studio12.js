@@ -214,11 +214,32 @@
   const catLabel={wardrobe:['Wardrobe / built-in closet','خزانة ملابس / خزانة مدمجة'],tv:['TV / media unit','وحدة تلفزيون'],living:['Display cabinet','خزانة عرض'],dining:['Dining sideboard','بوفيه غرفة الطعام'],bedroom:['Bedside cabinet','كومودينو'],office:['Desk','مكتب'],dressing:['Dressing table','تسريحة'],shelving:['Bookcase','مكتبة ورفوف'],storage:['Storage cabinet','خزانة تخزين'],custom:['Custom cabinetry','خزائن حسب الطلب']};
   const local=(en,ar)=>S.lang==='ar'?ar:en;
   function furniturePicker(c){return `<details class="w12-library" open><summary>${local('Editable furniture library','مكتبة الأثاث القابل للتعديل')}</summary><p class="mute">${local('Choose a real cabinet or storage template, then edit its dimensions, finish and interior. Add your piece before choosing another.','اختر قالب خزانة أو وحدة تخزين حقيقية ثم عدّل القياسات والخامات والتقسيمات. أضف القطعة قبل اختيار أخرى.')}</p><div class="w12-library-grid">${Object.entries(catLabel).filter(([k])=>W.CAT[k]&&E.FCATS[k]).map(([k,v])=>`<button type="button" data-act="fcat" data-v="${k}" aria-pressed="${c.cat===k}"><b>${esc(local(...v))}</b></button>`).join('')}</div></details>`;}
+  const starterLabels={
+    dress:[['Long-dress gallery','خزانة الفساتين الطويلة'],['Long hanging surrounded by open shelves','تعليق طويل محاط برفوف مفتوحة']],
+    balanced:[['Everyday wardrobe','خزانة الاستخدام اليومي'],['Shelves, long dresses and short hanging','رفوف وتعليق للفساتين الطويلة والملابس القصيرة']],
+    hanging:[['Tailored collection','خزانة التعليق'],['One long-hanging zone and short-hanging sections','قسم تعليق طويل وأقسام لتعليق الملابس القصيرة']]
+  };
+  function starterGallery(){return `<div class="w12-starters"><h2>${local('Wardrobe design starters','قوالب تصميم خزائن الملابس')}</h2><p class="mute">${local('Editable interior layouts, no AI required. No drawers. Keep your selected dimensions and finishes.','تقسيمات داخلية قابلة للتعديل دون ذكاء اصطناعي. بلا أدراج، مع الحفاظ على القياسات والخامات المختارة.')}</p><div class="w12-starter-grid">${W.STARTERS.map(key=>`<button type="button" data-act="w12starter" data-v="${key}"><b>${local(...starterLabels[key][0])}</b><small>${local(...starterLabels[key][1])}</small><span>${local('Review layout & estimate','راجع التقسيم والتقدير')} →</span></button>`).join('')}</div></div>`;}
+  ACT.w12starter=el=>{
+    if(!active()||!isWard(S.fur)||E.Agent?.busy?.())return false;
+    const key=el.dataset.v,w=model(),before=E.furnitureHistorySnapshot(),r=W.starter(w,key,ctx());
+    if(!r.ok){st().msg={bad:true,text:local('This starter does not fit the current dimensions. Your design is unchanged.','هذا القالب لا يناسب القياسات الحالية. لم يتغير تصميمك.')+' '+(r.errors||[]).map(vmsg).join(' ')};paint(false);return false;}
+    const candidate=E.clone(S.fur);candidate.w12=r.model;W.syncLegacy(candidate,r.model);
+    const estimate=E.m(E.furnitureLines(candidate).reduce((n,l)=>n+l.amount,0));
+    E.confirm(local('Replace the interior with this starter? Current dimensions and finishes stay unchanged. Illustrative piece estimate: ','استبدال التقسيم الداخلي بهذا القالب؟ ستبقى القياسات والخامات الحالية دون تغيير. التقدير الإرشادي للقطعة: ')+estimate,local('Apply editable layout','طبّق التقسيم القابل للتعديل'),()=>{
+      if(!active()||E.Agent?.busy?.()||before!==E.furnitureHistorySnapshot())return false;
+      S.fur=candidate;syncLinked();pushFurniture(before);
+      const s=st();s.sel=null;s.hidden=[];s.msg={text:local('Starter applied. Edit individual sections or use Undo.','تم تطبيق القالب. عدّل الأقسام أو استخدم التراجع.')};
+      S.aiContextEpoch=(S.aiContextEpoch||0)+1;
+      if(S.aiPending){const m=S.chat.find(x=>x.id===S.aiPending.msgId);if(m?.confirm)m.confirm.done='superseded';S.aiPending=null;E.Agent?.paint?.();}
+      E.render();return true;
+    });
+  };
   function savedPieces(){const pieces=S.project.furniture||[];return `<h3>${t('f.inProject')}</h3>${pieces.length?`<ul class="flist">${pieces.map(f=>`<li><span><b>${esc(E.L(E.FNAME[f.cat]))}</b> · <span dir="ltr">${f.w12?[f.w12.W,f.w12.H,f.w12.D].join(' × ')+' mm':[f.w,f.h,f.d].join(' × ')+' cm'}</span></span><b>${esc(E.m(E.furnitureLines(f).reduce((n,l)=>n+l.amount,0)))}</b><button class="btn quiet sm" data-act="fedit" data-id="${esc(f.id)}" ${S.furEdit===f.id?'disabled':''}>${t('edit')}</button><button class="ib" data-act="fdel" data-id="${esc(f.id)}" aria-label="${t('remove')}">×</button></li>`).join('')}</ul>`:`<p class="mute">${t('f.none')}</p>`}`;}
   function view0(c) {
     const w = model(), s = st();
     return `<section class="band studio w12"><div class="page-h"><h1>${isWard(c) ? t('w12.title') : t('w12.titleCat', { c: esc(E.L(E.FNAME[c.cat])) })}</h1><p class="mute">${t('w12.sub')}</p><span class="tag">V15 · ${local('Furniture editor','محرر الأثاث')}</span></div>
-      ${furniturePicker(c)}<div class="panel w12-saved" id="w12SavedPieces">${savedPieces()}</div>
+      ${furniturePicker(c)}${isWard(c)?starterGallery():''}<div class="panel w12-saved" id="w12SavedPieces">${savedPieces()}</div>
       <div class="w12-grid"><div class="w12-stage${s.expanded ? ' w12-expanded' : ''}">${toolbar()}
         <div class="w12-view" id="w12v">${s.mode3d ? '' : elevSVG(w)}<svg class="w12-dim" id="w12dim" aria-hidden="true"></svg>${!S.w12hintOff ? `<div class="w12-hint" role="note"><span>${t('w12.hint')}</span><button class="ib" data-act="w12hintx" aria-label="${t('close')}">×</button></div>` : ''}</div>
         <div class="w12-msg" id="w12msg" aria-live="polite"></div>

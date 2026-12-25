@@ -69,3 +69,11 @@ body[data-pro="0"] .ws-tool .pro-only[data-act="k3open"],body[data-pro="0"] .ws-
 :where(.ws,.home7,.w12-cmd) :focus-visible{outline:3px solid #ad7340;outline-offset:3px}
 @media(pointer:coarse){.w12-cmd button,.ws-tool button,.ws .ib{min-width:44px;min-height:44px}}
 @media(max-width:1023px){#concept-hero.photo{min-height:clamp(195px,33svh,350px)}.home7 .h4-copy{max-width:none}.home7 .h4 .h4-copy h1{font-size:clamp(36px,6vw,50px)!important}}
+
+/* Manual wardrobe starter cards: real editable W12 interior options. */
+.w12-starters{margin-block:14px;padding:16px;border-radius:14px;background:#38291e;color:#fff}
+.w12-starters h2{font-size:1.2rem;margin:0 0 6px;color:inherit}.w12-starters p.mute{color:#eadfce;margin:0 0 12px}
+.w12-starter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:10px}
+.w12-starter-grid button{min-height:100px;display:grid;gap:8px;align-content:start;text-align:start;background:#fcf7ef;color:#38291e;border:1px solid #d9c5a5;border-radius:10px;padding:14px}
+.w12-starter-grid button small{font-size:.82rem;line-height:1.45}.w12-starter-grid button span{font-size:.78rem;font-weight:700;color:#775021}
+.w12-starter-grid button:focus-visible{outline:3px solid #e0ba78;outline-offset:3px}

@@ -336,17 +336,34 @@
     if (c.cat === 'office') {
       b.add('desk' + tag, Lbl('Desk top and frame, ' + m.name.en, 'سطح المكتب والهيكل، ' + m.name.ar), r2(width / 100), 'lm', F.desk * f);
     } else b.add('car' + tag, Lbl(nm.en + ' carcass, ' + m.name.en, 'هيكل ' + nm.ar + '، ' + m.name.ar), area, 'm2', r2(F.carcassM2 * f * depthF));
-    const drawerArea = c.drawers * (width / Math.max(1, c.sections)) * 22 / 1e4;
-    const doorArea = Math.max(0, area - drawerArea);
-    if (c.doors === 'hinged' || c.doors === 'sliding') b.add('door' + tag, Lbl('Doors, ' + m.name.en, 'أبواب، ' + m.name.ar), r2(doorArea), 'm2', F.doorM2 * f);
-    if (c.doors === 'glass') b.add('glass' + tag, Lbl('Glass doors in slim frames', 'أبواب زجاجية بإطار رفيع'), r2(doorArea), 'm2', F.glassM2);
+    // W12 quote follows actual door-panel geometry, excluding open bays and drawer fronts.
+    let solidArea = 0, glassArea = 0;
+    if (c.w12 && E.W12?.doorsOf && E.W12?.panels) {
+      const w = c.w12, panels = new Map(E.W12.panels(w).map(x => [x.id, x]));
+      for (const door of E.W12.doorsOf(w)) {
+        const panel = panels.get(door.k === 'slide' ? 'SD-' + door.i : 'DR-' + door.id);
+        if (!panel || ![panel.sx,panel.sy].every(v=>Number.isFinite(v)&&v>0)) throw new Error('Invalid W12 door panel geometry');
+        const panelArea = panel.sx * panel.sy / 1e6;
+        const section = w.sections.find(s => s.id === door.sec);
+        if (w.doors === 'glass' || section?.kind === 'display') glassArea += panelArea;
+        else solidArea += panelArea;
+      }
+    } else {
+      const drawerArea = c.drawers * (width / Math.max(1, c.sections)) * 22 / 1e4;
+      const doorArea = Math.max(0, area - drawerArea);
+      if (c.doors === 'hinged' || c.doors === 'sliding') solidArea = doorArea;
+      if (c.doors === 'glass') glassArea = doorArea;
+    }
+    if (solidArea) b.add('door' + tag, Lbl('Doors, ' + m.name.en, 'أبواب، ' + m.name.ar), r2(solidArea), 'm2', F.doorM2 * f);
+    if (glassArea) b.add('glass' + tag, Lbl('Glass doors in slim frames', 'أبواب زجاجية بإطار رفيع'), r2(glassArea), 'm2', F.glassM2);
     if (c.doors === 'sliding') b.add('slide' + tag, Lbl('Soft-close sliding track', 'سكة أبواب منزلقة هادئة'), Math.max(1, Math.ceil(c.sections / 2)), 'pc', F.slidingKit);
     if (c.drawers) b.add('drw' + tag, Lbl('Soft-close drawers', 'أدراج هادئة الإغلاق'), c.drawers, 'pc', R.drawer);
     const shelfCount = Array.isArray(c.w12?.sections) && c.w12.sections.every(s=>Array.isArray(s.items)) ? c.w12.sections.reduce((n,s)=>n+s.items.filter(i=>i.k==='shelf').length,0) : c.shelves * c.sections;
     if (shelfCount && c.cat !== 'office') b.add('sh' + tag, Lbl('Adjustable shelves', 'رفوف قابلة للتعديل'), shelfCount, 'pc', F.shelf);
     if (c.rail) b.add('rail' + tag, Lbl('Hanging rails', 'قضبان تعليق'), Math.max(1, Math.round(c.sections / 2)), 'pc', F.rail);
     if (c.shoe) b.add('shoe' + tag, Lbl('Pull-out shoe rack', 'رف أحذية منزلق'), 1, 'pc', 65);
-    if (c.led) b.add('led' + tag, Lbl('LED section lighting', 'إضاءة LED للأقسام'), c.sections, 'pc', F.led);
+    const ledCount = c.w12 && E.W12?.lightLayout ? E.W12.lightLayout(c.w12).length : (c.led ? c.sections : 0);
+    if (ledCount) b.add('led' + tag, Lbl('LED section lighting', 'إضاءة LED للأقسام'), ledCount, 'pc', F.led);
     const fronts = c.w12&&E.W12?.doorsOf?E.W12.doorsOf(c.w12).length+c.w12.sections.flatMap(s=>s.items).filter(i=>i.k==='drawers').reduce((n,i)=>n+(i.n||1),0):(c.doors === 'open' ? 0 : c.doors === 'sliding' ? Math.max(2, Math.ceil(c.sections / 2)) : c.sections) + c.drawers;
     if (fronts) b.add('hd' + tag, Lbl('Handles: ' + hd.name.en, 'المقابض: ' + hd.name.ar), fronts, 'pc', hd.price);
     return b.lines();
