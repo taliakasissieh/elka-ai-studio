@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -17,7 +17,7 @@ export function geometry(project,selected,az,options={}){
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
-    const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-|console-drawer-\d+$|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
+    const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-\d+$|console-drawer-\d+$|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     // The exposed front end of an existing canonical carcass panel gets the
     // same millimetre-scale surface edge cue, never new trims, grips or mesh.
     const carcassEdge=/^(side-left|side-right|top|bottom|shelf-\d+)$/.test(part||'');
@@ -238,7 +238,11 @@ export function geometry(project,selected,az,options={}){
     if(part==='desk-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(12,ph*.30),part,wm);continue;}
     if(part==='desk-support'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(4,pw*.14),part,wm);continue;}
     if(part==='console-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(42,ph*.25),part,wm);continue;}
+    if(part==='vanity-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(15,ph*.30),part,wm);continue;}
     if(part.startsWith('console-leg-')){e(x,y,z,pw,ph,pd,color,wm,part,'y',member.taper??.58);continue;}
+    if(part.startsWith('vanity-leg-')){e(x,y,z,pw,ph,pd,color,wm,part,'y',member.taper??.68);continue;}
+    if(part==='vanity-mirror-frame'){e(x,y,z,pw,ph,pd,color,wm,part,'z');continue;}
+    if(part==='vanity-mirror'){e(x,y,z,pw,ph,pd,rgb('#d4dcdb'),10,part,'z');continue;}
     if(material==='drawer'){
      const wall=member.wallMm??Math.min(14,pw*.12,ph*.22,pd*.12),z0=z+dz;
      tagged(part,x,y-ph/2+wall/2,z0,pw,wall,pd,color,wm);
@@ -371,14 +375,9 @@ export function geometry(project,selected,az,options={}){
    e(0,h-capH/2,0,w,capH,d,wood,wm,'side-table-top');
   }
   else if(kind==='vanity'){
-   const deckY=h*.43,topH=Math.min(34,deckY*.085),unitW=w*.30,bodyH=deckY*.70,legH=deckY-topH-bodyH,legW=Math.min(42,w*.065,d*.09),unitX=-w/2+unitW/2;
-   soft(0,deckY-topH/2,0,w,topH,d,wood,Math.min(15,topH*.30),'vanity-top',wm);
-   tagged('vanity-cabinet',unitX,legH+bodyH/2,-d*.035,unitW,bodyH,d*.87,tint(wood,.82),wm);
-   for(let i=0;i<3;i++)tagged('vanity-drawer-'+i,unitX,legH+bodyH*(i+.5)/3,d*.435,unitW*.95,bodyH*.315,d*.105,wood,wm);
-   for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-legW*1.6),(x<0?legH:deckY-topH)/2,z*(d/2-legW*1.2),legW,x<0?legH:deckY-topH,legW,wood,wm,'vanity-leg-'+x+'-'+z,'y',.68);
-   const mh=h-deckY,mirrorW=w*.72,mirrorH=mh*.92,mirrorY=deckY+mh*.50,zBack=-d/2+d*.075,frameD=d*.09;
-   e(0,mirrorY,zBack,mirrorW,mirrorH,frameD,wood,wm,'vanity-mirror-frame','z');
-   e(0,mirrorY,zBack+frameD*.42,mirrorW*.94,mirrorH*.95,frameD*.20,rgb('#d4dcdb'),10,'vanity-mirror','z');
+   // The original top, four tapered legs, and oval mirror are retained by
+   // the shared concept plan. Only the actual selected drawer members move.
+   renderConceptAssembly(vanityConceptPlan(p),wood);
   }
   else if(kind==='media-wall'){
    const backD=Math.min(30,d*.12),baseH=h*.21,baseD=d*.92,openW=w*.26,panelW=w-openW,openX=w/2-openW/2,midX=-openW/2,backZ=-d/2+backD/2,frontZ=d/2;

@@ -1,6 +1,6 @@
 // Concept view-only cabinet operation. Derived from the canonical interior or shared conceptual assembly plan.
 // Hinge axes and drawer travel are illustrative; no manufacturing/hardware safety certification.
-import {interiorPlan,deskConceptPlan,consoleConceptPlan,bounds,SLIDING_FRONTS} from './model.mjs';
+import {interiorPlan,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bounds,SLIDING_FRONTS} from './model.mjs';
 import {featureZone} from './room-features.mjs';
 const fraction=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
 const selected=(parts,part)=>parts===undefined||Array.isArray(parts)&&parts.includes(part);
@@ -8,10 +8,10 @@ const note='Illustrative 90° hinge motion and up to 75% of actual drawer depth;
 const noteAr='حركة مفصلية توضيحية حتى ٩٠° وسحب حتى ٧٥٪ من عمق الدرج الفعلي؛ يجب مراجعة المفصلات والسكك والخلوص مع المصنع.';
 export function cabinetOperationPlan(piece,state={}){
  const p=interiorPlan(piece),doors=[],drawers=[],transforms={};
- const assembly=deskConceptPlan(piece)??consoleConceptPlan(piece);
+ const assembly=deskConceptPlan(piece)??consoleConceptPlan(piece)??vanityConceptPlan(piece);
  if(assembly&&!assembly.issues.length){
   for(const d of assembly.drawers){drawers.push({...d});const amount=selected(state?.drawerParts,d.part)?fraction(state?.drawer):0;if(amount){const t={kind:'translate',dz:d.maxExtensionMm*amount};transforms[d.part]={...t};transforms[d.frontPart]={...t};}}
-  return {supported:drawers.length>0,doors,drawers,transforms,doorMode:'none',selectedDoorPart:null,conceptAssembly:true,assemblyType:piece.type,note:piece.type==='console'?'Console drawers open individually for visual inspection, up to 75% of their modeled depth. This is a conceptual assembly, not verified runner hardware or manufacturing instructions.':'Desk drawers open individually for visual inspection, up to 75% of their modeled depth. This is a conceptual assembly, not verified runner hardware or manufacturing instructions.',noteAr:piece.type==='console'?'تُفتح أدراج الكونسول بشكل فردي للمعاينة حتى ٧٥٪ من عمقها التصوري؛ هذا نموذج تجميعي وليس مواصفات سكك معتمدة أو تعليمات تصنيع.':'تُفتح أدراج المكتب بشكل فردي للمعاينة حتى ٧٥٪ من عمقها التصوري؛ هذا نموذج تجميعي وليس مواصفات سكك معتمدة أو تعليمات تصنيع.'};
+  return {supported:drawers.length>0,doors,drawers,transforms,doorMode:'none',selectedDoorPart:null,conceptAssembly:true,assemblyType:piece.type,note:piece.type==='vanity'?'Vanity drawers open individually for visual inspection, up to 75% of their modeled depth. Mirror and deck remain fixed. This is a conceptual assembly, not verified runner hardware or manufacturing instructions.':piece.type==='console'?'Console drawers open individually for visual inspection, up to 75% of their modeled depth. This is a conceptual assembly, not verified runner hardware or manufacturing instructions.':'Desk drawers open individually for visual inspection, up to 75% of their modeled depth. This is a conceptual assembly, not verified runner hardware or manufacturing instructions.',noteAr:piece.type==='vanity'?'تُفتح أدراج التسريحة بشكل فردي للمعاينة حتى ٧٥٪ من عمقها التصوري؛ يبقى السطح والمرآة ثابتين. هذا نموذج تجميعي وليس مواصفات سكك معتمدة أو تعليمات تصنيع.':piece.type==='console'?'تُفتح أدراج الكونسول بشكل فردي للمعاينة حتى ٧٥٪ من عمقها التصوري؛ هذا نموذج تجميعي وليس مواصفات سكك معتمدة أو تعليمات تصنيع.':'تُفتح أدراج المكتب بشكل فردي للمعاينة حتى ٧٥٪ من عمقها التصوري؛ هذا نموذج تجميعي وليس مواصفات سكك معتمدة أو تعليمات تصنيع.'};
  }
  if(!p||p.issues.length)return {supported:false,doors,drawers,transforms,doorMode:'none',selectedDoorPart:null,note,noteAr};
  const leaf=p.boxes.filter(b=>/^door-\d+$/.test(b.part)).sort((a,b)=>a.x-b.x);
@@ -95,7 +95,7 @@ function sweepMayOverlap(f,box,t,target,from=0,to=1,depth=0){
 export function cabinetOperationClearance(project,pieceId,state={}){
  const piece=project?.pieces?.find(p=>p.id===pieceId),plan=cabinetOperationPlan(piece,state),warnings=[];
  if(!piece||!plan.supported)return {...plan,warnings,approximate:true};
- const ip=interiorPlan(piece)??deskConceptPlan(piece)??consoleConceptPlan(piece),Y=piece.y??(piece.type==='wall'?1450:0),seen=new Map(),f=frame(piece);
+ const ip=interiorPlan(piece)??deskConceptPlan(piece)??consoleConceptPlan(piece)??vanityConceptPlan(piece),Y=piece.y??(piece.type==='wall'?1450:0),seen=new Map(),f=frame(piece);
  const openings=(project.room.features??[]).map(o=>({...featureZone(project.room,o,o.type==='door'?Math.min(o.widthMm,900):100),id:o.id,type:o.type,y:o.sillMm,h:o.heightMm}));
  // Axis-aligned conceptual assembly translations can report how much requested movement
  // remains after first contact; this permits exact worsening comparisons.

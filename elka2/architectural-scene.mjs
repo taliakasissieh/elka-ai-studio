@@ -1,6 +1,6 @@
 // Optional, explicitly excluded presentation context. These are NOT ELKA furniture
 // geometry, price items, construction instructions or actual site finishes.
-import {bounds,interiorPlan} from './model.mjs';
+import {bounds,interiorPlan,vanityConceptPlan} from './model.mjs';
 import {wallSegments} from './room-features.mjs';
 import {materialMapImage} from './pbr-materials.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -129,10 +129,23 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
    const lx=-q.w/2+150,lz=q.z;return [{id:p.id,x:b.x+b.w/2+lx*ca+lz*sa,z:b.z+b.d/2-lx*sa+lz*ca,y:baseY(p)+top,rotation:p.rotation??0,clear,kind:i?'horizontal':'vertical'}];
   });
  }):[];
+ // Optional dressing-surface vignette follows the real modeled deck rather
+ // than the furniture's full mirror height. Keep clear of the mirror, edges
+ // and all adjacent model furniture; no priced accessories or product claims.
+ const vanityAccents=['bedroom','dressing'].includes(kind)?f.filter(q=>q.p.type==='vanity').slice(0,3).flatMap(({p,b})=>{
+  const boxes=vanityConceptPlan(p)?.boxes??[],top=boxes.find(q=>q.part==='vanity-top'),mirror=boxes.find(q=>q.part==='vanity-mirror-frame');
+  if(!top||!mirror||top.w<900||top.d<400)return [];
+  const w=240,d=140,h=170,y=baseY(p)+top.y+top.h/2,lx=p.w*.27,lz=p.d*.18;
+  if(lx+w/2>top.w/2-30||lz+d/2>top.d/2-25||lz-d/2<mirror.z+mirror.d/2+25||y+h>r.h-100)return [];
+  const a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),x=b.x+b.w/2+lx*ca+lz*sa,z=b.z+b.d/2-lx*sa+lz*ca;
+  const bw=p.rotation%180?d:w,bd=p.rotation%180?w:d;
+  if(f.some(q=>q.p!==p&&overlap(x-bw/2,bw,q.b.x,q.b.w)&&overlap(z-bd/2,bd,q.b.z,q.b.d)&&overlap(y,h,baseY(q.p),q.p.h)))return [];
+  return [{id:p.id,x,z,y,w,d,h,rotation:p.rotation??0,lx,lz}];
+ }):[];
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces};
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces,vanityAccents};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -266,6 +279,20 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
    const w=a.kind==='vertical'?.039:.21-i*.013,d=a.kind==='vertical'?.16:.145-i*.007;
    const book=box(w,h,d,mat(colors[i]),x+lx*ca,y+(a.kind==='vertical'?h/2:h*(i+.5)),z-lx*sa,true);book.rotation.y=theta;
   }
+ }
+ // A restrained tray and two sculptural toiletry vessels, optional staging.
+ // All are within the measured deck envelope; no branded products are copied.
+ for(const a of plan.vanityAccents){
+  const x=a.x/1000,y=a.y/1000,z=a.z/1000,theta=a.rotation*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta);
+  const tray=mat('#73604d',{roughness:.52,metalness:.25}),liner=mat('#d8c6ab',{roughness:.65}),amber=mat('#99734e',{roughness:.28,metalness:.10}),ceramic=mat('#e1d6c3',{roughness:.46}),brass=mat('#9a8057',{metalness:.58,roughness:.34});
+  const at=(lx,lz)=>[x+lx*ca+lz*sa,z-lx*sa+lz*ca];
+  const plate=(w,h,d,m,lx,ly,lz)=>{const [xx,zz]=at(lx,lz);const o=box(w,h,d,m,xx,y+ly,zz,true);o.rotation.y=theta;return o;};
+  plate(.24,.010,.14,tray,0,.005,0);plate(.226,.006,.126,liner,0,.013,0);
+  for(const sign of [-1,1]){plate(.006,.013,.14,tray,sign*.117,.016,0);plate(.228,.013,.006,tray,0,.016,sign*.067);}
+  plate(.065,.078,.050,amber,-.055,.055,0);plate(.027,.012,.027,brass,-.055,.100,0);plate(.030,.026,.030,brass,-.055,.119,0);
+  const [vx,vz]=at(.052,0);const profile=[[0,0],[.029,0],[.035,.018],[.035,.083],[.026,.105],[.017,.111],[.017,.120]].map(([u,v])=>new THREE.Vector2(u,v));
+  mesh(new THREE.LatheGeometry(profile,28),ceramic,vx,y+.016,vz).castShadow=true;
+  mesh(new THREE.CylinderGeometry(.018,.018,.022,26),brass,vx,y+.147,vz).castShadow=true;
  }
  // Small spun-metal base and ivory linen-style tapered shade; styling only,
  // not part of the editable bedside cabinet or an electrical specification.

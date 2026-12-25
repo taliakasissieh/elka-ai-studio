@@ -60,6 +60,7 @@ function fixture(){
    if(behaviour==='desk-worsen'||behaviour==='desk-improve')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:behaviour==='desk-worsen'?1350:1450}}],explanation:'Adjust the furniture spacing.'}}}]}};
    if(behaviour==='entryway-block')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-3',patch:{z:1050}}],explanation:'Adjust the bench position.'}}}]}};
    if(behaviour==='console-worsen'||behaviour==='console-improve')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:behaviour==='console-worsen'?925:975}}],explanation:'Adjust the furniture spacing.'}}}]}};
+   if(behaviour==='vanity-worsen'||behaviour==='vanity-improve')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:behaviour==='vanity-worsen'?1075:1125}}],explanation:'Adjust the furniture spacing.'}}}]}};
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
    if(behaviour==='failure')throw Object.assign(Error('PRIVATE KEY/PROMPT'),{code:'provider_quota'});
    return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:behaviour==='followup'?'sage':'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
@@ -477,6 +478,27 @@ test('authenticated synthetic custom console drawer proposal rejects numeric wor
    const ok=await f.req('/api/elka2/proposal',b,a),j=await ok.json();
    assert.equal(ok.status,200);assert.equal(j.remaining,1);assert.equal(f.calls.length,2);
    assert.equal(j.review.project.pieces[1].z,975);assert.equal(projectRevision(p),before);
+   assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+ }finally{f.db.close();}
+});
+
+test('authenticated synthetic custom vanity drawer proposal rejects numeric worsening, accepts improvement and exact quote',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p={...newProject('custom'),room:{w:4000,d:3000,h:2700},pieces:[
+    {id:'private-vanity-fixture',type:'vanity',x:1000,z:500,w:1200,d:500,h:1800,rotation:0,finish:'oak'},
+    {id:'private-target-fixture',type:'dresser',x:1000,z:1100,w:1200,d:500,h:900,rotation:0,finish:'oak'}
+   ]},before=projectRevision(p),b=body(p);
+   f.behave('vanity-worsen');
+   const bad=await f.req('/api/elka2/proposal',b,a),bj=await bad.json();
+   assert.equal(bad.status,502);assert.equal(bj.code,'invalid_response');assert.equal(bj.remaining,2);assert.equal(bj.proposal,undefined);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.currentDesign.vanityDrawerConceptCount,3);
+   assert.ok(context.currentDesign.vanityDrawerConcepts[0].warnings.every(w=>w.target==='component-2'&&w.obstructedTravelMm===200.38750000000005));
+   assert.ok(!JSON.stringify(context).includes('private-vanity-fixture')&&!JSON.stringify(context).includes('private-target-fixture'));
+   f.behave('vanity-improve');
+   const ok=await f.req('/api/elka2/proposal',b,a),j=await ok.json();
+   assert.equal(ok.status,200);assert.equal(j.remaining,1);assert.equal(f.calls.length,2);
+   assert.equal(j.review.project.pieces[1].z,1125);assert.equal(projectRevision(p),before);
    assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
  }finally{f.db.close();}
 });

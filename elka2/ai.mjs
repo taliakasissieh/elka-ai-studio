@@ -408,7 +408,7 @@ function validateEntrywayAccess(original,candidate,selected){
   for(const [key,amount] of access(candidate))
     if(amount>(baseline.get(key)??0))fail('entryway concept access would be obstructed or worsened; preserve measured arrival, storage and operation');
 }
-// Every project kind can contain an editable desk or console. Review the exact
+// Every project kind can contain an editable desk, console or vanity. Review the exact
 // canonical concept drawer translation against walls, measured openings
 // and actual other furniture, independently of the room-specific AI guard.
 function conceptDrawerOperationIssues(project,type){
@@ -424,17 +424,17 @@ function conceptDrawerOperationIssues(project,type){
   return result;
 }
 function validateConceptDrawerOperation(original,candidate,selected){
-  const types=['desk','console'].filter(type=>candidate.pieces.some(p=>p.type===type));
+  const types=['desk','console','vanity'].filter(type=>candidate.pieces.some(p=>p.type===type));
   if(!types.length)return;
   const geometry=p=>canonical({room:p.room,pieces:p.pieces.map(({finish,...piece})=>piece)});
   if(!selected&&geometry(original)===geometry(candidate))return;
-  // A retained console must not lose its actual fixed drawer assembly as
+  // A retained console or vanity must not lose its actual fixed drawer assembly as
   // an AI workaround for an obstruction. An intentionally smaller manual
-  // console remains supported by the domain model and can be edited there.
-  for(const before of original.pieces.filter(p=>p.type==='console')){
-    const after=candidate.pieces.find(p=>p.id===before.id&&p.type==='console');
+  // piece remains supported by the domain model and can be edited there.
+  for(const before of original.pieces.filter(p=>['console','vanity'].includes(p.type))){
+    const after=candidate.pieces.find(p=>p.id===before.id&&p.type===before.type);
     if(after&&cabinetOperationPlan(before).drawers.length>cabinetOperationPlan(after).drawers.length)
-      fail('console drawer concept geometry must be preserved; choose an intentionally smaller console manually first');
+      fail(before.type+' drawer concept geometry must be preserved; choose an intentionally smaller '+before.type+' manually first');
   }
   for(const type of types){
     const baseline=selected?new Map():conceptDrawerOperationIssues(original,type);

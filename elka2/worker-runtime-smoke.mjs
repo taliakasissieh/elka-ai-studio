@@ -120,6 +120,24 @@ try{
  const coedit=structuredClone(coblocked);coedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-2',patch:{z:975}}];
  const coe=await call('resolve',{...consoleInput,result:coedit});assert.equal(coe.status,200);const coev=await coe.json(),coea=approveProposal(consoleRoom,coev.envelope,coev.review);
  assert.equal(coea.project.pieces[1].z,975);assert.deepEqual(coea.project.pieces[0],consoleRoom.pieces[0]);assert.deepEqual(coev.review.estimate,estimate(coea.project));
+ // Actual local custom vanity fixed drawer envelopes. Synthetic model
+ // proposals cannot worsen the same target, or resize away operability.
+ const vanityRoom={...newProject('custom'),room:{w:4000,d:3000,h:2700},pieces:[
+  {id:'private-vanity-fixture',type:'vanity',x:1000,z:500,w:1200,d:500,h:1800,rotation:0,finish:'oak'},
+  {id:'private-target-fixture',type:'dresser',x:1000,z:1100,w:1200,d:500,h:900,rotation:0,finish:'oak'}
+ ]};
+ const vanityInput={project:vanityRoom,baseRevision:projectRevision(vanityRoom),scope};
+ const vancop=await call('prepare',vanityInput);assert.equal(vancop.status,200);const vancoc=(await vancop.json()).context;
+ assert.equal(vancoc.currentDesign.vanityDrawerConceptCount,3);
+ assert.ok(vancoc.currentDesign.vanityDrawerConcepts[0].warnings.every(w=>w.target==='component-2'&&w.obstructedTravelMm===200.38750000000005));
+ assert.ok(!JSON.stringify(vancoc).includes('private-vanity-fixture')&&!JSON.stringify(vancoc).includes('private-target-fixture'));
+ const vancoblocked={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:1075}}],explanation:'Adjust the vanity spacing.'}}}]}};
+ assert.equal((await call('resolve',{...vanityInput,result:vancoblocked})).status,400);
+ const vancoshrink=structuredClone(vancoblocked);vancoshrink.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-1',patch:{w:500}}];
+ assert.equal((await call('resolve',{...vanityInput,result:vancoshrink})).status,400);
+ const vancoedit=structuredClone(vancoblocked);vancoedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-2',patch:{z:1125}}];
+ const vancoe=await call('resolve',{...vanityInput,result:vancoedit});assert.equal(vancoe.status,200);const vancoev=await vancoe.json(),vancoea=approveProposal(vanityRoom,vancoev.envelope,vancoev.review);
+ assert.equal(vancoea.project.pieces[1].z,1125);assert.deepEqual(vancoea.project.pieces[0],vanityRoom.pieces[0]);assert.deepEqual(vancoev.review.estimate,estimate(vancoea.project));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -160,5 +178,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk and console drawer numeric sweep guards, canonical luxury entryway and access follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk, console and vanity drawer numeric sweep guards, canonical luxury entryway and access follow-up, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

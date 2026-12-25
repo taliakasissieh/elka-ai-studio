@@ -18,3 +18,10 @@ test('restrictive measured room recovers a simpler clean design without pretendi
  const features=[{id:'door',type:'door',wall:'north',offsetMm:977,widthMm:900,sillMm:0,heightMm:2100},{id:'window',type:'window',wall:'east',offsetMm:1320,widthMm:1431,sillMm:500,heightMm:1600}];
  const opts=planOptions({...base,features});assert.ok(opts.length);for(const o of opts){assert.equal(o.review.simplerMeasuredAlternative,true);assert.deepEqual(o.project.room.features,features);check(o);}
 });
+
+test('actual vanity drawer clearance is preserved for bedroom and dressing suites with paired chairs',async()=>{
+ const {cabinetOperationClearance}=await import('./cabinet-operation.mjs');
+ for(const b of [base,{kind:'dressing',w:4000,d:3300,h:2800,style:'luxury'},{kind:'bedroom',w:4800,d:4000,h:2700,style:'warm'}]){
+  let count=0;for(const o of planOptions(b))for(const p of o.project.pieces.filter(c=>c.type==='vanity')){assert.deepEqual(cabinetOperationClearance(o.project,p.id,{drawer:1}).warnings,[]);count++}assert.ok(count);
+ }
+});

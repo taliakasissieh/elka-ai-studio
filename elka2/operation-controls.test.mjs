@@ -96,3 +96,22 @@ test('console-specific bilingual selected, half, all and close controls reflect 
   assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),before);const tiny={...piece,w:300,d:250,h:400},tinyUI=mountOperationControls({project,piece:tiny,capabilities:cabinetOperationPlan(tiny),onOperation:()=>{throw Error('unsupported operation')}});assert.equal(findAll(tinyUI,x=>x.id==='open-drawers').length,0);assert.equal(findAll(tinyUI,x=>x.id==='all-drawers').length,0);assert.match(findAll(tinyUI,x=>x.className==='operation-note')[0].textContent,/400 mm wide/);
  }finally{globalThis.document=savedDoc}
 });
+
+test('vanity-specific bilingual bottom middle top and all controls identify actual obstruction without changing project',async()=>{
+ const savedDoc=globalThis.document;globalThis.document={createElement:t=>new Element(t)};
+ try{
+  let project=applyEdit(newProject('custom'),{op:'add',piece:{id:'vanity',type:'vanity',x:0,z:0,w:1200,d:500,h:1800,rotation:0,finish:'oak'}});project=applyEdit(project,{op:'add',piece:{id:'private-block',type:'shelving',x:0,z:550,w:300,d:250,h:2100,rotation:0,finish:'oak'}});
+  const piece=project.pieces[0],before=JSON.stringify({project,quote:estimate(project),bom:bom(project)}),cap=cabinetOperationPlan(piece);assert.equal(cap.drawers.length,3);
+  for(const lang of ['en','ar']){
+   const calls=[],ui=mountOperationControls({project,piece,lang,capabilities:cap,operationClearance:cabinetOperationClearance,onOperation:async(id,state)=>{calls.push(structuredClone(state));return {state,warnings:cabinetOperationClearance(project,id,state).warnings}}});const get=id=>findAll(ui,x=>x.id===id)[0],part=id=>findAll(ui,x=>x.dataset.operationPart===id)[0];
+   assert.equal(findAll(ui,x=>x.className==='operation-title')[0].textContent,lang==='ar'?'فتح أدراج التسريحة':'Open vanity drawers');assert.deepEqual(findAll(ui,x=>x.className==='operation-part-option').map(x=>x.children[1].textContent),lang==='ar'?['الدرج السفلي','الدرج الأوسط','الدرج العلوي']:['Bottom drawer','Middle drawer','Top drawer']);
+   for(const i of [0,2]){const item=part('vanity-drawer-body-'+i);item.checked=false;item.events.change();}
+   get('half-drawers').events.click();await settle();assert.deepEqual(calls.at(-1),{door:0,drawer:.5,drawerParts:['vanity-drawer-body-1']});assert.deepEqual(Object.keys(cabinetOperationPlan(piece,calls.at(-1)).transforms).sort(),['vanity-drawer-1','vanity-drawer-body-1']);
+   const list=findAll(ui,x=>x.className==='operation-warning-details')[0];assert.equal(list.hidden,false);assert.match(list.children[0].textContent,lang==='ar'?/الدرج الأوسط.*98 ملم/:/Middle drawer.*98 mm/);assert.doesNotMatch(list.children[0].textContent,/private-block|vanity-drawer-body/);
+   get('open-drawers').events.click();await settle();assert.equal(calls.at(-1).drawer,1);get('close-drawers').events.click();await settle();assert.equal(list.hidden,true);
+   const mid=part('vanity-drawer-body-1');mid.checked=false;mid.events.change();assert.ok(get('open-drawers').disabled&&get('half-drawers').disabled&&!get('all-drawers').disabled);
+   get('all-drawers').events.click();await settle();assert.equal(Object.keys(cabinetOperationPlan(piece,calls.at(-1)).transforms).length,6);assert.equal(list.children.length,3);get('close-drawers').events.click();await settle();assert.equal(list.hidden,true);
+  }
+  assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),before);const tiny={...piece,w:599,d:250,h:900},ui=mountOperationControls({project,piece:tiny,capabilities:cabinetOperationPlan(tiny),onOperation:()=>{throw Error('no operation')}});assert.equal(findAll(ui,x=>x.id==='open-drawers').length,0);assert.match(findAll(ui,x=>x.className==='operation-note')[0].textContent,/600 mm wide/);
+ }finally{globalThis.document=savedDoc}
+});

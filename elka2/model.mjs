@@ -125,6 +125,30 @@ export function consoleConceptPlan(p){
  if(w<400||d<250||h<400||drawers.length!==2)issues.push('console drawer inspection requires at least 400 mm width, 250 mm depth, 400 mm height and viable drawer envelopes');
  return {boxes,drawers:issues.length?[]:drawers,issues,visualOnly:true};
 }
+// Shared cosmetic vanity assembly, not manufacturing instructions: the deck,
+// elliptical mirror and legs remain fixed while three real drawer envelopes move.
+export function vanityConceptPlan(p){
+ if(!p||p.type!=='vanity'||![p.w,p.h,p.d].every(v=>Number.isFinite(v)&&v>0))return null;
+ const {w,h,d}=p,deckY=h*.43,topH=Math.min(34,deckY*.085),cw=w*.30,bh=deckY*.70,legH=deckY-topH-bh,legW=Math.min(42,w*.065,d*.09),px=-w/2+cw/2,fh=bh/3,faceD=d*.105,frontZ=d*.435,faceBack=frontZ-faceD/2,shellBack=-d*.47,shellD=faceBack-shellBack,shellZ=(shellBack+faceBack)/2,pt=Math.min(18,cw*.04,shellD*.065,fh*.12),gap=Math.min(4,cw*.015,fh*.045,shellD*.025);
+ const boxes=[],drawers=[],issues=[];
+ const box=(part,x,y,z,w,h,d,material='panel',tone=1,extra={})=>{if(![x,y,z,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0){issues.push('invalid conceptual vanity part');return;}boxes.push({part,x,y,z,w,h,d,material,tone,finish:p.finish,...extra});};
+ box('vanity-top',0,deckY-topH/2,0,w,topH,d,'panel',1,{radiusMm:Math.min(15,topH*.30)});
+ for(const x of [-1,1])for(const z of [-1,1]){const lh=x<0?legH:deckY-topH;box('vanity-leg-'+x+'-'+z,x*(w/2-legW*1.6),lh/2,z*(d/2-legW*1.2),legW,lh,legW,'panel',1,{shape:'tapered-leg',taper:.68});}
+ for(const sign of [-1,1])box('vanity-shell-side-'+(sign<0?'left':'right'),px+sign*(cw-pt)/2,legH+bh/2,shellZ,pt,bh,shellD,'panel',.82);
+ box('vanity-shell-back',px,legH+bh/2,shellBack+pt/2,cw-2*pt,bh,pt,'panel',.82);
+ box('vanity-shell-bottom',px,legH+pt/2,shellZ,cw-2*pt,pt,shellD,'panel',.82);
+ for(let j=0;j<3;j++){
+  const part='vanity-drawer-body-'+j,frontPart='vanity-drawer-'+j,bodyW=cw-2*pt-2*gap,z0=shellBack+pt+gap,z1=faceBack+Math.min(1,gap*.25),bodyD=z1-z0,y0=legH+fh*j+gap+(j===0?pt:0),y1=legH+fh*(j+1)-gap,bodyH=y1-y0,wallMm=Math.min(14,bodyW*.12,bodyH*.22,bodyD*.12);
+  box(part,px,(y0+y1)/2,(z0+z1)/2,bodyW,bodyH,bodyD,'drawer',.88,{wallMm});
+  box(frontPart,px,legH+bh*(j+.5)/3,frontZ,cw*.95,bh*.315,faceD,'front');
+  if(bodyW>=100&&bodyD>=140&&bodyH>=40&&wallMm>0)drawers.push({part,frontPart,maxExtensionMm:bodyD*.75});
+ }
+ const mh=h-deckY,mirrorW=w*.72,mirrorH=mh*.92,mirrorY=deckY+mh*.50,zBack=-d/2+d*.075,frameD=d*.09;
+ box('vanity-mirror-frame',0,mirrorY,zBack,mirrorW,mirrorH,frameD,'panel',1,{shape:'ellipse',axis:'z'});
+ box('vanity-mirror',0,mirrorY,zBack+frameD*.42,mirrorW*.94,mirrorH*.95,frameD*.20,'mirror',1,{shape:'ellipse',axis:'z'});
+ if(w<600||d<250||h<900||drawers.length!==3)issues.push('vanity drawer inspection requires at least 600 mm width, 250 mm depth, 900 mm height and viable drawer envelopes');
+ return {boxes,drawers:issues.length?[]:drawers,issues,visualOnly:true};
+}
 // Optional manual interior LED intent. The five-field cabinet interior
 // remains unchanged; this is a visual surface placement, NOT a fixture SKU,
 // cable/driver route, electrical specification or approved installation.

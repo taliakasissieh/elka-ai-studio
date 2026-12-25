@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
-import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote} from './voice.mjs';
+import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -391,3 +391,32 @@ for(const drawer of consolePlan.drawers){
 assert.deepEqual(consoleRoom,consoleBefore);assert.deepEqual(estimate(consoleRoom),consolePrice);assert.deepEqual(bom(consoleRoom),consoleBom);
 assert.equal(consoleDrawerViewNote({...consoleRoom,pieces:[smallConsole]}),'');
 console.log('PASS: actual supported console drawer counts, rotated left/right relative to front, unsupported sizes omitted, unchanged model/estimate/BOM, bilingual factory warning.');
+
+
+// Vanity drawers are actual inspectable conceptual geometry, not inferred
+// from a vanity label or mirror. Tiny static furniture advertises no controls.
+let vanityRoom={...newProject('bedroom'),pieces:[]};
+vanityRoom=applyEdit(vanityRoom,{op:'add',piece:{type:'vanity',id:'private-good-vanity',x:0,z:0,rotation:90}});
+vanityRoom=applyEdit(vanityRoom,{op:'add',piece:{type:'vanity',id:'private-tiny-vanity',x:1200,z:0,w:350,d:200,h:600}});
+const vanityBefore=structuredClone(vanityRoom),vanityQuote=estimate(vanityRoom),vanityBom=bom(vanityRoom),goodVanity=vanityRoom.pieces[0],tinyVanity=vanityRoom.pieces[1];
+const vanityPlan=vanityConceptPlan(goodVanity);
+assert.equal(vanityPlan.drawers.length,3);
+assert.equal(cabinetOperationPlan(tinyVanity).supported,false);
+const vanityEn=vanityDrawerViewNote(vanityRoom),vanityAr=vanityDrawerViewNote(vanityRoom,'ar-JO');
+assert.match(vanityEn,/Vanity drawers available for individual inspection: 3 in 1 supported vanity unit/);
+assert.match(vanityEn,/bottom, middle or top drawer/);
+assert.match(vanityEn,/Viewing only; design edit history, the model, estimate and bill of materials remain unchanged/);
+assert.match(vanityEn,/drawer runners and clearances require factory verification/);
+assert.match(vanityAr,/عدد أدراج التسريحة المتاحة للمعاينة الفردية: ٣ في ١ من الوحدات المدعومة/);
+assert.match(vanityAr,/الدرج السفلي أو الأوسط أو العلوي/);
+assert.match(vanityAr,/لا تغيّر سجل تعديلات التصميم أو النموذج أو التقدير أو قائمة المواد/);
+assert.doesNotMatch(vanityEn,/private-good-vanity|private-tiny-vanity/);
+assert.ok(designSpeechSummary(vanityRoom,{estimate:vanityQuote}).includes(vanityEn));
+for(const drawer of vanityPlan.drawers){
+ const op=cabinetOperationPlan(goodVanity,{drawer:1,drawerParts:[drawer.part]});
+ assert.equal(op.supported,true);assert.equal(op.drawers.length,vanityPlan.drawers.length);
+ assert.deepEqual(Object.keys(op.transforms).sort(),[drawer.part,drawer.frontPart].sort());
+}
+assert.deepEqual(vanityRoom,vanityBefore);assert.deepEqual(estimate(vanityRoom),vanityQuote);assert.deepEqual(bom(vanityRoom),vanityBom);
+assert.equal(vanityDrawerViewNote({...vanityRoom,pieces:[tinyVanity]}),'');
+console.log('PASS: three actual independent vanity drawers, tiny unsupported excluded, bilingual conceptual viewing and unchanged model/estimate/BOM.');

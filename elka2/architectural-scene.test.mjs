@@ -100,3 +100,15 @@ test('foyer gallery art and paired optional lanterns follow actual rotated conso
  }
  assert.equal(architecturalContext(newProject('office')).entrySconces.length,0);
 });
+
+test('optional vanity accessories are supported by actual rotated dressing surface, clear of mirror and room furniture; no quote or BOM changes',()=>{
+ for(const rotation of [0,90,180,270]){
+  let p=newProject('bedroom');p.pieces=[];
+  p=applyEdit(p,{op:'add',piece:{id:'vanity',type:'vanity',x:500,z:500,w:1200,d:500,h:1800,rotation,finish:'oak'}});
+  const snapshot=JSON.stringify(p),price=estimate(p),parts=bom(p),plan=architecturalContext(p),q=p.pieces[0],v=plan.vanityAccents[0];assert.ok(v);assert.equal(v.id,q.id);assert.equal(v.y,774);
+  const bw=rotation%180?q.d:q.w,bd=rotation%180?q.w:q.d,vw=rotation%180?v.d:v.w,vd=rotation%180?v.w:v.d;
+  assert.ok(v.x-vw/2>=q.x&&v.x+vw/2<=q.x+bw&&v.z-vd/2>=q.z&&v.z+vd/2<=q.z+bd);
+  assert.ok(v.lz-v.d/2>0);assert.equal(JSON.stringify(p),snapshot);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
+  const smaller=applyEdit(p,{op:'update',id:q.id,patch:{w:600,d:300}});assert.equal(architecturalContext(smaller).vanityAccents.length,0);
+ }
+});

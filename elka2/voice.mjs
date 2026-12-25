@@ -131,6 +131,21 @@ export function consoleDrawerViewNote(project,lang='en'){
   return ar?`عدد أدراج الكونسول المتاحة للمعاينة الفردية: ${n.format(count)} في ${n.format(consoles)} من الوحدات. يمكن معاينة الدرج الأيسر أو الأيمن بالنسبة لواجهة الكونسول باستخدام أدوات العرض ثلاثي الأبعاد؛ المعاينة لا تغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
     `Console drawers available for individual inspection: ${n.format(count)} in ${n.format(consoles)} supported console unit${consoles===1?'':'s'}. Use the 3D opening controls for the left or right drawer relative to the console front. Viewing only; the model, estimate and bill of materials remain unchanged. The assembly is conceptual; drawer runners and clearances require factory verification.`;
 }
+// A vanity's supported drawer list is resolved by the same operation
+// plan as the 3D controls; small/static vanity fronts advertise nothing.
+export function vanityDrawerViewNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  let vanities=0,count=0;
+  for(const piece of pieces.filter(p=>p?.type==='vanity')){
+    try{const operation=cabinetOperationPlan(piece);
+      if(operation.supported&&operation.drawers.length){vanities++;count+=operation.drawers.length;}
+    }catch{/* Invalid or unsupported geometry has no inspection controls. */}
+  }
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد أدراج التسريحة المتاحة للمعاينة الفردية: ${n.format(count)} في ${n.format(vanities)} من الوحدات المدعومة. يمكن معاينة الدرج السفلي أو الأوسط أو العلوي باستخدام أدوات العرض ثلاثي الأبعاد؛ المعاينة فقط لا تغيّر سجل تعديلات التصميم أو النموذج أو التقدير أو قائمة المواد. التجميع تصوّري؛ يلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
+    `Vanity drawers available for individual inspection: ${n.format(count)} in ${n.format(vanities)} supported vanity unit${vanities===1?'':'s'}. Use the 3D controls for the bottom, middle or top drawer. Viewing only; design edit history, the model, estimate and bill of materials remain unchanged. The assembly is conceptual; drawer runners and clearances require factory verification.`;
+}
 // Report only measured model review rows from the shared geometry check.
 // A front-access measurement is not a connected accessible path or code approval.
 export function entrywayClearanceNote(project,lang='en'){
@@ -180,6 +195,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   text += actualInventory(pieces,lang,n);
   const deskNote=deskDrawerViewNote(project,lang);if(deskNote)text += ' '+deskNote;
   const consoleNote=consoleDrawerViewNote(project,lang);if(consoleNote)text += ' '+consoleNote;
+  const vanityNote=vanityDrawerViewNote(project,lang);if(vanityNote)text += ' '+vanityNote;
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');

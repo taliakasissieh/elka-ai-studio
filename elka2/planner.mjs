@@ -252,11 +252,11 @@ function wardrobe(b){
   const dressing=b.kind==='dressing'&&intent!=='hanging-shelves'&&types.has('vanity')&&b.w>=3400&&b.d>=2800;
   const vanityZ=premium?Math.min(1700,b.d-1200):900;
   const vanity=dressing?item('vanity',b.w-500,vanityZ,{rotation:270,accent:true}):null;
-  const vanityChair=vanity?item('chair',b.w-1050,vanityZ+350,{rotation:90}):null;
+  const vanityChair=vanity?item('chair',b.w-1050,vanityZ+360,{rotation:90}):null;
   const linearBench=dressing&&b.w>=3400&&b.d>=3000?item('bench',Math.floor((b.w-1200)/2),b.d-450,{rotation:180,accent:true}):null;
   const centralBench=dressing&&b.w>=4000&&b.d>=3450?item('bench',Math.floor((b.w-1200)/2),Math.floor((b.d-450)/2),{accent:true}):null;
   const oppositeVanity=dressing&&b.w>=3000?item('vanity',b.w-1200,b.d-500,{rotation:180,accent:true}):null;
-  const oppositeChair=oppositeVanity?item('chair',b.w-850,b.d-1050):null;
+  const oppositeChair=oppositeVanity?item('chair',b.w-860,b.d-1050):null;
   const out=[build(b,'linear','Single-wall storage','تخزين على جدار واحد','A dedicated hanging bay and open shelving, with a separate seated dressing station and bench where space permits.','قسم تعليق مخصص ورفوف مفتوحة مع تسريحة ومقعد منفصلين حيث تسمح المساحة.',[...bank,...(vanity?[vanity,vanityChair]:[]),...(linearBench?[linearBench]:[])],p=>accept(p,'single-wall',[pass(p.room.d-(linearBench?1050:600)),...(vanity?[pass(p.room.w-1050)]:[])]))];
   if(b.w>=1800&&b.d>=2800){
     const side=tower(0,premium?1500:600,'short',{rotation:90,accent:true});
@@ -283,12 +283,12 @@ function luxuryBedroom(b){
     const more=p.pieces.filter(c=>['bedside','dresser','bench','chair'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],600));
     const all=[...access,...more];return all.every(c=>c?.meetsPlanningMinimum)?{topology,clearances:all}:null;
   };
-  const rest=[...base,item('bench',0,900,{w:1400,rotation:90,accent:true}),item('dresser',Math.floor((b.w-1600)/2),b.d-500,{w:1600,rotation:180}),item('vanity',0,b.d-1550,{rotation:90,accent:true}),item('chair',500,b.d-1200,{rotation:270}),ward(b.w-600,1750,1600,270)];
+  const rest=[...base,item('bench',0,900,{w:1400,rotation:90,accent:true}),item('dresser',Math.floor((b.w-1600)/2),b.d-500,{w:1600,rotation:180}),item('vanity',0,b.d-1550,{rotation:90,accent:true}),item('chair',500,b.d-1210,{rotation:270}),ward(b.w-600,1750,1600,270)];
   const bankW=Math.min(1500,Math.floor((b.w-2200)/2/100)*100),bankX=Math.floor((b.w-2*bankW)/2);
-  const storage=[...base,ward(bankX,b.d-600,bankW,180,'long'),ward(bankX+bankW,b.d-600,bankW,180,'short'),item('vanity',0,b.d-1650,{rotation:90,accent:true}),item('chair',500,b.d-1300,{rotation:270}),item('dresser',b.w-500,b.d-1600,{rotation:270})];
+  const storage=[...base,ward(bankX,b.d-600,bankW,180,'long'),ward(bankX+bankW,b.d-600,bankW,180,'short'),item('vanity',0,b.d-1650,{rotation:90,accent:true}),item('chair',500,b.d-1310,{rotation:270}),item('dresser',b.w-500,b.d-1600,{rotation:270})];
   if(b.d>=4650)storage.push(item('bench',Math.floor((b.w-1200)/2),2700,{accent:true}));
   const z=Math.floor((b.d-bw)/2),sideBed=item('bed',b.w-2100,z,{w:bw,rotation:270,accent:true});
-  const suite=[sideBed,item('bedside',b.w-400,z-600,{w:600,rotation:270}),item('bedside',b.w-400,z+bw,{w:600,rotation:270}),item('bench',1650,0,{accent:true}),item('vanity',0,0,{rotation:90,accent:true}),item('chair',500,350,{rotation:270}),ward(0,1800,1800,90,'short'),item('dresser',1500,b.d-500,{rotation:180})];
+  const suite=[sideBed,item('bedside',b.w-400,z-600,{w:600,rotation:270}),item('bedside',b.w-400,z+bw,{w:600,rotation:270}),item('bench',1650,0,{accent:true}),item('vanity',0,0,{rotation:90,accent:true}),item('chair',500,340,{rotation:270}),ward(0,1800,1800,90,'short'),item('dresser',1500,b.d-500,{rotation:180})];
   return [
    build(b,'rest','Symmetrical bedroom retreat','جناح نوم متناظر','A wide bed with matching oak bedside storage, separate upholstered side bench, dresser, seated vanity and a tall wardrobe.','سرير رحب مع وحدتي تخزين جانبيتين متناسقتين من البلوط، ومقعد جانبي مبطن وتسريحة وكرسي وخزانة ملابس طويلة.',rest,p=>review(p,'centred-bed')),
    build(b,'storage','Bedroom with paired wardrobe wall','غرفة نوم مع جدار خزانتي ملابس','A wide bed facing two tall wardrobes for long and short hanging, with a separate seated dressing area and dresser.','سرير رحب يقابل خزانتي ملابس طويلتين للتعليق الطويل والقصير، مع تسريحة وكرسي ووحدة أدراج منفصلة.',storage,p=>review(p,'bed-and-opposing-storage')),
@@ -313,7 +313,7 @@ function bedroom(b,_all=false,forceLegacy=false){
     else if(sideBench)restful.push(item('bench',0,900,{rotation:90,accent:true}));
     if(hasDresser)restful.push(item('dresser',Math.floor((b.w-1200)/2),b.d-500,{rotation:180}));
     const restVanity=b.w>=4800&&b.d>=4000&&b.h>=1800;
-    if(restVanity)restful.push(item('vanity',0,2700,{rotation:90,accent:true}),item('chair',500,3050,{rotation:270}));
+    if(restVanity)restful.push(item('vanity',0,2700,{rotation:90,accent:true}),item('chair',500,3040,{rotation:270}));
     const restWardrobe=restVanity&&b.h>=1900;
     if(restWardrobe)restful.push(item('wardrobe',b.w-600,1800,{rotation:270,h:Math.min(2400,b.h-50)}));
     const restDescription='A coordinated bed and bedside pair.'+(footBench?' A separate foot bench has clear floor on both sides.':sideBench?' A lateral bench leaves the bed-foot route open.':'')+(hasDresser?' A dresser provides folded storage.':'')+(restVanity?' A seated vanity forms a dressing area.':'')+(restWardrobe?' A side wardrobe provides hanging storage.':'');
@@ -328,7 +328,7 @@ function bedroom(b,_all=false,forceLegacy=false){
       const two=b.w>=4600,wardrobe=item('wardrobe',Math.floor((b.w-(two?2400:1200))/2),b.d-600,{rotation:180,h:Math.min(2400,b.h-50)});
       const wardrobes=two?[wardrobe,item('wardrobe',wardrobe.x+1200,b.d-600,{rotation:180,h:Math.min(2400,b.h-50),accent:true})]:[wardrobe];
       const seated=b.w>=4300&&b.d>=4000&&b.h>=1800;
-      const vanityZone=seated?[item('vanity',0,2100,{rotation:90,accent:true}),item('chair',500,2450,{rotation:270})]:b.w>=4300&&b.h>=1800?[item('vanity',0,1700,{rotation:90,accent:true})]:[];
+      const vanityZone=seated?[item('vanity',0,2100,{rotation:90,accent:true}),item('chair',500,2440,{rotation:270})]:b.w>=4300&&b.h>=1800?[item('vanity',0,1700,{rotation:90,accent:true})]:[];
       out.push(build(b,'storage','Bedroom with wardrobe wall','غرفة نوم مع جدار خزائن','The bed faces a separate wardrobe bank with walking space between.','السرير يقابل خزانة مستقلة مع ممر بينهما.',[...basic,...wardrobes,...vanityZone,...(b.w>=4200?[item('shelving',0,b.d-350,{rotation:180,h:Math.min(2200,b.h-50),accent:true})]:[])],
         p=>({clearances:[pass(p.room.d-2700,900)],topology:'bed-and-opposing-storage',storageCount:3})));
     }
