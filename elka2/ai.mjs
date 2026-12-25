@@ -167,7 +167,7 @@ export function layoutCandidates(project){
   const palettes={warm:{oak:'oak',walnut:'walnut'},minimal:{oak:'white',walnut:'oak'},luxury:{oak:'walnut',walnut:'charcoal'},'warm-luxury':{oak:'walnut',walnut:'sand'}};
   // Normalize shared geometry only once. Palette variants reference this
   // same immutable internal component array; no per-variant expansion.
-  const geometries=options.flatMap(({option,storageIntent,frontPreference},index)=>{
+  const geometryFor=({option,storageIntent,frontPreference},index)=>{
     if(project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
     const componentAliases=option.project.pieces.map((piece,i)=>{
       const copy={...piece};
@@ -177,13 +177,37 @@ export function layoutCandidates(project){
     });
     return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,frontPreference,
       baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases}];
-  });
+  };
+  const geometries=options.flatMap(geometryFor);
   // An additional genuine light-accent palette evokes the earlier ELKA warm
   // luxury look without inventing materials or another layout. Restrict to
   // the three primary full-room types to bound provider context.
   const paletteStyles=['warm','minimal','luxury',...(['kitchen','living','bedroom'].includes(project.kind)?['warm-luxury']:[])];
   for(const style of paletteStyles)for(const geometry of geometries)
     result.push({id:'layout-'+(result.length+1),style,palette:palettes[style],...geometry});
+  // Premium dressing/dining templates can alter actual spatial/fitting
+  // geometry, not just their finish palette. Include at most one canonical
+  // luxury option distinct from every warm geometry, without new recolour
+  // variants or changing the previous opaque IDs.
+  if(['dressing','dining'].includes(project.kind)){
+    const geometrySignature=g=>canonical(g.componentAliases.map(({piece:{id,finish,...piece}})=>canonical(piece)).sort());
+    const signatures=new Set(geometries.map(geometrySignature));
+    const luxuryOptions=planOptions({...brief,style:'luxury'});
+    if(project.kind==='dining'){
+      // The formal service/display programme adds purposeful editable
+      // storage and seating; prefer it over a second small table variant.
+      const programme=o=>Number(o.project.pieces.some(p=>p.type==='sideboard'))+
+        Number(o.project.pieces.some(p=>p.type==='display'))+
+        Number(o.project.pieces.filter(p=>p.type==='chair').length>=6);
+      luxuryOptions.sort((a,b)=>programme(b)-programme(a));
+    }
+    for(const option of luxuryOptions){
+      const [geometry]=geometryFor({option,storageIntent:project.kind==='dressing'?'balanced':null},options.length);
+      if(!geometry||signatures.has(geometrySignature(geometry)))continue;
+      result.push({id:'layout-'+(result.length+1),style:'luxury',palette:{},canonicalLuxury:true,...geometry});
+      break;
+    }
+  }
   return result;
 }
 // Only the selected candidate is expanded. Every new component gets a

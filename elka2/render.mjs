@@ -70,6 +70,42 @@ export function geometry(project,selected,az,options={}){
    const sideN=i=>rn([outline[i].nx,0,outline[i].nz]),yEdge=H/2-bulge,seam=Math.min(2.5,H*.04);
    for(let i=0;i<N;i++){const j=(i+1)%N;for(const [lo,hi,C] of [[-yEdge,-seam,c],[-seam,seam,tint(c,.81)],[seam,yEdge,c]])face([side(lo,i),side(lo,j),side(hi,j),side(hi,i)],[sideN(i),sideN(j),sideN(j),sideN(i)],C);}
  };
+ // One sculpted upholstered arm surface within the existing concept box.
+ // Narrower, gently lower front profile and a shaded sewn seam: no additional
+ // hardware, physical trim, decorative object or manufacturing part.
+ const armLoft=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part)=>{
+   if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
+   const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]);
+   const bottom=cy-h/2,seamU=.89,seamHalf=Math.min(.009,1.5/d),samples=[0,.08,.30,.50,.76,seamU-seamHalf,seamU+seamHalf,1],rings=[];
+   for(const u of samples){
+    const ww=w*(.88+.12*Math.sin(Math.PI*u)),hh=h*(1-.16*u*u),k=Math.min(ww*.29,hh*.22),centerY=bottom+hh/2,z=cz+(u-.5)*d,points=[];
+    // Rounded rectangular XY cross-section, with smooth transition along Z.
+    for(const [sx,sy,start] of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,Math.PI*1.5]])for(let j=0;j<4;j++){
+      const a=start+j*Math.PI/6;
+      points.push([cx+sx*(ww/2-k)+k*Math.cos(a),centerY+sy*(hh/2-k)+k*Math.sin(a),z]);
+    }
+    rings.push({points,center:[cx,centerY,z]});
+   }
+   const N=rings[0].points.length,cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],sub=(a,b)=>a.map((v,i)=>v-b[i]);
+   const normals=rings.map((r,i)=>r.points.map((p,j)=>{
+    const tangent=sub(r.points[(j+1)%N],r.points[(j+N-1)%N]),along=sub(rings[Math.min(i+1,rings.length-1)].points[j],rings[Math.max(0,i-1)].points[j]);
+    let n=norm(cross(tangent,along));if(dot(n,sub(p,r.center))<0)n=n.map(x=>-x);return rn(n);
+   }));
+   const push=(local,vn,color,reference)=>{
+    const vs=local.map(tr),a=sub(vs[1],vs[0]),b=sub(vs[2],vs[0]);let n=norm(cross(a,b));
+    const center=vs[0].map((_,i)=>vs.reduce((sum,v)=>sum+v[i],0)/vs.length),ref=tr(reference);
+    if(dot(n,sub(center,ref))<0)n=n.map(x=>-x);
+    out.push({vs,n,vn,c:color,id,material:4,part});
+   };
+   for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){
+    const k=(j+1)%N,a=rings[i],b=rings[i+1],ref=a.center.map((v,m)=>(v+b.center[m])/2),seam=i===5;
+    push([a.points[j],a.points[k],b.points[k],b.points[j]],[normals[i][j],normals[i][k],normals[i+1][k],normals[i+1][j]],seam?tint(c,.87):c,ref);
+   }
+   for(const [i,sign] of [[0,-1],[rings.length-1,1]]){
+    const r=rings[i],n=rn([0,0,sign]),ref=[cx,r.center[1],r.center[2]-sign];
+    for(let j=0;j<N;j++)push([r.center,r.points[j],r.points[(j+1)%N],r.points[(j+1)%N]],Array(4).fill(n),c,ref);
+   }
+ };
  // A draped, softly wrinkled duvet within the bed envelope. Decorative bedding is explicitly
  // presentation-only and can be omitted; mattress and headboard remain actual furniture visuals.
  const duvet=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part)=>{
@@ -159,6 +195,7 @@ export function geometry(project,selected,az,options={}){
   const wood=finish(p.finish),t=Math.min(18,w*.08,d*.08,h*.06),kind=String(p.type||'base').toLowerCase(),island=kind==='island',draw=kind==='drawer'||kind==='drawers',bed=kind==='bed'||kind==='bedframe',desk=kind==='desk'||kind==='table',upper=['wall','glass','hood'].includes(kind),seat=['chair','stool','sofa','lounge-chair'].includes(kind),table=['dining-table','coffee-table'].includes(kind);
   const soft=(x,y,z,W,H,D,C,e,part=null,mat=4)=>cushion(x,Y+y,z,W,H,D,C,id,theta,tx,tz,e,mat,part);
   const plush=(x,y,z,W,H,D,C,part,axis='y')=>pillow(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part,axis);
+  const arm=(x,y,z,W,H,D,C,part)=>armLoft(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part);
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null,grip=0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part,grip);
   const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1,segments=32)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper,segments);
   const wm=timber?1:0,tagged=(part,x,y,z,W,H,D,C=wood,mat=wm)=>b(x,y,z,W,H,D,C,mat,part);
@@ -253,7 +290,7 @@ export function geometry(project,selected,az,options={}){
    for(let i=0;i<2;i++)plush(-w/2+chaiseW+rightSeatW*(i+.5),frameTop+seatH/2,-d/2+backD+(mainD-backD)/2,rightSeatW-9,seatH,mainD-backD-14,cush,'sectional-seat-'+i);
    const backH=h-sh;soft(0,(frameTop+h)/2,-d/2+backD*.48,w,h-frameTop,backD*.96,base,edge,'sectional-back-frame');
    const backW=(w-2*armW)/3;for(let i=0;i<3;i++)plush(-w/2+armW+backW*(i+.5),sh+backH*.48,-d/2+backD*.80,backW-13,backH*.94,backD*.58,cloth,'sectional-back-'+i,'z');
-   const ah=backH*.58;for(const sign of [-1,1])soft(sign*(w-armW)/2,(frameTop+sh+ah)/2,-d/2+backD+(mainD-backD)/2,armW,sh+ah-frameTop,mainD-backD-8,cloth,edge,'sectional-arm-'+sign);
+   const ah=backH*.58;for(const sign of [-1,1])arm(sign*(w-armW)/2,(frameTop+sh+ah)/2,-d/2+backD+(mainD-backD)/2,armW,sh+ah-frameTop,mainD-backD-8,cloth,'sectional-arm-'+sign);
   }
   else if(kind==='console'||kind==='bench'){
    const bench=kind==='bench',seatH=h*(bench?.24:.075),topY=h-seatH,bodyH=bench?0:h*.20,legH=topY-bodyH,legW=Math.min(w*.062,d*.16,65),cap=bench?wood.map(v=>clamp(v*.49+.42,0,1)):wood;
@@ -390,7 +427,7 @@ export function geometry(project,selected,az,options={}){
       if(roomy){soft(0,(frameTop+h)/2,-d/2+sd/2,w,h-frameTop,sd,base,35);for(let i=0;i<n;i++)plush(-w/2+sw+cw*(i+.5),sh+backH/2,-d/2+sd*1.04,cw-8,backH-8,sd*.58,cush,kind+'-back-cushion-'+i,'z');}
       else soft(0,sh+backH/2,-d/2+sd/2,w-2*sw,backH,sd,cloth,15);
     }
-    if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])soft(sign*(w-sw)/2,(frameTop+sh+ah)/2,sd/2,sw,sh+ah-frameTop,seatD,cloth,Math.min(46,sw*.24));}
+    if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])arm(sign*(w-sw)/2,(frameTop+sh+ah)/2,sd/2,sw,sh+ah-frameTop,seatD,cloth,kind+'-arm-'+sign);}
     if(kind==='sofa'&&options.styledFurniture===true){
      const pw=Math.min(340,(w-2*sw)*.20),ph=Math.min(300,backH*.68),pd=Math.min(125,seatD*.19);
      for(const sign of [-1,1])plush(sign*(w/2-sw-pw*.57),sh+ph/2,Math.min(d/2-pd/2,-d/2+sd*1.4+pd/2),pw,ph,pd,sign===-1?rgb('#ded3bc'):rgb('#9b9b81'),'sofa-styling-pillow-'+sign,'z');

@@ -274,6 +274,16 @@ export function roomIrradianceSources(project,room,camera){
  }
  return sources;
 }
+// A diffuse inspection studio source in FRONT of the actual selected cabinet,
+// not an installed strip, measured daylight or new piece of hardware.
+export function cabinetInspectionSources(project,focusId,operations,inspectId){
+ const p=project.pieces.find(p=>p.id===focusId);if(!p)return [];
+ const state=operations?.[focusId],front=p.interior?.front,inspect=inspectId===focusId||state?.door>0||state?.drawer>0||front==='glass'||front==='open';
+ if(!inspect||!['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display'].includes(p.type))return [];
+ const swapped=(p.rotation||0)%180!==0,angle=(p.rotation||0)*Math.PI/180,normal=new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)),baseY=(p.y??(p.type==='wall'?1450:0))/1000;
+ const position=new THREE.Vector3((p.x+(swapped?p.d:p.w)/2)/1000,baseY+p.h*.58/1000,(p.z+(swapped?p.w:p.d)/2)/1000).addScaledVector(normal,p.d/2000+.65);
+ return [{position,normal:normal.clone().negate(),area:Math.max(.05,p.w*p.h/1e6*.70),strength:.80,tint:new THREE.Color(0xfff2df),kind:'inspection-studio-fill',id:p.id}];
+}
 function installRoomIrradiance(scene,sources){
  const ps=[],ns=[],colors=[];for(let i=0;i<3;i++){const a=sources[i];ps.push(a?new THREE.Vector4(a.position.x,a.position.y,a.position.z,a.area):new THREE.Vector4(0,0,0,1));ns.push(a?new THREE.Vector4(a.normal.x,a.normal.y,a.normal.z,a.strength):new THREE.Vector4(0,1,0,0));colors.push(a?a.tint:new THREE.Color(0));}
  const materials=new Set(),restore=[];scene.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])if(m?.isMeshStandardMaterial)materials.add(m);});
@@ -301,23 +311,27 @@ function installRoomIrradiance(scene,sources){
  }
  return ()=>restore.forEach(fn=>fn());
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap){
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores){
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const roughFor=(kind,key)=>{const cacheKey=kind+'|'+(key||'procedural');if(!roughTex.has(cacheKey)){const t=roughnessTexture(kind,key);roughTex.set(cacheKey,t);resources.push(t);}return roughTex.get(cacheKey);};
  const materialFor=(f,kind,edge,mapKey,grip)=>{
   const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14&&kind!==15?mapFor(kind,mapKey):null;
-  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.25,3:.68,4:.84,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16,13:.10,14:.69,15:.035})[kind]??.68;
+  const baseColor=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),c=baseColor.clone(),roughness=({1:.43,2:.25,3:.68,4:.84,5:.15,6:.27,7:.95,8:.24,9:.52,10:.07,11:.28,12:.16,13:.10,14:.69,15:.045})[kind]??.68;
+  let clearPane=kind===5&&glassOptics;if(clearPane)c.lerp(new THREE.Color('#e2eae7'),.42);
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,roughnessMap:[1,2,8].includes(kind)?roughFor(kind,mapKey):null,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?.31:1,depthWrite:kind!==5&&kind!==13,envMap:kind===15?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.8:kind===10?1.25:kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0016:kind===1?.00055:kind===3?.0004:kind===2?.00012:0,vertexColors:true});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness:clearPane?.095:roughness,roughnessMap:[1,2,8].includes(kind)?roughFor(kind,mapKey):null,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?(clearPane?.14:.31):1,depthWrite:kind!==5&&kind!==13,envMap:kind===15||kind===10?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.65:kind===10?1.45:kind===5?(clearPane?.82:.55):kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0016:kind===1?.00055:kind===3?.0004:kind===2?.00012:0,vertexColors:true});
+  if(clearPane)glassRestores.push(()=>{clearPane=false;m.opacity=.31;m.roughness=.15;m.color.copy(baseColor);m.envMapIntensity=.55;m.needsUpdate=true;});
   if(edge){
    // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
    m.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPanelEdge; varying vec4 vPanelEdge;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPanelEdge=aPanelEdge;');
     const cue=kind===5?'float pf=smoothstep(15.0,23.0,elkaEdge);diffuseColor.rgb=mix(vec3(.045,.035,.026),diffuseColor.rgb,pf);diffuseColor.a=mix(.92,.30,pf);':'float seam=1.0-smoothstep(0.4,3.0,elkaEdge);float bevelLight=(1.0-smoothstep(3.0,5.5,elkaEdge))*smoothstep(0.5,2.5,elkaEdge);float topSide=step(vPanelEdge.w-vPanelEdge.y,min(vPanelEdge.x,vPanelEdge.z-vPanelEdge.x));diffuseColor.rgb*=1.0-.36*seam+.11*bevelLight*topSide;';
     const gripCue=grip===1?'float gx=abs(vPanelEdge.x-vPanelEdge.z*.5), gy=abs(vPanelEdge.y-(vPanelEdge.w-min(28.0,vPanelEdge.w*.15)));float sx=min(85.0,vPanelEdge.z*.27),sy=4.0;':grip===2||grip===3?'float gx=abs(vPanelEdge.x-'+(grip===2?'(vPanelEdge.z-min(34.0,vPanelEdge.z*.12))':'min(34.0,vPanelEdge.z*.12)')+'), gy=abs(vPanelEdge.y-vPanelEdge.w*.56);float sx=5.0,sy=min(86.0,vPanelEdge.w*.16);':'';
     const gripShade=gripCue?gripCue+' float gp=(1.0-smoothstep(sx-1.0,sx+1.0,gx))*(1.0-smoothstep(sy-1.0,sy+1.0,gy));float rim=(1.0-smoothstep(sx+1.0,sx+3.0,gx))*(1.0-smoothstep(sy+1.0,sy+3.0,gy));diffuseColor.rgb*=1.0-.59*gp+.16*max(0.0,rim-gp);':'';
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vPanelEdge;').replace('#include <color_fragment>','#include <color_fragment>\nfloat elkaEdge=min(min(vPanelEdge.x,vPanelEdge.y),min(vPanelEdge.z-vPanelEdge.x,vPanelEdge.w-vPanelEdge.y)); '+cue+gripShade);};
-   m.customProgramCacheKey=()=> kind===5?'elka-glass-frame-v1':'elka-panel-edge-v3-'+(grip||0);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vPanelEdge;').replace('#include <color_fragment>','#include <color_fragment>\nfloat elkaEdge=min(min(vPanelEdge.x,vPanelEdge.y),min(vPanelEdge.z-vPanelEdge.x,vPanelEdge.w-vPanelEdge.y)); '+cue+gripShade);
+    if(clearPane)shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>','float grazing=1.0-clamp(abs(dot(geometryNormal,geometryViewDir)),0.0,1.0);diffuseColor.a=mix(.94,.105+.255*grazing*grazing*grazing,pf);\n#include <lights_fragment_end>');
+   };
+   m.customProgramCacheKey=()=> kind===5?(clearPane?'elka-clear-glass-v2':'elka-glass-frame-v1'):'elka-panel-edge-v3-'+(grip||0);
   }
   resources.push(m);return m;
  };
@@ -445,7 +459,7 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
   lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples,detailResolve:'supersampled-area'};return true;
  }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -465,9 +479,10 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const {cam,angle,room,inside,detail,target:detailTarget,span:detailSpan}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId});
   const useRoomField=roomIllumination!==false&&roomView&&inside,measuredDaylight=useRoomField&&(project.room.features||[]).some(f=>f.type==='window');
   const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
-  const hasMirror=project.pieces.some(p=>p.interior?.front==='sliding-mirror'&&(!detail||p.id===focusId));
+  const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap);
+  const glassRestores=[],inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
@@ -478,7 +493,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
 
   }
-  const hemisphere=new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,useRoomField?(measuredDaylight?.72:softInterior?.74:.80):roomView?(softInterior?.92:1.08):softInterior?1.28:1.54);scene.add(hemisphere);
+  const hemisphere=new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,useRoomField?(measuredDaylight?.72:softInterior?.74:.80):roomView?(softInterior?.92:1.08):inspectionSources.length?(softInterior?1.10:1.32):softInterior?1.28:1.54);scene.add(hemisphere);
   const sun=new THREE.DirectionalLight(0xfff1df,useRoomField&&!measuredDaylight?(softInterior?1.62:1.78):roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
   const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm),window=windows[0];
   if(window&&!detail){
@@ -494,23 +509,23 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const fill=new THREE.DirectionalLight(0xe9f1ff,useRoomField?(measuredDaylight?.42:.50):roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true},resources);
-  const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam)):null;
+  const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam)):inspectionSources.length?installRoomIrradiance(scene,inspectionSources):null;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
-  const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?'measured-window-bounce':'studio-bounce'):'standard';
-  if(restoreRoomField)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
+  const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?'measured-window-bounce':'studio-bounce'):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
+  if(restoreRoomField||glassRestores.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
   try{
    const enhanced=useAO&&renderWithGeometryAO(renderer,scene,cam,width,height,!!detail);
    if(fieldFailed)throw Error('Room diffuse shader unavailable');
    if(!enhanced)renderer.render(scene,cam);
   }catch(e){
-   if(!restoreRoomField)throw e;
+   if(!restoreRoomField&&!glassRestores.length)throw e;
    // A failed optional lighting shader must not erase the existing enhanced
    // concept render. Restore original materials and conventional light levels.
-   restoreRoomField();renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
-   hemisphere.intensity=softInterior?.92:1.08;sun.intensity=softInterior?1.82:2.02;fill.intensity=.58;
-   lightingMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
+   restoreRoomField?.();glassRestores.forEach(restore=>restore());renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
+   hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
+   lightingMode='standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode};
+  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,reflectionMode:hasMirror?'studio-example':'standard'};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

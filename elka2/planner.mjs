@@ -59,6 +59,7 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
       // upholstery. No visual-only accessories or unpriced material IDs.
       if(brief.style==='luxury'){
        if(brief.kind==='kitchen')finish=c.type==='island'?'charcoal':c.type==='wall'?(c.interior?.front==='glass'?'walnut':'white'):'walnut';
+       else if(brief.kind==='dining'&&brief.w>=4500&&brief.d>=4400)finish=c.type==='chair'?'sand':c.type==='display'?'charcoal':c.type==='dining-table'&&!accent?'oak':'walnut';
        else if(brief.kind==='dressing'&&brief.w>=3300&&brief.h>=2200)finish=['chair','bench'].includes(c.type)?'sand':c.type==='vanity'?'oak':c.type==='shelving'?'charcoal':'walnut';
        else if(['living','bedroom'].includes(brief.kind))finish=['sofa','sectional','chair','lounge-chair','bench','bed'].includes(c.type)?'sand':['media-wall','tv'].includes(c.type)?'charcoal':['coffee-table','side-table','bedside','vanity'].includes(c.type)?'oak':'walnut';
       }
@@ -338,7 +339,42 @@ function living(b){
   }
   return out.filter(Boolean);
 }
+function luxuryDining(b){
+  const W=Math.min(2600,Math.floor((b.w-2300)/100)*100),D=1100;
+  const ensemble=(w,d,seats,withStorage=false)=> {
+    const x=Math.floor((b.w-w)/2), z=Math.max(Math.floor((b.d-d)/2),withStorage?1630:0);
+    const table=item('dining-table',x,z,{w,d,accent:seats===6});
+    const offsets=[Math.floor(w/4)-250,Math.floor(w*3/4)-250];
+    const chairs=[...offsets.map(dx=>item('chair',x+dx,z-550)),...offsets.map(dx=>item('chair',x+dx,z+d,{rotation:180}))];
+    if(seats===6)chairs.push(item('chair',x-550,z+Math.floor((d-500)/2),{rotation:90}),item('chair',x+w,z+Math.floor((d-500)/2),{rotation:270}));
+    return [table,...chairs];
+  };
+  const storage=(formal=false)=>{
+    const w=formal?Math.min(2200,Math.floor((b.w-2100)/100)*100):1800;
+    const c=item('sideboard',Math.floor((b.w-w)/2),0,{w});
+    return cabinet(c,{front:'hinged',shelves:1,drawers:1})||c;
+  };
+  const displays=side=>{
+    if(b.h<2100||!types.has('display'))return [];
+    const h=Math.min(2250,b.h-80);
+    return [side.x-1100,side.x+side.w+100].map(x=>{const c=item('display',x,0,{h});return cabinet(c,{front:'glass',shelves:4,drawers:0})||c;});
+  };
+  const review=(p,topology)=>{
+    const back={0:'north',90:'west',180:'south',270:'east'},front={0:'south',90:'east',180:'north',270:'west'};
+    const checks=p.pieces.filter(c=>['chair','sideboard','display'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],600));
+    const t=p.pieces.find(c=>c.type==='dining-table');
+    if(!t||checks.some(c=>!c?.meetsPlanningMinimum))return null;
+    return {topology,clearances:[...checks,pass(Math.min(t.x,p.room.w-t.x-t.w),600)]};
+  };
+  const formalStorage=storage(true);
+  return [
+    build(b,'four','Intimate oak dining','سفرة بلوط هادئة','A generous four-place oak table, sand-toned chairs and closed serving storage.','طاولة بلوط رحبة بأربعة مقاعد رملية وتخزين مغلق لأدوات السفرة.',[...ensemble(2000,1000,4,true),storage()],p=>review(p,'four-seat-table')),
+    build(b,'six','Grand six-seat dining','سفرة فاخرة بستة مقاعد','A measured longer walnut table with six individual sand-toned chairs and access behind every seat.','طاولة جوز أطول وفق القياسات وستة كراسي رملية مستقلة مع مسافة حركة خلف كل مقعد.',ensemble(W,D,6),p=>review(p,'six-seat-table')),
+    build(b,'service','Formal dining salon','صالون سفرة رسمي','A longer six-seat walnut table with a coordinated serving wall, closed storage and symmetrical glazed display cabinets where ceiling height permits.','طاولة جوز رحبة بستة مقاعد مع جدار تقديم متناسق وتخزين مغلق وخزائن عرض زجاجية متناظرة حيث يسمح ارتفاع السقف.',[...ensemble(W,D,6,true),formalStorage,...displays(formalStorage)],p=>review(p,'table-and-sideboard'))
+  ].filter(Boolean);
+}
 function dining(b){
+  if(b.style==='luxury'&&b.w>=4500&&b.d>=4400)return luxuryDining(b);
   if(b.w<3200||b.d<3300)return [];
   const x=Math.floor((b.w-2000)/2),z=Math.floor((b.d-1000)/2);
   const table=item('dining-table',x,z,{accent:true});

@@ -26,3 +26,22 @@ test('unmeasured conceptual light does not invent a window; bounded largest meas
   ]}};assert.deepEqual(validate(x),[]);const oldX=JSON.stringify(x);
   const measured=roomIrradianceSources(x,room,camera);assert.deepEqual(measured.map(s=>s.id),['large','medium',null]);assert.equal(JSON.stringify(x),oldX);
 });
+
+test('selected cabinet inspection studio fill follows actual component front, not installed hardware',async()=>{
+  const {cabinetInspectionSources}=await import('./pbr.mjs');
+  const {applyEdit,bounds,interiorFor}=await import('./model.mjs');
+  for(const rotation of [0,90,180,270]){
+    let project=applyEdit(newProject('custom'),{op:'add',piece:{id:'cab',type:'wardrobe',x:600,z:600,rotation}});
+    const piece=project.pieces[0],b=bounds(piece),before=JSON.stringify([project,estimate(project),bom(project)]);
+    assert.deepEqual(cabinetInspectionSources(project,'missing',{},null),[]);
+    assert.deepEqual(cabinetInspectionSources(project,'cab',{},null),[]);
+    const [light]=cabinetInspectionSources(project,'cab',{cab:{door:1}},null);
+    assert.equal(light.kind,'inspection-studio-fill');assert.equal(light.id,'cab');
+    const a=rotation*Math.PI/180,front=[Math.sin(a),0,Math.cos(a)],fromCenter=piece.d/2000+.65;
+    const expected=[(b.x+b.w/2)/1000+front[0]*fromCenter,piece.h*.58/1000,(b.z+b.d/2)/1000+front[2]*fromCenter];
+    light.position.toArray().forEach((n,i)=>near(n,expected[i]));light.normal.toArray().forEach((n,i)=>near(n,-front[i]));
+    near(light.area,piece.w*piece.h/1e6*.70);assert.equal(JSON.stringify([project,estimate(project),bom(project)]),before);
+    const i=interiorFor(piece);project=applyEdit(project,{op:'update',id:'cab',patch:{interior:{...i,front:'glass'}}});
+    assert.equal(cabinetInspectionSources(project,'cab',{},null).length,1);
+  }
+});

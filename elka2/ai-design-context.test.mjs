@@ -143,3 +143,79 @@ test('earlier ELKA warm luxury choice is a real supported palette and functional
  const counts=base.review.project.pieces.reduce((out,x)=>(out[x.finish]=(out[x.finish]??0)+1,out),{});
  assert.deepEqual(g.program.finishCounts,counts);
 });
+
+test('directional planner gap rows identify the exact component without leaking its raw identity',()=>{
+ const p=blank('kitchen',5000,4000,2700),c=proposalContract(p);
+ const [candidate,g]=select(c,x=>x.style==='warm'&&x.topology==='island');
+ assert.deepEqual(c.context.layoutClearanceColumns,['side','gapMm','planningMinimumMm','componentAliasOrNullForGeneralCheck']);
+ assert.ok(g.clearances.length>=4);
+ const island=alias(g,'island');
+ const reviewed=c.read(result({layoutCandidate:candidate.id,edits:[]}),p).review.project;
+ const target=reviewed.pieces.find(x=>x.type==='island'),b=bounds(target),
+   others=reviewed.pieces.filter(x=>x.id!==target.id&&(x.y??0)===0&&x.type!=='wall').map(bounds);
+ const exact={north:b.z,south:reviewed.room.d-b.z-b.d,west:b.x,east:reviewed.room.w-b.x-b.w};
+ for(const o of others){
+   if(o.x<b.x+b.w&&b.x<o.x+o.w){
+     if(o.z+o.d<=b.z)exact.north=Math.min(exact.north,b.z-o.z-o.d);
+     if(o.z>=b.z+b.d)exact.south=Math.min(exact.south,o.z-b.z-b.d);
+   }
+   if(o.z<b.z+b.d&&b.z<o.z+o.d){
+     if(o.x+o.w<=b.x)exact.west=Math.min(exact.west,b.x-o.x-o.w);
+     if(o.x>=b.x+b.w)exact.east=Math.min(exact.east,o.x-b.x-b.w);
+   }
+ }
+ const actual=g.clearances.filter(r=>r[3]===island);
+ assert.equal(actual.length,4);
+ for(const [side,gap,min,id] of actual){
+   assert.equal(id,island);assert.equal(gap,exact[side]);assert.ok(gap>=min);
+ }
+ assert.ok(!JSON.stringify(c.context).includes('proposal-piece-'));
+ assert.ok(c.context.layoutInstruction.includes('do not infer verified routes'));
+});
+
+test('canonical luxury dressing uses real premium geometry, measured access and exact subtotal, then preserves IDs on follow-up',()=>{
+ const p=blank('dressing',4000,3300,2800);
+ p.room.features=[{id:'private-opening-door',type:'door',wall:'south',offsetMm:2000,widthMm:900,sillMm:0,heightMm:2100},{id:'private-opening-window',type:'window',wall:'north',offsetMm:2600,widthMm:1000,sillMm:1000,heightMm:1200}];
+ const budget=4000,c=proposalContract(p,{}, {budgetJOD:budget});
+ const [candidate,g]=select(c,x=>x.canonicalLuxury===true);
+ assert.equal(candidate.style,'luxury');assert.deepEqual(candidate.palette,{});
+ assert.equal(candidate.warmPaletteReferenceSubtotalJOD,undefined);
+ assert.equal(c.context.layoutCandidates.filter(x=>x.canonicalLuxury).length,1);
+ assert.ok(!c.context.layoutCandidates.some(x=>x.style==='warm'&&x.geometry===candidate.geometry));
+ const r=c.read(result({layoutCandidate:candidate.id,edits:[]}),p);
+ assert.deepEqual(validate(r.review.project),[]);assert.deepEqual(r.review.project.room,p.room);
+ assert.deepEqual(r.review.estimate,estimate(r.review.project));assert.equal(candidate.pricedSubtotalJOD,r.review.estimate.total);
+ assert.equal(candidate.pricedScopeGapJOD,Math.max(0,Math.round((r.review.estimate.total-budget)*100)/100));
+ actualMetrics(r.review.project,g.program);
+ assert.ok(g.clearances.some(([side,gap,min,id])=>id!==null&&gap>=min&&g.components.some(row=>row[0]===id&&row[1]==='wardrobe')));
+ assert.ok(!JSON.stringify(c.context).includes('private-opening'));
+ assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<42000);
+ const approved=approveProposal(p,r.envelope,r.review).project,old=projectRevision(approved);
+ const i=approved.pieces.findIndex(x=>x.type==='wardrobe');
+ const follow=proposalContract(approved,{}, {budgetJOD:budget,selectedComponentIndex:i});
+ const change=follow.read(result({edits:[{op:'update',id:'component-'+(i+1),patch:{finish:'white'}}]}),approved);
+ assert.equal(projectRevision(approved),old);assert.equal(change.review.project.pieces[i].finish,'white');
+ assert.deepEqual(change.review.project.pieces.map(({finish,...x})=>x),approved.pieces.map(({finish,...x})=>x));
+ assert.deepEqual(change.review.project.room,p.room);assert.deepEqual(change.review.estimate,estimate(change.review.project));
+ assert.equal(follow.context.layoutCandidates,undefined);
+});
+
+test('canonical formal luxury dining offers its actual service/display composition and exact budget gap',()=>{
+ const p=blank('dining',4500,4500,2700),budget=4000,c=proposalContract(p,{}, {budgetJOD:budget});
+ const [candidate,g]=select(c,x=>x.canonicalLuxury===true);
+ assert.equal(candidate.topology,'table-and-sideboard');assert.equal(candidate.style,'luxury');
+ assert.equal(candidate.pricedSubtotalJOD,4816.96);assert.equal(candidate.pricedScopeGapJOD,816.96);
+ assert.equal(candidate.warmPaletteReferenceSubtotalJOD,undefined);assert.deepEqual(candidate.palette,{});
+ assert.equal(g.program.componentCount,10);assert.equal(g.program.typeCounts.chair,6);assert.equal(g.program.typeCounts.display,2);
+ assert.ok(g.program.optionalZones.serviceStorage);
+ const r=c.read(result({layoutCandidate:candidate.id,edits:[]}),p);
+ assert.deepEqual(validate(r.review.project),[]);assert.deepEqual(r.review.project.room,p.room);
+ assert.deepEqual(r.review.estimate,estimate(r.review.project));assert.equal(candidate.pricedSubtotalJOD,r.review.estimate.total);
+ actualMetrics(r.review.project,g.program);
+ const table=r.review.project.pieces.find(x=>x.type==='dining-table');
+ assert.equal(table.w,2200);assert.equal(table.d,1100);
+ assert.ok(r.review.project.pieces.some(x=>x.type==='display'&&x.finish==='charcoal'));
+ const historical=c.context.layoutCandidates.filter(x=>x.style==='warm');
+ assert.ok(historical.length);assert.ok(historical.every(x=>Number.isFinite(x.pricedSubtotalJOD)));
+ assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<42000);
+});
