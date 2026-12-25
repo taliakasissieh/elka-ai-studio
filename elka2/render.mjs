@@ -241,8 +241,8 @@ export function geometry(project,selected,az,options={}){
     if(part==='vanity-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(15,ph*.30),part,wm);continue;}
     if(part.startsWith('console-leg-')){e(x,y,z,pw,ph,pd,color,wm,part,'y',member.taper??.58);continue;}
     if(part.startsWith('vanity-leg-')){e(x,y,z,pw,ph,pd,color,wm,part,'y',member.taper??.68);continue;}
-    if(part==='vanity-mirror-frame'){e(x,y,z,pw,ph,pd,color,wm,part,'z');continue;}
-    if(part==='vanity-mirror'){e(x,y,z,pw,ph,pd,rgb('#d4dcdb'),10,part,'z');continue;}
+    if(part==='vanity-mirror-frame'){e(x,y,z,pw,ph,pd,color,wm,part,'z',1,96);continue;}
+    if(part==='vanity-mirror'){e(x,y,z,pw,ph,pd,rgb('#d4dcdb'),10,part,'z',1,96);continue;}
     if(material==='drawer'){
      const wall=member.wallMm??Math.min(14,pw*.12,ph*.22,pd*.12),z0=z+dz;
      tagged(part,x,y-ph/2+wall/2,z0,pw,wall,pd,color,wm);

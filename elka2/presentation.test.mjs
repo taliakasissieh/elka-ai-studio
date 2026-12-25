@@ -140,3 +140,24 @@ fit.click();assert.equal(zv.attrs['data-zoom'],'fit');assert.equal(zv.scrollLeft
 actual.click();zd.children[3].children[0].children[1].click();await Promise.resolve();assert.equal(zv.attrs['data-zoom'],'fit');assert.equal(actual.disabled,true);assert.equal(zoomCalls,2);
 zoomPending({dataURL:'data:image/png;base64,xyz=',quality:'enhanced',actualView:'perspective'});await new Promise(r=>setTimeout(r,0));assert.equal(actual.disabled,false);assert.equal(fit.attrs['aria-pressed'],'true');actual.click();zoomModal.close();assert.equal(actual.disabled,true);assert.equal(zv.attrs['data-zoom'],'fit');assert.equal(zv.scrollLeft,0);
 console.log('PASS decoded actual-pixel inspection, fit/100%, accessible keyboard pan, no extra render, bilingual labels and camera/close reset.');
+
+// Optical labels follow the actual renderer, never merely the requested tier.
+// Default display glass must be detected through canonical interiorFor().
+const opticsProject={room:{w:4000,d:3500,h:2700},pieces:[{id:'display-optics',type:'display',w:900,d:450,h:2300}]};
+let opticalResult={quality:'enhanced',optics:'scene-reflection'};
+const opticalModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',...opticalResult})});
+lang='en';assert.equal(await opticalModal.show({...opticsProject,pieces:[...opticsProject.pieces,{id:'vanity-optics',type:'vanity',w:1200,d:500,h:1800}]},'Mirror and glazing'),true);
+let opticalStage=root.body.children.at(-1).children[1];
+assert.match(opticalStage.children[1].textContent,/Some visible mirrors reflect the actual model/);
+assert.equal(opticalStage.attrs['data-preview-optics'],'scene-reflection');
+lang='ar';opticalModal.setLanguage();assert.match(opticalStage.children[1].textContent,/تعكس بعض المرايا الظاهرة النموذج الفعلي/);opticalModal.close();
+lang='en';opticalResult={quality:'enhanced',optics:'studio'};
+assert.equal(await opticalModal.show(opticsProject,'Display glazing'),true);
+assert.match(opticalStage.children[1].textContent,/studio reflections are illustrative/);
+assert.doesNotMatch(opticalStage.children[1].textContent,/reflect the actual model/);opticalModal.close();
+opticalResult={quality:'concept',optics:'scene-reflection'};
+assert.equal(await opticalModal.show(opticsProject,'Display glazing'),true);
+assert.match(opticalStage.children[1].textContent,/Simplified views reduce reflection and transparency detail/);
+assert.doesNotMatch(opticalStage.children[1].textContent,/reflect the actual model/);
+assert.equal(opticalStage.attrs['data-preview-optics'],'');opticalModal.close();
+console.log('PASS verified optics metadata, canonical default glazing, bilingual and fallback-safe disclosure.');

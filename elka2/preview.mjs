@@ -19,13 +19,15 @@ async function renderNow(project,options={}){
  try{
    if(project.pieces.length>120)throw Error('Large model requires simplified preview');
    modulePromise??=import('./pbr.mjs');
-   const {renderPhotographicPreview,preloadMaterialMaps,photographicViewInfo}=await modulePromise;
+   const {renderPhotographicPreview,preloadMaterialMaps,photographicViewInfo,lastPhotographicRenderInfo}=await modulePromise;
    const loadedMaps=typeof preloadMaterialMaps==='function'?await preloadMaterialMaps():[];
    const raw=await renderPhotographicPreview(project,opts);
    const dataURL=typeof raw==='string'?raw:raw?.dataURL;
    if(!good(dataURL))throw Error('Enhanced rendering unavailable');
    const actualView=typeof photographicViewInfo==='function'?photographicViewInfo(project,opts).actualView:view;
-   return {dataURL,quality:'enhanced',view,actualView,materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&!Object.values(opts.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&project.pieces.length>0};
+   const info=typeof lastPhotographicRenderInfo==='function'?lastPhotographicRenderInfo():{};
+   const optics=info.optics==='scene-reflection'?'scene-reflection':info.optics==='studio'?'studio':'standard';
+   return {dataURL,quality:'enhanced',view,actualView,optics,materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&!Object.values(opts.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&project.pieces.length>0};
  }catch{
    // Always fall back to the model itself. The fallback is a cutaway preview,
    // not a photograph or an eye-level camera, and the UI labels it accordingly.
