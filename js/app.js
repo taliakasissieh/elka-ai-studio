@@ -838,9 +838,9 @@ Rules: never estimate measurements or dimensions from photos (say an ELKA design
       if (E.Studio) E.Studio.refresh(true);
       return;
     }
-    if (el.dataset.fur) { const f = el.dataset.fur, R = E.FCATS[S.fur.cat].rng, lim = { w: [R[0], R[1]], h: [R[2], R[3]], d: [R[4], R[5]] }[f]; S.fur[f] = E.clamp(Math.round(E.num(el.value, S.fur[f])), lim[0], lim[1]); E.render(); return; }
+    if (el.dataset.fur) { if(E.W12UI?.active?.()){E.W12UI.resizeLegacy(el.dataset.fur,+el.value);E.render();return;} const f = el.dataset.fur, R = E.FCATS[S.fur.cat].rng, lim = { w: [R[0], R[1]], h: [R[2], R[3]], d: [R[4], R[5]] }[f]; S.fur[f] = E.clamp(Math.round(E.num(el.value, S.fur[f])), lim[0], lim[1]); E.render(); return; }
   }
-  function onInput(e) { const el = e.target; if (el.dataset.fur && el.type === 'range') { S.fur[el.dataset.fur] = +el.value; const n = el.parentNode.querySelector('input[type=number]'); if (n) n.value = el.value; furRefresh(); } }
+  function onInput(e) { const el = e.target; if (el.dataset.fur && el.type === 'range') { if(!E.W12UI?.active?.())S.fur[el.dataset.fur] = +el.value; const n = el.parentNode.querySelector('input[type=number]'); if (n) n.value = el.value; if(!E.W12UI?.active?.())furRefresh(); } }
   function onKey(e) { if (e.key === 'Escape' && !$('#modal').hidden) E.closeModal(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); onClick(e); } }
 
   /* ---------- Capabilities (each lights up only if this view offers it) ---------- */

@@ -307,14 +307,25 @@
     });
     /* doors */
     const dh = Hm - pl - (w.top ? tt : 0) - 0.004, dy = pl + dh / 2 + 0.002;
-    W.doorsOf(w).forEach(d => { if (hid.has(d.id) || hid.has('doors')) return; const g = grp(), front = w.doors === 'glass' || (d.sec && (W.find(w, d.sec) || {}).sec && W.find(w, d.sec).sec.kind === 'display') ? { key: 'w12gl', color: lin('#cfd8d6'), rough: 0.06, spec: 1, alpha: 0.35 } : mat(d.id, d.k === 'slide' && w.mirror && d.i % 2 === 0 ? { key: 'w12mir', color: lin('#d9dcdc'), metal: 1, rough: 0.04, spec: 1 } : M.wood);
+    W.doorsOf(w).forEach(d=>{if(hid.has(d.id)||hid.has('doors'))return;
+      const g=grp(),glassDoor=w.doors==='glass'||(d.sec&&W.find(w,d.sec)?.sec?.kind==='display'),
+        front=mat(d.id,d.k==='slide'&&w.mirror&&d.i%2===0?{key:'w12mir',color:lin('#d9dcdc'),metal:1,rough:.04,spec:1}:M.wood);
+      // Real visual frame and glass pane move with the same editable leaf. The
+      // manufacturing envelope stays preliminary until supplier profiles are approved.
+      const leaf=(cx,cy,z,pw,ph,depth)=>{
+        if(!glassDoor){B.box(front,ID,cx,cy,z,pw,ph,depth);return;}
+        const r=Math.min(.052,pw*.20,ph*.15),frame=mat(d.id,{key:'w12-glass-frame',color:lin('#453f36'),rough:.32,metal:.75});
+        B.box(frame,ID,cx-(pw-r)/2,cy,z,r,ph,depth);B.box(frame,ID,cx+(pw-r)/2,cy,z,r,ph,depth);
+        for(const sign of [-1,1])B.box(frame,ID,cx,cy+sign*(ph-r)/2,z,pw-2*r,r,depth);
+        B.box({key:'w12gl',color:lin('#cfd8d6'),rough:.08,spec:1,alpha:.30,cast:false,recv:false},ID,cx,cy,z,pw-2*r,ph-2*r,.006);
+      };
       if (d.k === 'slide') { const pw = mm(d.w), n = d.n, cxp = -Wm / 2 + t + (Wm - 2 * t) * (d.i + 0.5) / n, z = zf - 0.025 - d.track * 0.03, dir = d.i < n / 2 ? 1 : -1; B.G = g; B.anim(5, ID, 0, 0, dir * pw * 0.92);
-        B.box(front, ID, cxp, dy, z, pw, dh, 0.02); pullOn(cxp - dir * (pw / 2 - Math.min(0.04, pw / 2)), dy, z + 0.01, Math.min(0.32, dh * 0.65), true, true); B.anim(0); B.G = 0; B.pick(d.id, ID, cxp, dy, z, pw, dh, 0.03, { kind: 'slide', g, door: true, pri: 0 });
+        leaf(cxp,dy,z,pw,dh,.02); pullOn(cxp - dir * (pw / 2 - Math.min(0.04, pw / 2)), dy, z + 0.01, Math.min(0.32, dh * 0.65), true, true); B.anim(0); B.G = 0; B.pick(d.id, ID, cxp, dy, z, pw, dh, 0.03, { kind: 'slide', g, door: true, pri: 0 });
         if (d.i === 0) { B.box(metal, ID, 0, Hm - t - 0.01, zf - 0.04, Wm - 2 * t, 0.02, 0.07); B.box(metal, ID, 0, pl + 0.006, zf - 0.04, Wm - 2 * t, 0.012, 0.07); } return; }
       const si = d.si, s = w.sections[si], x0 = -Wm / 2 + mm(W.secX(w, si)) - t / 2, dw = mm(d.w), xl = x0 + dw * d.j, left = d.hinge === 'left', z = zf + 0.0095;
-      B.G = g; B.anim(left ? 1 : -1, ID, left ? xl + 0.002 : xl + dw - 0.002, zf); B.box(front, ID, xl + dw / 2, dy, z, dw - 0.004, dh, 0.019);
+      B.G = g; B.anim(left ? 1 : -1, ID, left ? xl + 0.002 : xl + dw - 0.002, zf); leaf(xl+dw/2,dy,z,dw-.004,dh,.019);
       // Decorative hinge plates travel with the door, never drilling instructions.
-      const hingeX=left?xl+0.035:xl+dw-0.035;
+      const inset=glassDoor?.028:.035,hingeX=left?xl+inset:xl+dw-inset;
       for(const y of [dy-dh/2+0.105,dy+dh/2-0.105]){
         B.box(metal,ID,hingeX,y,z-0.013,0.046,0.034,0.007);
         B.box(metal,ID,hingeX+(left?-0.015:0.015),y,z-0.022,0.018,0.026,0.016);

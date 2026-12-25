@@ -252,6 +252,7 @@
         if(r.list.length && !confirmed) return {needsConfirm:true,reasons:r.list,before:r.before,after:r.after};
         const before=E.aiState();
         const did=prop.changed(), switching=S.project.id!==draft.project.id;
+        if(did&&!switching)E.furnitureHistoryCommit?.(S,draft);
         Object.assign(S,draft);
         if(switching)E.resetAIProjectContext();
         let undoId=null;
