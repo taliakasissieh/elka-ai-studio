@@ -5,8 +5,8 @@ const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','ch
 const types=new Map(CATALOG.map(c=>[c.type,c]));
 const invalid=()=>{throw new Error('Enter a supported room type, style and whole millimetre dimensions.');};
 function validateBrief(b){
-  if(!b||typeof b!=='object'||Array.isArray(b)||!Object.keys(b).every(k=>['kind','w','d','h','budget','style'].includes(k))||
-    !['kitchen','wardrobe','bedroom'].includes(b.kind)||!Object.hasOwn(styles,b.style)||
+  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style'].includes(k))||
+    !['kitchen','wardrobe','bedroom','living','dining','office','dressing'].includes(b.kind)||!Object.hasOwn(styles,b.style)||
     !['w','d','h'].every(k=>Number.isSafeInteger(b[k]))||
     b.w<1000||b.w>20000||b.d<1000||b.d>20000||b.h<1800||b.h>6000||
     (b.budget!==undefined&&(!Number.isFinite(b.budget)||b.budget<=0||b.budget>100000000)))invalid();
@@ -116,8 +116,69 @@ function bedroom(b){
   }
   return out.filter(Boolean);
 }
+function living(b){
+  if(b.w<3400||b.d<3300)return [];
+  const center=(w)=>Math.floor((b.w-w)/2);
+  const sofa=item('sofa',center(2200),0,{accent:true});
+  const coffee=item('coffee-table',center(1200),1400);
+  const out=[build(b,'media','Media lounge','جلسة مع تلفاز','A sofa faces an editable media unit with a central coffee table.','كنبة تقابل وحدة تلفاز مع طاولة وسط.',[sofa,coffee,item('tv',center(1800),b.d-450,{rotation:180})],
+    p=>({topology:'media-lounge',storageCount:1,clearances:[pass(p.room.d-2470,800),pass(Math.floor((p.room.w-2200)/2),600)]}))];
+  if(b.d>=3500){
+    const chairs=[item('lounge-chair',center(1900),b.d-860,{rotation:180,accent:true}),
+      item('lounge-chair',center(1900)+1040,b.d-860,{rotation:180,accent:true})];
+    out.push(build(b,'conversation','Conversation lounge','جلسة حوار','Opposing sofa and lounge chairs create a conversation group around the table.','كنبة وكراسي استرخاء متقابلة حول طاولة الوسط.',[sofa,coffee,...chairs],
+      p=>({topology:'conversation-group',storageCount:0,clearances:[pass(p.room.d-2880,600),pass(Math.floor((p.room.w-2200)/2),600)]})));
+  }
+  if(b.w>=4200&&b.d>=3800){
+    const chair=item('lounge-chair',0,1800,{rotation:90,accent:true});
+    out.push(build(b,'corner','Side lounge and display','جلسة جانبية مع تخزين','A perpendicular lounge chair, central table and separate display storage create distinct zones.','كرسي استرخاء جانبي وطاولة وسط وتخزين مستقل.',[sofa,coffee,chair,item('sideboard',center(1800),b.d-480,{rotation:180})],
+      p=>({topology:'corner-lounge',storageCount:1,clearances:[pass(center(1200)-860,600),pass(p.room.d-2500,800)]})));
+  }
+  return out.filter(Boolean);
+}
+function dining(b){
+  if(b.w<3200||b.d<3300)return [];
+  const x=Math.floor((b.w-2000)/2),z=Math.floor((b.d-1000)/2);
+  const table=item('dining-table',x,z,{accent:true});
+  const chairs=[item('chair',x+250,z-550),item('chair',x+1250,z-550),
+    item('chair',x+250,z+1000,{rotation:180}),item('chair',x+1250,z+1000,{rotation:180})];
+  const minSide=Math.min(z-550,b.d-z-1550);
+  const out=[build(b,'four','Daily dining','سفرة يومية','A real table with four separately editable chairs and walking space.','طاولة حقيقية مع أربعة كراسي قابلة للتعديل ومساحة حركة.',[table,...chairs],
+    p=>({topology:'four-seat-table',storageCount:0,clearances:[pass(minSide,600),pass(Math.min(x,b.w-x-2000),600)]}))];
+  const head=[item('chair',x-550,z+250,{rotation:90}),item('chair',x+2000,z+250,{rotation:270})];
+  if(b.w>=4300){
+    out.push(build(b,'six','Extended dining','سفرة بستة مقاعد','Six independent chairs around the same editable table, including the ends.','ستة كراسي مستقلة حول الطاولة القابلة للتعديل، بما فيها الطرفان.',[table,...chairs,...head],
+      p=>({topology:'six-seat-table',storageCount:0,clearances:[pass(minSide,600),pass(Math.min(x-550,b.w-x-2550),600)]})));
+  }
+  if(b.d>=4300){
+    const side=item('sideboard',Math.floor((b.w-1800)/2),0,{accent:true});
+    out.push(build(b,'service','Dining with service storage','سفرة مع بوفيه','Four or six real seats paired with a separate sideboard for table settings.','أربعة أو ستة مقاعد حقيقية مع بوفيه مستقل لأدوات السفرة.',[table,...chairs,...(b.w>=4300?head:[]),side],
+      p=>({topology:'table-and-sideboard',storageCount:1,clearances:[pass(Math.min(z-1030,b.d-z-1550),600),pass(Math.min(x,b.w-x-2000)-(b.w>=4300?550:0),600)]})));
+  }
+  return out.filter(Boolean);
+}
+function office(b){
+  if(b.w<2200||b.d<1850)return [];
+  const center=(w)=>Math.floor((b.w-w)/2),x=center(1600);
+  const work=[item('desk',x,0,{accent:true}),item('chair',x+550,700)];
+  const out=[build(b,'focus','Focused workstation','محطة عمل فردية','An editable desk and chair with measured floor space behind the seat.','مكتب وكرسي قابلان للتعديل مع مساحة حركة خلف المقعد.',work,
+    p=>({topology:'single-workstation',storageCount:1,clearances:[pass(p.room.d-1250,600)]}))];
+  if(b.w>=2400&&b.d>=2300){
+    const workCorner=[item('desk',0,0,{accent:true}),item('chair',550,700),
+      item('shelving',0,1350,{rotation:90,h:Math.min(2200,b.h-50)})];
+    out.push(build(b,'corner-office','Work and storage corner','ركن عمل وتخزين','A desk and separate perpendicular shelving bank for editable office storage.','مكتب مع رفوف مستقلة متعامدة للتخزين القابل للتعديل.',workCorner,
+      p=>({topology:'desk-and-side-shelf',storageCount:2,clearances:[pass(p.room.d-1250,600),pass(p.room.w-350,600)]})));
+  }
+  if(b.d>=3100){
+    const dual=[...work,item('desk',x,b.d-700,{rotation:180,accent:true}),item('chair',x+550,b.d-1250,{rotation:180})];
+    out.push(build(b,'shared','Shared home office','مكتب منزلي مشترك','Opposing independent workstations with a measured central passage.','محطتا عمل مستقلتان متقابلتان مع ممر وسطي محسوب.',dual,
+      p=>({topology:'opposing-workstations',storageCount:2,clearances:[pass(p.room.d-2500,600)]})));
+  }
+  return out.filter(Boolean);
+}
 export function planOptions(brief){
   validateBrief(brief);
-  const candidates=brief.kind==='kitchen'?kitchen(brief):brief.kind==='wardrobe'?wardrobe(brief):bedroom(brief);
+  const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office};
+  const candidates=planners[brief.kind](brief);
   return candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3);
 }

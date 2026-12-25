@@ -1,0 +1,219 @@
+"""ELKA 2.0: rendered measured furniture alternatives and exact model handoff."""
+import importlib.util,json,os,pathlib,sys
+from playwright.sync_api import sync_playwright
+APP=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else '/tmp/elka2-repo/elka2').resolve()
+base_path=APP/'guided-smoke.py'
+spec=importlib.util.spec_from_file_location('guided_smoke',base_path)
+base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
+base.APP=APP
+
+ROOMS={
+    'kitchen':{'w':5000,'d':4000,'h':2700},
+    'wardrobe':{'w':4000,'d':3300,'h':2800},
+    'bedroom':{'w':5000,'d':4000,'h':2700},
+    'living':{'w':5000,'d':4500,'h':2700},
+    'dining':{'w':5000,'d':4500,'h':2700},
+    'office':{'w':5000,'d':4000,'h':2700},
+    'dressing':{'w':4000,'d':3300,'h':2800},
+}
+# Exact API/card image selectors configured when renderer integration lands.
+PREVIEW_SELECTOR='.brief-render[data-preview-state=ready] .brief-render-image'
+
+def image_stats(page,locator):
+    locator.wait_for(state='visible')
+    page.wait_for_function("(el)=>el.complete&&el.naturalWidth>0",arg=locator.element_handle())
+    return locator.evaluate("""img=>{
+      const canvas=document.createElement('canvas');canvas.width=80;canvas.height=50;
+      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,80,50);
+      const pixels=ctx.getImageData(0,0,80,50).data,colors=new Set();let opaque=0,hash=2166136261;
+      for(let i=0;i<pixels.length;i+=4){
+        if(pixels[i+3]>16)opaque++;
+        colors.add([pixels[i]>>3,pixels[i+1]>>3,pixels[i+2]>>3].join(','));
+        for(let j=0;j<4;j++){hash^=pixels[i+j];hash=Math.imul(hash,16777619)}
+      }
+      return {url:img.getAttribute('src'),width:img.naturalWidth,height:img.naturalHeight,colors:colors.size,opaque,hash:hash>>>0}
+    }""")
+
+def expected_options(page,kind,room,style='warm',budget=3000):
+    base.fill_brief(page,kind,room,style,budget)
+    expected=page.evaluate("""async b=>{const m=await import('/planner.mjs');return m.planOptions(b)}""",{'kind':kind,**room,'style':style,'budget':budget})
+    assert expected,kind
+    page.wait_for_function("(n)=>document.querySelectorAll('.brief-card').length===n",arg=len(expected))
+    assert len(set(base.fingerprint(o['project']) for o in expected))==len(expected)
+    return expected
+
+def preview_hash_for_project(page,project,width,height,az=.58,el=.47,perspective=True):
+    return page.evaluate("""async v=>{
+      const {renderPreview}=await import('/render.mjs');
+      const url=await renderPreview(v.project,{width:v.width,height:v.height,az:v.az,el:v.el,perspective:v.perspective});
+      const img=new Image();img.src=url;await img.decode();
+      const canvas=document.createElement('canvas');canvas.width=80;canvas.height=50;
+      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,80,50);
+      const pixels=ctx.getImageData(0,0,80,50).data;let hash=2166136261;
+      for(let i=0;i<pixels.length;i++){hash^=pixels[i];hash=Math.imul(hash,16777619)}
+      return {url,hash:hash>>>0};
+    }""",{'project':project,'width':width,'height':height,'az':az,'el':el,'perspective':perspective})
+
+def dialog_preview(page,project,change_angles=False):
+    dialog=page.locator('dialog.elka-image-presentation[open]')
+    dialog.wait_for(state='visible')
+    img=dialog.locator('.elka-image-presentation-render')
+    first=image_stats(page,img)
+    assert first['width']==1400 and first['height']==900
+    assert preview_hash_for_project(page,project,1400,900)['hash']==first['hash']
+    assert 'not a photograph' in dialog.inner_text().lower()
+    if change_angles:
+        dialog.get_by_role('button',name='Front view',exact=True).click()
+        second=image_stats(page,img)
+        assert second['hash']!=first['hash']
+        assert preview_hash_for_project(page,project,1400,900,0,.2,False)['hash']==second['hash']
+        dialog.get_by_role('button',name='Top view',exact=True).click()
+        third=image_stats(page,img)
+        assert third['hash'] not in (first['hash'],second['hash'])
+        assert preview_hash_for_project(page,project,1400,900,.58,1.47,False)['hash']==third['hash']
+    return dialog
+
+def scenario(browser,origin,kind):
+    ctx,page,external,errors=base.fresh(browser,origin)
+    try:
+        room=ROOMS[kind]
+        options=expected_options(page,kind,room)
+        assert len(options)==3,(kind,len(options))
+        rendered=[]
+        for i,o in enumerate(options):
+            card=page.locator('.brief-card').nth(i)
+            assert card.locator('[data-option]').get_attribute('data-option')==o['id']
+            img=card.locator(PREVIEW_SELECTOR)
+            stats=image_stats(page,img)
+            assert stats['url'].startswith('data:image/png;base64,'),stats['url'][:60]
+            assert stats['width']>=240 and stats['height']>=160
+            assert stats['opaque']>3000 and stats['colors']>=12,stats
+            actual=preview_hash_for_project(page,o['project'],stats['width'],stats['height'])
+            assert actual['hash']==stats['hash'],(kind,o['id'],actual['hash'],stats['hash'])
+            rendered.append(stats)
+            assert 'illustrative estimate' in card.locator('.brief-price').inner_text().lower()
+            assert card.locator('.brief-plan svg.brief-mini').count()==1
+        assert len({x['hash'] for x in rendered})==3,'Rendered alternatives not visually distinct'
+        page.locator('#lang').click()
+        assert page.locator('html').get_attribute('dir')=='rtl'
+        for i,old in enumerate(rendered):
+            img=page.locator('.brief-card').nth(i).locator(PREVIEW_SELECTOR)
+            assert image_stats(page,img)['hash']==old['hash'],'Language changed rendered model'
+        page.locator('#lang').click()
+        o=options[1]
+        if kind=='kitchen':
+            page.locator(f'[data-preview-option="{o["id"]}"]').click()
+            dialog=dialog_preview(page,o['project'],change_angles=True)
+            assert page.locator('#studio').is_hidden()
+            assert page.evaluate("localStorage.getItem('elka2.project.v1')") is None
+            dialog.get_by_role('button',name='Open editable design',exact=True).click()
+            assert not page.locator('dialog.elka-image-presentation[open]').count()
+        else:page.locator(f'[data-option="{o["id"]}"]').click()
+        page.locator('#viewport').wait_for(state='visible')
+        saved=base.save(page);selected=saved['project']
+        assert saved.get('budget')==3000
+        assert selected['kind']==kind and selected['room']==room
+        assert base.fingerprint(selected)==base.fingerprint(o['project'])
+        assert base.verify_project(page,selected,room)==o['estimate']['total']
+        s=rendered[1]
+        assert preview_hash_for_project(page,selected,s['width'],s['height'])['hash']==s['hash'],'Chosen model not identical to rendered card'
+        # Real editor change, save/reload and undo/redo from existing regression.
+        base.edit_save_reload(page,selected)
+        edited_state=base.save(page);edited=edited_state['project']
+        assert base.fingerprint(edited)==base.fingerprint(selected)
+        assert edited!=selected
+        assert preview_hash_for_project(page,edited,s['width'],s['height'])['hash']!=s['hash'],'Finish edit did not change actual preview'
+        if kind=='kitchen':
+            page.locator('#presentation').click()
+            dialog=dialog_preview(page,edited)
+            dialog.get_by_role('button',name='Open editable design',exact=True).click()
+            assert base.save(page)==edited_state,'Studio presentation reset design history/budget'
+            print('PASS full rendered presentation: three actual camera angles, edit handoff, no lost history')
+        print(f'PASS {kind}: three real nonblank distinct PNG cards, exact rendered-model handoff, editable/saved result')
+    finally:
+        ctx.close();assert not external,external;assert not errors,errors
+
+def manual_custom(browser,origin):
+    ctx,page,external,errors=base.fresh(browser,origin)
+    try:
+        page.locator('[data-start=custom]').click()
+        page.locator('#view-plan').click()
+        for key,value in [('w',6000),('d',5000),('h',3000)]:
+            page.locator('#room-'+key).fill(str(value))
+        page.locator('#room-apply').click()
+        types=['sofa','dining-table','coffee-table','chair','lounge-chair']
+        targets=[(1500,800),(4300,1000),(1500,2600),(4300,2700),(4500,4200)]
+        entries=page.evaluate("""async()=>{const {CATALOG}=await import('/model.mjs');return CATALOG}""")
+        by_type={e['type']:e for e in entries}
+        assert all(t in by_type for t in types)
+        svg=page.locator('#plan')
+        for typ,(x,y) in zip(types,targets):
+            page.locator(f'#catalog [data-add="{typ}"]').click()
+            svg.scroll_into_view_if_needed()
+            pt=svg.evaluate("(el,p)=>{const q=el.createSVGPoint();q.x=p[0];q.y=p[1];const t=q.matrixTransform(el.getScreenCTM());return [t.x,t.y]}",[x,y])
+            page.touchscreen.tap(*pt)
+        saved=base.save(page)['project']
+        assert saved['kind']=='custom' and saved['room']=={'w':6000,'d':5000,'h':3000}
+        assert len(saved['pieces'])==5,saved
+        assert set(p['type'] for p in saved['pieces'])==set(types)
+        for p in saved['pieces']:
+            e=by_type[p['type']];assert all(p[k]==e[k] for k in ('w','d','h')),(p,e)
+        base.verify_project(page,saved,saved['room'])
+        page.locator('#view-3d').click()
+        page.locator('#viewport').wait_for(state='visible')
+        print('PASS custom manual: add sofa/table/coffee table/chair/lounge chair at real positions, measured geometry and provisional quote')
+    finally:
+        ctx.close();assert not external,external;assert not errors,errors
+
+def showroom(browser,origin):
+    ctx,page,external,errors=base.fresh(browser,origin)
+    try:
+        cards=page.locator('#elka-showroom .showroom-card')
+        cards.first.wait_for(state='visible')
+        assert cards.count()==8,cards.count()
+        choices=page.locator('[data-showroom-kind]').evaluate_all('(els)=>els.map(e=>e.dataset.showroomKind)')
+        assert set(choices)==set(ROOMS)|{'custom'}
+        expected=page.evaluate("""async kinds=>{const {newProject}=await import('/model.mjs');return Object.fromEntries(kinds.map(k=>[k,newProject(k)]))}""",choices)
+        stats={}
+        for i,kind in enumerate(choices):
+            card=cards.nth(i);card.scroll_into_view_if_needed()
+            if kind=='custom':
+                assert card.locator('.showroom-render[data-preview-state=blank]').count()==1
+                assert card.locator('img').count()==0
+                assert not expected[kind]['pieces']
+                continue
+            st=image_stats(page,card.locator('.showroom-render[data-preview-state=ready] .showroom-image'))
+            assert st['colors']>=12 and st['opaque']>3000,st
+            assert preview_hash_for_project(page,expected[kind],st['width'],st['height'])['hash']==st['hash']
+            assert 'not photorealistic' in card.inner_text().lower()
+            stats[kind]=st
+        assert len({x['hash'] for x in stats.values()})==len(stats)==7,'Showroom renders unexpectedly repeat'
+        page.locator('[data-showroom-preview=living]').click()
+        dialog=dialog_preview(page,expected['living'])
+        dialog.get_by_role('button',name='Close preview',exact=True).click()
+        assert page.locator('#studio').is_hidden()
+        page.locator('[data-showroom-kind=living]').click()
+        page.locator('#viewport').wait_for(state='visible')
+        selected=base.save(page)['project'];assert selected['kind']=='living'
+        assert base.fingerprint(selected)==base.fingerprint(expected['living'])
+        st=stats['living'];assert preview_hash_for_project(page,selected,st['width'],st['height'])['hash']==st['hash']
+        page.locator('#home').click();page.locator('[data-showroom-kind=dressing]').click()
+        dressing=base.save(page)['project'];assert dressing['kind']=='dressing'
+        assert base.fingerprint(dressing)==base.fingerprint(expected['dressing'])
+        assert {'wardrobe','desk','chair'}<=set(p['type'] for p in dressing['pieces'])
+        assert base.fingerprint(dressing)!=base.fingerprint(expected['wardrobe'])
+        page.locator('#home').click();page.locator('[data-showroom-kind=custom]').click()
+        assert base.save(page)['project']['pieces']==[]
+        print('PASS showroom: eight real starter cards, blank custom truthful, exact living and dressing project handoff')
+    finally:
+        ctx.close();assert not external,external;assert not errors,errors
+
+def main():
+    with base.server() as origin,sync_playwright() as p:
+        browser=p.webkit.launch() if os.getenv('ELKA_BROWSER')=='webkit' else p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/tmp/chromium'),args=['--disable-dev-shm-usage'])
+        showroom(browser,origin)
+        for kind in ROOMS:scenario(browser,origin,kind)
+        manual_custom(browser,origin)
+        browser.close()
+    print('PASS rendered measured furniture options and no external/API calls')
+if __name__=='__main__':main()

@@ -14,6 +14,17 @@ function geometry(project,selected,az){
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];out.push({vs:f.map(j=>vs[j]),n,c,id,material});});
  };
+ // Chamfered loft mesh for upholstered cushions and soft furniture silhouettes.
+ // All vertices stay inside the exact supplied local box; shared projected face/picking path.
+ const cushion=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,edge)=>{
+   const e=Math.min(edge,w*.20,h*.32,d*.20);if(!(e>0))return;
+   const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],center=transform([cx,cy,cz]);
+   const ring=(y,inset)=>{const a=w/2-inset,b=d/2-inset,k=Math.min(e,a*.45,b*.45);return [[-a+k,-b],[a-k,-b],[a,-b+k],[a,b-k],[a-k,b],[-a+k,b],[-a,b-k],[-a,-b+k]].map(([x,z])=>transform([cx+x,cy+y,cz+z]));};
+   const rings=[ring(-h/2,e*.6),ring(-h/2+e,0),ring(h/2-e,0),ring(h/2,e*.6)];
+   const push=vs=>{const a=vs[1].map((x,i)=>x-vs[0][i]),b=vs[2].map((x,i)=>x-vs[0][i]);let n=norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);const mid=vs[0].map((x,i)=>vs.reduce((q,v)=>q+v[i],0)/vs.length-center[i]);if(dot(n,mid)<0)n=n.map(v=>-v);out.push({vs,n,c,id,material:4});};
+   for(let i=0;i<3;i++)for(let j=0;j<8;j++){const k=(j+1)%8;push([rings[i][j],rings[i][k],rings[i+1][k],rings[i+1][j]]);}
+   for(const r of [rings[0],rings[3]])for(let j=1;j<7;j++)push([r[0],r[j],r[j+1],r[j+1]]);
+ };
  box(W/2,-45,D/2,W,85,D,floor,null,0,0,0,3);
  // Slim plank joints: subtle and non-interactive; floor shadows are dimension-derived contact approximations.
  for(let x=280;x<W;x+=280){box(x,-2,D/2,2,1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)box(x-140,-2,z,278,1,2,tint(floor,.92));}
@@ -23,7 +34,8 @@ function geometry(project,selected,az){
   const {id}=p,w=+p.w,h=+p.h,d=+p.d,theta=(+p.rotation||0)*Math.PI/180,sw=Math.abs(Math.sin(theta))>.5;
   if(![w,d,h,p.x,p.z].every(Number.isFinite)||Math.min(w,d,h)<=0)continue;
   const tx=p.x+(sw?d:w)/2,tz=p.z+(sw?w:d)/2,Y=Number.isFinite(p.y)?p.y:(p.type==='wall'||p.type==='glass'||p.type==='hood'?1450:0);
-  const wood=finish(p.finish),t=Math.min(18,w*.08,d*.08,h*.06),kind=String(p.type||'base').toLowerCase(),island=kind==='island',draw=kind==='drawer'||kind==='drawers',bed=kind==='bed'||kind==='bedframe',desk=kind==='desk'||kind==='table',upper=['wall','glass','hood'].includes(kind),seat=['chair','stool','sofa'].includes(kind);
+  const wood=finish(p.finish),t=Math.min(18,w*.08,d*.08,h*.06),kind=String(p.type||'base').toLowerCase(),island=kind==='island',draw=kind==='drawer'||kind==='drawers',bed=kind==='bed'||kind==='bedframe',desk=kind==='desk'||kind==='table',upper=['wall','glass','hood'].includes(kind),seat=['chair','stool','sofa','lounge-chair'].includes(kind),table=['dining-table','coffee-table'].includes(kind);
+  const soft=(x,y,z,W,H,D,C,e)=>cushion(x,Y+y,z,W,H,D,C,id,theta,tx,tz,e);
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material);
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
@@ -34,7 +46,27 @@ function geometry(project,selected,az){
   }
   else if(desk){const ct=Math.min(32,h*.08),cw=Math.min(w*.29,450),ih=h-ct; b(0,h-ct/2,0,w,ct,d,wood);b(w/2-t,ih/2,0,t*2,ih,d,wood);
     b(-w/2+cw/2,ih/2,0,cw,ih,d,wood);for(let j=0;j<3;j++){const fh=ih/3;b(-w/2+cw/2,fh*(j+.5),d/2-10,cw-4,fh-4,20,tint(wood,.88));} }
-  else if(seat){const sh=h*.48;b(0,sh,0,w,Math.min(110,h*.16),d,wood);b(0,sh+(h-sh)/2,-d*.43,w,h-sh,d*.14,wood);for(const x of [-1,1])for(const z of [-1,1])b(x*w*.39,sh/2,z*d*.39,t*2,sh,t*2,dark);}
+  else if(table){
+    const ct=Math.min(kind==='coffee-table'?36:42,h*.12),legW=Math.min(kind==='coffee-table'?76:64,w*.09,d*.09);
+    b(0,h-ct/2,0,w,ct,d,kind==='coffee-table'?top:wood,kind==='coffee-table'?2:1);
+    const lh=h-ct;for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-legW*1.35),lh/2,z*(d/2-legW*1.35),legW,lh,legW,wood);
+    if(kind==='dining-table')for(const z of [-1,1])b(0,lh-38,z*(d/2-legW*1.35),w-legW*2.7,76,legW*.55,wood);
+  }
+  else if(seat){
+    const roomy=kind==='sofa'||kind==='lounge-chair',sh=h*(roomy?.49:.52),leg=Math.min(roomy?125:205,sh*.55),sw=roomy?Math.min(w*.13,170):Math.min(w*.08,38),sd=roomy?Math.min(d*.24,220):Math.min(d*.16,75),seatD=d-sd,cloth=wood.map(v=>clamp(v*.57+.35,0,1)),base=tint(cloth,.82),cush=tint(cloth,1.06),n=kind==='sofa'?Math.max(2,Math.min(4,Math.round(w/730))):1;
+    const frameH=sh-leg,seatH=Math.min(roomy?135:75,frameH*.40),frameTop=sh-seatH;
+    if(roomy)soft(0,leg+(frameTop-leg)/2,0,w,frameTop-leg,d,base,32);
+    else b(0,frameTop-20,0,w-sw,40,d,wood);
+    for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-Math.min(w*.09,110)),leg/2,z*(d/2-Math.min(d*.09,90)),Math.min(45,w*.08),leg,Math.min(45,d*.08),timber?wood:dark);
+    const cw=(w-2*sw)/n;
+    for(let i=0;i<n;i++)soft(-w/2+sw+cw*(i+.5),frameTop+seatH/2,sd/2,cw-6,seatH,seatD-10,cush,roomy?32:15);
+    const backH=h-sh;
+    if(kind!=='stool'){
+      if(roomy){soft(0,sh+backH/2,-d/2+sd/2,w,backH,sd,base,35);for(let i=0;i<n;i++)soft(-w/2+sw+cw*(i+.5),sh+backH/2,-d/2+sd*.72,cw-8,backH-8,sd*.55,cush,30);}
+      else soft(0,sh+backH/2,-d/2+sd/2,w-2*sw,backH,sd,cloth,15);
+    }
+    if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])soft(sign*(w-sw)/2,sh+ah/2,sd/2,sw,ah,seatD,cloth,28);}
+  }
   else {
    const cap=(!upper&&['base','drawer','drawers','sink','hob','corner','island','dishwasher','dw'].includes(kind))?Math.min(h*.05,30):0,pl=upper?0:Math.min(80,h*.12),body=h-pl-cap;
    const recess=Math.min(14,d*.04),front=d/2-recess,faceT=Math.min(19,t),innerFront=front-faceT,insideD=innerFront+d/2;
@@ -78,10 +110,10 @@ function geometry(project,selected,az){
  }
  return out;
 }
-export function createRenderer(canvas,onSelect=()=>{}){
- let project=null,selected=null,az=.58,el=.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,frame=0,projected=[],listeners=[];
+export function createRenderer(canvas,onSelect=()=>{},options={}){
+ let project=null,selected=null,az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,frame=0,projected=[],listeners=[];
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
- try{gl=canvas.getContext('webgl',{antialias:true,alpha:false});if(gl){
+ try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
   prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; varying vec3 vCol; varying vec4 vMat;void main(){gl_Position=vec4(aPos,1.);vCol=aCol;vMat=aMat;}'));
   gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 vCol;varying vec4 vMat;
@@ -89,7 +121,7 @@ export function createRenderer(canvas,onSelect=()=>{}){
    void main(){vec3 q=vMat.xyz;float shade=1.;
    if(vMat.w>.5&&vMat.w<1.5){float g=sin(q.x*37.+q.z*39.+sin(q.y*2.7)*1.8)+.45*sin(q.x*103.+q.z*97.+sin(q.y*11.));shade=.995+g*.023;}
    if(vMat.w>1.5&&vMat.w<2.5){float v=sin(q.x*8.+q.z*11.+sin(q.x*5.-q.z*7.)*1.1);shade=.994-.018*pow(abs(v),17.);}
-   if(vMat.w>2.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}
+   if(vMat.w>2.5&&vMat.w<3.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}if(vMat.w>3.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
    gl_FragColor=vec4(clamp(vCol*shade,0.,1.),1.);}`));
   gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');buf=gl.createBuffer();
  }}catch(e){gl=null;}
@@ -98,14 +130,18 @@ export function createRenderer(canvas,onSelect=()=>{}){
  const schedule=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(()=>{frame=0;draw();})};
  function draw(){
   if(!project||disposed)return;
-  const rect=canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(3200000/Math.max(1,rect.width*rect.height))),ww=Math.max(1,Math.round(rect.width*ratio)),hh=Math.max(1,Math.round(rect.height*ratio));
+  const rect=canvas.getBoundingClientRect(),ratio=Math.min(options.pixelRatio??(devicePixelRatio||1),2,Math.sqrt(3200000/Math.max(1,rect.width*rect.height))),ww=Math.max(1,Math.round(rect.width*ratio)),hh=Math.max(1,Math.round(rect.height*ratio));
   if(canvas.width!==ww||canvas.height!==hh){canvas.width=ww;canvas.height=hh;}
   const r=project.room,center=[r.w/2,r.h*.39,r.d/2],cam=[Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)],right=[Math.cos(az),0,-Math.sin(az)],up=[-Math.sin(az)*Math.sin(el),Math.cos(el),-Math.cos(az)*Math.sin(el)],span=Math.hypot(r.w,r.d,r.h);
   const corners=[];for(const x of [0,r.w])for(const y of [0,r.h])for(const z of [0,r.d])corners.push([x,y,z].map((v,i)=>v-center[i]));
-  const extent=v=>Math.max(...corners.map(p=>dot(p,v)))-Math.min(...corners.map(p=>dot(p,v))),mid=v=>(Math.max(...corners.map(p=>dot(p,v)))+Math.min(...corners.map(p=>dot(p,v))))/2;
+  // Actual perspective projection for rendered previews, bounded to keep the full measured room in view.
+  // Editor remains orthographic for reliable pick/measure interactions.
+  const cameraDistance=span*1.45, factor=a=>options.perspective?cameraDistance/Math.max(span*.35,cameraDistance-dot(a,cam)):1;
+  const component=(a,v)=>dot(a,v)*factor(a);
+  const extent=v=>Math.max(...corners.map(p=>component(p,v)))-Math.min(...corners.map(p=>component(p,v))),mid=v=>(Math.max(...corners.map(p=>component(p,v)))+Math.min(...corners.map(p=>component(p,v))))/2;
   const scale=Math.min(ww*.89/extent(right),hh*.89/extent(up))*zoom,rx=mid(right),uy=mid(up);
-  const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(dot(a,right)-rx)*scale+pan[0]*ratio,hh/2-(dot(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
-  projected=geometry(project,selected,az).filter(f=>dot(f.n,cam)>.00001).map(f=>({...f,p:f.vs.map(projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))}));
+  const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
+  projected=geometry(project,selected,az).filter(f=>{if(!options.perspective)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,center.map((v,i)=>v+cam[i]*cameraDistance-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))}));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
    const verts=[];for(const f of projected)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...f.color,...f.vs[i].map(q=>q/1000),f.material);}
    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,40,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,40,24);gl.drawArrays(gl.TRIANGLES,0,verts.length/10);
@@ -121,8 +157,23 @@ export function createRenderer(canvas,onSelect=()=>{}){
  const end=e=>{if(!points.has(e.pointerId))return;if(e.type==='pointerup'&&!moved&&points.size===1)choose(e.clientX,e.clientY);points.delete(e.pointerId);if(points.size===0){lastPinch=0;origin=null;}};
  listen(canvas,'pointerup',end);listen(canvas,'pointercancel',end);listen(canvas,'lostpointercapture',end);listen(canvas,'contextmenu',e=>e.preventDefault());
  listen(canvas,'wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.0015),.45,4);schedule();},{passive:false});
- function reset(){az=.58;el=.47;zoom=1;pan=[0,0];schedule();}
+ function reset(){az=options.az??.58;el=options.el??.47;zoom=1;pan=[0,0];schedule();}
  listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else if(k==='ArrowUp')el=clamp(el+.12,.14,1.49);else if(k==='ArrowDown')el=clamp(el-.12,.14,1.49);else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
- return {render(p,s){project=p;selected=s;draw();},reset,dispose(){disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);gl.deleteProgram(prog);}project=null;projected=[];}};
+ return {render(p,s){project=p;selected=s;draw();},reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+}
+
+// The proposed-design preview draws the identical editable object, not an AI-generated image.
+// Synchronous PNG capture is await-compatible. A fresh canvas and bounded context are released every time.
+export function renderPreview(project,{width=640,height=420,az=.58,el=.47,perspective=true}={}){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
+ if(!project?.room||!Array.isArray(project.pieces))throw new TypeError('Valid editable project required');
+ let canvas,renderer;
+ const make=()=>{const el=document.createElement('canvas');el.width=width;el.height=height;Object.assign(el.style,{position:'fixed',left:'-20000px',top:'0',width:width+'px',height:height+'px',maxWidth:'none',maxHeight:'none',display:'block',visibility:'hidden',pointerEvents:'none'});el.setAttribute('aria-hidden','true');(document.body||document.documentElement).appendChild(el);return el;};
+ try{
+  canvas=make();renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective});
+  if(renderer.backend==='unavailable'){renderer.dispose();canvas.remove();canvas=make();const original=canvas.getContext.bind(canvas);canvas.getContext=(kind,...args)=>kind==='webgl'?null:original(kind,...args);renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective});}
+  if(renderer.backend==='unavailable')throw new Error('Design preview unavailable');
+  renderer.render(project,null);const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('Design preview capture unavailable');return data;
+ }finally{renderer?.dispose();canvas?.remove();}
 }

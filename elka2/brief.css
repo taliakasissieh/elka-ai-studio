@@ -9,3 +9,30 @@
 @media(max-width:420px){.elka-brief{padding:14px}.brief-form{padding:13px}.brief-fields{gap:10px}.brief-field{font-size:12px}.brief-field input,.brief-field select{font-size:14px}.brief-results{grid-template-columns:1fr}}
 .brief-metric{font-size:12px;color:#584d40;margin:0;line-height:1.5}
 .brief-review-notice{font-size:12px;color:#795128;background:#f8f1e7;padding:9px;line-height:1.5;margin:0}
+
+/* 3D thumbnails use the identical local canonical project renderer. */
+.brief-render{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;margin:0;background:#e9e1d5;border:1px solid #d8cdbc;aspect-ratio:1.39;overflow:hidden}
+.brief-render-image{width:100%;height:100%;min-height:0;object-fit:contain;display:block;background:#e9e1d5}
+.brief-render-caption{font-size:11px;line-height:1.4;color:#51443a;padding:7px 9px;background:#f2ebe0}
+.brief-render-message{margin:0;display:grid;place-content:center;padding:14px;min-height:130px;color:#695a4c;font-size:13px;text-align:center;line-height:1.5;grid-row:1/-1}
+.brief-plan{border:1px solid #e1d7ca;padding:8px;background:#f7f3eb}
+.brief-plan summary{cursor:pointer;min-height:32px;padding:6px 0;font-size:12px;font-weight:600;color:#645447}
+.brief-plan .brief-mini{height:128px}
+
+.elka-showroom{max-width:1440px;margin:0 auto 48px;padding:clamp(20px,4vw,44px);background:#f5f1eb;border-top:1px solid #d4c9b9;color:#2f2924}
+.showroom-header{max-width:740px;margin-bottom:24px}
+.showroom-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:18px}
+.showroom-card{min-width:0;display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid #d8cdbc;background:#fffdf9}
+.showroom-render{margin:0;aspect-ratio:1.5;display:grid;grid-template-rows:minmax(0,1fr) auto;background:#e8e0d4;overflow:hidden}
+.showroom-image{width:100%;height:100%;object-fit:contain;min-height:0;display:block}
+.showroom-caption{font-size:11px;padding:6px 8px;color:#645447;background:#f0e9de}
+.showroom-render-message{display:grid;place-content:center;grid-row:1/-1;text-align:center;padding:12px;margin:0;font-size:13px;color:#645447}
+.showroom-title{font-family:Georgia,'Times New Roman',serif;font-size:21px;font-weight:400;line-height:1.2;margin:0}
+.showroom-description{font-size:13px;color:#645447;line-height:1.5;margin:0}
+.showroom-choose{margin-top:auto;width:100%;min-height:46px;border:1px solid #a58a6a;background:#fffdf9;color:#49362a;font-weight:600}
+.showroom-choose:hover{background:#f0e7d9!important}
+.elka-showroom[dir=rtl] .showroom-title,.elka-showroom[dir=rtl] .brief-title{font-family:Arial,Tahoma,sans-serif;letter-spacing:0}
+@media(max-width:760px){.elka-showroom{margin-inline:5%;padding:20px}.showroom-grid{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}}
+@media(max-width:420px){.elka-showroom{padding:14px}.showroom-grid{grid-template-columns:1fr}}
+
+.brief-preview-btn,.showroom-preview-btn{min-height:44px;display:block;width:100%;border:1px solid #7c5b40;background:#fdf9f1;color:#4a372b;font:600 14px/1.3 system-ui;padding:10px;cursor:pointer}.showroom-preview-btn[hidden]{display:none}.brief-preview-btn:hover,.showroom-preview-btn:hover{background:#e9e0d2}.brief-preview-btn:focus-visible,.showroom-preview-btn:focus-visible{outline:2px solid #71503a;outline-offset:2px}

@@ -1,0 +1,16 @@
+.elka-render-presentation{box-sizing:border-box;padding:clamp(12px,2.5vw,32px);width:min(100vw,1480px);height:min(100dvh,100vh);max-width:100vw;max-height:100dvh;border:none;background:#fbfaf7;color:#27231f;overflow:auto;margin:auto}
+.elka-render-presentation[open]{display:grid;grid-template-rows:auto minmax(180px,1fr) auto auto;gap:12px}
+.elka-render-presentation::backdrop{background:rgba(31,28,26,.72)}
+.elka-render-presentation-header,.elka-render-presentation-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.elka-render-presentation-header h2,.elka-render-presentation-header p,.elka-render-presentation-instructions{margin:0}
+.elka-render-presentation-canvas{display:block;width:100%;height:100%;min-height:180px;background:#eee8df}
+.elka-render-presentation-canvas:focus-visible,.elka-render-presentation button:focus-visible{outline:2px solid #856847;outline-offset:3px}
+.elka-render-presentation-footer button,.elka-render-presentation-header button{min-height:44px}
+@media(prefers-reduced-motion:reduce){.elka-render-presentation,.elka-render-presentation *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.elka-image-presentation[open]{grid-template-rows:auto minmax(180px,1fr) auto}
+.elka-image-presentation-stage{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:180px;gap:8px;background:#efe9e0;padding:8px}
+.elka-image-presentation-render{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
+.elka-image-presentation-render[hidden]{display:none}
+.elka-image-presentation-status{margin:0;padding:4px 8px;font-size:.88rem}
+.elka-image-presentation-angles{display:flex;flex-wrap:wrap;gap:6px}
+.elka-image-presentation-angles button[aria-pressed=true]{background:#76503b;color:#fff}

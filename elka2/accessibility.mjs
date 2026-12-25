@@ -23,7 +23,7 @@ export function applyLocalizedAccessibility({root=globalThis.document,lang='en',
   for(const [selector,en,ar] of [
     ['#home','ELKA home','الصفحة الرئيسية لإلكا'],
     ['#lang','Switch to Arabic','التبديل إلى الإنجليزية'],
-    ['.hero-visual','Architectural kitchen illustration','رسم توضيحي معماري للمطبخ'],
+    ['.hero-visual','AI-generated living room inspiration, not the editable model','إلهام لغرفة معيشة مولّد بالذكاء الاصطناعي، وليس النموذج القابل للتعديل'],
     ['.hero-visual svg','Conceptual kitchen illustration in timber, stone and warm light','رسم توضيحي لمطبخ من الخشب والحجر والإضاءة الدافئة'],
     ['.feature-strip','Studio capabilities','إمكانات الاستوديو'],
     ['#project-name','Project name','اسم المشروع'],

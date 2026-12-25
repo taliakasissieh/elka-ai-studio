@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {previewMetadata,createPreviewPresentation,mountPresentation} from './presentation.mjs';
+let active,disposed=0,rendered=[],resets=0,edits=[];
+class Element{
+ constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.events={};this.isConnected=true;this.open=false;}
+ append(...nodes){this.children.push(...nodes);}
+ setAttribute(k,v){this.attrs[k]=v;}
+ removeAttribute(k){delete this.attrs[k];delete this[k];}
+ addEventListener(k,fn){this.events[k]=fn;}
+ focus(){active=this;}
+ remove(){this.isConnected=false;}
+ showModal(){this.open=true;}
+ close(){this.open=false;this.events.close?.();}
+ click(){this.events.click?.();}
+}
+const source=new Element('button'),root={body:new Element('body'),createElement:t=>new Element(t),get activeElement(){return active}};
+source.focus();
+const p={room:{w:5000,d:4000,h:2700},pieces:[{id:'a'}]};
+const meta=previewMetadata(p,'Walnut','en'),ar=previewMetadata(p,'جوز','ar');
+assert.match(meta.alt,/3D model preview of Walnut/);assert.match(meta.alt,/5,000 × 4,000 × 2,700/);assert.match(ar.alt,/معاينة ثلاثية الأبعاد/);assert.equal(previewMetadata({},'').valid,false);
+const ui=createPreviewPresentation({root,createRenderer:(canvas)=>({render(project){rendered.push(project);},reset(){resets++},dispose(){disposed++}}),onEdit:(...args)=>edits.push(args)});
+assert.equal(ui.open(p,{title:'Walnut',details:{budget:1000}}),true);
+const dialog=root.body.children[0],header=dialog.children[0],close=header.children[1],canvas=dialog.children[1],footer=dialog.children[3];
+assert.equal(dialog.open,true);assert.equal(active,close);assert.notEqual(rendered[0],p);assert.match(canvas.attrs['aria-label'],/Walnut/);
+ui.setLanguage('ar');assert.equal(dialog.dir,'rtl');assert.equal(close.textContent,'إغلاق المعاينة');
+footer.children[0].click();assert.equal(resets,1);
+close.click();assert.equal(dialog.open,false);assert.equal(active,source);assert.equal(disposed,1);assert.equal(edits.length,0);
+assert.equal(ui.open(p,{title:'Walnut',details:{budget:1000}}),true);footer.children[1].click();
+assert.equal(edits.length,1);assert.deepEqual(edits[0][0],p);assert.notEqual(edits[0][0],p);assert.equal(edits[0][1].budget,1000);
+ui.dispose();assert.equal(dialog.isConnected,false);
+console.log('PASS: bilingual accurate preview metadata, actual model clone, native-modal focus/close/reset, no edits unless explicit selection, cleanup.');
+
+let lang='en', captures=[], imageEdits=[], pending;
+const ui2=mountPresentation({root,getLanguage:()=>lang,onEdit:(...x)=>imageEdits.push(x),renderPreview:(model, camera)=>{captures.push([model,camera]);return 'data:image/png;base64,abc=';}});
+source.focus();assert.equal(await ui2.show(p,'Actual model',{budget:123}),true);
+const imageDialog=root.body.children[1],imageStage=imageDialog.children[1],img=imageStage.children[0],controls=imageDialog.children[2],edit2=controls.children[1];
+assert.equal(img.hidden,false);assert.equal(img.src,'data:image/png;base64,abc=');assert.equal(edit2.disabled,false);assert.equal(captures[0][1].width,1400);assert.notEqual(captures[0][0],p);
+lang='ar';ui2.setLanguage();assert.equal(imageDialog.dir,'rtl');assert.match(img.alt,/معاينة ثلاثية الأبعاد/);
+edit2.click();assert.equal(imageEdits.length,1);assert.equal(imageDialog.open,false);assert.deepEqual(imageEdits[0][0],p);
+const ui3=mountPresentation({root,renderPreview:()=>new Promise(r=>pending=r)});
+const open=ui3.show(p,'Late model');await Promise.resolve();ui3.close();pending('data:image/png;base64,abc=');assert.equal(await open,false);
+const ui4=mountPresentation({root,onEdit:()=>{throw Error('unexpected')},renderPreview:()=> 'https://example.com/image.png'});
+assert.equal(await ui4.show(p),false);const bad=root.body.children[3];assert.equal(bad.children[1].children[0].hidden,true);assert.equal(bad.children[2].children[1].disabled,true);ui4.close();
+console.log('PASS: actual local image capture, localized image alt, disabled edit until image ready, explicit edit, async-close stale result discarded, external URL rejected.');

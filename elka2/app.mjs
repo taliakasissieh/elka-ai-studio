@@ -1,13 +1,15 @@
 import { CATALOG, newProject, applyEdit, validate, estimate, bounds, bom } from './model.mjs';
-import { createRenderer } from './render.mjs';
+import { createRenderer,renderPreview } from './render.mjs';
 import { planOptions } from './planner.mjs';
 import { mountBrief } from './brief.mjs';
+import { mountShowroom } from './showroom.mjs';
+import {mountPresentation} from './presentation.mjs';
 import { reviewProject } from './review.mjs';
 import {applyLocalizedAccessibility} from './accessibility.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clone=o=>JSON.parse(JSON.stringify(o));
 const KEY='elka2.project.v1', LANG='elka2.lang.v1';
-let project=null, pendingAdd=null, selected=null, history=[], future=[], mode='3d', lang='en', dirty=false, briefView=null, activeBudget=null;
+let project=null, pendingAdd=null, selected=null, history=[], future=[], mode='3d', lang='en', dirty=false, briefView=null, showroomView=null, presentationView=null, activeBudget=null;
 try { lang=localStorage.getItem(LANG)==='ar'?'ar':'en'; } catch {}
 const tr=(a,b)=>lang==='ar'?b:a;
 const label=(entry)=>typeof entry?.label==='object'?entry.label[lang]||entry.label.en:lang==='ar'?(entry?.labelAr||entry?.ar||entry?.label||entry?.type):entry?.label||entry?.type;
@@ -70,7 +72,7 @@ const renderer=createRenderer($('#viewport'),id=>choose(id));
 for(const b of $$('[data-start]'))b.addEventListener('click',()=>boot(b.dataset.start));
 $('#home').addEventListener('click',()=>{$('#studio').hidden=true;$('#welcome').hidden=false;$('#continue-project').hidden=!project;pendingAdd=null});
 $('#continue-project').addEventListener('click',()=>{if(!project)return;$('#welcome').hidden=true;$('#studio').hidden=false;render();status('Current project continued.','تمت متابعة المشروع الحالي.');});
-$('#lang').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';translate();briefView?.setLanguage?.(lang);render();status('Language changed.','تم تغيير اللغة.')});
+$('#lang').addEventListener('click',()=>{lang=lang==='en'?'ar':'en';translate();briefView?.setLanguage?.(lang);showroomView?.setLanguage?.(lang);presentationView?.setLanguage?.(lang);render();status('Language changed.','تم تغيير اللغة.')});
 $('#view-plan').addEventListener('click',()=>{mode='plan';renderViews()});
 $('#view-3d').addEventListener('click',()=>{mode='3d';pendingAdd=null;renderViews()});
 $('#search').addEventListener('input',renderCatalog);
@@ -85,7 +87,11 @@ $('#export').addEventListener('click',()=>{if(!project)return;const data={format
 document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'){pendingAdd=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
 window.addEventListener('resize',()=>{if(project&&mode==='3d'&&!$('#studio').hidden)renderer.render(project,selected)});
 translate();
-briefView=mountBrief({lang,planOptions,onChoose:(next,brief)=>{if(!mayReplace())return false;return openProject(next,Number.isFinite(brief?.budget)?brief.budget:null);}});$('#brief-mount')?.append(briefView);
+presentationView=mountPresentation({renderPreview,getLanguage:()=>lang,onEdit:(next,details)=>{if(details?.existing){if(project?.id===next.id){mode='3d';renderViews();$('#viewport').focus()}return;}if(mayReplace())openProject(next,Number.isFinite(details?.budget)?details.budget:null);}});
+$('#presentation').addEventListener('click',()=>{if(project)presentationView.show(project,project.name,{existing:true});});
+briefView=mountBrief({lang,planOptions,renderPreview,onPreview:(next,label,brief)=>presentationView.show(next,label,{budget:brief?.budget??null}),kinds:['kitchen','wardrobe','bedroom','living','dining','office','dressing'],onChoose:(next,brief)=>{if(!mayReplace())return false;return openProject(next,Number.isFinite(brief?.budget)?brief.budget:null);}});$('#brief-mount')?.append(briefView);
+showroomView=mountShowroom({lang,newProject,renderPreview,onPreview:(next,label)=>presentationView.show(next,label),onChoose:(next)=>{if(!mayReplace())return false;return openProject(next);}});$('#showroom-mount')?.append(showroomView);
+$('#showroom-start')?.addEventListener('click',()=>{const target=$('#showroom-mount');target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});target.querySelector('button')?.focus({preventScroll:true});});
 $('#brief-start')?.addEventListener('click',()=>{const target=$('#brief-mount');target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});target.querySelector('input,select,button')?.focus({preventScroll:true});});
 if($('#resume-project'))$('#resume-project').addEventListener('click',load);
 // New project model only. No requests to V15, API keys, provider calls or consent bypass.

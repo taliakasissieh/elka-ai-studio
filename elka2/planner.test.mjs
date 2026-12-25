@@ -61,7 +61,23 @@ test('small rooms produce fewer or no options, never an invalid design',()=>{
   }
 });
 test('strict measured brief rejects missing, unsupported or non-integer data',()=>{
-  for(const invalid of [{...kitchen,w:NaN},{...kitchen,w:2300.5},{...kitchen,h:1799},{...kitchen,budget:-1},{...kitchen,budget:null},{...kitchen,style:'unknown'},{...kitchen,kind:'living'},{...kitchen,price:0},{kind:'kitchen',w:5000,d:4000,h:2700}]){
+  for(const invalid of [{...kitchen,w:NaN},{...kitchen,w:2300.5},{...kitchen,h:1799},{...kitchen,budget:-1},{...kitchen,budget:null},{...kitchen,style:'unknown'},{...kitchen,kind:'custom'},{...kitchen,price:0},{kind:'kitchen',w:5000,d:4000,h:2700}]){
     assert.throws(()=>planOptions(invalid));
   }
+});
+
+test('living dining office and dressing use distinct measured canonical furniture',()=>{
+ const defs=[
+  [{kind:'living',w:5000,d:4500,h:2700,style:'warm'},['media','conversation','corner']],
+  [{kind:'dining',w:5000,d:4500,h:2700,style:'luxury'},['four','six','service']],
+  [{kind:'office',w:5000,d:4000,h:2700,style:'minimal'},['focus','corner-office','shared']],
+  [{kind:'dressing',w:4000,d:3300,h:2800,style:'warm'},['linear','corner','double']]
+ ];
+ for(const [b,ids] of defs){const options=planOptions(b);assert.deepEqual(options.map(o=>o.id),ids);options.forEach(o=>{measured(o,b);assert.equal(o.project.kind,b.kind);});assert.equal(new Set(options.map(o=>o.review.topology)).size,3);}
+ const living=planOptions(defs[0][0]);assert.ok(living[0].project.pieces.some(p=>p.type==='sofa'));assert.equal(living[1].project.pieces.filter(p=>p.type==='lounge-chair').length,2);
+ const dining=planOptions(defs[1][0]);assert.deepEqual(dining.map(o=>o.project.pieces.filter(p=>p.type==='chair').length),[4,6,6]);assert.ok(dining[2].project.pieces.some(p=>p.type==='sideboard'));
+ const office=planOptions(defs[2][0]);assert.equal(office[2].project.pieces.filter(p=>p.type==='desk').length,2);
+});
+test('extended-room boundary sweeps never produce invalid options',()=>{
+ for(const kind of ['living','dining','office','dressing'])for(const w of [1000,2200,3200,3400,4200,4300,5000])for(const d of [1000,1850,2300,3300,3500,3800,4300,5000]){const b={kind,w,d,h:2700,style:'warm',budget:1000};planOptions(b).forEach(o=>measured(o,b));}
 });

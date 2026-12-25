@@ -25,3 +25,11 @@ Next: actual editable door and internal partitions, real room openings/obstacles
 - Improved localized accessible controls, keyboard-selectable plan, quick position search, continue-current-project link, unsaved replacement prompt, budget saved with the guided concept.
 - Tests: `node --test *.test.mjs`, `python3 smoke.py .`, `python3 guided-smoke.py .`.
 - Reference research: Zawia's public workflow inspired the guided requirements/option review structure (https://zawia.ai/). No content, branding or assets copied. The hero is original design inspiration generated for ELKA, not an installed project or a live editable model.
+
+## Furniture Atelier milestone 0.3
+- A complete collection-first homepage and eight showroom starter categories (seven furnished designs plus empty custom room); living room editorial concept and kitchen inspiration distinctly marked AI-generated and non-editable.
+- Guided measured options for kitchen, wardrobe, bedroom, living, dining, office and dressing rooms. Every option uses true canonical dimensions and model-based pricing; actual render snapshot before choosing, secondary measured 2D plan, no live provider.
+- Rendered previews are the very same editable model, from the native WebGL renderer (with Canvas2D fallback); full-screen local perspective, front and top concept render views from exact geometry, with explicit edit handoff. Studio presentation preserves project and revision history. Render snapshots use bounded dimensions and dispose temporary contexts; no substitute AI images or external API.
+- New sofa, lounge chair, dining chair, dining table and coffee table editable component shapes with demonstration rates and assembly-required manufacturing warnings, no fabricated panel designs for upholstery or tables. 18 component types.
+- Rendering is a conceptual 3D visualization, not photorealistic product photography or a factory-approved drawing. Further material fidelity, interior room camera, actual construction interiors, doors/hardware, room openings, pricing approval and genuine adult-authorized AI remain in development.
+- Test: `node --test *.test.mjs`; `python3 rendered-options-smoke.py .`; baseline and guided suites also remain supported.
