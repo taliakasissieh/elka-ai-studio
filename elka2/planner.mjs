@@ -303,13 +303,25 @@ function bedroom(b,_all=false,forceLegacy=false){
     const bedsides=[item('bedside',x-550,0),item('bedside',x+1900,0)];
     const basic=[bed,...bedsides];
     const restful=[...basic];
-    if(!forceLegacy&&types.has('bench')&&b.d>=3350)restful.push(item('bench',Math.floor((b.w-1200)/2),2300,{accent:true}));
-    if(types.has('dresser')&&b.d>=4000)restful.push(item('dresser',Math.floor((b.w-1200)/2),b.d-500,{rotation:180}));
+    const hasDresser=types.has('dresser')&&b.d>=4000;
+    // Preserve 600 mm between bed and bench AND beyond the bench; use a lateral bench only if the sleeping side stays clear.
+    const footBench=!forceLegacy&&types.has('bench')&&b.d>=3750&&(!hasDresser||b.d>=4250);
+    const sideBench=!forceLegacy&&types.has('bench')&&!footBench&&b.d>=3350&&x-450>=600;
+    if(footBench)restful.push(item('bench',Math.floor((b.w-1200)/2),2700,{accent:true}));
+    else if(sideBench)restful.push(item('bench',0,900,{rotation:90,accent:true}));
+    if(hasDresser)restful.push(item('dresser',Math.floor((b.w-1200)/2),b.d-500,{rotation:180}));
     const restVanity=b.w>=4800&&b.d>=4000&&b.h>=1800;
     if(restVanity)restful.push(item('vanity',0,2700,{rotation:90,accent:true}),item('chair',500,3050,{rotation:270}));
     const restWardrobe=restVanity&&b.h>=1900;
     if(restWardrobe)restful.push(item('wardrobe',b.w-600,1800,{rotation:270,h:Math.min(2400,b.h-50)}));
-    out.push(build(b,'rest','Balanced bedroom','غرفة نوم متوازنة','A coordinated bed and bedside pair, with a foot bench, dresser, seated vanity and side wardrobe where room dimensions permit.','سرير وكومدينات متناسقة مع مقعد وخزانة أدراج وتسريحة بكرسي وخزانة ملابس جانبية حيث تسمح القياسات.',restful,p=>({clearances:[pass(restful.some(c=>c.type==='dresser')?p.room.d-3250:restful.some(c=>c.type==='bench')?p.room.d-2750:p.room.d-2100,600),...(restVanity?[pass(Math.floor((p.room.w-1200)/2)-1050,600)]:[]),...(restWardrobe?[pass(p.room.w-600-x-1900,800)]:[])],topology:'centred-bed',storageCount:2})));
+    const restDescription='A coordinated bed and bedside pair.'+(footBench?' A separate foot bench has clear floor on both sides.':sideBench?' A lateral bench leaves the bed-foot route open.':'')+(hasDresser?' A dresser provides folded storage.':'')+(restVanity?' A seated vanity forms a dressing area.':'')+(restWardrobe?' A side wardrobe provides hanging storage.':'');
+    const restDescriptionAr='سرير ووحدتا تخزين جانبيتان متناسقتان.'+(footBench?' مقعد منفصل أمام السرير مع مساحة حركة واضحة على جانبيه.':sideBench?' مقعد جانبي يترك ممر قدم السرير مفتوحاً.':'')+(hasDresser?' وحدة أدراج للملابس المطوية.':'')+(restVanity?' تسريحة وكرسي لمنطقة تجهيز مستقلة.':'')+(restWardrobe?' خزانة ملابس جانبية للتعليق.':'');
+    out.push(build(b,'rest','Balanced bedroom','غرفة نوم متوازنة',restDescription,restDescriptionAr,restful,p=>{
+      const access=reviewProject(p).clearances.map(c=>({component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:c.code==='WARDROBE_FRONT_ACCESS'?800:600,meetsPlanningMinimum:c.mm>=(c.code==='WARDROBE_FRONT_ACCESS'?800:600)}));
+      const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'};
+      const extra=p.pieces.filter(c=>['bench','dresser','chair'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],600));
+      const all=[...access,...extra];return all.every(c=>c?.meetsPlanningMinimum)?{clearances:all,topology:'centred-bed',storageCount:2}:null;
+    }));
     if(b.d>=3600){
       const two=b.w>=4600,wardrobe=item('wardrobe',Math.floor((b.w-(two?2400:1200))/2),b.d-600,{rotation:180,h:Math.min(2400,b.h-50)});
       const wardrobes=two?[wardrobe,item('wardrobe',wardrobe.x+1200,b.d-600,{rotation:180,h:Math.min(2400,b.h-50),accent:true})]:[wardrobe];

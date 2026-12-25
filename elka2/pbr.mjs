@@ -130,6 +130,62 @@ function cameraFor(project,aspect,az,el,view,options={}){
   const blocks=(from,to,o)=>{
    let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+.012,hi=o.hi[axis]-.012;if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return near>.008&&near<.96&&far>.008;
   };
+  // Bedroom photography gives priority to the actual bed and its headboard,
+  // not to the bounding box of storage behind the photographer. Keep all
+  // model geometry and measured walls; Full model still frames everything.
+  if(hero&&project.kind==='bedroom'){
+   const c=centerOf(hero),rad=(hero.p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),l=new THREE.Vector3(Math.cos(rad),0,-Math.sin(rad)),h=hero.hi.y-hero.lo.y,w=hero.p.w/1000,d=hero.p.d/1000;
+   const focal=c.clone().addScaledVector(n,-d*.12);focal.y=clamp(hero.lo.y+h*.88,.8,Math.min(1.26,room.y*.58));
+   const companion=obstacles.filter(o=>o!==hero&&o.p.type==='bedside'&&Math.abs(centerOf(o).sub(c).dot(n)+d*.40)<.56&&Math.abs(centerOf(o).sub(c).dot(l))<w*.5+1.0);
+   const boxCorners=o=>{const v=[];for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z])v.push(new THREE.Vector3(x,y,z));return v;};
+   const headSamples=[-.42,-.22,0,.22,.42].map(u=>{const q=c.clone().addScaledVector(l,w*u).addScaledVector(n,-d*.5+Math.min(.125,d*.085)*.88);q.y=hero.lo.y+h*(Math.abs(u)>.4?.81:.88);return q;});
+   const footSamples=[-.43,0,.43].map(u=>{const q=c.clone().addScaledVector(l,w*u).addScaledVector(n,d*.49);q.y=hero.lo.y+h*.48;return q;});
+   const candidates=[],seen=(pos,q)=>!obstacles.some(o=>o!==hero&&blocks(pos,q,o));
+   const add=(x,z,portal=0)=>{
+    if(x<edge||x>room.x-edge||z<edge||z>room.z-edge)return;
+    // A genuine standing location: even low furniture occupies the floor.
+    if(obstacles.some(o=>o.lo.y<.35&&x>o.lo.x-.22&&x<o.hi.x+.22&&z>o.lo.z-.22&&z<o.hi.z+.22||eyeY>o.lo.y-.12&&eyeY<o.hi.y+.12&&x>o.lo.x-.16&&x<o.hi.x+.16&&z>o.lo.z-.16&&z<o.hi.z+.16))return;
+    const pos=new THREE.Vector3(x,eyeY,z),relative=pos.clone().sub(c);relative.y=0;const dist=relative.length(),facing=relative.normalize().dot(n);
+    if(facing<.43||dist<1.65||!headSamples.every(q=>seen(pos,q))||footSamples.filter(q=>seen(pos,q)).length<2)return;
+    const forward=focal.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();
+    const q=v=>{const r=v.clone().sub(pos),z=r.dot(forward);return [r.dot(right)/Math.max(.05,z),r.dot(up)/Math.max(.05,z),z];};
+    const projected=boxCorners(hero).map(q);if(projected.some(v=>v[2]<.20))return;
+    const req=Math.max(...projected.map(v=>Math.max(Math.abs(v[0])/aspect,Math.abs(v[1]))));
+    if(req>.78)return;
+    // Bedside pieces matter but must not force an extreme wide-angle image.
+    const sideReq=companion.flatMap(boxCorners).map(q).reduce((r,v)=>v[2]>.2?Math.max(r,Math.abs(v[0])/aspect,Math.abs(v[1])):r,req);
+    const half=clamp(Math.max(req*1.22,Math.min(sideReq*1.10,req*1.55),.49),.49,.84);
+    let context=0,foreground=0;
+    const heroDepth=q(c)[2];
+    for(const o of obstacles){if(o===hero)continue;const a=boxCorners(o).map(q),mid=q(centerOf(o));
+      if(mid[2]>0&&Math.abs(mid[0])<half*aspect&&Math.abs(mid[1])<half&&!obstacles.some(other=>other!==o&&blocks(pos,centerOf(o),other)))context+=companion.includes(o)?.35:.14;
+      if(a.every(v=>v[2]<.08))continue;
+      // Large near silhouettes at the edge make a cramped image. Penalize
+      // their projected occupied area, especially tall wardrobes and walls.
+      if(Math.min(...a.map(v=>v[2]))<heroDepth*.65&&o.hi.y-o.lo.y>.65){
+       const xmin=clamp(Math.min(...a.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...a.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...a.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...a.map(v=>v[1]))/half,-1,1);
+       foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.55);
+      }
+    }
+    const balance=1-Math.min(1,Math.abs(relative.dot(l))/.85),score=facing*4+balance*.7+Math.min(.6,context*.4)-foreground*9-Math.abs(dist-2.85)*.45-Math.max(0,req-.55)*2+portal;
+    candidates.push({pos,score,half,foreground,facing});
+   };
+   // Deterministic bounded grid, including clear near-wall corridors and
+   // true measured door positions; no outside or through-wall locations.
+   const grid=(length)=>[edge,...Array.from({length:13},(_,i)=>length*(i+1)/14),length-edge];
+   for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
+   for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){
+    const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.38:.25;
+    if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);
+    if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);
+   }
+   candidates.sort((a,b)=>b.score-a.score);
+   const best=candidates.find(candidate=>candidate.foreground<.34);
+   if(best&&best.foreground<.34){
+    const pos=best.pos,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),fov=THREE.MathUtils.radToDeg(2*Math.atan(best.half)),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);
+    return {cam,angle,room,inside:true,bedroomFocus:{headboardVisible:true,foreground:best.foreground,facing:best.facing}};
+   }
+  }
   const qualityAt=pos=>{
    let visible=0,frontScore=0,total=0,nearby=0;
    for(const o of obstacles){const {p,lo,hi}=o,center=lo.clone().add(hi).multiplyScalar(.5),rad=(p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),depth=p.d/2000;
@@ -248,6 +304,11 @@ function cameraFor(project,aspect,az,el,view,options={}){
 export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47,view='room'}={}){
  if(view!=='room')return {actualView:view,inside:null};
  const {inside}=cameraFor(project,width/height,az,el,view);return {actualView:inside?'room':'room-cutaway',inside:!!inside};
+}
+// Deterministic actual pose for local composition verification; the render uses this same camera.
+export function photographicCameraPose(project,{width=640,height=440,az=.58,el=.47,view='room'}={}){
+ const {cam,inside,bedroomFocus}=cameraFor(project,width/height,az,el,view);
+ return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,bedroomFocus:bedroomFocus??null};
 }
 // A bounded diffuse irradiance approximation. The real directional shadow
 // still uses measured wall apertures. These wide sources supply soft sky or

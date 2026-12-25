@@ -32,6 +32,13 @@ def run(browser,origin):
   assert {c['code'] for c in first['siteReview']['checks']} >= {'BEDDING_NOT_QUOTED','UNVERIFIED_SITE','PRELIMINARY_MANUFACTURING'}
   assert sorted((c['code'],c['mm']) for c in first['siteReview']['clearances'])==sorted([('BED_SIDE_ACCESS',1050),('BED_SIDE_ACCESS',900),('BED_FOOT_ACCESS',1400),('WARDROBE_FRONT_ACCESS',900)])
   bed0=next(p for p in pieces if p['type']=='bed');assert (bed0['w'],bed0['d'],bed0['h'])==(2000,2100,1100)
+  # Actual tested render sizes must all retain the clear bed-focused indoor
+  # composition, not merely report room=true while reverting to a side angle.
+  poses=page.evaluate("""async p=>{const m=await import('/pbr.mjs');return [[840,560,.47],[880,560,.24],[1400,900,.24]].map(([width,height,el])=>({width,height,...m.photographicCameraPose(p,{width,height,az:.58,el,view:'room'})}))}""",first['project'])
+  for pose in poses:
+   assert pose['inside'] and pose['bedroomFocus'] and pose['bedroomFocus']['headboardVisible'],pose
+   assert pose['bedroomFocus']['facing']>=.75,pose
+  print('Actual focused bedroom poses',[(p['width'],p['height'],p['position'],p['bedroomFocus']) for p in poses],flush=True)
   assert types.count('bed')==1 and types.count('bedside')==2 and {'wardrobe','dresser','vanity','chair','bench'}<=set(types)
   assert page.evaluate('window.__glContexts.length')==0
   click(page,page.locator('#brief-generate'));fig=page.locator('.brief-card .brief-render');img=fig.locator('img');img.wait_for(state='visible',timeout=60000)

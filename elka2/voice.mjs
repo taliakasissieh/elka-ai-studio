@@ -142,7 +142,7 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
   const Utterance = w?.SpeechSynthesisUtterance;
   const supported = typeof Recognition === 'function';
   let disposed = false, recognition = null, utterance = null;
-  let recognitionEpoch = 0, speechEpoch = 0;
+  let recognitionEpoch = 0, speechEpoch = 0, consentPending = false;
 
   const status = (state, detail) => { if (!disposed) onStatus(state, detail); };
   function cancelRecognition() {
@@ -183,10 +183,15 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
     if (disposed) return false;
     if (!supported) { status('unsupported'); return false; }
     if (doc?.hidden) { status('idle'); return false; }
-    if (recognition) return false;
-    const locale = localeFor(lang);
-    if (!confirmMicrophone(locale)) { status('consent-required'); return false; }
-    if (disposed || doc?.hidden || recognition) return false;
+    if (recognition || consentPending) return false;
+    const locale = localeFor(lang), consentEpoch=recognitionEpoch;
+    consentPending=true;
+    let approved=false;
+    try { approved=confirmMicrophone(locale); } finally { consentPending=false; }
+    // Stop/navigation/speech during the consent prompt cancels this exact
+    // attempt. An affirmative return must never resurrect the old recording.
+    if (disposed || doc?.hidden || recognition || recognitionEpoch!==consentEpoch) return false;
+    if (!approved) { status('consent-required'); return false; }
     cancelSpeech();
     const epoch = ++recognitionEpoch;
     let r;

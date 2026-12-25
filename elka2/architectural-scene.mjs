@@ -65,10 +65,18 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  }
  const table=f.find(q=>q.p.type==='island')||f.find(q=>q.p.type==='dining-table')||f.find(q=>q.p.type==='coffee-table')||f.find(q=>q.p.type==='console')||f.find(q=>q.p.type==='side-table');
  const accessory=table&&table.b.w>=400&&table.b.d>=350?{x:table.b.x+table.b.w/2,z:table.b.z+table.b.d/2,y:baseY(table.p)+table.p.h,size:Math.min(table.b.w,table.b.d)}:null;
+ // Optional, unpriced sculptural lamps on actual bedside surfaces. Fit the
+ // tabletop and skip any other furniture occupying the candidate lamp volume.
+ const bedsideLamps=kind==='bedroom'?f.filter(q=>q.p.type==='bedside').slice(0,4).flatMap(q=>{
+  if(Math.min(q.b.w,q.b.d)<340)return [];
+  const rad=Math.min(135,Math.floor(Math.min(q.b.w,q.b.d)*.30)),x=q.b.x+q.b.w/2,z=q.b.z+q.b.d/2,y=baseY(q.p)+q.p.h,h=390;
+  if(y+h>r.h-80||f.some(v=>v!==q&&overlap(x-rad,rad*2,v.b.x,v.b.w)&&overlap(z-rad,rad*2,v.b.z,v.b.d)&&overlap(y,h,baseY(v.p),v.p.h)))return [];
+  return [{id:q.p.id,x,z,y,h,rad}];
+ }):[];
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights};
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -144,6 +152,20 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   const profile=[new THREE.Vector2(0,0),new THREE.Vector2(s*.45,0),new THREE.Vector2(s*.58,s*.20),new THREE.Vector2(s*.49,s*.72),new THREE.Vector2(s*.27,s*.92),new THREE.Vector2(s*.25,s),new THREE.Vector2(0,s)];
   mesh(new THREE.LatheGeometry(profile,22),vase,x,y+.002,z).castShadow=true;
   for(let i=0;i<4;i++){const t=i*1.53,o=mesh(new THREE.SphereGeometry(.047,10,7),leaf,x+Math.cos(t)*.035,y+s+.06+Math.sin(t)*.025,z+Math.sin(t)*.035);o.scale.set(.43,1.1,.30);o.rotation.z=Math.cos(t)*.45;}
+ }
+ // Small spun-metal base and ivory linen-style tapered shade; styling only,
+ // not part of the editable bedside cabinet or an electrical specification.
+ for(const a of plan.bedsideLamps){
+  const x=a.x/1000,z=a.z/1000,y=a.y/1000,rad=a.rad/1000,h=a.h/1000;
+  const brass=mat('#73604a',{metalness:.65,roughness:.36}),shade=mat('#f0e2ce',{roughness:.82,emissive:0xc7a16d,emissiveIntensity:.22}),glow=mat('#fff0cf',{roughness:.65,emissive:0xffd49b,emissiveIntensity:.52});
+  mesh(new THREE.CylinderGeometry(rad*.5,rad*.60,.022,28),brass,x,y+.011,z).castShadow=true;
+  mesh(new THREE.CylinderGeometry(.012,.018,h*.50,20),brass,x,y+.022+h*.25,z).castShadow=true;
+  const lower=h*.51,upper=h*.97;
+  const profile=[[rad,lower],[rad*.98,lower+.008],[rad*.63,upper-.008],[rad*.61,upper],[rad*.58,upper],[rad*.60,upper-.008],[rad*.95,lower+.008],[rad*.96,lower]].map(([u,v])=>new THREE.Vector2(u,v));
+  mesh(new THREE.LatheGeometry(profile,36),shade,x,y,z).castShadow=true;
+  const diffuser=mesh(new THREE.CircleGeometry(rad*.91,28),glow,x,y+lower+.010,z);diffuser.rotation.x=Math.PI/2;
+  const top=mesh(new THREE.CircleGeometry(rad*.57,28),glow,x,y+upper-.012,z);top.rotation.x=-Math.PI/2;
+  const light=new THREE.PointLight(0xffdfae,2.0,.9,2);light.position.set(x,y+lower-.028,z);scene.add(light);
  }
  for(const a of plan.pendants){const x=a.x/1000,z=a.z/1000,y=a.bottom/1000,top=a.top/1000,rad=Math.min(.29,a.width/2000);
   if(top-y>.20){const bulb=new THREE.SpotLight(0xffebca,a.kind==='ceiling'?18:14,a.kind==='ceiling'?3.8:2.4,Math.PI*.42,.85,2);bulb.position.set(x,y-.065,z);bulb.target.position.set(x,0,z);scene.add(bulb,bulb.target);const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#eadac1',{roughness:.55,emissive:0xb68c4f,emissiveIntensity:.18}),diffuser=mat('#faf0db',{roughness:.62,emissive:0xffe2a8,emissiveIntensity:.46});

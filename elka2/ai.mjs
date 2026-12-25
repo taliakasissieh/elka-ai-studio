@@ -3,7 +3,8 @@
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
 import {planOptions} from './planner.mjs';
-import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor } from './model.mjs';
+import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
+import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
   online:false, mode:'manual',
@@ -255,7 +256,70 @@ function expandLayout(project,selected){
     return {alias,id,piece:{...structuredClone(piece),id,finish:selected.palette[piece.finish]??piece.finish}};
   });
   const edits=[...project.pieces.map(p=>({op:'remove',id:p.id})),...componentAliases.map(a=>({op:'add',piece:a.piece}))];
-  return {id:selected.id,storageIntent:selected.storageIntent,frontPreference:selected.frontPreference,edits,componentAliases};
+  return {id:selected.id,storageIntent:selected.storageIntent,frontPreference:selected.frontPreference,canonicalLuxury:selected.canonicalLuxury===true,edits,componentAliases};
+}
+// Compare actual access and illustrative door/drawer operation, never camera
+// or rendering state. Concept thresholds are advisory, not certification.
+// Existing manual shortfalls can be preserved or improved, never worsened.
+// A fresh measured macro must retain a clean footprint after refinements.
+function bedroomAccessIssues(project,wardrobeMinimum=REVIEW_THRESHOLDS.wardrobeAccessMm,premium=false){
+  const r=reviewProject(project),issues=new Map();
+  const add=(key,amount)=>issues.set(key,Math.max(issues.get(key)??0,amount));
+  for(const c of r.clearances){
+    const threshold=c.code==='WARDROBE_FRONT_ACCESS'?wardrobeMinimum:
+      c.code==='BED_SIDE_ACCESS'?REVIEW_THRESHOLDS.bedSideMm:
+      c.code==='BED_FOOT_ACCESS'?REVIEW_THRESHOLDS.bedFootMm:0;
+    if(c.mm<threshold)add([c.code,c.pieceId,c.direction].join('|'),threshold-c.mm);
+  }
+  for(const c of r.checks){
+    if(c.severity==='error')fail('bedroom access review failed');
+    if(c.severity!=='warning')continue;
+    if(c.code==='CEILING_GAP')add([c.code,c.pieceId].join('|'),Math.max(1,c.thresholdMm-c.valueMm));
+    if(['POSSIBLE_ROOM_SWEEP','POSSIBLE_NEIGHBOR_SWEEP','POSSIBLE_OPENING_SWEEP'].includes(c.code)){
+      // Treat every implicated leaf/runner separately, not merely count
+      // grouped obstructions; do not silently transfer risks to another leaf.
+      for(const part of c.parts??['unknown'])add([c.code,c.pieceId,c.nearestId??'wall',part].join('|'),1);
+    }
+  }
+  // Premium bedrooms also advertise a measured 600 mm gap in front of
+  // bedside/dresser/bench units and behind the vanity chair. Recompute the
+  // same floor-envelope distances after refinements, with actual rotations.
+  if(premium){
+    const floors=project.pieces.filter(p=>(p.y??0)===0&&p.type!=='wall');
+    const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'};
+    for(const p of floors.filter(p=>['bedside','dresser','bench','chair'].includes(p.type))){
+      const b=bounds(p),room=project.room,dir=(p.type==='chair'?back:front)[p.rotation];
+      let mm={north:b.z,south:room.d-b.z-b.d,west:b.x,east:room.w-b.x-b.w}[dir];
+      for(const o of floors.filter(x=>x.id!==p.id).map(bounds)){
+        if(o.x<b.x+b.w&&b.x<o.x+o.w){
+          if(dir==='north'&&o.z+o.d<=b.z)mm=Math.min(mm,b.z-o.z-o.d);
+          if(dir==='south'&&o.z>=b.z+b.d)mm=Math.min(mm,o.z-b.z-b.d);
+        }
+        if(o.z<b.z+b.d&&b.z<o.z+o.d){
+          if(dir==='west'&&o.x+o.w<=b.x)mm=Math.min(mm,b.x-o.x-o.w);
+          if(dir==='east'&&o.x>=b.x+b.w)mm=Math.min(mm,o.x-b.x-b.w);
+        }
+      }
+      if(mm<600)add(['PREMIUM_FURNITURE_ACCESS',p.id,dir].join('|'),600-mm);
+    }
+  }
+  return issues;
+}
+function validateBedroomAccess(original,candidate,selected){
+  if(candidate.kind!=='bedroom')return;
+  // No extra geometry review for finish-only changes anywhere, including
+  // old manual imperfections. Lighting and material settings unrelated to
+  // access remain covered by the model and existing quote safeguards.
+  const accessRevision=p=>canonical({room:p.room,pieces:p.pieces.map(({finish,...piece})=>piece)});
+  if(!selected&&accessRevision(original)===accessRevision(candidate))return;
+  // A later turn has no persisted premium marker, so preserve the higher
+  // 900 mm concept target by comparing measured shortfalls on both original
+  // and candidate. An ordinary legacy 800–899 mm access state remains valid
+  // if unchanged or improved; its ordinary initial-layout threshold is 800.
+  const minimum=!selected||selected.canonicalLuxury?900:REVIEW_THRESHOLDS.wardrobeAccessMm;
+  const baseline=selected?new Map():bedroomAccessIssues(original,minimum);
+  for(const [key,amount] of bedroomAccessIssues(candidate,minimum,selected?.canonicalLuxury===true))
+    if(amount>(baseline.get(key)??0))fail('bedroom concept access would be obstructed or worsened; preserve measured clearances and operation');
 }
 /**
  * Accept exactly {version:1,projectId,baseRevision,edits,explanation}.
@@ -338,6 +402,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       fail('refinement violates selected sliding-front programme');
   }
   validateManualLightingPreservation(project,candidate);
+  validateBedroomAccess(project,candidate,selected);
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');

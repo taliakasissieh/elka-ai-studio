@@ -251,3 +251,19 @@ for(const o of [bedroom,living]){
  }
 }
 console.log('PASS: premium bedroom and sectional/media living room actual inventory, staged bedding/screen exclusions, exact JOD/fils and private information excluded.');
+
+// A consent callback may synchronously dismiss/stop the current operation
+// (e.g. navigation, pagehide, or a future modal/controller). Approval after
+// that cancellation must never initiate a new recording.
+for(const language of ['en','ar-JO']){
+ const beforeStarts=restarts;
+ let gate;
+ gate=createVoice({requestConsent:(message,locale)=>{
+   assert.equal(locale,language==='en'?'en-US':'ar-JO');
+   gate.stop();return true;
+ }});
+ assert.equal(gate.start(language),false);
+ assert.equal(restarts,beforeStarts);assert.equal(active,false);
+ gate.dispose();
+}
+console.log('PASS: stopping while consent is being resolved prevents a stale recording in English and Jordanian Arabic.');

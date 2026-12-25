@@ -26,3 +26,19 @@ test('styled kitchen work zones follow measured walls without covering openings 
  for(const a of [...context.backsplash,...context.underlights])assert.ok(wallSegments(p.room,a.wall).some(s=>a.x>=s.offsetMm&&a.x+a.w<=s.offsetMm+s.widthMm&&a.y>=s.yMm&&a.y+a.h<=s.yMm+s.heightMm));
  assert.equal(JSON.stringify(p),before);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
 });
+
+test('optional bedside lamps fit actual surfaces and never alter designs, estimates or BOM',()=>{
+ const p=newProject('bedroom'),snapshot=JSON.stringify(p),price=estimate(p),parts=bom(p);
+ const lamps=architecturalContext(p).bedsideLamps;
+ assert.equal(lamps.length,2);
+ for(const a of lamps){
+  const q=p.pieces.find(q=>q.id===a.id);
+  assert.equal(q.type,'bedside');assert.equal(a.y,q.h);
+  assert.ok(a.x-a.rad>=q.x&&a.x+a.rad<=q.x+q.w&&a.z-a.rad>=q.z&&a.z+a.rad<=q.z+q.d);
+  assert.ok(a.y+a.h<p.room.h);
+ }
+ assert.equal(JSON.stringify(p),snapshot);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
+ assert.equal(architecturalContext(newProject('living')).bedsideLamps.length,0);
+ const id=lamps[0].id,smaller=applyEdit(p,{op:'update',id,patch:{w:300}});
+ assert.equal(architecturalContext(smaller).bedsideLamps.length,1);
+});
