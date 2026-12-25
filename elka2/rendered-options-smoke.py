@@ -19,6 +19,11 @@ ROOMS={
 # Exact API/card image selectors configured when renderer integration lands.
 PREVIEW_SELECTOR='.brief-render[data-preview-state=ready] .brief-render-image'
 EXPECTED_QUALITY=os.getenv('ELKA_EXPECT_QUALITY','enhanced')
+# Test actual desktop and iPad touch policy rather than emulate desktop touch.
+os.environ.setdefault('ELKA_TOUCH','1' if os.getenv('ELKA_BROWSER')=='webkit' else '0')
+def expected_thumb_quality(page):
+    quick=page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches || matchMedia('(any-pointer:coarse)').matches || innerWidth<=900 || (Number(navigator.deviceMemory)>0 && Number(navigator.deviceMemory)<4)")
+    return 'concept' if quick else EXPECTED_QUALITY
 
 def image_stats(page,locator):
     locator.wait_for(state='visible')
@@ -43,10 +48,10 @@ def expected_options(page,kind,room,style='warm',budget=3000):
     assert len(set(base.fingerprint(o['project']) for o in expected))==len(expected)
     return expected
 
-def preview_hash_for_project(page,project,width,height,az=None,el=None,perspective=None,view='room'):
+def preview_hash_for_project(page,project,width,height,az=None,el=None,perspective=None,view='room',quality='thumbnail'):
     return page.evaluate("""async v=>{
       const {renderDesignPreview}=await import('/preview.mjs');
-      const opts={width:v.width,height:v.height,view:v.view};if(v.az!==null)opts.az=v.az;if(v.el!==null)opts.el=v.el;if(v.perspective!==null)opts.perspective=v.perspective;
+      const opts={width:v.width,height:v.height,view:v.view};if(v.quality!==null)opts.quality=v.quality;if(v.az!==null)opts.az=v.az;if(v.el!==null)opts.el=v.el;if(v.perspective!==null)opts.perspective=v.perspective;
       const result=await renderDesignPreview(v.project,opts),url=result.dataURL;
       const img=new Image();img.src=url;await img.decode();
       const canvas=document.createElement('canvas');canvas.width=80;canvas.height=50;
@@ -54,7 +59,7 @@ def preview_hash_for_project(page,project,width,height,az=None,el=None,perspecti
       const pixels=ctx.getImageData(0,0,80,50).data;let hash=2166136261;
       for(let i=0;i<pixels.length;i++){hash^=pixels[i];hash=Math.imul(hash,16777619)}
       return {url,hash:hash>>>0,quality:result.quality};
-    }""",{'project':project,'width':width,'height':height,'az':az,'el':el,'perspective':perspective,'view':view})
+    }""",{'project':project,'width':width,'height':height,'az':az,'el':el,'perspective':perspective,'view':view,'quality':quality})
 
 def dialog_preview(page,project,change_angles=False):
     dialog=page.locator('dialog.elka-image-presentation[open]')
@@ -62,7 +67,7 @@ def dialog_preview(page,project,change_angles=False):
     img=dialog.locator('.elka-image-presentation-render')
     first=image_stats(page,img)
     assert first['width']==1400 and first['height']==900
-    result=preview_hash_for_project(page,project,1400,900,.58,.24,True,'room');assert result['hash']==first['hash'] and result['quality']==EXPECTED_QUALITY
+    result=preview_hash_for_project(page,project,1400,900,.58,.24,True,'room',None);assert result['hash']==first['hash'] and result['quality']==EXPECTED_QUALITY
     stage=dialog.locator('.elka-image-presentation-stage');assert stage.get_attribute('data-preview-quality')==EXPECTED_QUALITY
     assert stage.get_attribute('data-actual-view')==('room' if EXPECTED_QUALITY=='enhanced' else 'perspective')
     assert 'not a photograph' in dialog.inner_text().lower()
@@ -70,18 +75,18 @@ def dialog_preview(page,project,change_angles=False):
         dialog.get_by_role('button',name='Full model',exact=True).click()
         full=image_stats(page,img)
         assert full['hash']!=first['hash']
-        assert preview_hash_for_project(page,project,1400,900,.58,.47,True,'perspective')['hash']==full['hash']
+        assert preview_hash_for_project(page,project,1400,900,.58,.47,True,'perspective',None)['hash']==full['hash']
         dialog.get_by_role('button',name='Front',exact=True).click()
         second=image_stats(page,img)
         assert second['hash']!=first['hash']
-        assert preview_hash_for_project(page,project,1400,900,0,.2,False,'front')['hash']==second['hash']
+        assert preview_hash_for_project(page,project,1400,900,0,.2,False,'front',None)['hash']==second['hash']
         dialog.get_by_role('button',name='Top',exact=True).click()
         third=image_stats(page,img)
         assert third['hash'] not in (first['hash'],second['hash'],full['hash'])
-        assert preview_hash_for_project(page,project,1400,900,.58,1.47,False,'overhead')['hash']==third['hash']
+        assert preview_hash_for_project(page,project,1400,900,.58,1.47,False,'overhead',None)['hash']==third['hash']
         dialog.get_by_role('button',name='Quick',exact=True).click()
         quick=image_stats(page,img);assert quick['width']==880 and quick['height']==560
-        assert preview_hash_for_project(page,project,880,560,.58,1.47,False,'overhead')['hash']==quick['hash']
+        assert preview_hash_for_project(page,project,880,560,.58,1.47,False,'overhead',None)['hash']==quick['hash']
         dialog.get_by_role('button',name='Detailed',exact=True).click()
         detailed=image_stats(page,img);assert detailed['width']==1400 and detailed['height']==900 and detailed['hash']==third['hash']
     return dialog
@@ -103,7 +108,8 @@ def scenario(browser,origin,kind):
             assert stats['opaque']>3000 and stats['colors']>=12,stats
             actual=preview_hash_for_project(page,o['project'],stats['width'],stats['height'])
             assert actual['hash']==stats['hash'],(kind,o['id'],actual['hash'],stats['hash'])
-            assert card.locator('.brief-render').get_attribute('data-preview-quality')==actual['quality']==EXPECTED_QUALITY
+            assert card.locator('.brief-render').get_attribute('data-preview-quality')==actual['quality']==expected_thumb_quality(page)
+            if expected_thumb_quality(page)=='concept':assert card.locator('.brief-render').get_attribute('data-preview-reason')=='mobile-quick'
             rendered.append(stats)
             assert 'illustrative estimate' in card.locator('.brief-price').inner_text().lower()
             assert card.locator('.brief-plan svg.brief-mini').count()==1
@@ -165,7 +171,7 @@ def manual_custom(browser,origin):
             page.locator(f'#catalog [data-add="{typ}"]').click()
             svg.scroll_into_view_if_needed()
             pt=svg.evaluate("(el,p)=>{const q=el.createSVGPoint();q.x=p[0];q.y=p[1];const t=q.matrixTransform(el.getScreenCTM());return [t.x,t.y]}",[x,y])
-            page.touchscreen.tap(*pt)
+            (page.touchscreen.tap(*pt) if page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches") else page.mouse.click(*pt))
         saved=base.save(page)['project']
         assert saved['kind']=='custom' and saved['room']=={'w':6000,'d':5000,'h':3000}
         assert len(saved['pieces'])==5,saved
@@ -199,8 +205,9 @@ def showroom(browser,origin):
             st=image_stats(page,card.locator('.showroom-render[data-preview-state=ready] .showroom-image'))
             assert st['colors']>=12 and st['opaque']>3000,st
             actual=preview_hash_for_project(page,expected[kind],st['width'],st['height']);assert actual['hash']==st['hash']
-            assert card.locator('.showroom-render').get_attribute('data-preview-quality')==actual['quality']==EXPECTED_QUALITY
-            assert 'actual editable model' in card.inner_text().lower() or 'actual model' in card.inner_text().lower()
+            assert card.locator('.showroom-render').get_attribute('data-preview-quality')==actual['quality']==expected_thumb_quality(page)
+            if expected_thumb_quality(page)=='concept':assert card.locator('.showroom-render').get_attribute('data-preview-reason')=='mobile-quick'
+            assert ('actual editable model' in card.inner_text().lower() or 'actual model' in card.inner_text().lower() or 'quick 3d model' in card.inner_text().lower())
             stats[kind]=st
         assert len({x['hash'] for x in stats.values()})==len(stats)==7,'Showroom renders unexpectedly repeat'
         page.locator('[data-showroom-preview=living]').click()

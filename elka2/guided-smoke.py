@@ -13,7 +13,7 @@ def server():
     finally:httpd.shutdown();httpd.server_close();t.join()
 
 def fresh(browser,origin):
-    context=browser.new_context(viewport={'width':int(os.getenv('ELKA_WIDTH','1280')),'height':int(os.getenv('ELKA_HEIGHT','900'))},has_touch=True)
+    context=browser.new_context(viewport={'width':int(os.getenv('ELKA_WIDTH','1280')),'height':int(os.getenv('ELKA_HEIGHT','900'))},has_touch=os.getenv('ELKA_TOUCH','1')=='1')
     external=[];errors=[]
     def route(r):
         u=r.request.url
@@ -71,7 +71,8 @@ def fill_brief(page,kind,room,style='warm',budget=2000):
         page.locator('#brief-'+field).fill(str(room[key]))
     page.locator('#brief-style').select_option(style)
     page.locator('#brief-budget').fill(str(budget))
-    page.locator('#brief-generate').click()
+    button=page.locator('#brief-generate')
+    (button.tap() if page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches") else button.click())
 
 def alternatives(page,kind,room,style='warm',budget=2000):
     fill_brief(page,kind,room,style,budget)
@@ -135,7 +136,8 @@ def impossible(browser,origin):
         page.locator('#brief-width').fill('1000')
         assert page.locator('.brief-card').count()==0,'Stale alternatives remain after changing measurements'
         page.locator('#brief-depth').fill('1000');page.locator('#brief-height').fill('1800')
-        page.locator('#brief-generate').click()
+        button=page.locator('#brief-generate')
+        (button.tap() if page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches") else button.click())
         page.wait_for_function("document.querySelector('.brief-status').textContent.includes('No layout')")
         assert page.locator('.brief-card').count()==0
         assert page.locator('[data-option]').count()==0

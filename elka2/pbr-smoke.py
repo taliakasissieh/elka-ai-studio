@@ -5,8 +5,8 @@ APP=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else '/tmp/elka2-repo/elka2').re
 spec=importlib.util.spec_from_file_location('guided_smoke',APP/'guided-smoke.py')
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base);base.APP=APP
 
-def context_page(browser,origin,disable_webgl2=False,fixture=True):
-    ctx=browser.new_context(viewport={'width':int(os.getenv('ELKA_WIDTH','1280')),'height':int(os.getenv('ELKA_HEIGHT','900'))},has_touch=True)
+def context_page(browser,origin,disable_webgl2=False,fixture=True,touch=True):
+    ctx=browser.new_context(viewport={'width':int(os.getenv('ELKA_WIDTH','1280')) if touch else 1280,'height':int(os.getenv('ELKA_HEIGHT','900')) if touch else 900},has_touch=touch)
     forbidden=[];errors=[];console=[]
     def route(r):
         u=r.request.url
@@ -86,12 +86,13 @@ def direct(browser,origin,force_fallback=False):
         ctx.close();assert not external,external;assert not errors,errors
 
 def fallback_ui(browser,origin):
-    ctx,page,external,errors,console=context_page(browser,origin,True,fixture=False)
+    ctx,page,external,errors,console=context_page(browser,origin,True,fixture=False,touch=False)
     try:
         base.fill_brief(page,'kitchen',{'w':5000,'d':4000,'h':2700},'warm',3000)
         page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=concept]').length===3")
         assert page.locator('.brief-render[data-preview-quality=enhanced]').count()==0
         assert 'simplified 3d fallback' in page.locator('.brief-render').first.inner_text().lower()
+        assert page.locator('.brief-render[data-preview-reason=enhanced-unavailable]').count()==3
         page.locator('[data-preview-option=island]').click()
         dialog=page.locator('dialog.elka-image-presentation[open]')
         img=dialog.locator('.elka-image-presentation-render');img.wait_for(state='visible')
@@ -111,9 +112,30 @@ def fallback_ui(browser,origin):
     finally:
         ctx.close();assert not external,external;assert not errors,errors
 
+def mobile_ui(browser,origin):
+    ctx,page,external,errors,console=context_page(browser,origin,False,fixture=False,touch=True)
+    try:
+        base.fill_brief(page,'kitchen',{'w':5000,'d':4000,'h':2700},'warm',3000)
+        page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=concept][data-preview-reason=mobile-quick]').length===3")
+        assert 'quick 3d model' in page.locator('.brief-render').first.inner_text().lower()
+        assert page.evaluate("window.__glContexts.length") == 0,'Mobile thumbnails used enhanced GPU contexts before explicit request'
+        page.locator('[data-preview-option=island]').tap()
+        dialog=page.locator('dialog.elka-image-presentation[open]')
+        dialog.locator('.elka-image-presentation-render').wait_for(state='visible')
+        stage=dialog.locator('.elka-image-presentation-stage')
+        assert stage.get_attribute('data-preview-quality')=='enhanced'
+        assert stage.get_attribute('data-actual-view')=='room'
+        assert 'enhanced materials and lighting' in dialog.inner_text().lower()
+        assert page.evaluate("window.__glContexts.length")>=1
+        dialog.get_by_role('button',name='Open editable design',exact=True).tap()
+        saved=base.save(page);assert saved['budget']==3000 and any(x['type']=='island' for x in saved['project']['pieces'])
+        print('PASS actual touch UI: quick local model thumbs, zero enhanced contexts until explicit full enhanced interior, exact model/budget')
+    finally:
+        ctx.close();assert not external,external;assert not errors,errors
+
 def main():
     with base.server() as origin,sync_playwright() as p:
         b=p.webkit.launch() if os.getenv('ELKA_BROWSER')=='webkit' else p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/tmp/chromium'),args=['--disable-dev-shm-usage'])
-        direct(b,origin,False);direct(b,origin,True);fallback_ui(b,origin)
+        direct(b,origin,False);direct(b,origin,True);fallback_ui(b,origin);mobile_ui(b,origin)
         b.close()
 if __name__=='__main__':main()
