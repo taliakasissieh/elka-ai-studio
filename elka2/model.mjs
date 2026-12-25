@@ -64,6 +64,32 @@ export function worktopPlan(p){
 function bodyPiece(p){const t=worktopFor(p)?.thicknessMm??0;return {...p,h:p.h-t,...(p.interior&&!p.worktop&&keysAllowed(p.interior,interiorKeys)?{interior:interiorConfig(p)}:{})};}
 export function interiorFor(p){return p?interiorConfig(bodyPiece(p)):null}
 export function interiorPlan(p){return p?interiorPlanBody(bodyPiece(p)):null}
+// One shared conceptual desk assembly. These are local centered visualization
+// envelopes, not approved panels, runners, assembly details or cut-list records.
+// Existing desk dimensions, pricing and preliminary assembly-only BOM stay intact.
+export function deskConceptPlan(p){
+ if(!p||p.type!=='desk'||![p.w,p.h,p.d].every(v=>Number.isFinite(v)&&v>0))return null;
+ const {w,h,d}=p,t=Math.min(18,w*.08,d*.08,h*.06),ct=Math.min(32,h*.08),cw=Math.min(w*.29,450),ih=h-ct,pt=Math.min(18,cw*.18,d*.10,ih*.10),px=-w/2+cw/2,faceD=Math.min(20,d*.12),pl=Math.min(65,ih*.12),gap=Math.min(4,cw*.03,ih*.025),fh=(ih-pl)/3;
+ const boxes=[],drawers=[],issues=[];
+ const box=(part,x,y,z,w,h,d,material='panel',tone=1,extra={})=>{
+  if(![x,y,z,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0){issues.push('invalid conceptual desk part');return;}
+  boxes.push({part,x,y,z,w,h,d,material,tone,finish:p.finish,...extra});
+ };
+ box('desk-top',0,h-ct/2,0,w,ct,d,'panel',1,{radiusMm:Math.min(12,ct*.30)});
+ box('desk-support',w/2-t,ih/2,0,t*2,ih,d*.94,'panel',1,{radiusMm:Math.min(4,t*.28)});
+ for(const sign of [-1,1])box('desk-pedestal-side-'+sign,px+sign*(cw-pt)/2,ih/2,-faceD/2,pt,ih,d-faceD);
+ box('desk-pedestal-back',px,ih/2,-d/2+pt/2,cw-2*pt,ih,pt,'panel',.86);
+ box('desk-pedestal-bottom',px,pl+pt/2,-faceD/2,cw-2*pt,pt,d-faceD,'panel',.90);
+ box('desk-pedestal-plinth',px,pl/2,-faceD/2,cw-2*pt,pl,(d-faceD)*.75,'panel',.59);
+ for(let j=0;j<3;j++){
+  const part='desk-drawer-'+j,frontPart='desk-drawer-front-'+j,bodyW=cw-2*pt-2*gap,backZ=-d/2+pt+gap,frontZ=d/2-faceD-gap+Math.min(1,gap*.25),bodyD=frontZ-backZ,lo=pl+fh*j+gap+(j===0?pt:0),hi=pl+fh*(j+1)-gap,bodyH=hi-lo;
+  const wallMm=Math.min(14,bodyW*.12,bodyH*.22,bodyD*.12);
+  box(part,px,(lo+hi)/2,(frontZ+backZ)/2,bodyW,bodyH,bodyD,'drawer',.88,{wallMm});
+  box(frontPart,px,pl+fh*(j+.5),d/2-faceD/2-gap,cw-2*gap,fh-gap,faceD,'front');
+  if(wallMm>0&&bodyD>0)drawers.push({part,frontPart,maxExtensionMm:bodyD*.75});
+ }
+ return {boxes,drawers,issues,visualOnly:true,knee:{widthMm:w-cw-2*t,heightMm:ih,depthMm:d,leftMm:cw,rightMm:2*t}};
+}
 // Optional manual interior LED intent. The five-field cabinet interior
 // remains unchanged; this is a visual surface placement, NOT a fixture SKU,
 // cable/driver route, electrical specification or approved installation.

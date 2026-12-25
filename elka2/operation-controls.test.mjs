@@ -59,3 +59,21 @@ test('sliding wardrobe uses exclusive panel radio and exact one-leaf travel',asy
   assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),original);
  }finally{globalThis.document=savedDoc}
 });
+test('desk-specific bilingual controls identify bottom middle and top drawers and actual obstructed travel',async()=>{
+ const savedDoc=globalThis.document;globalThis.document={createElement:t=>new Element(t)};
+ try{
+  let project=newProject('office');project=applyEdit(project,{op:'add',piece:{id:'desk-obstacle',type:'shelving',x:0,z:800,w:300,d:250,h:2100}});
+  const piece=project.pieces[0],before=JSON.stringify({project,quote:estimate(project),bom:bom(project)});
+  for(const lang of ['en','ar']){
+   const calls=[];const ui=mountOperationControls({project,piece,lang,capabilities:cabinetOperationPlan(piece),operationClearance:cabinetOperationClearance,onOperation:async(id,s)=>{calls.push(s);return {state:s,warnings:cabinetOperationClearance(project,id,s).warnings}}});
+   const get=id=>findAll(ui,x=>x.id===id)[0],part=id=>findAll(ui,x=>x.dataset.operationPart===id)[0];
+   const title=findAll(ui,x=>x.className==='operation-title')[0];assert.equal(title.textContent,lang==='ar'?'فتح أدراج المكتب':'Open desk drawers');
+   const labels=findAll(ui,x=>x.className==='operation-part-option').map(x=>x.children[1].textContent);assert.deepEqual(labels,lang==='ar'?['الدرج السفلي','الدرج الأوسط','الدرج العلوي']:['Bottom drawer','Middle drawer','Top drawer']);
+   part('desk-drawer-0').checked=false;part('desk-drawer-0').events.change();part('desk-drawer-2').checked=false;part('desk-drawer-2').events.change();
+   get('open-drawers').events.click();await settle();assert.deepEqual(calls.at(-1).drawerParts,['desk-drawer-1']);
+   const list=findAll(ui,x=>x.className==='operation-warning-details')[0];assert.equal(list.hidden,false);assert.match(list.children[0].textContent,lang==='ar'?/الدرج الأوسط.*388 ملم/:/Middle drawer.*388 mm/);assert.doesNotMatch(list.children[0].textContent,/desk-obstacle/);
+   get('close-drawers').events.click();await settle();assert.equal(list.hidden,true);
+  }
+  assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),before);
+ }finally{globalThis.document=savedDoc}
+});

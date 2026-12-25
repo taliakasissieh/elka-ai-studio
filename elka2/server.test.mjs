@@ -57,6 +57,7 @@ function fixture(){
      }}}]}};
    }
    if(behaviour==='office-block')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'add',piece:{type:'console',x:550,z:1500,w:1200,d:350,h:800,rotation:0,finish:'walnut'}}],explanation:'A console provides separate office storage.'}}}]}};
+   if(behaviour==='desk-worsen'||behaviour==='desk-improve')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:behaviour==='desk-worsen'?1350:1450}}],explanation:'Adjust the furniture spacing.'}}}]}};
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
    if(behaviour==='failure')throw Object.assign(Error('PRIVATE KEY/PROMPT'),{code:'provider_quota'});
    return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:behaviour==='followup'?'sage':'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
@@ -414,5 +415,27 @@ test('authenticated synthetic office follow-up exposes exact paired access and r
   assert.equal(refused.status,502);assert.equal(error.code,'invalid_response');assert.equal(error.remaining,1);
   assert.equal(error.proposal,undefined);assert.equal(f.calls.length,2);
   assert.equal(projectRevision(p),before);
+ }finally{f.db.close();}
+});
+
+test('authenticated synthetic custom desk drawer proposal rejects numeric worsening, permits improvement under same reserved budget',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p={...newProject('custom'),room:{w:4000,d:3000,h:2700},pieces:[
+    {id:'private-desk-fixture',type:'desk',x:1000,z:500,w:1600,d:700,h:750,rotation:0,finish:'oak'},
+    {id:'private-target-fixture',type:'side-table',x:1000,z:1400,w:500,d:500,h:550,rotation:0,finish:'oak'}
+   ]},before=projectRevision(p),b=body(p);
+   f.behave('desk-worsen');
+   const bad=await f.req('/api/elka2/proposal',b,a),bj=await bad.json();
+   assert.equal(bad.status,502);assert.equal(bj.code,'invalid_response');assert.equal(bj.remaining,2);assert.equal(bj.proposal,undefined);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.currentDesign.deskDrawerConceptCount,3);
+   assert.ok(context.currentDesign.deskDrawerConcepts[0].warnings.every(w=>w.target==='component-2'&&w.obstructedTravelMm===287.25));
+   assert.ok(!JSON.stringify(context).includes('private-desk-fixture')&&!JSON.stringify(context).includes('private-target-fixture'));
+   f.behave('desk-improve');
+   const ok=await f.req('/api/elka2/proposal',b,a),j=await ok.json();
+   assert.equal(ok.status,200);assert.equal(j.remaining,1);assert.equal(f.calls.length,2);
+   assert.equal(j.review.project.pieces[1].z,1450);assert.equal(projectRevision(p),before);
+   assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
  }finally{f.db.close();}
 });

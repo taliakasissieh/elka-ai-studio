@@ -4,6 +4,7 @@
 // geometry authority.
 import {planOptions} from './planner.mjs';
 import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
+import {cabinetOperationClearance} from './cabinet-operation.mjs';
 import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
@@ -380,6 +381,29 @@ function validateOfficeAccess(original,candidate,selected){
   if(selected?.premiumOffice&&actual.clearances.filter(c=>c.code==='OFFICE_CHAIR_REAR_ACCESS').length<selected.pairedChairCount)
     fail('office premium workstation must preserve paired desk-facing chairs');
 }
+// Every project kind can contain an editable desk. Review the exact
+// canonical concept drawer translation against walls, measured openings
+// and actual other furniture, independently of the room-specific AI guard.
+function deskOperationIssues(project){
+  const result=new Map();
+  for(const desk of project.pieces.filter(p=>p.type==='desk')){
+    const plan=cabinetOperationClearance(project,desk.id,{door:0,drawer:1});
+    for(const warning of plan.warnings??[]){
+      const key=canonical([desk.id,warning.code,warning.part,warning.targetId??null]);
+      const amount=Number.isFinite(warning.obstructedTravelMm)?warning.obstructedTravelMm:1;
+      result.set(key,Math.max(result.get(key)??0,amount));
+    }
+  }
+  return result;
+}
+function validateDeskOperation(original,candidate,selected){
+  if(!candidate.pieces.some(p=>p.type==='desk'))return;
+  const geometry=p=>canonical({room:p.room,pieces:p.pieces.map(({finish,...piece})=>piece)});
+  if(!selected&&geometry(original)===geometry(candidate))return;
+  const baseline=selected?new Map():deskOperationIssues(original);
+  for(const [key,amount] of deskOperationIssues(candidate))
+    if(amount>(baseline.get(key)??0)+1e-6)fail('desk drawer concept travel would be obstructed or worsened; preserve measured operation clearance');
+}
 /**
  * Accept exactly {version:1,projectId,baseRevision,edits,explanation}.
  * All edits are verified and executed on a detached clone. The original cannot
@@ -461,6 +485,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       fail('refinement violates selected sliding-front programme');
   }
   validateManualLightingPreservation(project,candidate);
+  validateDeskOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);
   validateOfficeAccess(project,candidate,selected);

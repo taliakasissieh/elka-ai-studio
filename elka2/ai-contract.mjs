@@ -3,6 +3,7 @@
 import {CATALOG,FINISHES,validate,estimate,bounds,interiorFor,SLIDING_FRONTS,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
 import {projectRevision,validateProposal,INTERIOR_TYPES,prepareLayoutValidation} from './ai.mjs';
 import {reviewProject,REVIEW_THRESHOLDS,OFFICE_ERGONOMIC_LIMITS} from './review.mjs';
+import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 
 const fail=msg=>{throw new Error('Invalid model proposal: '+msg);};
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
@@ -80,9 +81,10 @@ function zoneGaps(kind,pieces){
 }
 function designSummary(kind,pieces,room,clearances=[]){
   const typeCounts={},finishCounts={},worktopMaterialCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0,slidingFrontUnits:0,slidingMirrorFrontUnits:0};
-  let floorEnvelope=0;
+  let floorEnvelope=0,deskDrawerConceptCount=0;
   for(const piece of pieces){
     typeCounts[piece.type]=(typeCounts[piece.type]??0)+1;
+    if(piece.type==='desk')deskDrawerConceptCount+=cabinetOperationPlan(piece).drawers.length;
     const finish=piece.finish.replace(/^m-/,'');finishCounts[finish]=(finishCounts[finish]??0)+1;
     const surface=WORKTOP_TYPES.includes(piece.type)?worktopFor(piece)?.material:null;
     if(surface)worktopMaterialCounts[surface]=(worktopMaterialCounts[surface]??0)+1;
@@ -94,6 +96,7 @@ function designSummary(kind,pieces,room,clearances=[]){
   const group=(name,types)=>name==='shelfStorage'?storage.shelves>0:name==='drawerStorage'?storage.drawers>0:name==='workstation'?!!typeCounts.desk&&!!typeCounts.chair:name==='vanityAndChair'?!!typeCounts.vanity&&!!typeCounts.chair:name==='twoOrMoreBedsides'?(typeCounts.bedside??0)>=2:name==='twoOrMoreDesks'?(typeCounts.desk??0)>=2:hasAny(types);
   return {componentCount:pieces.length,typeCounts,storage,finishCounts,worktopMaterialCounts,nearestZoneEnvelopeGapsMm:zoneGaps(kind,pieces),
     reservedFloorEnvelopePercent:Math.round(1000*floorEnvelope/(room.w*room.d))/10,
+    ...(deskDrawerConceptCount?{deskDrawerConceptCount}:{}),
     ...(typeCounts.bed?{beddingIllustrativeNotSeparatelyQuoted:true}:{}),
     ...(typeCounts.tv||typeCounts['media-wall']?{screenSupplyExcluded:true}:{}),
     essentialZones:p?Object.fromEntries(Object.entries(p.essential).map(([k,types])=>[k,group(k,types)])):{},
@@ -151,7 +154,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     ['type','w','d','h','x','z','rotation','finish']);
   const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
-    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. Lighting is manual-only. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries and supported stylePlaybook. Select a complete, deliberate functional composition for full-room requests when it fits; prefer a coherent palette and focal element over disconnected furniture. Compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. Desk drawer envelopes are fixed concept geometry; preserve their actual clearance. Lighting is manual-only. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries and supported stylePlaybook. Select a complete, deliberate functional composition for full-room requests when it fits; prefer a coherent palette and focal element over disconnected furniture. Compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
     parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},clarification:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
   const actualRoomReview=['living','office'].includes(snapshot.kind)&&snapshot.pieces.length?reviewProject(snapshot):null;
   const livingAccess=snapshot.kind==='living'&&actualRoomReview?actualRoomReview.clearances.filter(c=>['SEATING_FRONT_ACCESS','STORAGE_FRONT_ACCESS'].includes(c.code)).map(c=>{
@@ -164,6 +167,16 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     return {component:ids[i],...(desk?{desk}:{}),side:c.direction,gapMm:c.mm,targetMm:target,kind:c.code};
   }):null;
   const officeErgonomicAdvisories=snapshot.kind==='office'&&actualRoomReview?actualRoomReview.checks.filter(c=>['OFFICE_DESK_ERGONOMICS','OFFICE_CHAIR_ERGONOMICS'].includes(c.code)).map(c=>({component:ids[snapshot.pieces.findIndex(p=>p.id===c.pieceId)],metric:c.direction,valueMm:c.valueMm,targetMm:c.thresholdMm,kind:c.code})):null;
+  const deskDrawerConcepts=snapshot.pieces.flatMap((p,i)=>{
+    if(p.type!=='desk')return [];
+    const operation=cabinetOperationClearance(snapshot,p.id,{door:0,drawer:1});
+    if(!operation.drawers.length)return [];
+    return [{component:ids[i],drawers:operation.drawers.map(d=>({part:d.part,maxExtensionMm:d.maxExtensionMm})),
+      warnings:operation.warnings.map(w=>{
+        const component=ids[snapshot.pieces.findIndex(p=>p.id===w.targetId)],opening=(snapshot.room.features??[]).findIndex(f=>f.id===w.targetId);
+        return {part:w.part,code:w.code,target:w.code==='POSSIBLE_OPENING_SWEEP'&&opening>=0?'opening-'+(opening+1):component??'room-boundary',...(Number.isFinite(w.obstructedTravelMm)?{obstructedTravelMm:w.obstructedTravelMm}:{})};
+      })}];
+  });
   const currentEstimate=actualRoomReview?.estimate??estimate(snapshot);
   const currentUnquoted=(currentEstimate.unquotedFronts??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],front:x.front,reason:x.reason}));
   const currentUnquotedLighting=(currentEstimate.unquotedLighting??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],lighting:x.lighting,reason:x.reason}));
@@ -181,6 +194,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
         selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
     }}:{}),
     currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
+      ...(deskDrawerConcepts.length?{deskDrawerConcepts,deskDrawerInstruction:'Integral desk drawer travel is a fixed concept envelope, not editable hardware or certified construction. Do not add interior fields to a desk; preserve or improve actual sweep clearance against furniture, measured openings and room boundaries.'}:{}),
       ...(livingAccess?.length?{livingConceptAccess:livingAccess,livingAccessInstruction:'Actual directional floor-envelope gaps, not a verified path; preserve or improve existing shortfalls, no new furniture or operation obstruction.'}:{}),
       ...(officeAccess?{officeConceptAccess:officeAccess,pairedWorkstations:officeAccess.filter(c=>c.kind==='OFFICE_CHAIR_REAR_ACCESS').length,officeErgonomicAdvisories,officeAccessInstruction:'Directional concept gaps and actual paired chair/desk aliases; preserve or improve existing shortfalls and ergonomic dimensions. No certified ergonomic, accessibility or installation claim.'}:{}),
       pricedSubtotalJOD:currentEstimate.total,applianceSupplyExcluded:currentEstimate.excludedItems?.map(x=>x.type)||[],

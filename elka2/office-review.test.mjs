@@ -52,3 +52,15 @@ test('rotated office storage front clearance and physical site obstacle use actu
  const clear=reviewProject(p);assert.equal(clear.clearances.find(c=>c.pieceId==='shelf').mm,1350);
  assert.ok(!clear.checks.some(c=>c.code==='OFFICE_STORAGE_FRONT_ACCESS'));
 });
+test('desk drawer operation groups actual moving fronts and retains maximum obstructed travel for review',()=>{
+ let p=add(empty(),{id:'desk',type:'desk',x:0,z:0});
+ p=add(p,{id:'block',type:'side-table',x:0,z:1000});
+ const before=JSON.stringify([p,estimate(p),bom(p)]),r=reviewProject(p),warning=r.checks.find(c=>c.code==='POSSIBLE_NEIGHBOR_SWEEP'&&c.pieceId==='desk');
+ assert.deepEqual(warning.parts,['desk-drawer-0','desk-drawer-1','desk-drawer-2']);
+ assert.equal(warning.obstructedTravelMm,187.25);assert.equal(warning.approximate,true);assert.equal(warning.nearestId,'block');
+ const near=applyEdit(p,{op:'update',id:'block',patch:{z:900}});
+ assert.equal(reviewProject(near).checks.find(c=>c.code==='POSSIBLE_NEIGHBOR_SWEEP'&&c.pieceId==='desk').obstructedTravelMm,287.25);
+ const clear=applyEdit(p,{op:'update',id:'block',patch:{z:1200}});
+ assert.ok(!reviewProject(clear).checks.some(c=>c.code==='POSSIBLE_NEIGHBOR_SWEEP'&&c.pieceId==='desk'));
+ assert.equal(JSON.stringify([p,estimate(p),bom(p)]),before);
+});

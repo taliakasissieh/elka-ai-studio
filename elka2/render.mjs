@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -431,24 +431,28 @@ export function geometry(project,selected,az,options={}){
     const n=Math.max(2,Math.min(7,Math.floor(h/350)));for(let i=0;i<=n;i++)b(0,t/2+i*(h-t)/n,0,w-2*t,t,d,wood);
   }
   else if(desk){
-    // The existing desk assembly is an editable concept envelope, not a
-    // verified joinery template. Replace the coplanar solid pedestal/face
-    // blocks with a visible grounded shell, recessed three-front stack and
-    // tailored work surface. No hardware or additional priced component.
-    const deskTone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.16):wood;
-    const ct=Math.min(32,h*.08),cw=Math.min(w*.29,450),ih=h-ct,pt=Math.min(18,cw*.18,d*.10,ih*.10),px=-w/2+cw/2,front=d/2,faceD=Math.min(20,d*.12),pl=Math.min(65,ih*.12),gap=Math.min(4,cw*.03,ih*.025);
-    soft(0,h-ct/2,0,w,ct,d,deskTone,Math.min(12,ct*.30),'desk-top',wm);
-    // The right support is one actual full-height gable, slightly inset
-    // from the front/back edges, with a rounded visible front return.
-    soft(w/2-t,ih/2,0,t*2,ih,d*.94,deskTone,Math.min(4,t*.28),'desk-support',wm);
-    for(const sign of [-1,1])tagged('desk-pedestal-side-'+sign,px+sign*(cw-pt)/2,ih/2,-faceD/2,pt,ih,d-faceD,deskTone,wm);
-    tagged('desk-pedestal-back',px,ih/2,-d/2+pt/2,cw-2*pt,ih,pt,tint(deskTone,.86),wm);
-    tagged('desk-pedestal-bottom',px,pl+pt/2,-faceD/2,cw-2*pt,pt,d-faceD,tint(deskTone,.90),wm);
-    tagged('desk-pedestal-plinth',px,pl/2,-faceD/2,cw-2*pt,pl,(d-faceD)*.75,tint(deskTone,.59),wm);
-    // Each face remains in the original envelope and is inset very slightly
-    // behind the work surface; shell front and door surfaces never coincide.
-    const stack=ih-pl,fh=stack/3;
-    for(let j=0;j<3;j++)tagged('desk-drawer-front-'+j,px,pl+fh*(j+.5),front-faceD/2-gap,cw-gap*2,fh-gap,faceD,deskTone,wm);
+    // All stationary shell and movable desk members use one shared assembly
+    // CONCEPT plan. The desk is still an assembly-only template review; no
+    // verified runner, hinge, construction cut-list or priced hardware.
+    const planned=deskConceptPlan(p),deskTone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.16):wood;
+    const state=options.operations&&Object.hasOwn(options.operations,id)?options.operations[id]:null,movement=state?cabinetOperationPlan(p,state).transforms:{};
+    for(const member of planned?.boxes||[]){
+      const {part,x,y,z,w:pw,h:ph,d:pd,material}=member,tMove=movement[part],dz=tMove?.kind==='translate'?tMove.dz:0;
+      const color=tint(deskTone,member.tone??1);
+      if(part==='desk-top'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(12,ph*.30),part,wm);continue;}
+      if(part==='desk-support'){soft(x,y,z,pw,ph,pd,color,member.radiusMm??Math.min(4,pw*.14),part,wm);continue;}
+      if(material==='drawer'){
+        // Five real visual walls within the exact shared body envelope, in
+        // both closed and open states. The whole body and its original face
+        // translate together while the other drawers/shell remain stationary.
+        const wall=member.wallMm??Math.min(14,pw*.12,ph*.22,pd*.12),z0=z+dz;
+        tagged(part,x,y-ph/2+wall/2,z0,pw,wall,pd,color,wm);
+        for(const sign of [-1,1]){
+          tagged(part,x+sign*(pw-wall)/2,y+wall/2,z0,wall,ph-wall,pd,color,wm);
+          tagged(part,x,y+wall/2,z0+sign*(pd-wall)/2,pw-2*wall,ph-wall,wall,color,wm);
+        }
+      }else tagged(part,x,y,z+dz,pw,ph,pd,color,wm);
+    }
   }
   else if(table){
     // Existing table envelope and four leg silhouettes, with a gently softened

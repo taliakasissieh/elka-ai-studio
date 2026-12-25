@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor } from './model.mjs';
+import { CATALOG, interiorFor, deskConceptPlan } from './model.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
 
@@ -102,6 +102,18 @@ export function unquotedFurnishingNote(project,lang='en'){
   notes.push(ar?'لا يمكن تأكيد ملاءمة الميزانية الإجمالية لمحتويات الغرفة.':'Full budget fit for the furnished room cannot be confirmed.');
   return notes.join(' ');
 }
+// Only advertise desk drawer inspection when the actual view operation
+// exposes drawers; counts are derived from the same shared geometry.
+export function deskDrawerViewNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const count=pieces.filter(p=>p?.type==='desk').reduce((sum,p)=>{
+    try{const plan=deskConceptPlan(p);return sum+(plan&&!plan.issues.length?plan.drawers.length:0);}catch{return sum;}
+  },0);
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد أدراج المكاتب المتاحة للمعاينة الفردية: ${n.format(count)}. استخدم أدوات فتح الأدراج في العرض ثلاثي الأبعاد للمعاينة فقط؛ لا يتغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
+    `Desk drawers available for individual inspection: ${n.format(count)}. Use the 3D drawer opening controls for viewing only; the model, estimate and bill of materials do not change. The assembly is conceptual; actual drawer runners and clearance require factory verification.`;
+}
 function actualInventory(pieces,lang,n) {
   const ar=localeFor(lang)==='ar-JO',counts=new Map();
   for(const piece of pieces){const label=pieceDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
@@ -126,6 +138,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const count = n.format(pieces.length), [w,d,h] = [room.w,room.d,room.h].map(value=>n.format(value));
   let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
   text += actualInventory(pieces,lang,n);
+  const deskNote=deskDrawerViewNote(project,lang);if(deskNote)text += ' '+deskNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote);

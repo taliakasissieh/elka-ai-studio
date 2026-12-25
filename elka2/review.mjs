@@ -1,4 +1,4 @@
-import { bounds, validate, estimate, hasUnquotedOptions } from './model.mjs';
+import { bounds, validate, estimate, hasUnquotedOptions, deskConceptPlan } from './model.mjs';
 import {featureZone} from './room-features.mjs';
 import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
 export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600,officeDeskAccessMm:800,officeChairRearMm:600,officeStorageAccessMm:800,officeConsoleAccessMm:600,officeDeskKneeMm:600});
@@ -14,7 +14,7 @@ const directions={north:['north','الشمال'],south:['south','الجنوب'],
 function distances(b,r,others){const out={north:{mm:b.z,nearestId:'wall'},south:{mm:r.d-b.z-b.d,nearestId:'wall'},west:{mm:b.x,nearestId:'wall'},east:{mm:r.w-b.x-b.w,nearestId:'wall'}};const take=(k,n,id)=>{if(n>=0&&n<out[k].mm)out[k]={mm:n,nearestId:id}};for(const o of others){if(overlap1(b.x,b.w,o.x,o.w)){take('north',b.z-o.z-o.d,o.id);take('south',o.z-b.z-b.d,o.id)}if(overlap1(b.z,b.d,o.z,o.d)){take('west',b.x-o.x-o.w,o.id);take('east',o.x-b.x-b.w,o.id)}}return out;}
 // The existing editable desk geometry has an integral left pedestal and right
 // support. Derive its clear conceptual knee bay from the same dimensional rules.
-function deskKnee(p){const t=Math.min(18,p.w*.08,p.d*.08,p.h*.06);return {left:Math.min(p.w*.29,450),right:2*t,height:p.h-Math.min(32,p.h*.08),depth:p.d};}
+const deskKnee=p=>deskConceptPlan(p).knee;
 function chairAtDesk(desk,chair){
  if(chair.type!=='chair'||chair.rotation!==(desk.rotation+180)%360||elevation(chair)!==elevation(desk))return null;
  const d=bounds(desk),c=bounds(chair),k=deskKnee(desk);
@@ -25,7 +25,7 @@ function chairAtDesk(desk,chair){
   case 270:gap=d.x-c.x-c.w;start=c.z-d.z;end=c.z+c.d-d.z;break;
   default:gap=c.z-d.z-d.d;start=c.x-d.x;end=c.x+c.w-d.x;
  }
- return gap>=0&&gap<=300&&start>=k.left&&end<=desk.w-k.right?gap:null;
+ return gap>=0&&gap<=300&&start>=k.leftMm&&end<=desk.w-k.rightMm?gap:null;
 }
 // Optional measured zones review only; not saved in the current strict room model.
 export function reviewProject(project,budget,site={}){
@@ -76,7 +76,7 @@ export function reviewProject(project,budget,site={}){
    const direction=frontSide[p.rotation];
    check(direction,whole[direction],REVIEW_THRESHOLDS.wardrobeAccessMm,'WARDROBE_FRONT_ACCESS','front access','الخلوص أمام الخزانة');
   }else if(officeDesk){
-   const direction=frontSide[p.rotation],chair=deskChairs.get(p.id),k=deskKnee(p),width=p.w-k.left-k.right;
+   const direction=frontSide[p.rotation],chair=deskChairs.get(p.id),k=deskKnee(p),width=k.widthMm;
    if(!chair)check(direction,whole[direction],REVIEW_THRESHOLDS.officeDeskAccessMm,'OFFICE_DESK_FRONT_ACCESS','front access without aligned chair','الخلوص أمام المكتب بدون كرسي بمحاذاة مناسبة');
    else if(whole[direction].nearestId!==chair.id&&whole[direction].mm<chairAtDesk(p,chair))check(direction,whole[direction],REVIEW_THRESHOLDS.officeDeskAccessMm,'OFFICE_DESK_FRONT_ACCESS','obstruction between desk and chair','عائق بين المكتب والكرسي');
    const dimension=(direction,value,threshold,high,label,labelAr)=>{
@@ -85,8 +85,8 @@ export function reviewProject(project,budget,site={}){
    dimension('work-surface-min',p.h,OFFICE_ERGONOMIC_LIMITS.workSurfaceMinMm,false,'work surface height','ارتفاع سطح العمل');
    dimension('work-surface-max',p.h,OFFICE_ERGONOMIC_LIMITS.workSurfaceMaxMm,true,'work surface height','ارتفاع سطح العمل');
    dimension('knee-width',width,OFFICE_ERGONOMIC_LIMITS.kneeWidthMinMm,false,'clear knee width','عرض فراغ الركبتين');
-   dimension('knee-height',k.height,OFFICE_ERGONOMIC_LIMITS.kneeHeightMinMm,false,'clear knee height','ارتفاع فراغ الركبتين');
-   dimension('knee-depth',k.depth,OFFICE_ERGONOMIC_LIMITS.kneeDepthMinMm,false,'clear knee depth','عمق فراغ الركبتين');
+   dimension('knee-height',k.heightMm,OFFICE_ERGONOMIC_LIMITS.kneeHeightMinMm,false,'clear knee height','ارتفاع فراغ الركبتين');
+   dimension('knee-depth',k.depthMm,OFFICE_ERGONOMIC_LIMITS.kneeDepthMinMm,false,'clear knee depth','عمق فراغ الركبتين');
   }else if(officeChair&&pairedChairs.has(p.id)){
    const desk=pairedChairs.get(p.id),direction=frontSide[desk.rotation],seatTop=p.h*.52,difference=desk.h-seatTop;
    check(direction,whole[direction],REVIEW_THRESHOLDS.officeChairRearMm,'OFFICE_CHAIR_REAR_ACCESS','clear floor behind desk-facing chair','مساحة الحركة خلف كرسي المكتب',{deskId:desk.id});
@@ -112,8 +112,8 @@ export function reviewProject(project,budget,site={}){
  // Group multiple leaves on the same obstruction so the review stays readable.
  const opPlan=cabinetOperationPlan(p),operationWarnings=opPlan.doorMode==='sliding'?opPlan.doors.flatMap(leaf=>cabinetOperationClearance(project,p.id,{door:1,drawer:0,doorParts:[leaf.part]}).warnings):cabinetOperationClearance(project,p.id,{door:1,drawer:1}).warnings;
  const grouped=new Map();
- for(const w of operationWarnings){const key=w.code+'|'+w.targetId;if(!grouped.has(key))grouped.set(key,{warning:w,parts:[]});grouped.get(key).parts.push(w.part);}
- for(const {warning:w,parts} of grouped.values())add('warning',w.code,p.id+' — '+w.detail,p.id+' — '+w.detailAr,{pieceId:p.id,nearestId:w.targetId,parts:[...new Set(parts)],targetType:w.targetType,approximate:true});
+ for(const w of operationWarnings){const key=w.code+'|'+w.targetId;if(!grouped.has(key))grouped.set(key,{warning:w,parts:[]});const group=grouped.get(key);group.parts.push(w.part);if(Number.isFinite(w.obstructedTravelMm))group.obstructedTravelMm=Math.max(group.obstructedTravelMm??0,w.obstructedTravelMm);}
+ for(const {warning:w,parts,obstructedTravelMm} of grouped.values())add('warning',w.code,p.id+' — '+w.detail,p.id+' — '+w.detailAr,{pieceId:p.id,nearestId:w.targetId,parts:[...new Set(parts)],targetType:w.targetType,approximate:true,...(Number.isFinite(obstructedTravelMm)?{obstructedTravelMm}:{})});
  if(p.type==='island'){const others=pieces.filter(q=>q.id!==p.id&&overlap1(y,p.h,elevation(q),q.h)).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>q.physical===true&&overlap1(y,p.h,q.y,q.h)));const d=distances(b,room,others);for(const [direction,{mm,nearestId}] of Object.entries(d)){clearances.push({pieceId:p.id,direction,mm,nearestId});const short=mm<REVIEW_THRESHOLDS.islandAisleMm,comfort=mm<REVIEW_THRESHOLDS.islandComfortMm;add(short?'warning':'info','ISLAND_CLEARANCE',p.id+' '+directions[direction][0]+': '+mm+' mm to nearest wall/component'+(short?' — below 900 mm concept aisle target.':comfort?' — check comfort for multiple users.':' — meets 1000 mm closed-furniture concept target; operation checked separately.'),p.id+' '+directions[direction][1]+': '+mm+' ملم إلى أقرب جدار أو وحدة'+(short?' — أقل من هدف الممر التصوري 900 ملم.':comfort?' — تحقق من راحة الاستخدام المتعدد.':' — يحقق هدف الخلوص التصوري 1000 ملم والأثاث مغلق؛ الحركة مفحوصة بصورة منفصلة.'),{pieceId:p.id,direction,valueMm:mm,thresholdMm:REVIEW_THRESHOLDS.islandAisleMm,nearestId});}
   // A valid doorway reserve is unobstructed floor, not an extra wall. Report
   // its residual buffer separately rather than subtracting it twice from the aisle.

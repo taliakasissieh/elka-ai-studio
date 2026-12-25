@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
-import {newProject,estimate,applyEdit} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote} from './voice.mjs';
+import {newProject,estimate,applyEdit,deskConceptPlan,bom} from './model.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -316,3 +317,26 @@ assert.match(officeAr,/مصباح مكتبي أو دفتر توضيحي/);
 assert.match(officeAr,/الكتب التوضيحية على الرفوف المفتوحة غير مشمولة/);
 for(const piece of officeProject.pieces)assert.ok(!officeEn.includes(piece.id));
 console.log('PASS: actual shared office inventory and ordinary dining-chair limitations, optional styling exclusions, bilingual subtotal and private IDs.');
+
+
+const deskBefore=structuredClone(officeProject),deskEstimate=estimate(officeProject),deskBom=bom(officeProject);
+const officeDesks=officeProject.pieces.filter(p=>p.type==='desk');
+const totalDeskDrawers=officeDesks.reduce((sum,p)=>sum+deskConceptPlan(p).drawers.length,0);
+assert.ok(totalDeskDrawers>0);
+for(const desk of officeDesks){
+ const plan=deskConceptPlan(desk),drawer=plan.drawers[0];
+ const op=cabinetOperationPlan(desk,{drawer:1,drawerParts:[drawer.part]});
+ assert.equal(op.drawers.length,plan.drawers.length);
+ assert.equal(Object.keys(op.transforms).length,2);
+}
+const deskEn=deskDrawerViewNote(officeProject),deskAr=deskDrawerViewNote(officeProject,'ar-JO');
+assert.ok(deskEn.includes('Desk drawers available for individual inspection: '+totalDeskDrawers));
+assert.match(deskEn,/viewing only; the model, estimate and bill of materials do not change/);
+assert.match(deskEn,/conceptual; actual drawer runners and clearance require factory verification/);
+assert.match(deskAr,/لل معاينة|للمعاينة فقط/);
+assert.match(deskAr,/لا يتغيّر النموذج أو التقدير أو قائمة المواد/);
+assert.match(deskAr,/التحقق من سكك الأدراج والخلوص مع المصنع/);
+assert.equal(deskDrawerViewNote(newProject('kitchen')),'');
+assert.ok(designSpeechSummary(officeProject,{estimate:deskEstimate}).includes(deskEn));
+assert.deepEqual(officeProject,deskBefore);assert.deepEqual(estimate(officeProject),deskEstimate);assert.deepEqual(bom(officeProject),deskBom);
+console.log('PASS: actual shared desk drawer counts and individual view transform, bilingual no model/estimate/BOM change, factory runner verification.');

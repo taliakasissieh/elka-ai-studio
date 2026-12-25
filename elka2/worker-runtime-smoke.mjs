@@ -64,6 +64,22 @@ try{
  const oblocked={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-'+(chairIndex+1),patch:{rotation:0}}],explanation:'Adjust the chair direction.'}}}]}};assert.equal((await call('resolve',{...oi,result:oblocked})).status,400);
  const oedit=structuredClone(oblocked);oedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-'+(deskIndex+1),patch:{finish:'white'}}];
  const oe=await call('resolve',{...oi,result:oedit});assert.equal(oe.status,200);const oev=await oe.json(),oea=approveProposal(oa.project,oev.envelope,oev.review);assert.equal(oea.project.pieces[deskIndex].finish,'white');assert.deepEqual(oea.project.pieces.filter((_,i)=>i!==deskIndex),oa.project.pieces.filter((_,i)=>i!==deskIndex));assert.deepEqual(oev.review.estimate,estimate(oea.project));
+ // Actual custom-room desk drawer continuation through local workerd:
+ // numeric obstruction can improve, but not worsen against the same target.
+ const deskRoom={...newProject('custom'),room:{w:4000,d:3000,h:2700},pieces:[
+  {id:'private-desk-fixture',type:'desk',x:1000,z:500,w:1600,d:700,h:750,rotation:0,finish:'oak'},
+  {id:'private-target-fixture',type:'side-table',x:1000,z:1400,w:500,d:500,h:550,rotation:0,finish:'oak'}
+ ]};
+ const drawerInput={project:deskRoom,baseRevision:projectRevision(deskRoom),scope};
+ const dp=await call('prepare',drawerInput);assert.equal(dp.status,200);const dc=(await dp.json()).context;
+ assert.equal(dc.currentDesign.deskDrawerConceptCount,3);
+ assert.ok(dc.currentDesign.deskDrawerConcepts[0].warnings.every(w=>w.target==='component-2'&&w.obstructedTravelMm===287.25));
+ assert.ok(!JSON.stringify(dc).includes('private-desk-fixture')&&!JSON.stringify(dc).includes('private-target-fixture'));
+ const dblocked={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:1350}}],explanation:'Adjust the furniture spacing.'}}}]}};
+ assert.equal((await call('resolve',{...drawerInput,result:dblocked})).status,400);
+ const dedit=structuredClone(dblocked);dedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-2',patch:{z:1450}}];
+ const de=await call('resolve',{...drawerInput,result:dedit});assert.equal(de.status,200);const dev=await de.json(),dea=approveProposal(deskRoom,dev.envelope,dev.review);
+ assert.equal(dea.project.pieces[1].z,1450);assert.deepEqual(dea.project.pieces[0],deskRoom.pieces[0]);assert.deepEqual(dev.review.estimate,estimate(dea.project));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -104,5 +120,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, custom desk drawer numeric sweep guard, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

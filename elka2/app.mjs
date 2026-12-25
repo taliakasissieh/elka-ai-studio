@@ -50,7 +50,7 @@ function setCabinetOperation(id,next){
  if(capabilities.doorMode==='sliding'){const requested=state.doorParts??[capabilities.doors[0]?.part];state.doorParts=requested.filter(id=>capabilities.doors.some(p=>p.part===id)).slice(0,1);if(!state.doorParts.length)state.door=0;state.drawer=0;delete state.drawerParts;}
  if(state.door||state.drawer)operations[id]=state;else delete operations[id];
  inspectId=null;$('#interior-inspect')?.setAttribute('aria-pressed','false');pendingAdd=null;mode='3d';const review=cabinetOperationClearance(project,id,state);
- renderViews();status('Cabinet operation is view-only. Design, estimate and manufacturing data are unchanged.','حركة الخزانة للعرض فقط. لا تغيير في التصميم أو التقدير أو بيانات التصنيع.');
+ renderViews();status('Furniture operation is view-only. Design, estimate and manufacturing data are unchanged.','حركة الأثاث للعرض فقط. لا تغيير في التصميم أو التقدير أو بيانات التصنيع.');
  return {state,warnings:review.warnings};
 }
 function setCamera(view){if(!cameras.has(view))return false;cameraMode=view;mode='3d';pendingAdd=null;renderer.setView?.(view);renderViews();return true;}

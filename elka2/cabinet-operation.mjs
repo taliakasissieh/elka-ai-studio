@@ -1,6 +1,6 @@
-// Concept view-only cabinet operation. Derived exclusively from the canonical interior plan.
+// Concept view-only cabinet operation. Derived from the canonical interior or shared conceptual assembly plan.
 // Hinge axes and drawer travel are illustrative; no manufacturing/hardware safety certification.
-import {interiorPlan,bounds,SLIDING_FRONTS} from './model.mjs';
+import {interiorPlan,deskConceptPlan,bounds,SLIDING_FRONTS} from './model.mjs';
 import {featureZone} from './room-features.mjs';
 const fraction=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
 const selected=(parts,part)=>parts===undefined||Array.isArray(parts)&&parts.includes(part);
@@ -8,6 +8,11 @@ const note='Illustrative 90° hinge motion and up to 75% of actual drawer depth;
 const noteAr='حركة مفصلية توضيحية حتى ٩٠° وسحب حتى ٧٥٪ من عمق الدرج الفعلي؛ يجب مراجعة المفصلات والسكك والخلوص مع المصنع.';
 export function cabinetOperationPlan(piece,state={}){
  const p=interiorPlan(piece),doors=[],drawers=[],transforms={};
+ const desk=deskConceptPlan(piece);
+ if(desk&&!desk.issues.length){
+  for(const d of desk.drawers){drawers.push({...d});const amount=selected(state?.drawerParts,d.part)?fraction(state?.drawer):0;if(amount){const t={kind:'translate',dz:d.maxExtensionMm*amount};transforms[d.part]={...t};transforms[d.frontPart]={...t};}}
+  return {supported:drawers.length>0,doors,drawers,transforms,doorMode:'none',selectedDoorPart:null,conceptAssembly:true,note:'Desk drawers open individually for visual inspection, up to 75% of their modeled depth. This is a conceptual assembly, not verified runner hardware or manufacturing instructions.',noteAr:'تُفتح أدراج المكتب بشكل فردي للمعاينة حتى ٧٥٪ من عمقها التصوري؛ هذا نموذج تجميعي وليس مواصفات سكك معتمدة أو تعليمات تصنيع.'};
+ }
  if(!p||p.issues.length)return {supported:false,doors,drawers,transforms,doorMode:'none',selectedDoorPart:null,note,noteAr};
  const leaf=p.boxes.filter(b=>/^door-\d+$/.test(b.part)).sort((a,b)=>a.x-b.x);
  const sliding=SLIDING_FRONTS.includes(p.config.front);let selectedDoorPart=null;
@@ -90,21 +95,31 @@ function sweepMayOverlap(f,box,t,target,from=0,to=1,depth=0){
 export function cabinetOperationClearance(project,pieceId,state={}){
  const piece=project?.pieces?.find(p=>p.id===pieceId),plan=cabinetOperationPlan(piece,state),warnings=[];
  if(!piece||!plan.supported)return {...plan,warnings,approximate:true};
- const ip=interiorPlan(piece),Y=piece.y??(piece.type==='wall'?1450:0),seen=new Set(),f=frame(piece);
+ const ip=interiorPlan(piece)??deskConceptPlan(piece),Y=piece.y??(piece.type==='wall'?1450:0),seen=new Map(),f=frame(piece);
  const openings=(project.room.features??[]).map(o=>({...featureZone(project.room,o,o.type==='door'?Math.min(o.widthMm,900):100),id:o.id,type:o.type,y:o.sillMm,h:o.heightMm}));
- function warning(code,part,targetId=null,targetType=null){
-  const key=code+'|'+part+'|'+targetId;if(seen.has(key))return;seen.add(key);
-  warnings.push({code,part,targetId,...(targetType?{targetType}:{}),severity:'warning',detail:code==='POSSIBLE_ROOM_SWEEP'?'Moving front or drawer may cross room boundaries.':code==='POSSIBLE_OPENING_SWEEP'?'Moving front or drawer may enter the measured '+targetType+' clearance zone '+targetId+'.':'Moving front or drawer may meet '+targetId+'.',detailAr:code==='POSSIBLE_ROOM_SWEEP'?'قد تتجاوز حركة الدرفة أو الدرج حدود الغرفة.':code==='POSSIBLE_OPENING_SWEEP'?'قد تدخل حركة الدرفة أو الدرج في منطقة خلوص الفتحة المقاسة '+targetId+'.':'قد تصطدم حركة الدرفة أو الدرج بالعنصر '+targetId+'.'});
+ // Axis-aligned desk translations can report how much requested movement
+ // remains after first contact; this permits exact worsening comparisons.
+ function obstructedTravel(box,t,target=null){
+  if(piece.type!=='desk'||t.kind!=='translate')return undefined;
+  const start=sweptBounds(f,box,t,0,0),[x0,z0]=f.world(0,0),[x1,z1]=f.world(0,1),dx=x1-x0,dz=z1-z0;
+  const first=target?(dx>0?target.x-start.x-start.w:dx<0?start.x-target.x-target.w:dz>0?target.z-start.z-start.d:start.z-target.z-target.d):(dx>0?project.room.w-start.x-start.w:dx<0?start.x:dz>0?project.room.d-start.z-start.d:start.z);
+  return Math.max(0,Math.abs(t.dz)-Math.max(0,first));
+ }
+ function warning(code,part,targetId=null,targetType=null,travel){
+  const key=code+'|'+part+'|'+targetId;
+  if(seen.has(key)){if(Number.isFinite(travel)){const row=seen.get(key);row.obstructedTravelMm=Math.max(row.obstructedTravelMm??0,travel);}return;}
+  const row={code,part,targetId,...(targetType?{targetType}:{}),...(Number.isFinite(travel)?{obstructedTravelMm:travel}:{}),severity:'warning',detail:code==='POSSIBLE_ROOM_SWEEP'?'Moving front or drawer may cross room boundaries.':code==='POSSIBLE_OPENING_SWEEP'?'Moving front or drawer may enter the measured '+targetType+' clearance zone '+targetId+'.':'Moving front or drawer may meet '+targetId+'.',detailAr:code==='POSSIBLE_ROOM_SWEEP'?'قد تتجاوز حركة الدرفة أو الدرج حدود الغرفة.':code==='POSSIBLE_OPENING_SWEEP'?'قد تدخل حركة الدرفة أو الدرج في منطقة خلوص الفتحة المقاسة '+targetId+'.':'قد تصطدم حركة الدرفة أو الدرج بالعنصر '+targetId+'.'};
+  seen.set(key,row);warnings.push(row);
  }
  for(const box of ip.boxes){
   const t=plan.transforms[box.part];if(!t)continue;
-  const a=sweptBounds(f,box,t),part=box.part.replace(/^drawer-front-/,'drawer-'),lo=Y+box.y-box.h/2,hi=Y+box.y+box.h/2;
-  if(a.x<-.001||a.z<-.001||a.x+a.w>project.room.w+.001||a.z+a.d>project.room.d+.001)warning('POSSIBLE_ROOM_SWEEP',part);
+  const a=sweptBounds(f,box,t),part=box.part.replace(/^((?:desk-)?drawer)-front-/,'$1-'),lo=Y+box.y-box.h/2,hi=Y+box.y+box.h/2;
+  if(a.x<-.001||a.z<-.001||a.x+a.w>project.room.w+.001||a.z+a.d>project.room.d+.001)warning('POSSIBLE_ROOM_SWEEP',part,null,null,obstructedTravel(box,t));
   for(const other of project.pieces){
    if(other.id===pieceId)continue;const y=other.y??(other.type==='wall'?1450:0);
-   if(lo<y+other.h&&y<hi&&overlap(a,bounds(other))&&sweepMayOverlap(f,box,t,bounds(other)))warning('POSSIBLE_NEIGHBOR_SWEEP',part,other.id);
+   if(lo<y+other.h&&y<hi&&overlap(a,bounds(other))&&sweepMayOverlap(f,box,t,bounds(other)))warning('POSSIBLE_NEIGHBOR_SWEEP',part,other.id,null,obstructedTravel(box,t,bounds(other)));
   }
-  for(const o of openings)if(lo<o.y+o.h&&o.y<hi&&overlap(a,o)&&sweepMayOverlap(f,box,t,o))warning('POSSIBLE_OPENING_SWEEP',part,o.id,o.type);
+  for(const o of openings)if(lo<o.y+o.h&&o.y<hi&&overlap(a,o)&&sweepMayOverlap(f,box,t,o))warning('POSSIBLE_OPENING_SWEEP',part,o.id,o.type,obstructedTravel(box,t,o));
  }
  return {...plan,warnings,approximate:true};
 }
