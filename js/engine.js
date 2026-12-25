@@ -347,7 +347,7 @@
     if (c.rail) b.add('rail' + tag, Lbl('Hanging rails', 'قضبان تعليق'), Math.max(1, Math.round(c.sections / 2)), 'pc', F.rail);
     if (c.shoe) b.add('shoe' + tag, Lbl('Pull-out shoe rack', 'رف أحذية منزلق'), 1, 'pc', 65);
     if (c.led) b.add('led' + tag, Lbl('LED section lighting', 'إضاءة LED للأقسام'), c.sections, 'pc', F.led);
-    const fronts = (c.doors === 'open' ? 0 : c.doors === 'sliding' ? Math.max(2, Math.ceil(c.sections / 2)) : c.sections) + c.drawers;
+    const fronts = c.w12&&E.W12?.doorsOf?E.W12.doorsOf(c.w12).length+c.w12.sections.flatMap(s=>s.items).filter(i=>i.k==='drawers').reduce((n,i)=>n+(i.n||1),0):(c.doors === 'open' ? 0 : c.doors === 'sliding' ? Math.max(2, Math.ceil(c.sections / 2)) : c.sections) + c.drawers;
     if (fronts) b.add('hd' + tag, Lbl('Handles: ' + hd.name.en, 'المقابض: ' + hd.name.ar), fronts, 'pc', hd.price);
     return b.lines();
   };

@@ -1,0 +1,8 @@
+const assert=require('node:assert/strict');global.window={ELKA:{}};for(const f of ['data','engine','kb12','wardrobe12'])require('../../js/'+f+'.js');const E=window.ELKA,W=E.W12;E.S={};let n=0;E.uid=k=>k+(++n);
+const f=E.newFurniture('wardrobe'),w=W.fromLegacy(f);w.doors='glass';const model=JSON.stringify(w),parts=JSON.stringify(W.panels(w)),M={ID:{x:0,z:0,c:1,s:0},wood:{key:'wood'},gap:{key:'gap'},brass:{key:'brass'},linen:{tex:{}},leg:{key:'leg'},lin:hex=>hex.slice(1).match(/.{2}/g).map(c=>parseInt(c,16)/255)};
+function capture(options={}){const boxes=[],picks=[];let mode=0;const B={G:0,anim(m){mode=m;},box(mat,tf,...args){boxes.push({key:mat.key,group:B.G,mode,args})},cyl(){},rbox(){},pick(id,tf,...a){picks.push({id,a})}};E.W12G(B,M,{w12:w,clothes:false,...options});return {boxes,picks};}
+const all=capture(),doors=W.doorsOf(w);for(const d of doors){const pick=all.picks.find(p=>p.id===d.id),g=pick.a.at(-1).g;const frame=all.boxes.filter(b=>b.group===g&&b.key==='w12-glass-frame'),pane=all.boxes.filter(b=>b.group===g&&b.key==='w12gl');assert.equal(frame.length,4);assert.equal(pane.length,1);assert.ok([...frame,...pane].every(b=>Math.abs(b.mode)===1&&b.args.slice(3,6).every(x=>x>0)));}
+const sel=capture({sel:doors[0].id});assert.equal(sel.boxes.filter(b=>b.key==='w12sel').length,4);
+const hidden=capture({hidden:['doors']});assert.equal(hidden.boxes.filter(b=>b.key==='w12-glass-frame'||b.key==='w12gl').length,0);
+assert.equal(JSON.stringify(w),model);assert.equal(JSON.stringify(W.panels(w)),parts);
+console.log('PASS framed glass leaves, shared animated pick group, selection/hiding, unchanged model and preliminary panel envelope');

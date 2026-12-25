@@ -223,9 +223,31 @@
   /* ================= every message: pending confirmation, connection, consent ================= */
   const YES = /^\s*(?:yes|yeah|yep|ok(?:ay)?|sure|apply(?: it| them| the changes)?|go ahead|do it|confirm|please do|نعم|اه|أه|آه|ايوه|إيوه|ايوا|أيوا|تمام|طيب|أكيد|اكيد|طبّق|طبق|موافق|يلا|ماشي)\s*[.!]?\s*$/i;
   const NO = /^\s*(?:no|nope|don'?t|cancel|keep(?: it| the current(?: design)?| as it is)?|leave it|لا|لأ|خليه|خليها|لا تطبق|الغاء|إلغاء|بلاش)\s*[.!]?\s*$/i;
+  E.historyCommandKind=raw=>{
+    const s=String(raw||'').trim().toLowerCase().replace(/[.!?؟،؛]+$/u,'').trim();
+    return /^(?:undo(?: (?:the )?last (?:edit|change))?|تراجع(?: عن (?:آخر|اخر) تعديل)?)$/u.test(s)?'undo':/^(?:redo(?: (?:the )?last (?:edit|change))?|(?:إعادة|اعادة) (?:التغيير|التعديل|(?:آخر|اخر) تعديل))$/u.test(s)?'redo':null;
+  };
+  E.runHistoryCommand=kind=>{
+    const ar=S.lang==='ar',undo=kind==='undo';
+    if(!['undo','redo'].includes(kind))return null;
+    if(A.busy())return {ok:false,text:ar?'انتظر حتى يكتمل التعديل الحالي.':'Wait until the current change finishes.'};
+    const fn=E.W12UI?.active?.()?ACT[undo?'w12undo':'w12redo']:['kitchen','full'].includes(S.project?.type)?ACT[undo?'kundo':'kredo']:null;
+    const ok=fn?.()===true;
+    return {ok,text:ok?(ar?(undo?'تم التراجع عن التعديل.':'تمت إعادة التعديل.'):(undo?'Undid the last edit.':'Redid the last edit.')):(ar?(undo?'لا يوجد تعديل متاح للتراجع.':'لا يوجد تعديل متاح للإعادة.'):(undo?'No edit is available to undo.':'No edit is available to redo.'))};
+  };
   const send0 = A.send;
   A.send = async (txt, opts) => {
     const ta = $('#ai-in'), text = String(txt != null ? txt : (ta ? ta.value : '')).trim().slice(0, 800);
+    const kind=E.historyCommandKind(text);
+    if(kind){
+      if(ta&&txt==null)ta.value='';
+      const r=E.runHistoryCommand(kind);
+      if(A.busy()){E.toast(r.text);return null;}
+      S.chat.push({id:E.uid('c'),role:'user',text});
+      const reply={id:E.uid('c'),role:'assistant',src:'system',provider:null,text:r.text,historyAction:kind,historyApplied:r.ok};
+      S.chat.push(reply);A.paint();E.Voice?.onReply?.(reply);return reply;
+    }
+
     if(S.aiPending&&!S.chat.some(x=>x.id===S.aiPending.msgId&&x.confirm&&!x.confirm.done))dropPending('superseded');
     if (S.aiPending && text && !(opts && opts.force) && (YES.test(text) || NO.test(text))) { if (ta && txt == null) ta.value = ''; return resolvePending(YES.test(text), text); }
     if (S.aiPending && text) dropPending('superseded');
@@ -248,9 +270,9 @@
       if (ta && txt == null) ta.value = '';
       const ok = await P.ensureConsent();
       if((S.aiContextEpoch||0)!==epoch)return null;
-      return send0(text, ok ? opts : Object.assign({}, opts, { force: 'guided' }));
+      const result=await send0(text,ok?opts:Object.assign({},opts,{force:'guided'}));if((S.aiContextEpoch||0)===epoch)E.W12UI?.reply?.(result);return result;
     }
-    return send0(txt, opts);
+    const result=await send0(txt,opts);if((S.aiContextEpoch||0)===epoch)E.W12UI?.reply?.(result);return result;
   };
 
   /* ================= confirmation of destructive or costly changes ================= */
@@ -274,7 +296,7 @@
     S.chat.push(reply);
     reply.diff = A.diff(before, A.snap(S.project)); if (E.Cards) E.Cards.attach(reply, before);
     if (reply.diff.length && E.Hist) E.Hist.push(text);
-    A.paint(); if (E.Studio) E.Studio.refresh(true); if (E.W12UI && E.W12UI.active()) E.W12UI.paint(true);
+    A.paint(); if (E.Studio) E.Studio.refresh(true); if(E.W12UI?.active())E.W12UI.reply(reply);
     if (E.Voice) E.Voice.onReply(reply);
     return Promise.resolve(reply);
   }

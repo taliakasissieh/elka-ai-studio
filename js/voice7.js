@@ -53,12 +53,12 @@
     V.log('offer', kind + ' ' + txt);
     if (auto) pend.timer = setTimeout(() => V.submit(txt), ms);
   };
-  let lastSub = { n: '', at: 0 };
+  let lastSub={n:'',at:0,sess:-1,kind:null};
   V.submit = txt => {
     const p = pend; V.cancelPending(); txt = String(txt || (p && p.txt) || '').trim(); if (!txt) return;
-    const n = norm(txt); if (n === lastSub.n && Date.now() - lastSub.at < 6000) { V.log('dup-submit', txt); return; }
+    const n=norm(txt),kind=E.historyCommandKind?.(txt)||null;const duplicate=kind?lastSub.kind===kind&&lastSub.sess===V.sess:n===lastSub.n; if (duplicate && Date.now() - lastSub.at < 6000) { V.log('dup-submit', txt); return; }
     if (E.Agent && E.Agent.busy && E.Agent.busy()) { V.note(t('v7.busy')); V.log('busy', txt); return; }
-    lastSub = { n, at: Date.now() }; V.log('submit', txt);
+    lastSub={n,at:Date.now(),sess:V.sess,kind}; V.log('submit', txt);
     V.sendNow = true; try { return V.final(txt); } finally { V.sendNow = false; }
   };
   ACT.vsnow = () => { if (pend) V.submit(pend.txt); };

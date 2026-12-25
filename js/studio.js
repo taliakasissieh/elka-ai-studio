@@ -159,10 +159,10 @@
   /* ---------- the view ---------- */
   function workspaceBar(){
     const p=S.project,ready=isK(p)&&!E.isDraft(p),l=(en,ar)=>S.lang==='ar'?ar:en;
-    return `<div class="ws15-access" id="ws15Access"><div class="ws15-brand"><b>ELKA STUDIO</b><small>V15 · ${l('Workspace 2','مساحة العمل ٢')}</small></div><div class="ws15-actions">
+    return `<div class="ws15-access" id="ws15Access"><div class="ws15-brand"><b>ELKA STUDIO</b><small>V15 · ${l('Workspace 3','مساحة العمل ٣')}</small></div><div class="ws15-actions">
       <button type="button" class="btn sm ws15-mode" data-act="pro7" aria-pressed="${!!S.pro}">${S.pro?l('Designer mode','وضع المصمم'):l('Customer mode','وضع العميل')}</button>
       ${ready?`<button class="btn sm" data-act="libopen">${l('Editable library','مكتبة قابلة للتعديل')}</button><button class="btn ghost sm" data-act="kundo" ${S.undo.length?'':'disabled'}>↶ ${t('ws.undo')}</button><button class="btn ghost sm" data-act="kredo" ${S.redo.length?'':'disabled'}>↷ ${t('ws.redo')}</button>`:`<a class="btn sm" href="#collection">${l('Priced collection','المجموعة المسعّرة')}</a>`}
-      </div></div>`;
+      <a class="btn ghost sm" href="#furniture">${l('Editable furniture','أثاث قابل للتعديل')}</a></div></div>`;
   }
   E.views.studio = () => {
     const p = E.migrateProject(S.project);
