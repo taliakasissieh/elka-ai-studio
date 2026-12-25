@@ -51,7 +51,7 @@ def run(browser,origin):
     (OUT/'recommended.png').write_bytes(base64.b64decode(data.split(',')[1]))
     (OUT/'recommended.json').write_text(json.dumps(first,indent=2))
     # Local image and exact project, same already-loaded material map cache.
-    same=page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v,{width:560,height:370,view:'room',quality:'feature'})).dataURL}""",first['project'])
+    same=page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v,{width:840,height:560,view:'room',quality:'feature'})).dataURL}""",first['project'])
     assert data==same,'Recommended image does not render exact canonical model'
     copy=page.locator('.brief-card').inner_text().lower()
     assert all(word in copy for word in ('refrigerator','oven','cooktop','dishwasher','excluded'))
@@ -68,7 +68,7 @@ def run(browser,origin):
       assert image not in seen.values(),option['id']
       seen[option['id']]=image
       assert page.locator('[data-option]').get_attribute('data-option')==option['id']
-      exact=page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v,{width:560,height:370,view:'room',quality:'feature'})).dataURL}""",option['project'])
+      exact=page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v,{width:840,height:560,view:'room',quality:'feature'})).dataURL}""",option['project'])
       assert exact==image
       (OUT/(option['id']+'.png')).write_bytes(base64.b64decode(image.split(',')[1]))
     before=state(page)['enhanced']

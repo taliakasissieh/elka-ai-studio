@@ -114,6 +114,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   }
   const target=bb.isEmpty()?new THREE.Vector3(room.x*.5,1.2,room.z*.5):bb.getCenter(new THREE.Vector3());
   target.y=clamp(target.y,.8,Math.min(1.45,room.y*.60));
+  if(project.kind==='kitchen'&&room.x>=3.8&&room.z>=3.6)target.y=Math.max(.95,target.y-.12);
   const hero=project.kind==='bedroom'?obstacles.find(o=>o.p.type==='bed'):project.kind==='living'?obstacles.find(o=>['sofa','sectional'].includes(o.p.type)):null;
   const media=project.kind==='living'?obstacles.find(o=>['media-wall','tv'].includes(o.p.type)):null;
   const centerOf=o=>o.lo.clone().add(o.hi).multiplyScalar(.5);
@@ -204,7 +205,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   let required=.42;for(const o of framed)for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z]){
    const q=new THREE.Vector3(x,y,z).sub(pos),depth=q.dot(forward);if(depth>.25)required=Math.max(required,Math.abs(q.dot(up))/depth,Math.abs(q.dot(right))/depth/aspect);
   }
-  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,measured||immersive?82:76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
+  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,measured||immersive||roomyKitchen?82:76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
   cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room,inside:pos.x>=0&&pos.x<=room.x&&pos.z>=0&&pos.z<=room.z};
  }
  let elevation=el,angle=az;
@@ -321,9 +322,11 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
  if(!renderer.extensions.has('EXT_color_buffer_float'))return false;
  const resources=[];let target;const prior=renderer.getRenderTarget(),debug=renderer.debug.onShaderError;
  try{
-  const scale=Math.max(1,Math.min(1.15,1600/width,1600/height,Math.sqrt(1800000/(width*height)))),w=Math.round(width*scale),h=Math.round(height*scale);
+  // A requested card still is often viewed on a Retina screen. Sample its actual
+  // mesh at a denser internal resolution, still capped below 1.8M pixels.
+  const scale=Math.max(1,Math.min(width<=1000?1.65:1.30,1600/width,1600/height,Math.sqrt(1800000/(width*height)))),w=Math.round(width*scale),h=Math.round(height*scale);
   target=new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true,stencilBuffer:false,generateMipmaps:false});
-  target.samples=Math.min(w*h>900000?2:4,renderer.capabilities.maxSamples||0);target.resolveDepthBuffer=true;target.texture.colorSpace=THREE.LinearSRGBColorSpace;target.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);target.depthTexture.format=THREE.DepthFormat;target.depthTexture.minFilter=target.depthTexture.magFilter=THREE.NearestFilter;
+  target.samples=Math.min(w*h>650000?2:4,renderer.capabilities.maxSamples||0);target.resolveDepthBuffer=true;target.texture.colorSpace=THREE.LinearSRGBColorSpace;target.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);target.depthTexture.format=THREE.DepthFormat;target.depthTexture.minFilter=target.depthTexture.magFilter=THREE.NearestFilter;
   resources.push(target);renderer.setRenderTarget(target);const gl=renderer.getContext();if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return false;
   renderer.render(scene,cam);renderer.setRenderTarget(prior);
   const pass=new THREE.Scene(),screen=new THREE.OrthographicCamera(-1,1,1,-1,0,2);screen.position.z=1;
@@ -358,11 +361,21 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
     }
     void main(){float ao=visibility(vUv);gl_FragColor=vec4(vec3(ao),1.);}`});
   const combine=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,toneMapped:true,vertexShader,
-   uniforms:{tColor:{value:target.texture},tDepth:{value:target.depthTexture},tAO:{value:aoTarget.texture},invProjection:{value:cam.projectionMatrixInverse},aoTexel:{value:new THREE.Vector2(1/aoW,1/aoH)},radius:{value:detail?.13:.28}},
-   fragmentShader:`uniform sampler2D tColor,tDepth,tAO;uniform mat4 invProjection;uniform vec2 aoTexel;uniform float radius;varying vec2 vUv;
+   uniforms:{tColor:{value:target.texture},tDepth:{value:target.depthTexture},tAO:{value:aoTarget.texture},invProjection:{value:cam.projectionMatrixInverse},aoTexel:{value:new THREE.Vector2(1/aoW,1/aoH)},outputTexel:{value:new THREE.Vector2(1/width,1/height)},radius:{value:detail?.13:.28}},
+   fragmentShader:`uniform sampler2D tColor,tDepth,tAO;uniform mat4 invProjection;uniform vec2 aoTexel,outputTexel;uniform float radius;varying vec2 vUv;
     float viewDepth(vec2 uv){float d=texture2D(tDepth,clamp(uv,vec2(0.),vec2(1.))).r;vec4 p=invProjection*vec4(uv*2.-1.,d*2.-1.,1.);return p.z/p.w;}
     void main(){
-     vec3 color=texture2D(tColor,vUv).rgb;float depth=viewDepth(vUv),sum=0.,weight=0.;
+     // Resolve the actual supersampled HDR scene with a four-sample area
+     // footprint, then restore a restrained amount of local detail. The
+     // min/max bound prevents halos, artificial outlines and invented detail.
+     vec2 p=outputTexel*.25;
+     vec3 c0=texture2D(tColor,vUv+vec2(-p.x,-p.y)).rgb,c1=texture2D(tColor,vUv+vec2(p.x,-p.y)).rgb,c2=texture2D(tColor,vUv+vec2(-p.x,p.y)).rgb,c3=texture2D(tColor,vUv+p).rgb;
+     vec3 color=(c0+c1+c2+c3)*.25;
+     vec3 north=texture2D(tColor,vUv+vec2(0.,outputTexel.y)).rgb,south=texture2D(tColor,vUv-vec2(0.,outputTexel.y)).rgb,east=texture2D(tColor,vUv+vec2(outputTexel.x,0.)).rgb,west=texture2D(tColor,vUv-vec2(outputTexel.x,0.)).rgb;
+     vec3 low=min(color,min(min(north,south),min(east,west))),high=max(color,max(max(north,south),max(east,west)));
+     float contrast=dot(high-low,vec3(.2126,.7152,.0722))/max(.12,dot(high,vec3(.2126,.7152,.0722)));
+     float sharpness=.22*(1.-smoothstep(.25,.85,contrast));color=clamp(color+(color-(north+south+east+west)*.25)*sharpness,low,high);
+     float depth=viewDepth(vUv),sum=0.,weight=0.;
      // A small depth-aware bilateral reconstruction suppresses sampling bands and
      // avoids dark halos across unrelated silhouettes and antialiased edges.
      for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 offset=vec2(float(i),float(j))*aoTexel;vec2 uv=clamp(vUv+offset,vec2(0.),vec2(1.));float dz=abs(viewDepth(uv)-depth);float w=(1.-smoothstep(radius*.04,radius*.20,dz))/(1.+float(i*i+j*j));sum+=texture2D(tAO,uv).r*w;weight+=w;}
@@ -375,7 +388,7 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
   renderer.debug.onShaderError=()=>{throw Error('Geometry AO shader unavailable');};
   renderer.setRenderTarget(aoTarget);renderer.render(pass,screen);renderer.setRenderTarget(prior);mesh.material=combine;
   renderer.render(pass,screen);if(gl.getError()!==gl.NO_ERROR)return false;
-  lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples};return true;
+  lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples,detailResolve:'supersampled-area'};return true;
  }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
 }
 export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality}={}){
@@ -420,7 +433,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+(roomView?.90:.55))*span,span*(roomView?1.0:1.35),Math.cos(angle+(roomView?.90:.55))*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=detail?.003:.007;shadow.radius=roomView?7:3;
-  const fill=new THREE.DirectionalLight(0xe9f1ff,roomView?.49:softInterior?.66:.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  const fill=new THREE.DirectionalLight(0xe9f1ff,roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true},resources);
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};

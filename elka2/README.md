@@ -135,3 +135,11 @@ Fixes the user's exact 5,000 × 4,000 × 2,700 mm warm-timber kitchen complaint:
 ## v0.15.1 published-button hotfix
 
 - The review build omitted the browser dependency `ai-contract.mjs`, so the entire ES module graph failed before UI events were registered. Added the missing pure validation module to the static allowlist. The build now parses every packaged JavaScript module and fails on missing or non-local static and literal lazy dependencies. Regressions exercise the exact missing-file failure. No visual design, AI permissions, model, pricing or manufacturing logic changed.
+
+## Clearer comparison milestone 0.16
+
+- Retains the ELKA Heritage entrance and editable workspace while reorganizing the measured comparison: larger selected render, actual room dimensions and editable piece count, grouped budget/quote warnings, one measured-plan thumbnail per alternative, and separate estimate and design details. The prominent actions open the exact editable room or its full render.
+- Explicit selected renders now produce 840 × 560 pixel images on touch/mobile (2.27 times the previous pixel count) and 960 × 640 on desktop; actual decoded image dimensions appear on the caption. Only the chosen option is rendered. Cached options and bilingual switching do not consume provider calls or trigger duplicate enhancement.
+- The local enhanced renderer uses a denser but capped supersampled mesh pass, bounded area reconstruction and restrained detail sharpening; these are clearer actual model illustrations, not photorealistic photographs. Provisional price, canonical component geometry and manufacturing limits remain unchanged.
+- The release artifact smoke is now part of the repository and checks the exact packaged app, transitive module responses, navigation, alternative selection/plan geometry, language, editing, saved project and exact image download. Run `node build-ai-review.mjs`, then `python artifact-button-smoke.py --organized` with a locally installed Playwright browser; WebKit, desktop and forced fallback are supported with CLI options.
+- Corrected the separate adult-only Cloudflare setup guide: initial SQLite Durable Object class migrations require a disabled initial deploy, then explicit adult approval/consent for inference. The owner-private static preview remains disconnected from real AI. No live model result is claimed.

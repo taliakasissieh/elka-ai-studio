@@ -12,7 +12,7 @@ def click(page,loc):
  (loc.tap() if page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches") else loc.click())
 def ready(page):
  fig=page.locator('.brief-card .brief-render');img=fig.locator('img');img.wait_for(state='visible',timeout=60000);assert fig.get_attribute('data-preview-quality')=='enhanced';return fig
-def exact(page,p,width=560,height=370):
+def exact(page,p,width=840,height=560):
  return page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v.project,{width:v.width,height:v.height,view:'room',quality:'feature'})).dataURL}""",{'project':p,'width':width,'height':height})
 def run(browser,origin,kind):
  room,count,needs=ROOMS[kind];ctx,page,external,errors,console=r.context_page(browser,origin,False,False,True)

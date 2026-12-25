@@ -104,13 +104,13 @@ def measured(browser,origin):
     assert '2' in page.locator('.brief-measured-openings-count').inner_text()
     check_plan(page,'.brief-plan',features)
     data=fig.locator('img').get_attribute('src')
-    independent=page.evaluate("""async p=>{const m=await import('/preview.mjs');return (await m.renderDesignPreview(p,{width:560,height:370,view:'room',quality:'feature'})).dataURL}""",first['project'])
+    independent=page.evaluate("""async p=>{const m=await import('/preview.mjs');return (await m.renderDesignPreview(p,{width:840,height:560,view:'room',quality:'feature'})).dataURL}""",first['project'])
     assert data==independent
     (OUT/'recommended-measured.png').write_bytes(base64.b64decode(data.split(',')[1]))
     (OUT/'recommended-measured.json').write_text(json.dumps({k:v for k,v in first.items() if k!='faces'},indent=2))
     page.locator('.brief-card').screenshot(path=str(OUT/'measured-card.png'))
     # Actual view image must change if the measured openings are removed even on same geometry.
-    without=page.evaluate("""async project=>{const p=structuredClone(project);delete p.room.features;const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(p,{width:560,height:370,view:'room',quality:'feature'})).dataURL}""",first['project'])
+    without=page.evaluate("""async project=>{const p=structuredClone(project);delete p.room.features;const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(p,{width:840,height:560,view:'room',quality:'feature'})).dataURL}""",first['project'])
     assert without!=data
     seen={data}
     for o in expected[1:]:
