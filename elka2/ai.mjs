@@ -2,7 +2,7 @@
 // This validates a future authenticated, server-wrapped model proposal against
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
-import { applyEdit, validate, estimate, INTERIOR_TYPES, interiorFor } from './model.mjs';
+import { applyEdit, validate, estimate, INTERIOR_TYPES, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
   online:false, mode:'manual',
@@ -23,7 +23,7 @@ function shape(o, required, optional=[]){
 }
 const mm=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const DIM=['w','d','h'], POS=['x','z','y'];
-const PIECE_FIELDS=[...DIM,...POS,'rotation','finish','interior'];
+const PIECE_FIELDS=[...DIM,...POS,'rotation','finish','interior','worktop'];
 // A configurator edit must carry a complete, bounded interior record. The
 // model still enforces its category and dimension/rail/shelf constraints.
 export {INTERIOR_TYPES};
@@ -41,6 +41,7 @@ function validateFields(o){
   if(own(o,'rotation')&&![0,90,180,270].includes(o.rotation))fail('invalid rotation');
   if(own(o,'finish')&&!id(o.finish))fail('invalid finish identifier');
   if(own(o,'interior'))validateInteriorProposal(o.interior);
+  if(own(o,'worktop')){shape(o.worktop,['material','thicknessMm']);if(!Object.hasOwn(WORKTOP_MATERIALS,o.worktop.material)||![20,30,40].includes(o.worktop.thicknessMm))fail('invalid exact worktop configuration');}
 }
 function checkInteriorType(type,interior){
   if(!INTERIOR_TYPES.includes(type)||type!=='wardrobe'&&interior.hanging!=='none')fail('interior configuration is not supported for this component');
@@ -50,10 +51,11 @@ function validateEdit(e){
   switch(e.op){
     case 'add':
       shape(e,['op','piece']);
-      shape(e.piece,['id','type','x','z','w','d','h','rotation','finish'],['y','interior']);
+      shape(e.piece,['id','type','x','z','w','d','h','rotation','finish'],['y','interior','worktop']);
       if(!id(e.piece.id)||!id(e.piece.type))fail('invalid component identifier');
       validateFields(e.piece);
-      if(own(e.piece,'interior'))checkInteriorType(e.piece.type,e.piece.interior);break;
+      if(own(e.piece,'interior'))checkInteriorType(e.piece.type,e.piece.interior);
+      if(own(e.piece,'worktop')&&!WORKTOP_TYPES.includes(e.piece.type))fail('worktop unsupported for this component');break;
     case 'update':
       shape(e,['op','id','patch']);
       if(!id(e.id))fail('invalid component identifier');
@@ -117,12 +119,17 @@ export function validateProposal(project, proposal){
   let candidate=structuredClone(project);
   for(const edit of proposal.edits){
     if(edit.op==='update'&&own(edit.patch,'interior'))checkInteriorType(candidate.pieces.find(p=>p.id===edit.id)?.type,edit.patch.interior);
+    if(edit.op==='update'&&own(edit.patch,'worktop')&&!WORKTOP_TYPES.includes(candidate.pieces.find(p=>p.id===edit.id)?.type))fail('worktop unsupported for this component');
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
     if(candidate.id!==project.id)fail('project identity changed');
     const interior=edit.op==='add'?edit.piece.interior:edit.op==='update'?edit.patch.interior:undefined;
     if(interior!==undefined&&canonical(interiorFor(candidate.pieces.find(p=>p.id===(edit.op==='add'?edit.piece.id:edit.id))))!==canonical(interior))
       fail('the resulting interior differs from the exact proposal');
+    const worktop=edit.op==='add'?edit.piece.worktop:edit.op==='update'?edit.patch.worktop:undefined;
+    if(worktop!==undefined&&canonical(worktopFor(candidate.pieces.find(p=>p.id===(edit.op==='add'?edit.piece.id:edit.id))))!==canonical(worktop))
+      fail('the resulting worktop differs from the exact proposal');
+    if(canonical(candidate.room.features??[])!==canonical(project.room.features??[]))fail('measured room openings changed');
   }
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);

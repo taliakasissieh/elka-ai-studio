@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {geometry} from './render.mjs';
-import {newProject,interiorFor,interiorPlan,INTERIOR_TYPES,estimate,bom} from './model.mjs';
+import {newProject,interiorFor,interiorPlan,INTERIOR_TYPES,estimate,bom,worktopPlan} from './model.mjs';
 const eq=(a,b,msg)=>assert.ok(Math.abs(a-b)<1e-6,msg+': '+a+' != '+b);
 let tested=0;
 for(const kind of ['kitchen','wardrobe','bedroom','living','dining','office']){
@@ -17,7 +17,7 @@ for(const kind of ['kitchen','wardrobe','bedroom','living','dining','office']){
     if(b.material==='glass')assert.ok(fs.every(f=>f.material===5));
    }
    for(const r of plan.rails){const fs=geom.filter(f=>f.part===r.part);assert.ok(fs.length>0);const bs=bounds(fs);for(const [axis,key,dim] of [[0,'x','w'],[1,'y','diameter'],[2,'z','diameter']]){eq(bs[axis][0],r[key]-r[dim]/2,r.part+' min');eq(bs[axis][1],r[key]+r[dim]/2,r.part+' max');}assert.equal(inspect.filter(f=>f.part===r.part).length,fs.length);}
-   const boxParts=geom.filter(f=>f.part).map(f=>f.part);assert.ok(boxParts.every(k=>plan.boxes.some(b=>b.part===k)||plan.rails.some(r=>r.part===k)));
+   const boxParts=geom.filter(f=>f.part).map(f=>f.part);assert.ok(boxParts.every(k=>plan.boxes.some(b=>b.part===k)||plan.rails.some(r=>r.part===k)||worktopPlan(p)?.boxes.some(b=>b.part===k)));
    assert.equal(JSON.stringify(project),raw);tested++;
   }
  }

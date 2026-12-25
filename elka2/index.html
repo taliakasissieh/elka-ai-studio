@@ -10,12 +10,16 @@
 <link rel="stylesheet" href="presentation.css">
 <link rel="stylesheet" href="rendering.css">
 <link rel="stylesheet" href="interior-ui.css">
+<link rel="stylesheet" href="worktop-ui.css">
+<link rel="stylesheet" href="room-ui.css">
+<link rel="stylesheet" href="presentation-v05.css">
 </head>
 <body>
 <header class="brandbar">
   <button id="home" class="brand" type="button" aria-label="ELKA home"><span class="wordmark">ELKA<span>.</span></span><span class="brand-sub">DESIGN STUDIO</span></button>
-  <div class="brand-right"><span class="edition" data-en="2.0 · Furniture Workshop" data-ar="٢٫٠ · ورشة الأثاث">2.0 · Furniture Workshop</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
+  <div class="brand-right"><span class="edition" data-en="2.0 · Atelier Rooms" data-ar="٢٫٠ · استوديو الغرف">2.0 · Atelier Rooms</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
 </header>
+<div class="atelier-release"><strong data-en="2.0 · Atelier Rooms" data-ar="٢٫٠ · استوديو الغرف">2.0 · Atelier Rooms</strong><span data-en="Editable room details &amp; worktops · Actual 3D model previews" data-ar="تفاصيل الغرف وأسطح العمل قابلة للتعديل · معاينات ثلاثية الأبعاد للنموذج الفعلي">Editable room details &amp; worktops · Actual 3D model previews</span></div>
 <main id="welcome">
   <section class="hero">
     <div class="hero-copy">
@@ -54,7 +58,8 @@
     </aside>
     <section class="design-panel surface">
       <header class="design-top"><div><p class="eyebrow">02</p><h2 data-en="Design workspace" data-ar="مساحة التصميم">Design workspace</h2></div><div class="view-switch" role="group" aria-label="Design view"><button id="view-plan" type="button" aria-pressed="true" data-en="2D plan" data-ar="مخطط 2D">2D plan</button><button id="view-3d" type="button" aria-pressed="false" data-en="3D view" data-ar="عرض 3D">3D view</button><button id="inspect-selected" type="button" aria-pressed="false" hidden data-en="Inspect inside" data-ar="عاين الداخل">Inspect inside</button><button id="presentation" type="button" data-en="Presentation" data-ar="عرض تقديمي">Presentation</button></div></header>
-      <div class="room-controls"><div><label for="room-w" data-en="Width (mm)" data-ar="العرض (مم)">Width (mm)</label><input id="room-w" type="number" inputmode="numeric" min="500" step="5" value="5000"></div><div><label for="room-d" data-en="Depth (mm)" data-ar="العمق (مم)">Depth (mm)</label><input id="room-d" type="number" inputmode="numeric" min="300" step="5" value="4000"></div><div><label for="room-h" data-en="Height (mm)" data-ar="الارتفاع (مم)">Height (mm)</label><input id="room-h" type="number" inputmode="numeric" min="500" step="5" value="2700"></div><button id="room-apply" class="outline" type="button" data-en="Apply" data-ar="تطبيق">Apply</button></div>
+      <div class="room-controls"><div><label for="room-w" data-en="Width (mm)" data-ar="العرض (مم)">Width (mm)</label><input id="room-w" type="number" inputmode="numeric" min="1000" max="20000" step="1" value="5000"></div><div><label for="room-d" data-en="Depth (mm)" data-ar="العمق (مم)">Depth (mm)</label><input id="room-d" type="number" inputmode="numeric" min="1000" max="20000" step="1" value="4000"></div><div><label for="room-h" data-en="Height (mm)" data-ar="الارتفاع (مم)">Height (mm)</label><input id="room-h" type="number" inputmode="numeric" min="1800" max="6000" step="1" value="2700"></div><button id="room-apply" class="outline" type="button" data-en="Apply" data-ar="تطبيق">Apply</button></div>
+      <div id="room-features-mount"></div>
       <div class="viewport-wrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Editable design plan" viewBox="0 0 500 400"></svg><canvas id="viewport" aria-label="Interactive design view" hidden></canvas></div>
       <button id="quick-place" class="quiet" type="button" data-en="Place in first clear position" data-ar="ضع القطعة في أول مكان متاح" hidden>Place in first clear position</button><div id="status" class="studio-status" role="status" aria-live="polite"></div>
     </section>
@@ -62,7 +67,7 @@
       <header><p class="eyebrow">03</p><h2 data-en="Details & estimate" data-ar="التفاصيل والتقدير">Details &amp; estimate</h2></header>
       <section class="estimate-box"><span data-en="Illustrative estimate" data-ar="تقدير إرشادي">Illustrative estimate</span><div id="estimate" aria-live="polite">—</div><small data-en="Not a final quotation." data-ar="ليس عرض سعر نهائياً.">Not a final quotation.</small></section>
       <div id="select-panel"></div><section id="project-review" aria-live="polite" class="project-review"></section>
-      <section id="ai-panel" class="ai-panel"><h3 data-en="AI consultation" data-ar="استشارة الذكاء الاصطناعي">AI consultation</h3><p data-en="AI and voice are not connected in this development build. The manual design workspace is available." data-ar="الذكاء الاصطناعي والصوت غير متصلين في نسخة التطوير هذه. مساحة التصميم اليدوي متاحة.">AI and voice are not connected in this development build. The manual design workspace is available.</p></section>
+      <section id="ai-panel" class="ai-panel"><h3 data-en="AI consultation" data-ar="استشارة الذكاء الاصطناعي">AI consultation</h3><p data-en="Live AI and microphone input are not connected. Manual design and local design-summary playback (where supported) remain available." data-ar="الذكاء الاصطناعي المباشر وإدخال الميكروفون غير متصلين. يتوفر التصميم اليدوي وقراءة ملخص التصميم محلياً حيثما يدعم الجهاز ذلك.">Live AI and microphone input are not connected. Manual design and local design-summary playback (where supported) remain available.</p></section>
     </aside>
   </div>
 </main>

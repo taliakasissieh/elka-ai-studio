@@ -81,3 +81,5 @@ metadata, safe error codes, preview/approval/undo, and exact revision binding.
 Only then adult-authorized live tests on a synthetic measured design.
 
 Milestone 0.5: interior proposals now support the full exact set of front, shelves, drawers, hanging and panelMm (fixed 18) on the eight interior-capable component types. The model context emits effective defaults from the canonical interiorFor function even for legacy objects. Nested partial or arbitrary model tool fields are refused; no client-set prices; explicit approvals still validate plan geometry/quote and reject stale projects. Offline regression only.
+
+Milestone 0.6: strict full worktop material/thickness schema for the four eligible cabinet types, with actual inclusive cabinet height and provisional pricing validation. Measured room openings can be supplied in anonymized context; the AI cannot invent, add, update or delete these features. Resizes that invalidate measured openings are rejected. Fresh guided briefs remain deterministic and do not infer windows. No provider connected or called.

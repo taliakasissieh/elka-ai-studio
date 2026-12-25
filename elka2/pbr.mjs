@@ -4,21 +4,45 @@ import * as THREE from './vendor/three.module.min.js';
 import {geometry} from './render.mjs';
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const TAU=Math.PI*2;
-function texture(kind){
+// Keep the immutable CPU-generated texture images across preview captures. GPU textures belong
+// to a single WebGL context and are disposed every time (especially important on Safari/iPad).
+const textureImages=new Map();
+function surfaceImage(kind){
+ if(textureImages.has(kind))return textureImages.get(kind);
  const n=256,cv=document.createElement('canvas');cv.width=cv.height=n;const ctx=cv.getContext('2d'),img=ctx.createImageData(n,n);
  let seed=98231;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
- const grain=Array.from({length:64},()=>rand()*2-1);const gr=x=>{const k=Math.floor(x),f=x-k,q=f*f*(3-2*f);return grain[(k%64+64)%64]*(1-q)+grain[((k+1)%64+64)%64]*q;};
+ const smooth=t=>t*t*(3-2*t);
+ const randomGrid=Array.from({length:64*64},()=>rand()*2-1);
+ const noiseAt=(u,v,fx,fy)=>{
+  const x=u*fx,y=v*fy,ix=Math.floor(x),iy=Math.floor(y),tx=smooth(x-ix),ty=smooth(y-iy);
+  const q=(a,b)=>randomGrid[((b%fy+fy)%fy)*64+(a%fx+fx)%fx],a=q(ix,iy)*(1-tx)+q(ix+1,iy)*tx,b=q(ix,iy+1)*(1-tx)+q(ix+1,iy+1)*tx;return a*(1-ty)+b*ty;
+ };
  for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++,i+=4){
-  const u=x/n,v=y/n,noise=(rand()-.5)*9;
-  const wave=(a,b)=>Math.sin(TAU*(a*u+b*v));
-  let val=248;
-  if(kind===1){const g=gr(u*64+.55*Math.sin(TAU*v)+.22*Math.sin(TAU*3*v));val=244+g*5+noise*.5;}
-  if(kind===2){const vein=Math.abs(Math.sin(TAU*(u+v)+.85*wave(2,-1)));val=248-18*Math.pow(vein,30)-4*wave(4,3)+noise*.4;}
-  if(kind===3){const grain=.8*wave(35,0)+.3*wave(64,1),plank=Math.floor(u*4),joint=(u*4%1)<.016||((v+plank*.28)%1)<.008;val=(joint?207:243+grain*5+plank%3*2)+noise*.42;}
-  if(kind===4){val=239+(wave(64,0)*wave(0,64))*5+noise;}
+  const u=x/n,v=y/n,grainNoise=(rand()-.5)*5;let val=248;
+  if(kind===1){
+   // Irregular elongated fibers with gentle curl and broad tonal variation, no periodic bands.
+   const warp=u+.009*noiseAt(u,v,4,3)+.004*noiseAt(u,v,8,5);
+   val=235+noiseAt(warp,v,48,3)*9+noiseAt(warp,v,64,7)*5+noiseAt(warp,v,11,2)*5+grainNoise*.6;
+  }else if(kind===2){
+   // Restrained mineral pattern: two differently scaled warped ridge fields rather than literal waves.
+   const q=noiseAt(u,v,6,6)+.35*noiseAt(u,v,15,15),ridge=Math.pow(Math.max(0,1-Math.abs(q-.13)*12),3);
+   val=247-ridge*18+noiseAt(u,v,12,9)*4+grainNoise*.4;
+  }else if(kind===3){
+   const plank=Math.floor(u*4),local=u*4-plank,joint=local<.010||((v+plank*.28)%1)<.007;
+   val=joint?205:237+noiseAt(u,v,48,3)*8+noiseAt(u,v,16,2)*4+plank%3*2+grainNoise*.35;
+  }else if(kind===4){val=239+Math.sin(TAU*48*u)*Math.sin(TAU*48*v)*4+noiseAt(u,v,16,16)*3+grainNoise;}
+  else if(kind===7){val=247+noiseAt(u,v,32,30)*3+noiseAt(u,v,9,7)*2+grainNoise*.7;}
+  else if(kind===8){val=225+noiseAt(u,v,64,64)*15+noiseAt(u,v,29,23)*8+grainNoise*2;}
+  else if(kind===9){val=246+noiseAt(u,v,24,24)*2+grainNoise*.4;}
   const q=clamp(Math.round(val),0,255);img.data[i]=img.data[i+1]=img.data[i+2]=q;img.data[i+3]=255;
  }
- ctx.putImageData(img,0,0);const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.needsUpdate=true;return t;
+ ctx.putImageData(img,0,0);textureImages.set(kind,cv);return cv;
+}
+function texture(kind){const t=new THREE.CanvasTexture(surfaceImage(kind));t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.needsUpdate=true;return t;}
+function contactTexture(){
+ let cv=textureImages.get('contact');
+ if(!cv){cv=document.createElement('canvas');cv.width=cv.height=64;const c=cv.getContext('2d'),g=c.createRadialGradient(32,32,1,32,32,31);g.addColorStop(0,'rgb(255,255,255)');g.addColorStop(.30,'rgb(225,225,225)');g.addColorStop(.60,'rgb(115,115,115)');g.addColorStop(1,'rgb(0,0,0)');c.fillStyle=g;c.fillRect(0,0,64,64);textureImages.set('contact',cv);}
+ return new THREE.CanvasTexture(cv);
 }
 function cameraFor(project,aspect,az,el,view){
  const r=project.room,room=new THREE.Vector3(r.w/1000,r.h/1000,r.d/1000);
@@ -44,8 +68,12 @@ function cameraFor(project,aspect,az,el,view){
   }
   candidates.sort((a,b)=>b.score-a.score);
   let pos=candidates[0]?.pos||new THREE.Vector3(dir.x>=0?room.x+.10:-.10,eyeY,dir.z>=0?room.z+.10:-.10);
-  const angle=Math.atan2(pos.x-target.x,pos.z-target.z),cam=new THREE.PerspectiveCamera(65,aspect,.035,Math.max(30,room.length()*3));
-  cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room};
+  const angle=Math.atan2(pos.x-target.x,pos.z-target.z),forward=target.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();
+  let required=.42;for(const o of obstacles)for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z]){
+   const q=new THREE.Vector3(x,y,z).sub(pos),depth=q.dot(forward);if(depth>.25)required=Math.max(required,Math.abs(q.dot(up))/depth,Math.abs(q.dot(right))/depth/aspect);
+  }
+  const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),50,70),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
+  cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room,inside:pos.x>=0&&pos.x<=room.x&&pos.z>=0&&pos.z<=room.z};
  }
  let elevation=el,angle=az;
  if(view==='front'){angle=0;elevation=0;}
@@ -80,34 +108,61 @@ function cameraFor(project,aspect,az,el,view){
  const cam=new THREE.PerspectiveCamera(fov,aspect,.025,Math.max(50,distance*3));cam.position.copy(target).addScaledVector(direction,distance);cam.lookAt(target);
  return {cam,angle,room};
 }
-function addMeshes(scene,project,angle,resources,inspectId){
- const groups=new Map(),tex=new Map(),materialFor=(f,key)=>{
-  let map=null;if(f.material>0&&f.material<5){if(!tex.has(f.material)){const t=texture(f.material);tex.set(f.material,t);resources.push(t);}map=tex.get(f.material);}
-  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.49,2:.30,3:.63,4:.93})[f.material]??.70;
-  // Geometry only encodes concept colors, not hardware SKUs. Never infer a physical material specification.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness:f.material===5?.12:f.material===6?.28:roughness,metalness:f.material===6?.7:0,transparent:f.material===5,opacity:f.material===5?.30:1,depthWrite:f.material!==5,bumpMap:map,bumpScale:f.material===4?.0008:f.material===1?.0015:0});
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls){
+ const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
+ const mapFor=kind=>{if(!tex.has(kind)){const t=texture(kind);tex.set(kind,t);resources.push(t);}return tex.get(kind);};
+ const materialFor=(f,kind,edge)=>{
+  const map=kind>0&&kind!==5&&kind!==6?mapFor(kind):null;
+  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52})[kind]??.68;
+  // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===6?.65:0,transparent:kind===5,opacity:kind===5?.31:1,depthWrite:kind!==5,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
+  if(edge){
+   // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
+   m.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPanelEdge; varying vec4 vPanelEdge;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPanelEdge=aPanelEdge;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vPanelEdge;').replace('#include <color_fragment>','#include <color_fragment>\nfloat elkaEdge=min(min(vPanelEdge.x,vPanelEdge.y),min(vPanelEdge.z-vPanelEdge.x,vPanelEdge.w-vPanelEdge.y)); diffuseColor.rgb *= .61+.39*smoothstep(0.0,7.0,elkaEdge);');};
+   m.customProgramCacheKey=()=> 'elka-panel-edge-v1';
+  }
   resources.push(m);return m;
  };
- for(const f of geometry(project,null,angle,{inspectId})){
+ for(const f of geometry(project,null,angle,{inspectId,fullWalls})){
   if(!f.vs?.every(v=>v.every(Number.isFinite)))continue;
   const fixture=f.id!==null&&f.id!==undefined;
-  // Replace the native renderer's illustrative contact-shadow rectangles and plank seams with
-  // actual light shadows and a procedural floor surface; retain every editable furniture face.
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
-  const key=(fixture?'f':'r')+'|'+f.material+'|'+f.c.join(',');
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],fixture:fixture&&f.material!==5,mat:materialFor(f,key)};groups.set(key,g);}
+  const kind=!fixture&&f.material===0?7:f.material;
+  // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
+  const wallCast=windowLight&&f.part?.startsWith('room-wall-'),key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+(kind===5?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':''),piece=pieceById.get(f.id);
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5)||wallCast,mat:materialFor(f,kind,!!f.edge)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
-    const v=f.vs[i];if(!v)continue;const [x,y,z]=v.map(q=>q/1000);g.pos.push(x,y,z);g.norm.push(n.x,n.y,n.z);
-    // World-meter coordinates keep texture density constant when dimensions change.
-    if(Math.abs(n.y)>.6)g.uv.push(x*(f.material===3?.95:1.2),z*(f.material===3?.65:1.2));else if(Math.abs(n.x)>Math.abs(n.z))g.uv.push(z*1.25,y*.62);else g.uv.push(x*1.25,y*.62);
+    const v=f.vs[i];if(!v)continue;const [x,y,z]=v.map(q=>q/1000);g.pos.push(x,y,z);g.norm.push(...(f.vn?.[i]??[n.x,n.y,n.z]));
+    // Local cabinet orientation prevents grain running the wrong way after a 90° rotation.
+    const theta=(piece?.rotation||0)*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta),lx=x*ca-z*sa,lz=x*sa+z*ca,lnx=n.x*ca-n.z*sa,lnz=n.x*sa+n.z*ca;
+    if(Math.abs(n.y)>.6)g.uv.push(lx*(kind===3?.95:1.2),lz*(kind===3?.65:1.2));else if(Math.abs(lnx)>Math.abs(lnz))g.uv.push(lz*1.25,y*.62);else g.uv.push(lx*1.25,y*.62);
+    // A restrained baked room-corner ambient gradient helps surfaces meet the room naturally.
+    // All coordinates are from actual geometry; no additional physical parts.
+    const floorAO=clamp(y/.30,0,1),wallAO=clamp(Math.min(x,room.x-x,z,room.z-z)/.32,0,1);
+    let shade=fixture?(.92+.08*floorAO):kind===7?(.88+.07*floorAO+.05*wallAO):1;
+    g.shade.push(shade,shade,shade);if(g.edges)g.edges.push(...f.edge[i]);
+  }
+  // Derive soft contact footprints from actual low downward-facing geometry (legs, plinths, cabinet bottoms).
+  if(fixture&&n.y<-.85&&f.vs.every(v=>v[1]>=-.1&&v[1]<=140)){
+   const xs=f.vs.map(v=>v[0]/1000),zs=f.vs.map(v=>v[2]/1000),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+   if(maxX-minX>.012&&maxZ-minZ>.012)contacts.push({minX,maxX,minZ,maxZ});
   }
  }
  for(const g of groups.values()){
-  if(!g.pos.length)continue;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.pos,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(g.norm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));resources.push(geo);
-  const mesh=new THREE.Mesh(geo,g.mat);mesh.castShadow=g.fixture;mesh.receiveShadow=true;scene.add(mesh);
+  if(!g.pos.length)continue;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.pos,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(g.norm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(g.shade,3));if(g.edges)geo.setAttribute('aPanelEdge',new THREE.Float32BufferAttribute(g.edges,4));resources.push(geo);
+  const mesh=new THREE.Mesh(geo,g.mat);mesh.castShadow=!!g.casts;mesh.receiveShadow=true;scene.add(mesh);
  }
+ if(contacts.length){
+  const pos=[],uv=[],pad=.085;for(const c of contacts){const x0=Math.max(0,c.minX-pad),x1=Math.min(room.x,c.maxX+pad),z0=Math.max(0,c.minZ-pad),z1=Math.min(room.z,c.maxZ+pad);if(x1<=x0||z1<=z0)continue;
+   for(const [x,z,u,v] of [[x0,z0,0,0],[x0,z1,0,1],[x1,z1,1,1],[x0,z0,0,0],[x1,z1,1,1],[x1,z0,1,0]]){pos.push(x,-.001,z);uv.push(u,v);}
+  }
+  const geo=new THREE.BufferGeometry(),map=contactTexture(),mat=new THREE.MeshBasicMaterial({color:0x392f28,alphaMap:map,transparent:true,opacity:.20,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));resources.push(geo,map,mat);scene.add(new THREE.Mesh(geo,mat));
+ }
+ return mapFor(7);
 }
 export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
@@ -120,22 +175,28 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const context=canvas.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'low-power'});
   if(!context)throw new Error('PBR WebGL2 unavailable');
   renderer=new THREE.WebGLRenderer({canvas,context,antialias:true,preserveDrawingBuffer:true});
-  renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.background=new THREE.Color('#eeeae3');
-  const {cam,angle,room}=cameraFor(project,width/height,az,el,view);
-  addMeshes(scene,project,angle,resources,inspectId);
+  const {cam,angle,room,inside}=cameraFor(project,width/height,az,el,view);
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside);
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
   if(view==='room'){
-   const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,roughness:.95,emissive:0xfff8ec,emissiveIntensity:.28});
-   resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);scene.add(ceiling);
+   const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,map:plaster,roughness:.95,emissive:0xfff8ec,emissiveIntensity:.19});
+   resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
+
   }
-  scene.add(new THREE.HemisphereLight(0xfff0da,0x9daab6,1.35));
-  const sun=new THREE.DirectionalLight(0xffedcf,2.6),span=Math.hypot(room.x,room.z)*.72+room.y*.35,target=new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
-  sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+.55)*span,span*1.35,Math.cos(angle+.55)*span));
+  scene.add(new THREE.HemisphereLight(0xfff4e4,0xc9c1b6,1.54));
+  const sun=new THREE.DirectionalLight(0xffedda,1.92),span=Math.hypot(room.x,room.z)*.72+room.y*.35,target=new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
+  const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm),window=windows[0];
+  if(window){
+   const along=(window.offsetMm+window.widthMm/2)/1000,y=(window.sillMm+window.heightMm*.62)*.001;
+   const pos=window.wall==='north'?new THREE.Vector3(along,y+span*.17,-span):window.wall==='south'?new THREE.Vector3(along,y+span*.17,room.z+span):window.wall==='west'?new THREE.Vector3(-span,y+span*.17,along):new THREE.Vector3(room.x+span,y+span*.17,along);
+   sun.position.copy(pos);
+  }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+.55)*span,span*1.35,Math.cos(angle+.55)*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
-  shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.014;shadow.radius=4;
-  const fill=new THREE.DirectionalLight(0xe9f1ff,.55);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.012;shadow.radius=3;
+  const fill=new THREE.DirectionalLight(0xe9f1ff,.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   renderer.render(scene,cam);
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{

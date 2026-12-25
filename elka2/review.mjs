@@ -1,4 +1,5 @@
 import { bounds, validate, estimate } from './model.mjs';
+import {featureZone} from './room-features.mjs';
 export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450});
 const overlap1=(a,n,b,m)=>a<b+m&&b<a+n;
 const overlapXZ=(a,b)=>overlap1(a.x,a.w,b.x,b.w)&&overlap1(a.z,a.d,b.z,b.d);
@@ -9,12 +10,17 @@ function distances(b,r,others){const out={north:{mm:b.z,nearestId:'wall'},south:
 // Optional measured zones review only; not saved in the current strict room model.
 export function reviewProject(project,budget,site={}){
  const checks=[],clearances=[];const add=(severity,code,detail,detailAr,extra={})=>checks.push({severity,code,detail,detailAr,...extra});
- const limitations=['Rectangular concept room only. Confirm all dimensions onsite; openings, door swings, services, structural supports and local regulations are not automatically verified.','Clearance targets are advisory concept-design heuristics, not local building codes or hardware clearance guarantees.','Demonstration prices and preliminary carcass envelopes are not approved quotations or production instructions.'];
+ const limitations=['Rectangular concept room only. Measured window and door geometry can be checked; confirm dimensions, door swings, services, structural supports and local regulations onsite.','Clearance targets are advisory concept-design heuristics, not local building codes or hardware clearance guarantees.','Demonstration prices and preliminary carcass envelopes are not approved quotations or production instructions.'];
  const counts=()=>({errors:checks.filter(x=>x.severity==='error').length,warnings:checks.filter(x=>x.severity==='warning').length,info:checks.filter(x=>x.severity==='info').length});
  const errors=validate(project);if(errors.length){for(const detail of errors)add('error','INVALID_MODEL',detail,'هندسة المشروع غير صالحة: '+detail);return {checks,counts:counts(),clearances,estimate:null,limitations,provisional:true};}
  const room=project.room,pieces=project.pieces,zones=[],raw=site?.obstacles;
  if(raw!==undefined&&(!Array.isArray(raw)||raw.length>100))add('warning','INVALID_SITE_DATA','Review obstacle list is invalid; no obstacle zones were accepted.','قائمة العوائق الميدانية غير صالحة؛ لم تُعتمد مناطق عوائق.');
  else if(Array.isArray(raw))for(const [i,o] of raw.entries()){if(!o||![o.x,o.z,o.y??0].every(v=>isInt(v))||![o.w,o.d,o.h].every(v=>isInt(v,1))||o.x+o.w>room.w||o.z+o.d>room.d||(o.y??0)+o.h>room.h){add('warning','INVALID_SITE_ZONE','Obstacle zone '+(i+1)+' is outside the room or invalid.','منطقة العائق '+(i+1)+' خارج الغرفة أو غير صالحة.');continue;}zones.push({id:'site-'+(i+1),x:o.x,z:o.z,w:o.w,d:o.d,y:o.y??0,h:o.h});}
+ if(room.features?.length){
+  const n=room.features.length;
+  add('info','MEASURED_OPENINGS',n+' measured opening(s) checked against current furniture; door access zone reserved, swing and structural details require site review.',n+' فتحة مقاسة تم التحقق من عدم تعارضها مع الأثاث؛ تم حجز مساحة الدخول، وتحتاج حركة الباب والتفاصيل الإنشائية إلى مراجعة ميدانية.');
+  for(const f of room.features.filter(f=>f.type==='door'))zones.push({...featureZone(room,f,Math.min(f.widthMm,900)),id:f.id,y:0,h:f.heightMm});
+ }
  for(const p of pieces){const b=bounds(p),y=elevation(p);
  for(const o of zones)if(overlapXZ(b,o)&&overlap1(y,p.h,o.y,o.h))add('error','SITE_ZONE_COLLISION',p.id+' overlaps measured reserved zone '+o.id+'.',p.id+' يتداخل مع منطقة العائق المقاسة '+o.id+'.',{pieceId:p.id,nearestId:o.id});
  const gap=room.h-y-p.h;if(gap<REVIEW_THRESHOLDS.ceilingGapMm&&(p.type==='wall'||p.type==='tall'||p.type==='wardrobe'||p.type==='shelving'))add('warning','CEILING_GAP',p.id+' has only '+gap+' mm to the ceiling; verify scribing and installation tolerance.',p.id+' لديه فراغ '+gap+' ملم فقط للسقف؛ تحقق من سماحية التركيب.',{pieceId:p.id,valueMm:gap,thresholdMm:REVIEW_THRESHOLDS.ceilingGapMm});

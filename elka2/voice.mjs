@@ -5,6 +5,40 @@
  */
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
 
+// Device-local playback only. No synthesis request is sent by this module.
+function localVoiceFor(synthesis, lang) {
+  const locale = localeFor(lang), prefix = locale.split('-')[0].toLowerCase();
+  try {
+    const voices = (synthesis?.getVoices?.() || []).filter(v => v.localService === true && String(v.lang).toLowerCase().split(/[-_]/)[0] === prefix);
+    return voices.find(v => String(v.lang).toLowerCase().replace('_', '-') === locale.toLowerCase()) || voices[0] || null;
+  } catch { return null; }
+}
+export function localSpeechAvailable(lang = 'en') {
+  const w = globalThis.window;
+  return typeof w?.SpeechSynthesisUtterance === 'function' && !!localVoiceFor(w.speechSynthesis, lang);
+}
+
+// A compact accessible description of the current authoritative model.
+// Exclude project names, IDs, notes, user input and other potential personal data.
+export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
+  const ar = localeFor(lang) === 'ar-JO', room = project?.room, pieces = project?.pieces;
+  if (!room || !Array.isArray(pieces) || ![room.w, room.d, room.h].every(n => Number.isSafeInteger(n) && n > 0)) return '';
+  const kinds = { kitchen:['Kitchen','مطبخ'], full:['Kitchen and furniture','مطبخ وأثاث'], wardrobe:['Wardrobe','خزانة ملابس'], dressing:['Dressing room','غرفة ملابس'], bedroom:['Bedroom','غرفة نوم'], living:['Living room','غرفة معيشة'], dining:['Dining room','غرفة طعام'], office:['Home office','مكتب منزلي'] };
+  const kind = kinds[project.kind]?.[ar ? 1 : 0] || (ar ? 'تصميم' : 'Design');
+  const n = new Intl.NumberFormat(ar ? 'ar-JO' : 'en-JO', { maximumFractionDigits: 0, useGrouping: false });
+  const count = n.format(pieces.length), [w,d,h] = [room.w,room.d,room.h].map(value=>n.format(value));
+  let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
+  const total = typeof estimate === 'number' ? estimate : estimate?.total;
+  const milli = Math.round(total * 1000);
+  if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
+    const dinar = Math.floor(milli / 1000), fils = milli % 1000;
+    if (ar) text += ` التقدير الإرشادي: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
+    else text += ` Illustrative estimate: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
+  } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
+  return text;
+}
+
+
 export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requestConsent } = {}) {
   const w = globalThis.window;
   const doc = w?.document || globalThis.document;
@@ -81,8 +115,9 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
         delivered = true;
         // Terminate this mic session before calling user code; no auto-restart.
         cancelRecognition();
+        const endedEpoch=recognitionEpoch;
         status('idle');
-        if (!disposed) onTranscript(final, { lang: locale, final: true });
+        if (!disposed && !doc?.hidden && recognitionEpoch===endedEpoch && !recognition) onTranscript(final, { lang: locale, final: true });
       };
       r.onerror = event => {
         if (!current()) return;
@@ -105,17 +140,11 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
     }
   }
   function speak(text, lang = 'en') {
-    if (disposed) return false;
+    if (disposed || doc?.hidden) return false;
     const content = String(text || '').trim();
     if (!content) return false;
     if (!synthesis || typeof Utterance !== 'function') { status('speech-unavailable'); return false; }
-    const locale = localeFor(lang), prefix = locale.split('-')[0].toLowerCase();
-    // No remote voice fallback: playback uses a browser-reported local voice only.
-    let voice;
-    try {
-      const voices = (synthesis.getVoices() || []).filter(v => v.localService === true && String(v.lang).toLowerCase().split(/[-_]/)[0] === prefix);
-      voice = voices.find(v => String(v.lang).toLowerCase().replace('_', '-') === locale.toLowerCase()) || voices[0];
-    } catch { /* Device voices unavailable. */ }
+    const locale = localeFor(lang), voice = localVoiceFor(synthesis, locale);
     if (!voice) { status('speech-unavailable'); return false; }
     // Half-duplex: reject all late STT events before speech begins.
     cancelRecognition(); cancelSpeech();
@@ -145,5 +174,27 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
     doc?.removeEventListener?.('visibilitychange', hide);
     w?.removeEventListener?.('pagehide', leave);
   }
-  return { supported, start, stop, speak, dispose };
+  return { supported, supportsLocalSpeech:lang=>!disposed&&typeof Utterance==='function'&&!!localVoiceFor(synthesis,lang), start, stop, speak, dispose };
+}
+
+// Public UI for accessibility: there is no microphone method in this object.
+// Explicit button clicks only; do not auto-read on render or project changes.
+export function createLocalReader({onStatus=()=>{},onAvailability=()=>{}}={}) {
+  const speech=createVoice({onStatus,requestConsent:()=>false});
+  const synthesis=globalThis.window?.speechSynthesis;
+  let disposed=false;
+  const available=lang=>!disposed&&speech.supportsLocalSpeech(lang);
+  const changed=()=>{if(!disposed)onAvailability({en:available('en'),ar:available('ar')});};
+  synthesis?.addEventListener?.('voiceschanged',changed);
+  return {
+    available,
+    readDesign(project,options={}){
+      if(disposed)return false;
+      const summary=designSpeechSummary(project,options);
+      if(!summary){onStatus('summary-unavailable');return false;}
+      return speech.speak(summary,options.lang);
+    },
+    stop:()=>speech.stop(),
+    dispose(){if(disposed)return;disposed=true;synthesis?.removeEventListener?.('voiceschanged',changed);speech.dispose();}
+  };
 }

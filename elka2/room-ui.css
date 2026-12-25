@@ -1,0 +1,15 @@
+.room-features{padding:9px 16px;border-bottom:1px solid var(--edge);background:#f8f5ee}
+.room-features summary{font-size:13px;font-weight:600;cursor:pointer;min-height:38px;display:flex;align-items:center;gap:8px}
+.room-features summary::before{content:'＋';font-size:18px;color:#84613c}
+.room-features[open] summary::before{content:'−'}
+.room-feature-body>p{font-size:12px;line-height:1.5;color:#655d51;margin:0 0 9px}
+.room-feature-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:6px 0 10px}
+.room-feature-fields label{min-width:0;font-size:12px;display:grid;gap:5px}
+.room-feature-fields input,.room-feature-fields select{min-width:0;width:100%;font-size:15px;background:#fffefa;border:1px solid #d4c8b9;padding:5px;min-height:42px}
+.room-feature-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+.room-feature-list li{display:flex;flex-wrap:wrap;align-items:center;gap:5px;border-bottom:1px solid #ded6c8;padding:6px 0;font-size:12px}
+.room-feature-list li span{flex:1 0 120px}.room-feature-list button,.room-feature-body form>button{min-height:42px;margin-inline-end:6px}
+@media(max-width:450px){.room-feature-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.reader-controls{padding-top:9px;display:flex;flex-wrap:wrap;gap:5px}
+.reader-controls button{min-height:40px;background:transparent;border-color:#ded1bf;color:#fff4e6;font-size:12px;padding:7px}
+.reader-controls button:disabled{opacity:.55}.reader-controls p{flex:1 0 100%;margin:3px 0!important}

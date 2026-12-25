@@ -117,3 +117,11 @@ footer p{flex:1;margin:0}
 .inspiration-editorial{margin:0 auto 48px;max-width:1220px;padding:32px 6%;display:grid;grid-template-columns:minmax(160px,.8fr) 1fr;align-items:center;gap:40px;background:#eee7dc}.inspiration-editorial img{width:100%;height:280px;object-fit:cover;object-position:center 65%}.inspiration-editorial h2{font:400 clamp(28px,4vw,48px)/1.1 Georgia,serif;margin:.35em 0}.inspiration-editorial p{max-width:46ch;line-height:1.65}@media(max-width:730px){.inspiration-editorial{grid-template-columns:1fr;gap:12px}.inspiration-editorial img{height:240px}}
 
 .view-switch button[hidden]{display:none}.view-switch button#inspect-selected[aria-pressed=true]{background:#69503c;color:#fff}
+
+/* Visible, bilingual release strip and compact new room feature mount. */
+.atelier-release{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:9px 5.2%;background:#e9decf;color:#4d3928;border-bottom:1px solid #d7c8b5;font-size:12px;line-height:1.45;text-align:center}
+.atelier-release strong{font-weight:700;letter-spacing:.05em}
+.atelier-release span{color:#615347}
+[dir=rtl] .atelier-release strong{letter-spacing:0}
+#room-features-mount:empty{display:none}
+@media(max-width:560px){.atelier-release{gap:4px 9px;padding:7px 5%;font-size:11px}.atelier-release span{flex-basis:100%}}

@@ -35,11 +35,12 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   const labelWrap=(input)=>{const l=el('label','brief-field'),t=el('span','brief-field-label');l.append(t,input);return {l,t,input}};
   const kind=document.createElement('select');kind.name='kind';kind.id='brief-kind';
   const styles=document.createElement('select');styles.name='style';styles.id='brief-style';
+  const storage=document.createElement('select');storage.name='storageIntent';storage.id='brief-storage';
   const dims=['w','d','h'].map((name,i)=>{const input=document.createElement('input');Object.assign(input,{type:'number',name,id:'brief-'+['width','depth','height'][i],required:true,min:i===2?1800:1000,max:i===2?6000:20000,step:1,inputMode:'numeric',value:String(defaults[supported[0][0]][i])});return labelWrap(input)});
   const budget=document.createElement('input');Object.assign(budget,{name:'budget',id:'brief-budget',type:'number',min:'1',max:'1000000',step:'1',inputMode:'numeric'});
-  const kindField=labelWrap(kind),styleField=labelWrap(styles),budgetField=labelWrap(budget);
+  const kindField=labelWrap(kind),styleField=labelWrap(styles),storageField=labelWrap(storage),budgetField=labelWrap(budget);
   const action=el('button','brief-submit');action.type='submit';action.id='brief-generate';
-  const fields=el('div','brief-fields');fields.append(kindField.l,...dims.map(v=>v.l),styleField.l,budgetField.l);
+  const fields=el('div','brief-fields');fields.append(kindField.l,...dims.map(v=>v.l),styleField.l,storageField.l,budgetField.l);
   const hint=el('p','brief-hint'),status=el('p','brief-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const controls=el('div','brief-controls');controls.append(hint,action);
   form.append(fields,controls);
@@ -55,6 +56,9 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
     kindField.t.textContent=tr('Project type','نوع المشروع');setOptions(kind,supported);
     for(const [i,labels]of [['Width (mm)','العرض (مم)'],['Depth (mm)','العمق (مم)'],['Height (mm)','الارتفاع (مم)']].entries())dims[i].t.textContent=tr(...labels);
     styleField.t.textContent=tr('Design direction','اتجاه التصميم');setOptions(styles,[['warm','Warm timber','خشب دافئ'],['minimal','Refined minimal','بساطة راقية'],['luxury','Elegant luxury','أناقة فاخرة']]);
+    storageField.t.textContent=tr('Storage needs','احتياجات التخزين');
+    setOptions(storage,[['balanced','Balanced hanging and shelves','تعليق ورفوف متوازنة'],['hanging-shelves','Hanging and shelves only (no drawers)','تعليق ورفوف فقط (بدون أدراج)'],['drawer-rich','Extra drawers and hanging','أدراج إضافية وتعليق']]);
+    storageField.l.hidden=!['wardrobe','dressing'].includes(kind.value);storageField.l.style.display=storageField.l.hidden?'none':'';
     budgetField.t.textContent=tr('Budget (JOD, optional)','الميزانية (دينار، اختياري)');
     budget.placeholder=tr('e.g. 7000','مثلاً ٧٠٠٠');hint.textContent=tr('All measurements in millimetres. Review your design before editing.','جميع القياسات بالمليمتر. راجع التصميم قبل تعديله.');
     action.textContent=loading?tr('Preparing alternatives…','يجري إعداد البدائل…'):tr('Compare designs','قارن التصاميم');
@@ -114,6 +118,8 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
       card.append(priceBox);
       const review=o.review;
       if(Number.isFinite(review?.storageCount)){const metric=el('p','brief-metric',tr('Storage components: ','وحدات التخزين: ')+review.storageCount);card.append(metric)}
+      if(review?.storage){const v=review.storage;card.append(el('p','brief-metric',tr('Actual cabinet fittings: ','التقسيمات الداخلية الفعلية: ')+v.shelves+tr(' shelves · ',' رفوف · ')+v.drawers+tr(' drawers · ',' أدراج · ')+v.longHanging+tr(' long-hanging bays · ',' وحدات تعليق طويل · ')+v.shortHanging+tr(' short-hanging bays',' وحدات تعليق قصير')))}
+      if(review?.worktopMaterials?.length){const material={quartz:tr('Quartz','كوارتز'),laminate:tr('Laminate','لامينيت'),granite:tr('Granite','جرانيت')};card.append(el('p','brief-metric',tr('Worktop: ','سطح العمل: ')+review.worktopMaterials.map(x=>material[x]||x).join(' · ')))}
       const clearance=Array.isArray(review?.clearances)?review.clearances.map(v=>v.gapMm).filter(Number.isFinite):[];
       if(clearance.length)card.append(el('p','brief-metric',tr('Smallest checked clearance: ','أصغر مسافة حركة تم فحصها: ')+Math.min(...clearance)+tr(' mm (planning check only)',' مم (فحص تخطيطي فقط)')));
       if(review?.notice||review?.noticeAr)card.append(el('p','brief-review-notice',isAr()?(review.noticeAr||review.notice):(review.notice||review.noticeAr)));
@@ -124,10 +130,10 @@ export function mountBrief({onChoose,lang='en',planOptions,renderPreview,onPrevi
   }
   function resetResults(){request++;previewCache=new Map();loading=false;lastBrief=null;options=[];results.replaceChildren();status.textContent='';action.disabled=false;labels();}
   kind.addEventListener('change',()=>{const values=defaults[kind.value];if(values)dims.forEach(({input},i)=>input.value=String(values[i]));resetResults();});
-  for(const f of [...dims.map(v=>v.input),styles,budget])f.addEventListener('input',()=>{if(lastBrief||loading)resetResults()});
+  for(const f of [...dims.map(v=>v.input),styles,storage,budget])f.addEventListener('input',()=>{if(lastBrief||loading)resetResults()});
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(loading||!form.reportValidity())return;
-    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(budget.value.trim()?{budget:Number(budget.value)}:{})};
+    const brief={kind:kind.value,...Object.fromEntries(dims.map(({input})=>[input.name,Number(input.value)])),style:styles.value,...(['wardrobe','dressing'].includes(kind.value)?{storageIntent:storage.value}:{}),...(budget.value.trim()?{budget:Number(budget.value)}:{})};
     const id=++request;previewCache=new Map();loading=true;action.disabled=true;status.textContent=tr('Preparing measured alternatives…','يجري إعداد البدائل وفق القياسات…');labels();results.replaceChildren();
     try{
       const proposed=await planOptions(brief);if(id!==request)return;

@@ -1,7 +1,8 @@
-import {interiorPlan} from './model.mjs';
+import {interiorPlan, worktopPlan} from './model.mjs';
+import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
-const colors={walnut:'#795037',oak:'#bf9568','light oak':'#d5bb93',white:'#e6e2db',black:'#333433',charcoal:'#333433',sand:'#d6bd9b',cream:'#e3d5bd',sage:'#9ba696',grey:'#96999a',gray:'#96999a',ash:'#b3a894',marble:'#e7e6e1',quartz:'#e2d8c8'};
+const colors={walnut:'#795037',oak:'#bf9568','light oak':'#d5bb93',white:'#e6e2db',black:'#333433',charcoal:'#333433',sand:'#d6bd9b',cream:'#e3d5bd',sage:'#9ba696',grey:'#96999a',gray:'#96999a',ash:'#b3a894',marble:'#e7e6e1',quartz:'#e5e0d6',granite:'#79756c',laminate:'#b8a98c'};
 const finish=v=>{v=String(v||'walnut').toLowerCase().replace(/^m-/,'').replace(/-/g,' ');return rgb(/^#[0-9a-f]{6}$/.test(v)?v:colors[v]||colors[Object.keys(colors).find(k=>v.includes(k))]||colors.walnut)};
 const tint=(c,v)=>c.map(q=>clamp(q*v,0,1)), norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)}, dot=(a,b)=>a.reduce((n,v,i)=>n+v*b[i],0);
 const faces=[[0,3,2,1],[4,5,6,7],[0,4,7,3],[1,2,6,5],[0,1,5,4],[3,7,6,2]];
@@ -13,7 +14,10 @@ export function geometry(project,selected,az,options={}){
    if(![cx,cy,cz,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0)return;
    const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca];
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
-   faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];out.push({vs:f.map(j=>vs[j]),n,c,id,material,part});});
+   faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
+    // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
+    const edge=i===1&&material!==5&&/^(door-|drawer-front-)/.test(part||'')?[[0,0,w,h],[w,0,w,h],[w,h,w,h],[0,h,w,h]]:null;
+    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge});});
  };
  // Actual model rail cylinder along local X, clip-free within the supplied diameter and span.
  const rail=(r,col,id,theta,tx,tz,Y)=>{
@@ -27,18 +31,30 @@ export function geometry(project,selected,az,options={}){
  // All vertices stay inside the exact supplied local box; shared projected face/picking path.
  const cushion=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,edge)=>{
    const e=Math.min(edge,w*.20,h*.32,d*.20);if(!(e>0))return;
-   const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],center=transform([cx,cy,cz]);
-   const ring=(y,inset)=>{const a=w/2-inset,b=d/2-inset,k=Math.min(e,a*.45,b*.45);return [[-a+k,-b],[a-k,-b],[a,-b+k],[a,b-k],[a-k,b],[-a+k,b],[-a,b-k],[-a,-b+k]].map(([x,z])=>transform([cx+x,cy+y,cz+z]));};
-   const rings=[ring(-h/2,e*.6),ring(-h/2+e,0),ring(h/2-e,0),ring(h/2,e*.6)];
-   const push=vs=>{const a=vs[1].map((x,i)=>x-vs[0][i]),b=vs[2].map((x,i)=>x-vs[0][i]);let n=norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);const mid=vs[0].map((x,i)=>vs.reduce((q,v)=>q+v[i],0)/vs.length-center[i]);if(dot(n,mid)<0)n=n.map(v=>-v);out.push({vs,n,c,id,material:4});};
-   for(let i=0;i<3;i++)for(let j=0;j<8;j++){const k=(j+1)%8;push([rings[i][j],rings[i][k],rings[i+1][k],rings[i+1][j]]);}
-   for(const r of [rings[0],rings[3]])for(let j=1;j<7;j++)push([r[0],r[j],r[j+1],r[j+1]]);
+   const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rotate=([x,y,z])=>[x*ca+z*sa,y,-x*sa+z*ca],center=transform([cx,cy,cz]);
+   // Four rounded corners, four arc samples each; inside exact given box. Smooth loft normals
+   // improve upholstery under directional light without smoothing the manufacturing panel geometry.
+   const ring=(y,inset,tilt)=>{const a=w/2-inset,b=d/2-inset,k=Math.min(e,a*.45,b*.45),vertices=[],normals=[];
+    for(const [sx,sz,start] of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,3*Math.PI/2]])for(let i=0;i<4;i++){
+     const ang=start+i*Math.PI/6,nx=Math.cos(ang),nz=Math.sin(ang);vertices.push(transform([cx+sx*(a-k)+k*nx,cy+y,cz+sz*(b-k)+k*nz]));
+     normals.push(rotate(norm([nx,tilt,nz])));
+    }return {vertices,normals};};
+   const rings=[ring(-h/2,e*.6,-1.2),ring(-h/2+e,0,-.08),ring(h/2-e,0,.08),ring(h/2,e*.6,1.2)];
+   const push=(vs,vn)=>{const a=vs[1].map((x,i)=>x-vs[0][i]),b=vs[2].map((x,i)=>x-vs[0][i]);let n=norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);const mid=vs[0].map((x,i)=>vs.reduce((q,v)=>q+v[i],0)/vs.length-center[i]);if(dot(n,mid)<0)n=n.map(v=>-v);out.push({vs,n,vn,c,id,material:4});};
+   const N=rings[0].vertices.length;
+   for(let i=0;i<3;i++)for(let j=0;j<N;j++){const k=(j+1)%N,r=rings[i],q=rings[i+1];push([r.vertices[j],r.vertices[k],q.vertices[k],q.vertices[j]],[r.normals[j],r.normals[k],q.normals[k],q.normals[j]]);}
+   for(const [r,sign] of [[rings[0],-1],[rings[3],1]])for(let j=1;j<N-1;j++)push([r.vertices[0],r.vertices[j],r.vertices[j+1],r.vertices[j+1]],Array(4).fill([0,sign,0]));
  };
  box(W/2,-45,D/2,W,85,D,floor,null,0,0,0,3);
  // Slim plank joints: subtle and non-interactive; floor shadows are dimension-derived contact approximations.
  for(let x=280;x<W;x+=280){box(x,-2,D/2,2,1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)box(x-140,-2,z,278,1,2,tint(floor,.92));}
- if(Math.cos(az)>0)box(W/2,H/2,-36,W,H,70,wall);else box(W/2,H/2,D+36,W,H,70,wall);
- if(Math.sin(az)>0)box(-36,H/2,D/2,70,H,D,tint(wall,.98));else box(W+36,H/2,D/2,70,H,D,tint(wall,.98));
+ const vertical=Math.cos(az)>0?'north':'south',horizontal=Math.sin(az)>0?'west':'east';
+ const walls=options.fullWalls?['north','south','west','east']:[vertical,horizontal];
+ for(const side of walls)for(const seg of wallSegments(r,side)){
+   const {offsetMm,widthMm,yMm,heightMm}=seg,cy=yMm+heightMm/2,along=offsetMm+widthMm/2;
+   if(side==='north'||side==='south')box(along,cy,side==='north'?-36:D+36,widthMm,heightMm,70,wall,null,0,0,0,0,'room-wall-'+side);
+   else box(side==='west'?-36:W+36,cy,along,70,heightMm,widthMm,tint(wall,.98),null,0,0,0,0,'room-wall-'+side);
+ }
  for(const p of project.pieces||[]){
   const {id}=p,w=+p.w,h=+p.h,d=+p.d,theta=(+p.rotation||0)*Math.PI/180,sw=Math.abs(Math.sin(theta))>.5;
   if(![w,d,h,p.x,p.z].every(Number.isFinite)||Math.min(w,d,h)<=0)continue;
@@ -48,7 +64,8 @@ export function geometry(project,selected,az,options={}){
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material);
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
-  const plan=interiorPlan(p);
+  const plan=interiorPlan(p),worktop=worktopPlan(p);
+  for(const t of worktop?.boxes||[]){const col=finish(t.finish),mat=t.material==='stone'?(t.finish==='granite'?8:2):9;box(t.x,Y+t.y,t.z,t.w,t.h,t.d,col,id,theta,tx,tz,mat,t.part);}
   if(plan){
    // Use the model's actual local BOM geometry, never a second inferred shelf/door count.
    const inspect=options.inspectId===id;
@@ -102,7 +119,7 @@ export function geometry(project,selected,az,options={}){
     if(roomy){const ah=Math.min(backH*.66,220);for(const sign of [-1,1])soft(sign*(w-sw)/2,sh+ah/2,sd/2,sw,ah,seatD,cloth,28);}
   }
   else {
-   const cap=(!upper&&['base','drawer','drawers','sink','hob','corner','island','dishwasher','dw'].includes(kind))?Math.min(h*.05,30):0,pl=upper?0:Math.min(80,h*.12),body=h-pl-cap;
+   const cap=worktop?.config?.thicknessMm??((!upper&&['hob','corner','dishwasher','dw'].includes(kind))?Math.min(h*.05,30):0),pl=upper?0:Math.min(80,h*.12),body=h-pl-cap;
    const recess=Math.min(14,d*.04),front=d/2-recess,faceT=Math.min(19,t),innerFront=front-faceT,insideD=innerFront+d/2;
    const carcass=tint(wood,.85),interior=tint(wood,.70);
    if(pl)b(0,pl/2,-recess,w-2*t,pl,d-2*recess-2*t,dark);
@@ -111,10 +128,11 @@ export function geometry(project,selected,az,options={}){
    b(0,pl+t/2,-recess/2,w-2*t,t,d-recess,carcass);
    b(0,pl+body-t/2,-recess/2,w-2*t,t,d-recess,carcass);
    b(0,pl+body/2,-d/2+t/2,w-2*t,body-2*t,t,carcass);
-   if(cap){
-    if(kind==='sink'){const sw=w*.60,sd=d*.54;for(const sign of [-1,1]){b(sign*(w+sw)/4,h-cap/2,0,(w-sw)/2,cap,d,top,2);b(0,h-cap/2,sign*(d+sd)/4,sw,cap,(d-sd)/2,top,2);}b(0,h-cap-2,0,sw,4,sd,dark);for(const sign of [-1,1]){b(sign*(sw-8)/2,h-cap/2,0,8,cap,sd,steel);b(0,h-cap/2,sign*(sd-8)/2,sw,cap,8,steel);}}
-    else b(0,h-cap/2,0,w,cap,d,top,2);
-   }
+   if(cap&&worktop?.cutout&&kind==='sink'){
+    // Illustrative basin rim inside canonical cutout; no verified appliance or drilling dimensions.
+    const {w:sw,d:sd,x,z}=worktop.cutout;b(x,h-cap-2,z,sw,4,sd,dark);
+    for(const sign of [-1,1]){b(x+sign*(sw-8)/2,h-cap/2,z,8,cap,sd,steel);b(x,h-cap/2,z+sign*(sd-8)/2,sw,cap,8,steel);}
+   }else if(cap&&!worktop)b(0,h-cap/2,0,w,cap,d,top,2);
    const isFridge=kind==='fridge',isOven=kind==='oven'||kind==='hob'&&p.oven,glass=kind==='glass';
    const openBay=kind==='tv',cabDraw=draw||kind==='bedside',columns=island?Math.max(1,Math.ceil(w/900)):Math.max(1,Math.ceil((w-2*t)/620));
    const cw=(w-2*t)/columns,leafH=body-2*t;
@@ -145,19 +163,21 @@ export function geometry(project,selected,az,options={}){
  return out;
 }
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,viewOptions={inspectId:options.inspectId},az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,frame=0,projected=[],listeners=[];
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId},az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,frame=0,projected=[],listeners=[];
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
-  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; varying vec3 vCol; varying vec4 vMat;void main(){gl_Position=vec4(aPos,1.);vCol=aCol;vMat=aMat;}'));
-  gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 vCol;varying vec4 vMat;
+  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; attribute vec4 aEdge; varying vec3 vCol; varying vec4 vMat; varying vec4 vEdge;void main(){gl_Position=vec4(aPos,1.);vCol=aCol;vMat=aMat;vEdge=aEdge;}'));
+  gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 vCol;varying vec4 vMat;varying vec4 vEdge;
    float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*4375.8545);}
    void main(){vec3 q=vMat.xyz;float shade=1.;
    if(vMat.w>.5&&vMat.w<1.5){float g=sin(q.x*37.+q.z*39.+sin(q.y*2.7)*1.8)+.45*sin(q.x*103.+q.z*97.+sin(q.y*11.));shade=.995+g*.023;}
    if(vMat.w>1.5&&vMat.w<2.5){float v=sin(q.x*8.+q.z*11.+sin(q.x*5.-q.z*7.)*1.1);shade=.994-.018*pow(abs(v),17.);}
-   if(vMat.w>2.5&&vMat.w<3.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}if(vMat.w>3.5&&vMat.w<4.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
+   if(vMat.w>2.5&&vMat.w<3.5){shade=.993+.008*sin(q.x*45.+sin(q.z*3.)*2.);}if(vMat.w>7.5&&vMat.w<8.5){shade=.96+.045*sin(q.x*123.+q.z*133.)*sin(q.z*97.+q.y*103.);}
+   if(vMat.w>3.5&&vMat.w<4.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
+   if(vEdge.z>0.){float border=min(min(vEdge.x,vEdge.y),min(vEdge.z-vEdge.x,vEdge.w-vEdge.y));shade*=.67+.33*smoothstep(0.,7.,border);}
    gl_FragColor=vec4(clamp(vCol*shade,0.,1.),vMat.w>4.5&&vMat.w<5.5?.30:1.);}`));
-  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');buf=gl.createBuffer();
+  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');edgeAttr=gl.getAttribLocation(prog,'aEdge');buf=gl.createBuffer();
  }}catch(e){gl=null;}
  if(!gl)ctx=canvas.getContext('2d');
  canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Interactive 3D design. Arrow keys orbit, plus/minus zoom, Home resets, Enter cycles furniture selection.');canvas.style.touchAction='none';
@@ -177,8 +197,8 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
   projected=geometry(project,selected,az,viewOptions).filter(f=>{if(!options.perspective)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,center.map((v,i)=>v+cam[i]*cameraDistance-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))}));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
-   const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...f.color,...f.vs[i].map(q=>q/1000),f.material);}
-    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,40,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,40,24);gl.drawArrays(gl.TRIANGLES,0,verts.length/10);};
+   const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]));}
+    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.enableVertexAttribArray(edgeAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,56,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,56,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,56,24);gl.vertexAttribPointer(edgeAttr,4,gl.FLOAT,false,56,40);gl.drawArrays(gl.TRIANGLES,0,verts.length/14);};
    gl.depthMask(true);gl.disable(gl.BLEND);paint(projected.filter(f=>f.material!==5));
    const transparent=projected.filter(f=>f.material===5).sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));
    if(transparent.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);paint(transparent);gl.depthMask(true);gl.disable(gl.BLEND);}
