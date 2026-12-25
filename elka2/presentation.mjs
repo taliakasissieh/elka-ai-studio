@@ -92,7 +92,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     buttons.forEach((b,i)=>{b.textContent=tr(lang,cameras[i].en,cameras[i].ar);b.setAttribute('aria-pressed',String(i===angle));b.disabled=state==='loading';});
     qualities.setAttribute('aria-label',tr(lang,'Preview resolution','دقة المعاينة'));
     qualityButtons.forEach((b,i)=>{b.textContent=tr(lang,tiers[i].en,tiers[i].ar);b.setAttribute('aria-pressed',String(i===tierIndex));b.disabled=state==='loading';});
-    edit.textContent=tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
+    edit.textContent=current.details?.aiDraft?tr(lang,'Return to proposal review','العودة إلى مراجعة الاقتراح'):tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
     styleText.textContent=tr(lang,'Show optional presentation styling (not included in the furniture estimate)','عرض تنسيق المشهد الاختياري (غير مشمول في تقدير الأثاث)');
     styling.hidden=cameras[angle].key!=='room'||!!current.details?.inspectId;
     styleCheck.disabled=state==='loading'||styling.hidden;
@@ -100,6 +100,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     status.textContent=state==='loading'?tr(lang,'Rendering the editable model…','يجري عرض النموذج القابل للتعديل…'):state==='error'?tr(lang,'Preview unavailable. Try another view or Quick.','المعاينة غير متاحة. جرّب منظراً آخر أو المعاينة السريعة.'):state==='ready'?
       (fallback?tr(lang,'Detailed preview unavailable; showing Quick. ','تعذّرت المعاينة المفصّلة؛ يُعرض النموذج السريع. '):'')+(renderQuality==='enhanced'?tr(lang,'Enhanced materials and lighting · actual editable model, not a photograph.','خامات وإضاءة محسنة · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'):tr(lang,'Simplified 3D fallback · actual editable model, not a photograph.','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'))+(renderQuality==='concept'&&actualView!==cameras[angle].key?tr(lang,' Room view unavailable; showing full model.',' منظر الغرفة غير متاح؛ يعرض النموذج الكامل.'):''):'';
     if(state==='ready'&&actualStyled)status.textContent+=' '+tr(lang,'Rugs, art, decorative lighting and architectural finishes are staging only, not editable furniture or included in the estimate. Turn styling off for the pure model.','السجاد والفن والإضاءة الزخرفية والتشطيبات المعمارية تنسيق للعرض فقط، وليست أثاثاً قابلاً للتعديل ولا مشمولة في التقدير. أوقف التنسيق لعرض النموذج فقط.');
+    if(state==='ready'&&current.details?.operations&&Object.values(current.details.operations).some(o=>o.door||o.drawer))status.textContent+=' '+tr(lang,'Opened doors and drawers are visual operation only; the design and estimate are unchanged.','فتح الدرف والأدراج للمعاينة فقط؛ التصميم والتقدير لم يتغيرا.');
     if(state==='ready'&&current.details?.inspectId)status.textContent+=' '+tr(lang,'Inside inspection only; cabinet fronts hidden for viewing.','معاينة داخلية فقط؛ الدرف مخفية للعرض.');
     stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');stage.setAttribute('data-styled',String(state==='ready'&&actualStyled));edit.disabled=state!=='ready';
   }
@@ -119,7 +120,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     const camera=cameras[i];
     async function capture(index){
       const {width,height}=tiers[index];
-      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,styled:styleCheck.checked&&!current.details?.inspectId,inspectId:current.details?.inspectId||undefined});
+      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,styled:styleCheck.checked&&!current.details?.inspectId,inspectId:current.details?.inspectId||undefined,operations:current.details?.operations||undefined});
       if(!live())return false;
       const url=typeof result==='string'?result:result?.dataURL;
       if(typeof url!=='string'||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(url))throw new Error('No trusted local preview image');

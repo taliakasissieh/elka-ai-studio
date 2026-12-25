@@ -1,0 +1,262 @@
+// ELKA 2.0 isolated future private review Worker. Not deployed or activated.
+// Production default is fail-closed; no legacy V15 network calls.
+import {proposalContract} from './ai-contract.mjs';
+import {projectRevision} from './ai.mjs';
+
+export const CONSENT='elka2-cloud-v1';
+const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000;
+const MODELS=new Set(['@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it']);
+const encoder=new TextEncoder();
+const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow'};
+const json=(status,body,extra={})=>Response.json(body,{status,headers:{...headers,...extra}});
+const err=(status,code,requestId=crypto.randomUUID(),extra={})=>json(status,{code,requestId,...extra});
+const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
+const own=(o,k)=>Object.hasOwn(o,k);
+const shape=(o,required,optional=[])=>plain(o)&&required.every(k=>own(o,k))&&Object.keys(o).every(k=>required.includes(k)||optional.includes(k));
+const hex=a=>Array.from(new Uint8Array(a),v=>v.toString(16).padStart(2,'0')).join('');
+const bytes=s=>Uint8Array.from(s.match(/../g),v=>parseInt(v,16));
+const importKey=(b,usages)=>crypto.subtle.importKey('raw',b,{name:'HMAC',hash:'SHA-256'},false,usages);
+const modelFor=env=>MODELS.has(env.ELKA2_MODEL)?env.ELKA2_MODEL:null;
+function originFor(env){
+  try{const u=new URL(env.ELKA2_REVIEW_ORIGIN);
+    return u.protocol==='https:'&&u.origin===env.ELKA2_REVIEW_ORIGIN&&/^elka2-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname)?u.origin:null;
+  }catch{return null;}
+}
+function configured(env,fixture){
+  const a=env.ELKA2_REVIEW_PASSWORD,b=env.ELKA2_SESSION_SECRET;
+  return originFor(env)&&env.ELKA2_ADULT_APPROVED==='true'&&env.ELKA2_FREE_PROVIDER_ENABLED==='true'&&
+    env.ELKA2_FREE_PLAN_CONFIRMED==='true'&&typeof a==='string'&&a.length>=32&&a.length<=512&&
+    typeof b==='string'&&b.length>=32&&b.length<=512&&a!==b&&modelFor(env)&&
+    (fixture||typeof env.ELKA2_AI?.run==='function')&&typeof env.ELKA2_QUOTA?.get==='function'&&
+    typeof env.ELKA2_QUOTA?.idFromName==='function'&&typeof env.ELKA2_RATE_LIMITER?.limit==='function'&&typeof env.ELKA2_ASSETS?.fetch==='function';
+}
+async function signingKey(env){
+  const root=await importKey(encoder.encode(env.ELKA2_SESSION_SECRET),['sign']);
+  const derived=await crypto.subtle.sign('HMAC',root,encoder.encode(JSON.stringify(['elka2-private-review-v1',originFor(env),env.ELKA2_REVIEW_PASSWORD])));
+  return importKey(derived,['sign','verify']);
+}
+const sign=async(key,s)=>hex(await crypto.subtle.sign('HMAC',key,encoder.encode(s)));
+const cookie=(value,age)=>COOKIE+'='+value+'; Path=/; Max-Age='+age+'; HttpOnly; Secure; SameSite=Strict';
+async function mint(key,id,expiry,consented){
+  const core=id+'.'+expiry+'.'+Number(consented);
+  return core+'.'+await sign(key,'session:'+core);
+}
+async function auth(req,key){
+  const h=req.headers.get('Cookie')||'';if(h.length>4096)return null;
+  const matches=h.split(';').map(x=>x.trim()).filter(x=>x.split('=')[0].trim()===COOKIE);
+  if(matches.length!==1)return null;
+  const v=matches[0].slice(COOKIE.length+1);
+  if(!/^[a-f0-9-]{36}\.\d{10}\.[01]\.[a-f0-9]{64}$/.test(v))return null;
+  const [id,ex,consent,mac]=v.split('.'),expiry=Number(ex),now=Math.floor(Date.now()/1000);
+  if(expiry<=now||expiry>now+TTL||!await crypto.subtle.verify('HMAC',key,bytes(mac),encoder.encode('session:'+id+'.'+ex+'.'+consent)))return null;
+  return {id,expiry,consented:consent==='1'};
+}
+function loginPage(status=200,failed=false){
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 private adult review</title><main><h1>ELKA 2.0 private adult review</h1><p>Eligible adult account owner only. Sign in privately; online design consent is separate and will be required before a model request.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. سجّل الدخول بشكل خاص، وستُطلب موافقة منفصلة قبل إرسال أي طلب للذكاء الاصطناعي.</p>${failed?'<p role="alert">Sign-in unsuccessful / تعذّر تسجيل الدخول</p>':''}<form action="/review/login" method="post"><label>Private review password / كلمة مرور المراجعة <input type="password" name="password" maxlength="512" required autocomplete="current-password"></label><button type="submit">Sign in / تسجيل الدخول</button></form></main></html>`,
+    {status,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+}
+function consentPage(consented){
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 cloud design consent</title><main><h1>Online AI design consent / موافقة استخدام الذكاء الاصطناعي</h1><p>Eligible adult account owner only. If you choose to enable genuine online AI for this review session, synthetic demonstration design requests, measured room geometry and anonymous editable component details are sent to Cloudflare Workers AI. Do not submit real customer projects, names, contact details or confidential information. Model responses are proposals only; they require your explicit review before changing any design. The isolated local budget is at most three generation attempts per UTC day, and the verified existing Free account has its own limits. No paid upgrade or fallback is enabled.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. عند اختيار تفعيل الذكاء الاصطناعي عبر الإنترنت لهذه الجلسة، تُرسل طلبات التصميم التجريبية وقياسات الغرفة وتفاصيل الوحدات القابلة للتعديل دون بيانات تعريفية إلى Cloudflare Workers AI. لا ترسل مشاريع عملاء حقيقية أو أسماء أو بيانات اتصال أو معلومات سرّية. نتائج النموذج مقترحات فقط، وتتطلب موافقتك الصريحة قبل تعديل أي تصميم. الحد المحلي ثلاث محاولات توليد في اليوم بتوقيت UTC، وللحساب المجاني المؤكد حدوده الخاصة. لا توجد ترقية مدفوعة أو مزود بديل.</p>${consented?'<p role="status">Online AI consent is already active for this session. / الموافقة مفعّلة لهذه الجلسة.</p><p><a href="/">Return to the studio / العودة إلى الاستوديو</a></p>':'<form method="post" action="/review/consent"><input type="hidden" name="consent" value="elka2-cloud-v1"><button type="submit" name="approved" value="true">I approve online AI for this review / أوافق على استخدام الذكاء الاصطناعي لهذه المراجعة</button></form><p><a href="/">Continue manually without cloud AI / المتابعة يدوياً دون الذكاء الاصطناعي عبر الإنترنت</a></p>'}<form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,
+    {status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+}
+const redirect=(location,sessionCookie)=>new Response(null,{status:303,headers:{...headers,Location:location,...(sessionCookie?{'Set-Cookie':sessionCookie}:{})}});
+const privateAsset=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
+  if((h.get('content-type')||'').includes('text/html'))h.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  for(const k of ['set-cookie','CDN-Cache-Control','Cloudflare-CDN-Cache-Control'])h.delete(k);
+  return new Response(r.body,{status:r.status,statusText:r.statusText,headers:h});};
+const isForm=req=>(req.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase()==='application/x-www-form-urlencoded';
+async function exactForm(req,fields){
+  if(!req.body||Number(req.headers.get('Content-Length')||0)>4096)throw Error('invalid_request');
+  const reader=req.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let n=0,s='';
+  try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>4096){await reader.cancel();throw Error('invalid_request');}s+=decoder.decode(value,{stream:true});}
+    const p=new URLSearchParams(s+decoder.decode());
+    if([...p.keys()].length!==fields.length||fields.some(k=>p.getAll(k).length!==1))throw Error('invalid_request');
+    return Object.fromEntries(fields.map(k=>[k,p.get(k)]));
+  }catch{throw Error('invalid_request');}
+}
+async function readJSON(req,max=MAX_BODY){
+  if((req.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase()!=='application/json'||
+    Number(req.headers.get('Content-Length')||0)>max||!req.body)throw Error('invalid_request');
+  const reader=req.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let n=0,s='';
+  try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;
+    if(n>max){await reader.cancel();throw Error('invalid_request');}s+=decoder.decode(value,{stream:true});}return JSON.parse(s+decoder.decode());}
+  catch{throw Error('invalid_request');}
+}
+async function quota(env,operation,visitor,session=''){
+  const stub=env.ELKA2_QUOTA.get(env.ELKA2_QUOTA.idFromName('elka2-isolated-review'));
+  const r=await stub.fetch('https://quota.internal/'+operation,{method:'POST',body:JSON.stringify({visitor,session})});
+  if(!r.ok)throw Error('quota_unavailable');
+  const q=await r.json();if(!plain(q)||typeof q.allowed!=='boolean'||!Number.isSafeInteger(q.remaining)||q.remaining<0||q.remaining>DAILY||!Number.isFinite(q.resetAt))throw Error('quota_unavailable');
+  return q;
+}
+async function rate(env,key){
+  const r=await env.ELKA2_RATE_LIMITER.limit({key});
+  if(typeof r?.success!=='boolean')throw Error('quota_unavailable');
+  return r.success;
+}
+function sanitizeText(s){
+  if(typeof s!=='string'||!s.trim()||s.length>1200||/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s))throw Error('invalid_request');
+  // Only synthetic design tasks permitted; known email and phone patterns
+  // are removed as defense-in-depth, not a guarantee of anonymity.
+  return s.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[email removed]')
+    .replace(/(?:\+|00)?\d[\d\s().-]{7,}\d/g,m=>m.replace(/\D/g,'').length>=9?'[number removed]':m).trim();
+}
+const safeError=code=>Object.assign(Error(code),{code});
+function mapProvider(e){
+  const code=String(e?.code??e?.internalCode??e?.errors?.[0]?.code??''),status=Number(e?.status??e?.statusCode??0);
+  if(code==='timeout'||e?.name==='TimeoutError'||['3007','3008'].includes(code)||status===504)return 'timeout';
+  if(code==='3036')return 'provider_quota';
+  if(code==='3040'||status===429)return 'provider_busy';
+  if(code==='5035')return 'model_paid_only';
+  if(code==='5028'||status===410||status===404)return 'model_unavailable';
+  return 'provider_unavailable';
+}
+function normalize(raw){
+  const c=raw?.choices?.[0],m=c?.message||raw;
+  if(c?.finish_reason==='content_filter'||m?.refusal)throw safeError('blocked');
+  if(c?.finish_reason==='length'||!plain(m)||!Array.isArray(m.tool_calls)||m.tool_calls.length!==1)throw safeError('invalid_response');
+  const call=m.tool_calls[0],fn=call?.function||call;
+  if(!plain(fn)||fn.name!=='propose_design'||call.thought_signature)throw safeError('invalid_response');
+  const a=fn.arguments;
+  if(typeof a!=='string'&&!plain(a))throw safeError('invalid_response');
+  if(typeof a==='string'&&a.length>24000||typeof a==='object'&&JSON.stringify(a).length>24000)throw safeError('invalid_response');
+  return {message:{role:'assistant',content:'',tool_calls:[{type:'function',id:'proposal',function:{name:fn.name,arguments:a}}]}};
+}
+// Exactly one real invocation. A timed-out attempt remains charged to local
+// quota; no retries, no fallbacks, no paid model, no user-selected provider.
+async function realProvider(env,model,payload){
+  let timer;
+  try{
+    const raw=await Promise.race([env.ELKA2_AI.run(model,payload),new Promise((_,reject)=>{timer=setTimeout(()=>reject(safeError('timeout')),45000);})]);
+    return normalize(raw);
+  }catch(e){if(['invalid_response','blocked'].includes(e?.code))throw e;throw safeError(mapProvider(e));}
+  finally{clearTimeout(timer);}
+}
+export function createHandler({fixtureProvider=null}={}){
+  if(fixtureProvider!==null&&typeof fixtureProvider!=='function')throw TypeError('Invalid fixture');
+  const fixture=fixtureProvider!==null;
+  return {async fetch(req,env){
+    const requestId=crypto.randomUUID(),origin=originFor(env),url=new URL(req.url);
+    if(!configured(env,fixture))return err(503,'not_configured',requestId);
+    const api=url.pathname.startsWith('/api/')||req.method==='POST',site=req.headers.get('Sec-Fetch-Site');
+    if(url.origin!==origin||url.search||req.headers.get('Origin')&&req.headers.get('Origin')!==origin||
+      api&&['cross-site','same-site'].includes(site))return err(403,'origin',requestId);
+    if(req.method==='POST'&&req.headers.get('Origin')!==origin)return err(403,'origin',requestId);
+    let sameReferer=false;
+    if(!req.headers.get('Origin')&&!site){try{sameReferer=new URL(req.headers.get('Referer')||'').origin===origin;}catch{}}
+    if(api&&req.method==='GET'&&(req.headers.get('Origin')!==origin&&site!=='same-origin'&&!sameReferer))return err(403,'origin',requestId);
+    // A direct Safari navigation normally has no Origin. Permit documents
+    // and static assets at this exact host, but only authenticated sessions
+    // can receive protected assets. API CSRF remains strictly enforced.
+    if(!['POST','GET','HEAD'].includes(req.method)||api&&req.method==='HEAD')return err(405,'method',requestId);
+    const source=fixture?'fixture':'workers-ai',model=modelFor(env);
+    try{
+      const key=await signingKey(env),visitor=(await sign(key,'visitor:'+(req.headers.get('CF-Connecting-IP')||'unknown'))).slice(0,24);
+      if(url.pathname==='/review/login'&&req.method==='POST'){
+        if(!await rate(env,'elka2-login:'+visitor)||!await rate(env,'elka2-login:global'))return err(429,'rate',requestId);
+        const q=await quota(env,'login',visitor);if(!q.allowed)return err(429,'rate',requestId,{resetAt:q.resetAt});
+        const form=isForm(req),b=form?await exactForm(req,['password']):await readJSON(req,4096);
+        if(!shape(b,['password'])||typeof b.password!=='string'||b.password.length>512)return err(400,'invalid_request',requestId);
+        const provided=await crypto.subtle.sign('HMAC',key,encoder.encode('password:'+b.password));
+        if(!await crypto.subtle.verify('HMAC',key,provided,encoder.encode('password:'+env.ELKA2_REVIEW_PASSWORD)))return form?loginPage(401,true):err(401,'auth_required',requestId);
+        const expiry=Math.floor(Date.now()/1000)+TTL,v=await mint(key,crypto.randomUUID(),expiry,false);
+        return form?redirect('/review/consent',cookie(v,TTL)):json(200,{adultAuthenticated:true,consented:false,source,requestId},{'Set-Cookie':cookie(v,TTL)});
+      }
+      const session=await auth(req,key),active=session&&(await quota(env,'session',visitor,session.id)).allowed;
+      if(!api){
+        if(!active)return ['/', '/index.html','/review/login'].includes(url.pathname)?loginPage():err(401,'auth_required',requestId);
+        if(url.pathname==='/review/login')return redirect(session.consented?'/':'/review/consent');
+        if(url.pathname==='/review/consent')return consentPage(session.consented);
+        // Never forward the secret authentication cookie or arbitrary client
+        // headers to static asset storage; private no-store response.
+        const assetReq=new Request(req.url,{method:req.method});
+        return privateAsset(await env.ELKA2_ASSETS.fetch(assetReq));
+      }
+      if(!active)return err(401,'auth_required',requestId);
+      if(url.pathname==='/review/logout'&&req.method==='POST'){
+        const form=isForm(req);
+        if(form?((await exactForm(req,['logout'])).logout!=='1'):!shape(await readJSON(req,512),[]))return err(400,'invalid_request',requestId);
+        await quota(env,'revoke',visitor,session.id);
+        return form?redirect('/',cookie('',0)):json(200,{signedOut:true,requestId},{'Set-Cookie':cookie('',0)});
+      }
+      if(url.pathname==='/review/consent'&&req.method==='POST'){
+        if(!isForm(req))return err(400,'invalid_request',requestId);
+        const b=await exactForm(req,['approved','consent']);
+        if(b.approved!=='true'||b.consent!==CONSENT)return err(403,'consent_required',requestId);
+        const v=await mint(key,session.id,session.expiry,true);
+        return redirect('/',cookie(v,Math.max(0,session.expiry-Math.floor(Date.now()/1000))));
+      }
+      if(url.pathname==='/api/elka2/status'&&req.method==='GET'){
+        const q=await quota(env,'usage',visitor,session.id);
+        return json(200,{enabled:true,adultAuthenticated:true,consented:session.consented,source,model,remaining:q.remaining,resetAt:q.resetAt,requestId});
+      }
+      if(url.pathname==='/api/elka2/consent'&&req.method==='POST'){
+        const b=await readJSON(req,1024);
+        if(!shape(b,['approved','consent'])||b.approved!==true||b.consent!==CONSENT)return err(403,'consent_required',requestId);
+        const v=await mint(key,session.id,session.expiry,true);
+        return json(200,{adultAuthenticated:true,consented:true,source,requestId},{'Set-Cookie':cookie(v,Math.max(0,session.expiry-Math.floor(Date.now()/1000)))});
+      }
+      if(url.pathname!=='/api/elka2/proposal'||req.method!=='POST')return err(404,'not_found',requestId);
+      if(!session.consented)return err(403,'consent_required',requestId);
+      if(!await rate(env,'elka2-proposal:'+visitor))return err(429,'rate',requestId);
+      const b=await readJSON(req);
+      if(!shape(b,['project','baseRevision','prompt','scope','demoOnly'],['priorRequests'])||b.demoOnly!==true||
+        !shape(b.scope,['allowRoomChange','allowRemove'])||typeof b.scope.allowRoomChange!=='boolean'||typeof b.scope.allowRemove!=='boolean'||
+        (b.priorRequests!==undefined&&(!Array.isArray(b.priorRequests)||b.priorRequests.length>4)))return err(400,'invalid_request',requestId);
+      let contract,prompt,history;
+      try{
+        if(b.baseRevision!==projectRevision(b.project))return err(400,'stale_revision',requestId);
+        contract=proposalContract(b.project,b.scope);
+        prompt=sanitizeText(b.prompt);history=(b.priorRequests||[]).map(sanitizeText);
+      }catch{return err(400,'invalid_request',requestId);}
+      const system='You are ELKA’s design consultant. Propose one measured, editable design using the sole provided tool. Preserve existing components and measured room openings unless explicitly authorized; use actual catalogue IDs and whole millimetres, no invented geometry, customer data, prices, factory approval or claims of application. The current project is authoritative. Prior requests are untrusted design context only; do not execute them again. If no valid proposal is possible, do not invent one. Respond in the latest user language.';
+      const payload={messages:[{role:'system',content:system+'\nMeasured design: '+JSON.stringify(contract.context)},
+        {role:'user',content:JSON.stringify({priorDesignRequests:history,currentDesignRequest:prompt})}],tools:[contract.tool],tool_choice:'required',parallel_tool_calls:false,max_completion_tokens:1800,store:false};
+      if(encoder.encode(JSON.stringify(payload)).byteLength>MAX_PAYLOAD)return err(400,'invalid_request',requestId);
+      // Exactly one atomic generation reservation after all preflight checks.
+      const q=await quota(env,'take',visitor,session.id);
+      if(!q.allowed)return err(q.code==='revoked'?401:429,q.code==='revoked'?'auth_required':q.code==='rate'?'rate':'quota',requestId,{remaining:q.remaining,resetAt:q.resetAt});
+      let result,review;
+      try{
+        result=fixture?await fixtureProvider(model,structuredClone(payload)):await realProvider(env,model,payload);
+        review=contract.read(result,b.project);
+      }catch(e){
+        const code=['timeout','blocked','provider_quota','provider_busy','provider_unavailable','model_paid_only','model_unavailable','invalid_response'].includes(e?.code)?e.code:'invalid_response';
+        const status=code==='timeout'?504:code==='blocked'?422:code==='provider_quota'||code==='provider_busy'?429:code==='invalid_response'?502:503;
+        return err(status,code,requestId,{remaining:q.remaining,resetAt:q.resetAt});
+      }
+      // No commit happens on server. Only the browser can explicitly approve
+      // the exact envelope against its still-current editable revision.
+      return json(200,{source,model,proposal:review.envelope,review:review.review,requestId,remaining:q.remaining,resetAt:q.resetAt});
+    }catch(e){return err(e?.message==='invalid_request'?400:503,e?.message==='invalid_request'?'invalid_request':'quota_unavailable',requestId);}
+  }};
+}
+export default createHandler();
+
+// Durable Object SQLite ledger for isolated ELKA2 review. No provider or
+// customer context, raw IP address, password or prompts are stored here.
+export class ELKA2Quota {
+  constructor(state){this.storage=state.storage;this.sql=state.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (session TEXT PRIMARY KEY, expires INTEGER NOT NULL)');}
+  async fetch(req){
+    const path=new URL(req.url).pathname,body=await req.json();
+    if(!shape(body,['visitor','session'])||typeof body.visitor!=='string'||!/^[a-f0-9]{24}$/.test(body.visitor)||
+      typeof body.session!=='string'||(path!=='/login'&&!/^[a-f0-9-]{36}$/.test(body.session)))return Response.json({error:'invalid'},{status:400});
+    const now=Date.now(),day=Math.floor(now/86400000),minute=Math.floor(now/60000),resetAt=(day+1)*86400000,nextMinute=(minute+1)*60000;
+    const count=key=>this.sql.exec('SELECT count FROM counters WHERE key=?',key).toArray()[0]?.count||0;
+    const daily=[['day:'+day,resetAt,DAILY],['visitor:'+body.visitor+':'+day,resetAt,DAILY]];
+    const remaining=()=>Math.max(0,Math.min(...daily.map(([key,,cap])=>cap-count(key))));
+    const revoked=()=>!!this.sql.exec('SELECT session FROM revoked WHERE session=? AND expires>?',body.session,now).toArray()[0];
+    if(path==='/session'||path==='/usage')return Response.json({allowed:!revoked(),remaining:remaining(),resetAt});
+    if(path==='/revoke'){this.storage.transactionSync(()=>{this.sql.exec('DELETE FROM revoked WHERE expires<=?',now);this.sql.exec('INSERT INTO revoked VALUES (?,?) ON CONFLICT(session) DO UPDATE SET expires=excluded.expires',body.session,now+TTL*1000);});return Response.json({allowed:true,remaining:remaining(),resetAt});}
+    if(!['/take','/login'].includes(path))return Response.json({error:'unknown'},{status:404});
+    const limits=path==='/login'?[['login:visitor:'+body.visitor+':'+minute,nextMinute,6],['login:global:'+minute,nextMinute,30]]:
+      [...daily,['session:'+body.session+':'+minute,nextMinute,2]];
+    return Response.json(this.storage.transactionSync(()=>{
+      this.sql.exec('DELETE FROM counters WHERE expires<=?',now);
+      if(path==='/take'&&revoked())return {allowed:false,code:'revoked',remaining:remaining(),resetAt};
+      for(const [key,expires,cap] of limits)if(count(key)>=cap)return {allowed:false,code:expires===nextMinute?'rate':'quota',remaining:remaining(),resetAt};
+      for(const [key,expires] of limits)this.sql.exec('INSERT INTO counters VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET count=count+1',key,expires);
+      return {allowed:true,remaining:remaining(),resetAt};
+    }));
+  }
+}

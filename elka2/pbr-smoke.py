@@ -39,7 +39,9 @@ def direct(browser,origin,force_fallback=False):
         results=page.evaluate("""async ({statsSource,forceFallback})=>{
           const stats=eval('('+statsSource+')');
           const {newProject,applyEdit,validate}=await import('/model.mjs');
-          const {renderPhotographicPreview}=await import('/pbr.mjs');
+          const {renderPhotographicPreview,preloadMaterialMaps}=await import('/pbr.mjs');
+          // Exact same decoded local map cache for direct and wrapper renders.
+          if(typeof preloadMaterialMaps==='function')await preloadMaterialMaps();
           const {renderDesignPreview}=await import('/preview.mjs');
           const p=newProject('kitchen'),original=JSON.stringify(p),canvasBefore=document.querySelectorAll('canvas').length;
           const island=p.pieces.find(x=>x.type==='island');

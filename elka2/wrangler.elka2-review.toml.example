@@ -1,0 +1,45 @@
+# EXAMPLE ONLY. Separate private ELKA2 worker; never deploy over V15 or production.
+# All activation flags intentionally false. Adult account owner must approve and
+# confirm Workers Free before configuring secrets or enabling actual inference.
+name = "elka2-ai-review"
+main = "server.mjs"
+workers_dev = true
+preview_urls = false
+compatibility_date = "2026-11-01"
+
+[vars]
+ELKA2_REVIEW_ORIGIN = "https://elka2-ai-review.talia-kasissieh.workers.dev"
+ELKA2_ADULT_APPROVED = "false"
+ELKA2_FREE_PROVIDER_ENABLED = "false"
+ELKA2_FREE_PLAN_CONFIRMED = "false"
+ELKA2_MODEL = "@cf/zai-org/glm-4.7-flash"
+
+[ai]
+binding = "ELKA2_AI"
+
+[[ratelimits]]
+name = "ELKA2_RATE_LIMITER"
+namespace_id = "2501"
+[ratelimits.simple]
+limit = 6
+period = 60
+
+[[durable_objects.bindings]]
+name = "ELKA2_QUOTA"
+class_name = "ELKA2Quota"
+
+[[migrations]]
+tag = "elka2-review-quota-1"
+new_sqlite_classes = ["ELKA2Quota"]
+
+[assets]
+directory = "elka2-review-dist"
+binding = "ELKA2_ASSETS"
+run_worker_first = true
+
+[secrets]
+required = ["ELKA2_REVIEW_PASSWORD", "ELKA2_SESSION_SECRET"]
+
+[observability.logs]
+enabled = false
+invocation_logs = false

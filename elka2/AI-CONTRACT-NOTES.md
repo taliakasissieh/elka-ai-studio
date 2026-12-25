@@ -1,6 +1,6 @@
 # ELKA 2.0 genuine AI — bounded integration proposal
 
-**Status:** Offline deterministic contract and tests only; no endpoint is connected,
+**Status (v0.8):** Separate private adult review Worker and UI have now been implemented and locally tested; no live endpoint is connected,
 no models have been called, and no source is connected to credentials. Rendering
 improvements remain independent from AI integration. Realistic presentation should
 continue rendering the same editable geometry, never substitute generated images for
@@ -21,7 +21,7 @@ editable models.
   timeouts, and no paid failover or upgrade. Recheck official eligibility and
   account limits immediately before any adult-approved live test.
 
-## Dedicated future endpoint (not implemented or deployed)
+## Dedicated endpoint design (implemented locally; not activated or deployed)
 
 1. Add a separately versioned same-origin authenticated route
    `POST /api/elka2/proposal`. It must never accept arbitrary provider/model names,
@@ -83,3 +83,5 @@ Only then adult-authorized live tests on a synthetic measured design.
 Milestone 0.5: interior proposals now support the full exact set of front, shelves, drawers, hanging and panelMm (fixed 18) on the eight interior-capable component types. The model context emits effective defaults from the canonical interiorFor function even for legacy objects. Nested partial or arbitrary model tool fields are refused; no client-set prices; explicit approvals still validate plan geometry/quote and reject stale projects. Offline regression only.
 
 Milestone 0.6: strict full worktop material/thickness schema for the four eligible cabinet types, with actual inclusive cabinet height and provisional pricing validation. Measured room openings can be supplied in anonymized context; the AI cannot invent, add, update or delete these features. Resizes that invalidate measured openings are rejected. Fresh guided briefs remain deterministic and do not infer windows. No provider connected or called.
+
+Milestone 0.8: see SERVER-NOTES.md, server.mjs and server.test.mjs for the separate concrete future adult reviewer Worker, native consent/login/logout, revocable auth, strict quota, actual provider binding interface and disabled config. Local Wrangler dry-run and browser fixture validation passed; no credential or actual inference. Owner-only static preview has no service and sends zero API requests.

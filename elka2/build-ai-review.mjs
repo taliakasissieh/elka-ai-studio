@@ -1,0 +1,23 @@
+// Local-only explicit static asset allowlist. No deployment, fetching or credentials.
+// Copy to elka2/build-ai-review.mjs and execute beside the staged browser source.
+import {cp,rm,mkdir,lstat,readdir} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=dirname(fileURLToPath(import.meta.url)),out=join(root,'elka2-review-dist');
+const files=['index.html','style.css','brief.css','collection-v07.css','designer-panel.css',
+  'interior-ui.css','operation-ui.css','presentation-v05.css','presentation.css','rendering.css',
+  'room-ui.css','worktop-ui.css','accessibility.mjs','ai.mjs','app.mjs','architectural-scene.mjs',
+  'brief.mjs','cabinet-operation.mjs','catalog-ui.mjs','designer-panel.mjs','designer-service.mjs',
+  'interior-accessibility.mjs','interior-ui.mjs','model.mjs','operation-ui.mjs','pbr-materials.mjs','pbr.mjs','planner.mjs',
+  'presentation.mjs','preview.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
+  'showroom.mjs','voice.mjs','worktop-ui.mjs'];
+const dirs=['assets','vendor'];
+async function checkTree(path){
+  const st=await lstat(path);if(st.isSymbolicLink())throw Error('Symbolic links prohibited in private asset build');
+  if(st.isDirectory())for(const n of await readdir(path)){if(n.startsWith('.')||/\.(?:env|pem|key)$/i.test(n))throw Error('Unexpected private asset file');await checkTree(join(path,n));}
+}
+for(const f of [...files,...dirs])await checkTree(join(root,f));
+await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
+for(const f of files)await cp(join(root,f),join(out,f));
+for(const d of dirs)await cp(join(root,d),join(out,d),{recursive:true,dereference:false});
+console.log('Built private ELKA2 static assets locally. Server, tests and credentials excluded. No deployment.');

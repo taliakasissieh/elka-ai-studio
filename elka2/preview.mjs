@@ -18,11 +18,12 @@ async function renderNow(project,options={}){
  try{
    if(project.pieces.length>120)throw Error('Large model requires simplified preview');
    modulePromise??=import('./pbr.mjs');
-   const {renderPhotographicPreview}=await modulePromise;
+   const {renderPhotographicPreview,preloadMaterialMaps}=await modulePromise;
+   const loadedMaps=typeof preloadMaterialMaps==='function'?await preloadMaterialMaps():[];
    const raw=await renderPhotographicPreview(project,opts);
    const dataURL=typeof raw==='string'?raw:raw?.dataURL;
    if(!good(dataURL))throw Error('Enhanced rendering unavailable');
-   return {dataURL,quality:'enhanced',view,actualView:view,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&project.pieces.length>0};
+   return {dataURL,quality:'enhanced',view,actualView:view,materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&project.pieces.length>0};
  }catch{
    // Always fall back to the model itself. The fallback is a cutaway preview,
    // not a photograph or an eye-level camera, and the UI labels it accordingly.

@@ -3,6 +3,8 @@
 import * as THREE from './vendor/three.module.min.js';
 import {geometry} from './render.mjs';
 import {addArchitecturalStyling} from './architectural-scene.mjs';
+import {materialMapKey,materialMapImage} from './pbr-materials.mjs';
+export {preloadMaterialMaps,loadedMaterialMaps} from './pbr-materials.mjs';
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const TAU=Math.PI*2;
 // Keep the immutable CPU-generated texture images across preview captures. GPU textures belong
@@ -40,7 +42,7 @@ function surfaceImage(kind){
  }
  ctx.putImageData(img,0,0);textureImages.set(kind,cv);return cv;
 }
-function texture(kind){const t=new THREE.CanvasTexture(surfaceImage(kind));t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.needsUpdate=true;return t;}
+function texture(kind,key){const source=materialMapImage(key)||surfaceImage(kind);const t=new THREE.CanvasTexture(source);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.needsUpdate=true;return t;}
 function contactTexture(){
  let cv=textureImages.get('contact');
  if(!cv){cv=document.createElement('canvas');cv.width=cv.height=64;const c=cv.getContext('2d'),g=c.createRadialGradient(32,32,1,32,32,31);g.addColorStop(0,'rgb(255,255,255)');g.addColorStop(.30,'rgb(225,225,225)');g.addColorStop(.60,'rgb(115,115,115)');g.addColorStop(1,'rgb(0,0,0)');c.fillStyle=g;c.fillRect(0,0,64,64);textureImages.set('contact',cv);}
@@ -157,11 +159,11 @@ function cameraFor(project,aspect,az,el,view){
  const cam=new THREE.PerspectiveCamera(fov,aspect,.025,Math.max(50,distance*3));cam.position.copy(target).addScaledVector(direction,distance);cam.lookAt(target);
  return {cam,angle,room};
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls){
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations){
  const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
- const mapFor=kind=>{if(!tex.has(kind)){const t=texture(kind);tex.set(kind,t);resources.push(t);}return tex.get(kind);};
- const materialFor=(f,kind,edge)=>{
-  const map=kind>0&&kind!==5&&kind!==6&&kind!==10?mapFor(kind):null;
+ const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
+ const materialFor=(f,kind,edge,mapKey)=>{
+  const map=kind>0&&kind!==5&&kind!==6&&kind!==10?mapFor(kind,mapKey):null;
   const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28})[kind]??.68;
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
   const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===10?.91:kind===11?.72:kind===6?.65:0,transparent:kind===5,opacity:kind===5?.31:1,depthWrite:kind!==5,envMapIntensity:kind===10?1.25:kind===11?.85:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
@@ -174,21 +176,24 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls){
   }
   resources.push(m);return m;
  };
- for(const f of geometry(project,null,angle,{inspectId,fullWalls})){
+ for(const f of geometry(project,null,angle,{inspectId,fullWalls,operations})){
   if(!f.vs?.every(v=>v.every(Number.isFinite)))continue;
   const fixture=f.id!==null&&f.id!==undefined;
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
   const kind=!fixture&&f.material===0?7:f.material;
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
-  const wallCast=windowLight&&f.part?.startsWith('room-wall-'),key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+(kind===5?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':''),piece=pieceById.get(f.id);
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5)||wallCast,mat:materialFor(f,kind,!!f.edge)};groups.set(key,g);}
+  const wallCast=windowLight&&f.part?.startsWith('room-wall-'),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece);
+  const loaded=!!materialMapImage(mapKey);
+  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+(kind===5?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural');
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
     const v=f.vs[i];if(!v)continue;const [x,y,z]=v.map(q=>q/1000);g.pos.push(x,y,z);g.norm.push(...(f.vn?.[i]??[n.x,n.y,n.z]));
     // Local cabinet orientation prevents grain running the wrong way after a 90° rotation.
     const theta=(piece?.rotation||0)*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta),lx=x*ca-z*sa,lz=x*sa+z*ca,lnx=n.x*ca-n.z*sa,lnz=n.x*sa+n.z*ca;
-    if(Math.abs(n.y)>.6)g.uv.push(lx*(kind===3?.95:1.2),lz*(kind===3?.65:1.2));else if(Math.abs(lnx)>Math.abs(lnz))g.uv.push(lz*1.25,y*.62);else g.uv.push(lx*1.25,y*.62);
+    const density=loaded&&kind===4?3.2:loaded&&kind===7?1.0:1.25,verticalDensity=loaded&&kind===4?3.2:loaded&&kind===7?1.0:.62;
+    if(Math.abs(n.y)>.6)g.uv.push(lx*(kind===3?.95:kind===4?density:1.2),lz*(kind===3?.65:kind===4?density:1.2));else if(Math.abs(lnx)>Math.abs(lnz))g.uv.push(lz*density,y*verticalDensity);else g.uv.push(lx*density,y*verticalDensity);
     // A restrained baked room-corner ambient gradient helps surfaces meet the room naturally.
     // All coordinates are from actual geometry; no additional physical parts.
     const floorAO=clamp(y/.30,0,1),wallAO=clamp(Math.min(x,room.x-x,z,room.z-z)/.32,0,1);
@@ -214,7 +219,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls){
  }
  return mapFor(7);
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -231,7 +236,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   // Apply the inexpensive environment only when reflective actual furniture is present.
   if(project.pieces.some(p=>['vanity','fridge','display'].includes(p.type))){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=.48;}
   const {cam,angle,room,inside}=cameraFor(project,width/height,az,el,view);
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside);
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations);
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
   if(view==='room'){
    const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,map:plaster,roughness:.95,emissive:0xfff8ec,emissiveIntensity:.19});
@@ -249,7 +254,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=.012;shadow.radius=3;
   const fill=new THREE.DirectionalLight(0xe9f1ff,.72);fill.position.copy(target).add(new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
-  if(view==='room'&&styled!==false&&!inspectId)addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside},resources);
+  if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside},resources);
   renderer.render(scene,cam);
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{

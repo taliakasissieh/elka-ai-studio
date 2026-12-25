@@ -14,13 +14,15 @@
 <link rel="stylesheet" href="room-ui.css">
 <link rel="stylesheet" href="presentation-v05.css">
 <link rel="stylesheet" href="collection-v07.css">
+<link rel="stylesheet" href="operation-ui.css">
+<link rel="stylesheet" href="designer-panel.css">
 </head>
 <body>
 <header class="brandbar">
   <button id="home" class="brand" type="button" aria-label="ELKA home"><span class="wordmark">ELKA<span>.</span></span><span class="brand-sub">DESIGN STUDIO</span></button>
-  <div class="brand-right"><span class="edition" data-en="2.0 · Room Collections" data-ar="٢٫٠ · مجموعات الغرف">2.0 · Room Collections</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
+  <div class="brand-right"><span class="edition" data-en="2.0 · Interactive Atelier" data-ar="٢٫٠ · استوديو تفاعلي">2.0 · Interactive Atelier</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
 </header>
-<div class="atelier-release"><strong data-en="2.0 · Room Collections" data-ar="٢٫٠ · مجموعات الغرف">2.0 · Room Collections</strong><span data-en="Whole-room designs · Expanded furniture library · Actual editable 3D previews" data-ar="تصاميم غرف متكاملة · مكتبة أثاث موسّعة · معاينات ثلاثية الأبعاد قابلة للتعديل">Whole-room designs · Expanded furniture library · Actual editable 3D previews</span></div>
+<div class="atelier-release"><strong data-en="2.0 · Interactive Atelier" data-ar="٢٫٠ · استوديو تفاعلي">2.0 · Interactive Atelier</strong><span data-en="Actual opening doors and drawers · Seven viewpoints · Secure AI review prepared" data-ar="درف وأدراج متحركة فعلياً · سبع زوايا للعرض · تجهيز مراجعة المصمّم الذكي الآمنة">Actual opening doors and drawers · Seven viewpoints · Secure AI review prepared</span></div>
 <main id="welcome">
   <section class="hero">
     <div class="hero-copy">
@@ -66,6 +68,8 @@
       <header class="design-top"><div><p class="eyebrow">02</p><h2 data-en="Design workspace" data-ar="مساحة التصميم">Design workspace</h2></div><div class="view-switch" role="group" aria-label="Design view"><button id="view-plan" type="button" aria-pressed="true" data-en="2D plan" data-ar="مخطط 2D">2D plan</button><button id="view-3d" type="button" aria-pressed="false" data-en="3D view" data-ar="عرض 3D">3D view</button><button id="inspect-selected" type="button" aria-pressed="false" hidden data-en="Inspect inside" data-ar="عاين الداخل">Inspect inside</button><button id="presentation" type="button" data-en="Presentation" data-ar="عرض تقديمي">Presentation</button></div></header>
       <div class="room-controls"><div><label for="room-w" data-en="Width (mm)" data-ar="العرض (مم)">Width (mm)</label><input id="room-w" type="number" inputmode="numeric" min="1000" max="20000" step="1" value="5000"></div><div><label for="room-d" data-en="Depth (mm)" data-ar="العمق (مم)">Depth (mm)</label><input id="room-d" type="number" inputmode="numeric" min="1000" max="20000" step="1" value="4000"></div><div><label for="room-h" data-en="Height (mm)" data-ar="الارتفاع (مم)">Height (mm)</label><input id="room-h" type="number" inputmode="numeric" min="1800" max="6000" step="1" value="2700"></div><button id="room-apply" class="outline" type="button" data-en="Apply" data-ar="تطبيق">Apply</button></div>
       <div id="room-features-mount"></div>
+      <div id="view-controls-mount"></div>
+      <div id="operation-controls-mount"></div>
       <div class="viewport-wrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Editable design plan" viewBox="0 0 500 400"></svg><canvas id="viewport" aria-label="Interactive design view" hidden></canvas></div>
       <button id="quick-place" class="quiet" type="button" data-en="Place in first clear position" data-ar="ضع القطعة في أول مكان متاح" hidden>Place in first clear position</button><div id="status" class="studio-status" role="status" aria-live="polite"></div>
     </section>
