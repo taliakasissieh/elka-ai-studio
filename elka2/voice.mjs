@@ -91,10 +91,14 @@ export function unquotedLightingNote(project,lang='en'){
 export function unquotedFurnishingNote(project,lang='en'){
   const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
   const beds=pieces.filter(p=>p?.type==='bed').length,media=pieces.filter(p=>['tv','media-wall'].includes(p?.type)).length;
-  if(!beds&&!media)return '';
+  const office=project?.kind==='office',desks=office?pieces.filter(p=>p?.type==='desk').length:0,officeChairs=office?pieces.filter(p=>p?.type==='chair').length:0,officeShelves=office?pieces.filter(p=>p?.type==='shelving'&&interiorFor(p)?.front==='open').length:0;
+  if(!beds&&!media&&!desks&&!officeChairs&&!officeShelves)return '';
   const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),notes=[];
   if(beds)notes.push(ar?`عدد الأسرّة ${n.format(beds)}؛ أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة بصورة منفصلة.`:`Bed platforms: ${n.format(beds)}. Illustrated bedding is staging only, not a separately quoted product.`);
   if(media)notes.push(ar?`عدد وحدات التلفاز ${n.format(media)}؛ توريد الشاشات غير مشمول ويلزم تسعير المورد. أي شاشة توضيحية في العرض المنسّق ليست جزءاً من النموذج القابل للتعديل أو السعر أو قائمة المواد.`:`Media units: ${n.format(media)}. Television screen supply is excluded and requires supplier pricing. Any illustrative screen in a styled preview is not editable model geometry and is excluded from the price and bill of materials.`);
+  if(desks)notes.push(ar?`عدد مكاتب العمل القابلة للتعديل ${n.format(desks)}؛ أي مصباح مكتبي أو دفتر توضيحي في العرض المنسّق ليس جزءاً من النموذج أو السعر أو قائمة المواد.`:`Editable work desks: ${n.format(desks)}. Any illustrative desk lamp or notebook in a styled preview is excluded from the editable model, price and bill of materials.`);
+  if(officeShelves)notes.push(ar?'الكتب التوضيحية على الرفوف المفتوحة غير مشمولة في النموذج أو السعر أو قائمة المواد.':'Illustrative books on open shelving are excluded from the model, price and bill of materials.');
+  if(officeChairs)notes.push(ar?`عدد كراسي الطعام المستخدمة كمقاعد للمكتب ${n.format(officeChairs)}؛ هذه ليست كراسي عمل مريحة معتمدة، ويلزم اختيار المقعد المناسب والتحقق منه.`:`Dining chairs used as office seating: ${n.format(officeChairs)}. These are not verified ergonomic task chairs; suitable work seating needs separate selection and review.`);
   notes.push(ar?'لا يمكن تأكيد ملاءمة الميزانية الإجمالية لمحتويات الغرفة.':'Full budget fit for the furnished room cannot be confirmed.');
   return notes.join(' ');
 }

@@ -56,6 +56,7 @@ function fixture(){
        explanation:'Mirrored sliding leaves retain the existing wardrobe storage layout.'
      }}}]}};
    }
+   if(behaviour==='office-block')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'add',piece:{type:'console',x:550,z:1500,w:1200,d:350,h:800,rotation:0,finish:'walnut'}}],explanation:'A console provides separate office storage.'}}}]}};
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
    if(behaviour==='failure')throw Object.assign(Error('PRIVATE KEY/PROMPT'),{code:'provider_quota'});
    return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:behaviour==='followup'?'sage':'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
@@ -393,5 +394,25 @@ test('manual LED context is read-only, exact aliased quote preserved, tampered l
    f.plannerBehave('strip-lighting-quote');
    const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
    assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
+ }finally{f.db.close();}
+});
+
+test('authenticated synthetic office follow-up exposes exact paired access and rejects blocked workspace after one reserved attempt',async()=>{
+ const f=fixture();try{
+  const a=await f.consent(await f.login()),p=applyEdit(newProject('office'),{op:'add',piece:{type:'chair',id:'private-office-chair',x:550,z:700,w:500,d:550,h:840,rotation:180,finish:'sand'}});
+  const b={...body(p),designContext:{budgetJOD:5000,selectedComponentIndex:0}},before=projectRevision(p);
+  f.behave('selected');
+  const ok=await f.req('/api/elka2/proposal',b,a),r=await ok.json();
+  assert.equal(ok.status,200);assert.equal(r.remaining,2);assert.equal(f.calls.length,1);
+  const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+  assert.equal(context.currentDesign.pairedWorkstations,1);
+  assert.ok(context.currentDesign.officeConceptAccess.some(x=>x.component==='component-3'&&x.desk==='component-1'&&x.gapMm===2750&&x.targetMm===800));
+  assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-office-chair'));
+  assert.deepEqual(r.review.estimate,estimate(r.review.project));assert.equal(projectRevision(p),before);
+  f.behave('office-block');
+  const refused=await f.req('/api/elka2/proposal',b,a),error=await refused.json();
+  assert.equal(refused.status,502);assert.equal(error.code,'invalid_response');assert.equal(error.remaining,1);
+  assert.equal(error.proposal,undefined);assert.equal(f.calls.length,2);
+  assert.equal(projectRevision(p),before);
  }finally{f.db.close();}
 });

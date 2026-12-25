@@ -65,3 +65,24 @@ test('optional shelf vignette fits the actual media niche shelves and skips narr
  const narrow=applyEdit(empty,{op:'add',piece:{id:'small',type:'media-wall',w:800,h:1500,d:420,x:1000,z:500,rotation:0,finish:'oak'}});
  assert.equal(architecturalContext(narrow).mediaVignettes.length,0);
 });
+
+test('optional office lamps, notebooks and books follow actual desk and open shelving at every rotation without changing quoted furniture',()=>{
+ for(const rotation of [0,90,180,270]){
+  let p=newProject('office');p.pieces=[];
+  p=applyEdit(p,{op:'add',piece:{id:'desk',type:'desk',x:500,z:500,w:1600,d:700,h:750,rotation,finish:'walnut'}});
+  p=applyEdit(p,{op:'add',piece:{id:'shelf',type:'shelving',x:3200,z:500,w:900,d:350,h:2200,rotation,finish:'walnut'}});
+  const snapshot=JSON.stringify(p),price=estimate(p),parts=bom(p),a=architecturalContext(p);
+  assert.deepEqual(a.officeAccents.map(v=>v.kind),['task-lamp','notebook']);
+  assert.equal(a.officeBooks.length,2);
+  for(const v of a.officeAccents){
+   const q=p.pieces.find(q=>q.id===v.id),bw=rotation%180?q.d:q.w,bd=rotation%180?q.w:q.d,vw=rotation%180?v.d:v.w,vd=rotation%180?v.w:v.d;
+   assert.ok(v.x-vw/2>=q.x-1e-8&&v.x+vw/2<=q.x+bw+1e-8);
+   assert.ok(v.z-vd/2>=q.z-1e-8&&v.z+vd/2<=q.z+bd+1e-8);assert.equal(v.y,q.h);
+  }
+  for(const v of a.officeBooks){assert.ok(v.clear>=230&&v.y>=18&&v.y+206<=2200);assert.equal(v.id,'shelf');}
+  assert.equal(JSON.stringify(p),snapshot);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
+  const closed=applyEdit(p,{op:'update',id:'shelf',patch:{interior:{front:'hinged',shelves:4,drawers:0,hanging:'none',panelMm:18}}});
+  assert.equal(architecturalContext(closed).officeBooks.length,0);
+ }
+ assert.equal(architecturalContext(newProject('living')).officeAccents.length,0);
+});

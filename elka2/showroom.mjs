@@ -9,7 +9,7 @@ const categories=[
  {id:'kitchen',label:'The kitchen atelier',labelAr:'استوديو المطابخ',labelDesc:'Work zones and integrated storage',labelDescAr:'مناطق العمل والتخزين المتكامل',preferred:['island','galley','wall']},
  {id:'dressing',label:'Dressing rooms',labelAr:'غرف الملابس',labelDesc:'Coordinated wardrobe layouts',labelDescAr:'توزيعات متناسقة للخزائن',preferred:['corner','double','linear']},
  {id:'wardrobe',label:'Built-in wardrobes',labelAr:'خزائن الملابس المدمجة',labelDesc:'Editable interior storage designs',labelDescAr:'تقسيمات تخزين داخلية قابلة للتعديل',preferred:['double','corner','linear']},
- {id:'office',label:'Home office collection',labelAr:'مجموعة المكاتب المنزلية',labelDesc:'Workspaces with seating and storage',labelDescAr:'مساحات عمل مع مقاعد وتخزين',preferred:['shared','corner-office','focus']},
+ {id:'office',label:'Home office collection',labelAr:'مجموعة المكاتب المنزلية',labelDesc:'Complete studies with workstations, seating and library storage',labelDescAr:'غرف دراسة متكاملة مع مكاتب ومقاعد وتخزين مكتبي',preferred:['focus','corner-office','shared']},
  {id:'entryway',label:'Entryway collection',labelAr:'مجموعة المداخل',labelDesc:'Entrance furniture and practical storage',labelDescAr:'أثاث المداخل والتخزين العملي',preferred:['gallery','storage','welcome']},
  {id:'custom',label:'Custom furniture',labelAr:'أثاث حسب الطلب',labelDesc:'Start with an empty measured room',labelDescAr:'ابدأ بغرفة فارغة بالقياسات',preferred:[]}
 ];

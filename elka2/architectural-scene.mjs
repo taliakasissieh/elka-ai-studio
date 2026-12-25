@@ -1,6 +1,6 @@
 // Optional, explicitly excluded presentation context. These are NOT ELKA furniture
 // geometry, price items, construction instructions or actual site finishes.
-import {bounds} from './model.mjs';
+import {bounds,interiorPlan} from './model.mjs';
 import {wallSegments} from './room-features.mjs';
 import {materialMapImage} from './pbr-materials.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -91,10 +91,27 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   const a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),lx=p.w/2-openW/2,lz=-p.d*.08;
   return [1,2].map((shelf,i)=>({id:p.id,kind:i===0?'books':'vase',x:b.x+b.w/2+lx*ca+lz*sa,z:b.z+b.d/2-lx*sa+lz*ca,y:baseY(p)+baseH+t+pitch*shelf,rotation:p.rotation??0,openW,depth:p.d,pitch}));
  });
+ // Optional office accents are dimensioned from the actual desk and open shelves.
+ // They are neither electronic equipment nor a priced/engineered lighting system.
+ const officeAccents=kind==='office'?f.filter(q=>q.p.type==='desk').slice(0,2).flatMap(({p,b})=>{
+  if(p.w<1000||p.d<500||p.h+380>r.h-100)return [];
+  const a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),y=baseY(p)+p.h;
+  const convert=(lx,lz,kind,w,d,h)=>({id:p.id,kind,x:b.x+b.w/2+lx*ca+lz*sa,z:b.z+b.d/2-lx*sa+lz*ca,y,w,d,h,rotation:p.rotation??0});
+  const items=[convert(-p.w/2+195,-p.d/2+150,'task-lamp',250,220,345),convert(p.w/2-230,40,'notebook',260,185,22)];
+  return items.filter(v=>!f.some(q=>q.p!==p&&overlap(v.x-Math.max(v.w,v.d)/2,Math.max(v.w,v.d),q.b.x,q.b.w)&&overlap(v.z-Math.max(v.w,v.d)/2,Math.max(v.w,v.d),q.b.z,q.b.d)&&overlap(v.y,v.h,baseY(q.p),q.p.h)));
+ }):[];
+ const officeBooks=kind==='office'?f.filter(q=>q.p.type==='shelving'&&interiorPlan(q.p)?.config.front==='open').slice(0,3).flatMap(({p,b})=>{
+  const shelves=interiorPlan(p).boxes.filter(q=>q.part.startsWith('shelf-')),a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+  return shelves.slice(1,3).flatMap((q,i)=>{
+   const next=shelves[shelves.indexOf(q)+1],top=q.y+q.h/2,clear=(next?next.y-next.h/2:p.h-18)-top;
+   if(q.w<360||q.d<220||clear<230)return [];
+   const lx=-q.w/2+150,lz=q.z;return [{id:p.id,x:b.x+b.w/2+lx*ca+lz*sa,z:b.z+b.d/2-lx*sa+lz*ca,y:baseY(p)+top,rotation:p.rotation??0,clear,kind:i?'horizontal':'vertical'}];
+  });
+ }):[];
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes};
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -190,6 +207,31 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   }else{
    const ceramic=mat('#c8b69a',{roughness:.74}),profile=[[0,0],[.051,0],[.074,.04],[.071,.11],[.045,.15],[.029,.175],[.032,.19],[.031,.20],[.024,.20],[.023,.179]].map(([x,y])=>new THREE.Vector2(x,y));
    mesh(new THREE.LatheGeometry(profile,30),ceramic,x,y+.002,z).castShadow=true;
+  }
+ }
+ // Optional, understated work-surface vignette, aligned to the actual desk.
+ for(const a of plan.officeAccents){
+  const x=a.x/1000,y=a.y/1000,z=a.z/1000,theta=a.rotation*Math.PI/180;
+  if(a.kind==='task-lamp'){
+   const metal=mat('#675644',{metalness:.67,roughness:.35}),shade=mat('#efe0c7',{roughness:.72,emissive:0xd7b77f,emissiveIntensity:.18});
+   mesh(new THREE.CylinderGeometry(.09,.10,.018,32),metal,x,y+.009,z).castShadow=true;
+   mesh(new THREE.CylinderGeometry(.009,.012,.237,18),metal,x,y+.136,z).castShadow=true;
+   const head=mesh(new THREE.CylinderGeometry(.055,.11,.095,32,1,true),shade,x,y+.297,z);head.castShadow=true;
+   const disk=mesh(new THREE.CircleGeometry(.103,30),mat('#fff0d1',{emissive:0xffd19b,emissiveIntensity:.45}),x,y+.251,z);disk.rotation.x=Math.PI/2;
+   const light=new THREE.PointLight(0xffe4b8,.85,.9,2);light.position.set(x,y+.25,z);scene.add(light);
+  }else{
+   const cover=box(.26,.017,.185,mat('#84735b'),x,y+.0085,z,true);cover.rotation.y=theta;
+   const leaves=box(.247,.012,.174,mat('#e9dfce'),x,y+.012,z,false);leaves.rotation.y=theta;
+   const top=box(.26,.003,.185,mat('#84735b'),x,y+.0205,z,true);top.rotation.y=theta;
+  }
+ }
+ for(const a of plan.officeBooks){
+  const x=a.x/1000,y=a.y/1000,z=a.z/1000,theta=a.rotation*Math.PI/180,colors=['#a89c85','#67766c','#b5a18b','#e1d5c2'];
+  const ca=Math.cos(theta),sa=Math.sin(theta);
+  for(let i=0;i<4;i++){
+   const lx=a.kind==='vertical'?(i-1.5)*.043:0,h=a.kind==='vertical'?.17+i*.012:.026;
+   const w=a.kind==='vertical'?.039:.21-i*.013,d=a.kind==='vertical'?.16:.145-i*.007;
+   const book=box(w,h,d,mat(colors[i]),x+lx*ca,y+(a.kind==='vertical'?h/2:h*(i+.5)),z-lx*sa,true);book.rotation.y=theta;
   }
  }
  // Small spun-metal base and ivory linen-style tapered shade; styling only,

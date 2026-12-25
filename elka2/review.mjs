@@ -1,7 +1,8 @@
 import { bounds, validate, estimate, hasUnquotedOptions } from './model.mjs';
 import {featureZone} from './room-features.mjs';
 import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
-export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600});
+export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600,officeDeskAccessMm:800,officeChairRearMm:600,officeStorageAccessMm:800,officeConsoleAccessMm:600,officeDeskKneeMm:600});
+export const OFFICE_ERGONOMIC_LIMITS=Object.freeze({workSurfaceMinMm:680,workSurfaceMaxMm:800,kneeWidthMinMm:600,kneeHeightMinMm:600,kneeDepthMinMm:450,seatHeightMinMm:400,seatHeightMaxMm:500,desktopSeatMinMm:230,desktopSeatMaxMm:340});
 const overlap1=(a,n,b,m)=>a<b+m&&b<a+n;
 const overlapXZ=(a,b)=>overlap1(a.x,a.w,b.x,b.w)&&overlap1(a.z,a.d,b.z,b.d);
 const elevation=p=>p.y??(p.type==='wall'?1450:0);
@@ -11,6 +12,21 @@ const frontSide={0:'south',90:'east',180:'north',270:'west'},leftSide={0:'west',
 function bedAccessFootprint(p){const b=bounds(p),head=Math.ceil(p.d*.35);switch(p.rotation){case 90:return {...b,x:b.x+head,w:b.w-head};case 180:return {...b,d:b.d-head};case 270:return {...b,w:b.w-head};default:return {...b,z:b.z+head,d:b.d-head};}}
 const directions={north:['north','الشمال'],south:['south','الجنوب'],west:['west','الغرب'],east:['east','الشرق']};
 function distances(b,r,others){const out={north:{mm:b.z,nearestId:'wall'},south:{mm:r.d-b.z-b.d,nearestId:'wall'},west:{mm:b.x,nearestId:'wall'},east:{mm:r.w-b.x-b.w,nearestId:'wall'}};const take=(k,n,id)=>{if(n>=0&&n<out[k].mm)out[k]={mm:n,nearestId:id}};for(const o of others){if(overlap1(b.x,b.w,o.x,o.w)){take('north',b.z-o.z-o.d,o.id);take('south',o.z-b.z-b.d,o.id)}if(overlap1(b.z,b.d,o.z,o.d)){take('west',b.x-o.x-o.w,o.id);take('east',o.x-b.x-b.w,o.id)}}return out;}
+// The existing editable desk geometry has an integral left pedestal and right
+// support. Derive its clear conceptual knee bay from the same dimensional rules.
+function deskKnee(p){const t=Math.min(18,p.w*.08,p.d*.08,p.h*.06);return {left:Math.min(p.w*.29,450),right:2*t,height:p.h-Math.min(32,p.h*.08),depth:p.d};}
+function chairAtDesk(desk,chair){
+ if(chair.type!=='chair'||chair.rotation!==(desk.rotation+180)%360||elevation(chair)!==elevation(desk))return null;
+ const d=bounds(desk),c=bounds(chair),k=deskKnee(desk);
+ let gap,start,end;
+ switch(desk.rotation){
+  case 90:gap=c.x-d.x-d.w;start=d.z+d.d-c.z-c.d;end=d.z+d.d-c.z;break;
+  case 180:gap=d.z-c.z-c.d;start=d.x+d.w-c.x-c.w;end=d.x+d.w-c.x;break;
+  case 270:gap=d.x-c.x-c.w;start=c.z-d.z;end=c.z+c.d-d.z;break;
+  default:gap=c.z-d.z-d.d;start=c.x-d.x;end=c.x+c.w-d.x;
+ }
+ return gap>=0&&gap<=300&&start>=k.left&&end<=desk.w-k.right?gap:null;
+}
 // Optional measured zones review only; not saved in the current strict room model.
 export function reviewProject(project,budget,site={}){
  const checks=[],clearances=[];const add=(severity,code,detail,detailAr,extra={})=>checks.push({severity,code,detail,detailAr,...extra});
@@ -25,6 +41,12 @@ export function reviewProject(project,budget,site={}){
   add('info','MEASURED_OPENINGS',n+' measured opening(s) checked against current furniture; door access zone reserved, swing, frame/glazing and structural details require site review. Opening supply is not quoted.',n+' فتحة مقاسة تم التحقق من عدم تعارضها مع الأثاث؛ تم حجز مساحة الدخول، وتحتاج حركة الباب والإطارات والزجاج والتفاصيل الإنشائية إلى مراجعة ميدانية. توريد الفتحات غير مسعّر.');
   for(const f of room.features.filter(f=>f.type==='door'))zones.push({...featureZone(room,f,Math.min(f.widthMm,900)),id:f.id,y:0,h:f.heightMm,reservedDoor:true});
  }
+ const office=project.kind==='office',deskChairs=new Map(),pairedChairs=new Map();
+ if(office)for(const desk of pieces.filter(p=>p.type==='desk')){
+  const candidates=pieces.map(chair=>({chair,gap:chairAtDesk(desk,chair)})).filter(c=>c.gap!==null).sort((a,b)=>a.gap-b.gap||a.chair.id.localeCompare(b.chair.id));
+  const candidate=candidates.find(c=>!pairedChairs.has(c.chair.id));
+  if(candidate){deskChairs.set(desk.id,candidate.chair);pairedChairs.set(candidate.chair.id,desk);}
+ }
  for(const p of pieces){const b=bounds(p),y=elevation(p);
  for(const o of zones)if(overlapXZ(b,o)&&overlap1(y,p.h,o.y,o.h))add('error','SITE_ZONE_COLLISION',p.id+' overlaps measured reserved zone '+o.id+'.',p.id+' يتداخل مع منطقة العائق المقاسة '+o.id+'.',{pieceId:p.id,nearestId:o.id});
  const gap=room.h-y-p.h;if(gap<REVIEW_THRESHOLDS.ceilingGapMm&&(p.type==='wall'||p.type==='tall'||p.type==='wardrobe'||p.type==='shelving'))add('warning','CEILING_GAP',p.id+' has only '+gap+' mm to the ceiling; verify scribing and installation tolerance.',p.id+' لديه فراغ '+gap+' ملم فقط للسقف؛ تحقق من سماحية التركيب.',{pieceId:p.id,valueMm:gap,thresholdMm:REVIEW_THRESHOLDS.ceilingGapMm});
@@ -32,15 +54,17 @@ export function reviewProject(project,budget,site={}){
  // Actual furniture access checks after any manual or AI edit. These are advisory
  // straight-line clearances, not a certification of a connected accessible path.
  const livingStorage=project.kind==='living'&&['media-wall','tv','display','sideboard','console'].includes(p.type);
- if(['bed','wardrobe','sofa','sectional','lounge-chair'].includes(p.type)||livingStorage){
+ const officeStorage=office&&['shelving','display','sideboard','tall','dresser','console','bedside'].includes(p.type);
+ const officeDesk=office&&p.type==='desk',officeChair=office&&p.type==='chair';
+ if(['bed','wardrobe','sofa','sectional','lounge-chair'].includes(p.type)||livingStorage||officeStorage||officeDesk||officeChair){
   const others=pieces.filter(q=>q.id!==p.id&&elevation(q)<1100&&elevation(q)+q.h>0).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>q.physical===true&&q.y<1100&&q.y+q.h>0));
   const whole=distances(b,room,others);
-  const check=(direction,near,threshold,code,label,labelAr)=>{
-   const {mm,nearestId}=near;clearances.push({pieceId:p.id,direction,mm,nearestId,code});
+  const check=(direction,near,threshold,code,label,labelAr,extra={})=>{
+   const {mm,nearestId}=near;clearances.push({pieceId:p.id,direction,mm,nearestId,code,...extra});
    const short=mm<threshold;
    // Report only actual shortfalls in the visible review; successful measurements
    // remain in the exported review data without flooding the editor with text.
-   if(short)add('warning',code,p.id+' '+label+': '+mm+' mm — below '+threshold+' mm concept access target. Review circulation and furniture operation.',p.id+' '+labelAr+': '+mm+' ملم — أقل من هدف الخلوص التصوري '+threshold+' ملم. تحقق من الحركة وتشغيل الأثاث.',{pieceId:p.id,direction,valueMm:mm,thresholdMm:threshold,nearestId});
+   if(short)add('warning',code,p.id+' '+label+': '+mm+' mm — below '+threshold+' mm concept access target. Review circulation and furniture operation.',p.id+' '+labelAr+': '+mm+' ملم — أقل من هدف الخلوص التصوري '+threshold+' ملم. تحقق من الحركة وتشغيل الأثاث.',{pieceId:p.id,direction,valueMm:mm,thresholdMm:threshold,nearestId,...extra});
   };
   if(p.type==='bed'){
    const sides=distances(bedAccessFootprint(p),room,others);
@@ -51,6 +75,31 @@ export function reviewProject(project,budget,site={}){
   }else if(p.type==='wardrobe'){
    const direction=frontSide[p.rotation];
    check(direction,whole[direction],REVIEW_THRESHOLDS.wardrobeAccessMm,'WARDROBE_FRONT_ACCESS','front access','الخلوص أمام الخزانة');
+  }else if(officeDesk){
+   const direction=frontSide[p.rotation],chair=deskChairs.get(p.id),k=deskKnee(p),width=p.w-k.left-k.right;
+   if(!chair)check(direction,whole[direction],REVIEW_THRESHOLDS.officeDeskAccessMm,'OFFICE_DESK_FRONT_ACCESS','front access without aligned chair','الخلوص أمام المكتب بدون كرسي بمحاذاة مناسبة');
+   else if(whole[direction].nearestId!==chair.id&&whole[direction].mm<chairAtDesk(p,chair))check(direction,whole[direction],REVIEW_THRESHOLDS.officeDeskAccessMm,'OFFICE_DESK_FRONT_ACCESS','obstruction between desk and chair','عائق بين المكتب والكرسي');
+   const dimension=(direction,value,threshold,high,label,labelAr)=>{
+    if(high?value>threshold:value<threshold)add('warning','OFFICE_DESK_ERGONOMICS',p.id+' '+label+': '+Math.floor(value)+' mm — review against '+threshold+' mm concept target; individual fit and construction require review.',p.id+' '+labelAr+': '+Math.floor(value)+' ملم — تحقق من الهدف التصوري '+threshold+' ملم؛ الملاءمة الفردية والتصنيع بحاجة إلى مراجعة.',{pieceId:p.id,direction,valueMm:value,thresholdMm:threshold,approximate:true});
+   };
+   dimension('work-surface-min',p.h,OFFICE_ERGONOMIC_LIMITS.workSurfaceMinMm,false,'work surface height','ارتفاع سطح العمل');
+   dimension('work-surface-max',p.h,OFFICE_ERGONOMIC_LIMITS.workSurfaceMaxMm,true,'work surface height','ارتفاع سطح العمل');
+   dimension('knee-width',width,OFFICE_ERGONOMIC_LIMITS.kneeWidthMinMm,false,'clear knee width','عرض فراغ الركبتين');
+   dimension('knee-height',k.height,OFFICE_ERGONOMIC_LIMITS.kneeHeightMinMm,false,'clear knee height','ارتفاع فراغ الركبتين');
+   dimension('knee-depth',k.depth,OFFICE_ERGONOMIC_LIMITS.kneeDepthMinMm,false,'clear knee depth','عمق فراغ الركبتين');
+  }else if(officeChair&&pairedChairs.has(p.id)){
+   const desk=pairedChairs.get(p.id),direction=frontSide[desk.rotation],seatTop=p.h*.52,difference=desk.h-seatTop;
+   check(direction,whole[direction],REVIEW_THRESHOLDS.officeChairRearMm,'OFFICE_CHAIR_REAR_ACCESS','clear floor behind desk-facing chair','مساحة الحركة خلف كرسي المكتب',{deskId:desk.id});
+   const dimension=(direction,value,threshold,high,label,labelAr)=>{
+    if(high?value>threshold:value<threshold)add('warning','OFFICE_CHAIR_ERGONOMICS',p.id+' '+label+': '+Math.round(value)+' mm — review against '+threshold+' mm concept target; verify individual fit.',p.id+' '+labelAr+': '+Math.round(value)+' ملم — تحقق من الهدف التصوري '+threshold+' ملم؛ تحقق من الملاءمة الفردية.',{pieceId:p.id,deskId:desk.id,direction,valueMm:value,thresholdMm:threshold,approximate:true});
+   };
+   dimension('seat-height-min',seatTop,OFFICE_ERGONOMIC_LIMITS.seatHeightMinMm,false,'seat height','ارتفاع المقعد');
+   dimension('seat-height-max',seatTop,OFFICE_ERGONOMIC_LIMITS.seatHeightMaxMm,true,'seat height','ارتفاع المقعد');
+   dimension('desktop-seat-min',difference,OFFICE_ERGONOMIC_LIMITS.desktopSeatMinMm,false,'desktop-to-seat difference','فرق ارتفاع المكتب والمقعد');
+   dimension('desktop-seat-max',difference,OFFICE_ERGONOMIC_LIMITS.desktopSeatMaxMm,true,'desktop-to-seat difference','فرق ارتفاع المكتب والمقعد');
+  }else if(officeStorage){
+   const direction=frontSide[p.rotation],threshold=p.type==='console'?REVIEW_THRESHOLDS.officeConsoleAccessMm:REVIEW_THRESHOLDS.officeStorageAccessMm;
+   check(direction,whole[direction],threshold,'OFFICE_STORAGE_FRONT_ACCESS','front access to office storage','الخلوص أمام تخزين المكتب');
   }else if(livingStorage){
    const direction=frontSide[p.rotation],threshold=p.type==='console'?REVIEW_THRESHOLDS.livingConsoleAccessMm:REVIEW_THRESHOLDS.livingStorageAccessMm;
    check(direction,whole[direction],threshold,'STORAGE_FRONT_ACCESS','front access to media/storage furniture','الخلوص أمام وحدة التلفاز أو التخزين');
@@ -74,12 +123,12 @@ export function reviewProject(project,budget,site={}){
   }
  }
  }
- const q=estimate(project);const bedding=pieces.some(p=>p.type==='bed'),screens=pieces.some(p=>['tv','media-wall'].includes(p.type));if(bedding)add('info','BEDDING_NOT_QUOTED','Illustrated bedding is staging only, not a separately quoted product.','أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة منفصلة.');if(screens)add('info','SCREEN_SUPPLY_EXCLUDED','Television screen supply is excluded; any screen shown in styled presentation is illustrative, not editable furniture or manufacturing data.','توريد الشاشة مستثنى؛ أي شاشة تظهر في العرض المنسّق توضيحية وليست أثاثاً قابلاً للتعديل أو بيانات تصنيع.');if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');
+ const q=estimate(project);const bedding=pieces.some(p=>p.type==='bed'),screens=pieces.some(p=>['tv','media-wall'].includes(p.type)),officeStyling=office&&pieces.some(p=>['desk','shelving'].includes(p.type));if(officeStyling)add('info','OFFICE_STYLING_NOT_QUOTED','Any illustrated desk lamp, stationery or books are staging only; electronics, lighting supply and accessories are not priced products.','أي مصباح مكتب أو قرطاسية أو كتب معروضة للتوضيح فقط؛ الأجهزة والإضاءة والإكسسوارات ليست منتجات مسعّرة.');if(bedding)add('info','BEDDING_NOT_QUOTED','Illustrated bedding is staging only, not a separately quoted product.','أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة منفصلة.');if(screens)add('info','SCREEN_SUPPLY_EXCLUDED','Television screen supply is excluded; any screen shown in styled presentation is illustrative, not editable furniture or manufacturing data.','توريد الشاشة مستثنى؛ أي شاشة تظهر في العرض المنسّق توضيحية وليست أثاثاً قابلاً للتعديل أو بيانات تصنيع.');if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');
  const unquoted=hasUnquotedOptions(q);if(q.unquotedFronts?.length)add('warning','UNQUOTED_SLIDING_FRONTS','Sliding track, mechanism and front finish/mirror surcharge require a separate supplier quote. The baseline reference estimate is incomplete; factory mirror/track safety and hardware must be verified.','تتطلب تكلفة مسار السحب والآلية وتشطيب الدرف أو المرايا عرض سعر منفصلاً من المورد. التقدير المرجعي غير مكتمل؛ يلزم التحقق من سلامة المرايا والمسار والإكسسوارات لدى المصنع.');
  if(q.unquotedLighting?.length)add('warning','UNQUOTED_CABINET_LIGHTING','Requested vertical cabinet lighting is illustrative; LED, driver, wiring, supplier installation and electrical/factory verification are unquoted. The priced reference is incomplete.','إضاءة الخزائن العمودية المطلوبة توضيحية؛ إضاءة LED والمشغّل والأسلاك والتركيب والتحقق الكهربائي والمصنعي غير مسعّرة. المرجع السعري غير مكتمل.');
  if(Number.isFinite(budget)&&budget>0){const delta=Math.round((q.total-budget)*100)/100;
  if(unquoted){add('warning',delta>0?'BUDGET_OVER':'BUDGET_INCOMPLETE','Baseline priced reference '+q.total+' JOD; target '+budget+' JOD. '+(delta>0?'Already above target by '+delta+' JOD before unquoted charges.':q.unquotedLighting?.length?'Total budget compliance cannot be confirmed until unquoted lighting and other options are priced.':'Total budget compliance cannot be confirmed until sliding/front surcharges are quoted.'),'المرجع السعري '+q.total+' د.أ؛ الميزانية '+budget+' د.أ. '+(delta>0?'يتجاوز الميزانية بالفعل بـ '+delta+' د.أ قبل التكاليف غير المسعّرة.':q.unquotedLighting?.length?'لا يمكن تأكيد توافق الإجمالي مع الميزانية حتى تسعير الإضاءة والخيارات غير المسعّرة.':'لا يمكن تأكيد توافق الإجمالي مع الميزانية حتى تسعير تكاليف السحب والدرف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta),completePrice:false});}
- else add(delta>0?'warning':'info',delta>0?'BUDGET_OVER':'BUDGET_WITHIN','Demonstration estimate '+q.total+' JOD; target '+budget+' JOD'+(delta>0?' — '+delta+' JOD above target.':bedding||screens?' — priced furniture scope within target; full furnished room is not quoted.':' — within target.'),'التقدير التجريبي '+q.total+' د.أ؛ الميزانية '+budget+' د.أ'+(delta>0?' — أعلى من الهدف بـ '+delta+' د.أ.':bedding||screens?' — الأثاث المسعّر ضمن الهدف؛ محتويات الغرفة غير مسعّرة بالكامل.':' — ضمن الهدف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta)});
+ else add(delta>0?'warning':'info',delta>0?'BUDGET_OVER':'BUDGET_WITHIN','Demonstration estimate '+q.total+' JOD; target '+budget+' JOD'+(delta>0?' — '+delta+' JOD above target.':bedding||screens||officeStyling?' — priced furniture scope within target; full furnished room is not quoted.':' — within target.'),'التقدير التجريبي '+q.total+' د.أ؛ الميزانية '+budget+' د.أ'+(delta>0?' — أعلى من الهدف بـ '+delta+' د.أ.':bedding||screens||officeStyling?' — الأثاث المسعّر ضمن الهدف؛ محتويات الغرفة غير مسعّرة بالكامل.':' — ضمن الهدف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta)});
  }
  add('info','UNVERIFIED_SITE','Concept review only: confirm site openings, door swings, services, measurements and local requirements before installation.','مراجعة تصورية فقط: تحقق ميدانياً من الفتحات وحركة الأبواب والخدمات والقياسات والمتطلبات المحلية قبل التركيب.');
  add('info','PRELIMINARY_MANUFACTURING','No factory or native Cabinet Vision approval; price and panel information are preliminary.','لا يوجد اعتماد مصنع أو تحقق من استيراد Cabinet Vision الأصلي؛ الأسعار والألواح أولية.');

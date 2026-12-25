@@ -294,3 +294,25 @@ const shelfRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'shelving',
 assert.match(designSpeechSummary(shelfRoom),/Glass-front shelving: 1/);
 assert.match(designSpeechSummary(shelfRoom,{lang:'ar'}),/رفوف بأبواب زجاجية: ١/);
 console.log('PASS: changed front and disabled LED reflect actual model; closed shelving is not misidentified as open.');
+
+// A home-office layout has actual desk and dining-chair models; the latter
+// must not be presented as a certified ergonomic task chair. Styling is
+// optional, illustrative, and excluded from model price/manufacturing data.
+const offices=planOptions({kind:'office',w:5000,d:4000,h:2700,style:'luxury'});
+const dualOffice=offices.find(o=>o.project.pieces.filter(p=>p.type==='desk').length===2);
+assert.ok(dualOffice);
+const officeProject=dualOffice.project,officeQuote=estimate(officeProject);
+const officeEn=designSpeechSummary(officeProject,{estimate:officeQuote}),officeAr=designSpeechSummary(officeProject,{lang:'ar',estimate:officeQuote});
+assert.match(officeEn,/Desk with storage: 2/);
+assert.match(officeEn,/Dining chair: 2/);
+assert.match(officeEn,/Editable work desks: 2/);
+assert.match(officeEn,/not verified ergonomic task chairs/);
+assert.match(officeEn,/desk lamp or notebook in a styled preview is excluded/);
+assert.match(officeEn,/Illustrative books on open shelving are excluded/);
+assert.match(officeEn,/Illustrative priced subtotal/);
+assert.match(officeAr,/مكتب بتخزين: ٢/);
+assert.match(officeAr,/عدد كراسي الطعام المستخدمة كمقاعد للمكتب ٢/);
+assert.match(officeAr,/مصباح مكتبي أو دفتر توضيحي/);
+assert.match(officeAr,/الكتب التوضيحية على الرفوف المفتوحة غير مشمولة/);
+for(const piece of officeProject.pieces)assert.ok(!officeEn.includes(piece.id));
+console.log('PASS: actual shared office inventory and ordinary dining-chair limitations, optional styling exclusions, bilingual subtotal and private IDs.');

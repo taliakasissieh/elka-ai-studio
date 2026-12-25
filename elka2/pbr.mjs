@@ -232,6 +232,54 @@ function cameraFor(project,aspect,az,el,view,options={}){
     return {cam,angle,room,inside:true,livingFocus:{mediaVisible:true,foreground:best.foreground,mediaFacing:best.mediaFacing,seatFacing:best.seatFacing,seatFit:best.seatFit,seatVisible:best.seatVisible}};
    }
   }
+  // Office photography focuses a real workstation rather than choosing
+  // a tall shelving corner. Physical standing space, desk front and top
+  // visibility, and the associated chair's full projected bounds are checked.
+  if(project.kind==='office'&&obstacles.length<=64){
+   const desks=obstacles.filter(o=>o.p.type==='desk'),storage=obstacles.filter(o=>['shelving','display','console','sideboard','dresser','tall'].includes(o.p.type));
+   const corners=o=>{const a=[];for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z])a.push(new THREE.Vector3(x,y,z));return a;},seen=(pos,q,o)=>!obstacles.some(other=>other!==o&&blocks(pos,q,other));
+   const steps=obstacles.length>32?7:11,candidates=[],grid=length=>[edge,...Array.from({length:steps},(_,i)=>length*(i+1)/(steps+1)),length-edge];
+   // Limit evaluation to two primary workstations, maintaining bounded CPU
+   // cost even when a manually edited room contains many pieces.
+   for(const desk of desks.slice(0,2)){
+    const c=centerOf(desk),a=(desk.p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(a),0,Math.cos(a)),l=new THREE.Vector3(Math.cos(a),0,-Math.sin(a)),w=desk.p.w/1000,d=desk.p.d/1000,h=desk.p.h/1000,cw=Math.min(w*.29,.45);
+    const chair=obstacles.filter(o=>o.p.type==='chair').map(o=>({o,delta:centerOf(o).sub(c)})).filter(r=>r.delta.dot(n)>d*.45&&r.delta.dot(n)<d*.5+1.3&&Math.abs(r.delta.dot(l))<w*.62).sort((a,b)=>a.delta.lengthSq()-b.delta.lengthSq())[0]?.o;
+    const drawer=c.clone().addScaledVector(l,-w/2+cw/2).addScaledVector(n,d/2-.008);drawer.y=desk.lo.y+h*.57;
+    const topSamples=[-.40,0,.40].map(u=>{const q=c.clone().addScaledVector(l,w*u).addScaledVector(n,d*.18);q.y=desk.hi.y-.004;return q;});
+    const localStorage=storage.filter(o=>centerOf(o).distanceTo(c)<3.3);
+    const target1=c.clone().addScaledVector(n,.10);target1.y=.97;
+    const target2=target1.clone();if(localStorage.length){const mean=localStorage.reduce((q,o)=>q.add(centerOf(o)),new THREE.Vector3()).divideScalar(localStorage.length),offset=mean.sub(c);target2.addScaledVector(l,clamp(offset.dot(l)*.28,-w*.55,w*.55));target2.addScaledVector(n,clamp(offset.dot(n)*.16,-.22,.22));target2.y=clamp(Math.max(.98,...localStorage.map(o=>o.hi.y*.58)),.98,Math.min(1.38,room.y*.65));}
+    const add=(x,z,portal=0)=>{
+     if(x<edge||x>room.x-edge||z<edge||z>room.z-edge)return;
+     if(obstacles.some(o=>(o.lo.y<.35||eyeY>o.lo.y-.12&&eyeY<o.hi.y+.12)&&x>o.lo.x-.22&&x<o.hi.x+.22&&z>o.lo.z-.22&&z<o.hi.z+.22))return;
+     const pos=new THREE.Vector3(x,eyeY,z),delta=pos.clone().sub(c);delta.y=0;const dist=delta.length(),facing=delta.normalize().dot(n);
+     if(dist<1.4||facing<.48||!seen(pos,drawer,desk)||topSamples.filter(q=>seen(pos,q,desk)).length<2)return;
+     for(const focal of [target1,target2]){
+      const forward=focal.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize(),q=v=>{const r=v.clone().sub(pos),z=r.dot(forward);return[r.dot(right)/Math.max(.05,z),r.dot(up)/Math.max(.05,z),z];};
+      const principal=[...corners(desk),...(chair?corners(chair):[])].map(q);if(principal.some(v=>v[2]<.20))continue;
+      const req=Math.max(...principal.map(v=>Math.max(Math.abs(v[0])/aspect,Math.abs(v[1]))));if(req>.76)continue;
+      const contextual=[...localStorage,...desks.filter(o=>o!==desk)].flatMap(corners).map(q),contextReq=contextual.reduce((r,v)=>v[2]>.2?Math.max(r,Math.abs(v[0])/aspect,Math.abs(v[1])):r,req);
+      const half=clamp(Math.max(req*1.15,Math.min(contextReq*1.03,req*1.72),.49),.49,.84),fits=v=>v[2]>.2&&Math.abs(v[0])<half*aspect&&Math.abs(v[1])<half,zd=q(c)[2];
+      let context=0,foreground=0;
+      for(const o of obstacles){if(o===desk||o===chair)continue;const a=corners(o).map(q),mid=q(centerOf(o));
+       if(fits(mid)&&seen(pos,centerOf(o),o))context+=a.filter(fits).length/8*(storage.includes(o)?1:.6);
+       if(a.every(v=>v[2]<.08)||Math.min(...a.map(v=>v[2]))>zd*.67||o.hi.y<=.8)continue;
+       const xmin=clamp(Math.min(...a.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...a.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...a.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...a.map(v=>v[1]))/half,-1,1);
+       foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.55);
+      }
+      if(foreground>.28)continue;
+      // Prefer a modest three-quarter view of the actual top and storage
+      // pedestal rather than a flat frontal silhouette behind the chair.
+      const score=3.1*facing+Math.min(2,context)*1.25+Math.min(.7,Math.abs(delta.dot(l)))*.65-foreground*9-Math.abs(dist-2.45)*.45-Math.max(0,req-.56)*2+portal;
+      candidates.push({pos,focal,half,score,foreground,deskId:desk.p.id,chairId:chair?.p.id??null,facing});
+     }
+    };
+    for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
+    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);}
+   }
+   candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
+   if(best){const {pos,focal}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(best.half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);return {cam,angle,room,inside:true,officeFocus:{deskId:best.deskId,chairId:best.chairId,deskVisible:true,foreground:best.foreground,facing:best.facing}};}
+  }
   const qualityAt=pos=>{
    let visible=0,frontScore=0,total=0,nearby=0;
    for(const o of obstacles){const {p,lo,hi}=o,center=lo.clone().add(hi).multiplyScalar(.5),rad=(p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),depth=p.d/2000;
@@ -353,8 +401,8 @@ export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47
 }
 // Deterministic actual pose for local composition verification; the render uses this same camera.
 export function photographicCameraPose(project,{width=640,height=440,az=.58,el=.47,view='room'}={}){
- const {cam,inside,bedroomFocus,livingFocus}=cameraFor(project,width/height,az,el,view);
- return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,bedroomFocus:bedroomFocus??null,livingFocus:livingFocus??null};
+ const {cam,inside,bedroomFocus,livingFocus,officeFocus}=cameraFor(project,width/height,az,el,view);
+ return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,bedroomFocus:bedroomFocus??null,livingFocus:livingFocus??null,officeFocus:officeFocus??null};
 }
 // A bounded diffuse irradiance approximation. The real directional shadow
 // still uses measured wall apertures. These wide sources supply soft sky or

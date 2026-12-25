@@ -50,6 +50,20 @@ try{
  const blockedLiving={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:{z:1400}}],explanation:'Move the coffee table closer.'}}}]}};assert.equal((await call('resolve',{...vi,result:blockedLiving})).status,400);
  const mediaIndex=va.project.pieces.findIndex(p=>p.type==='media-wall'),validLiving=structuredClone(blockedLiving);validLiving.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-'+(mediaIndex+1),patch:{finish:'oak'}}];
  const vedit=await call('resolve',{...vi,result:validLiving});assert.equal(vedit.status,200);const ve=await vedit.json(),vea=approveProposal(va.project,ve.envelope,ve.review);assert.equal(vea.project.pieces[mediaIndex].finish,'oak');assert.deepEqual(vea.project.pieces.filter((_,i)=>i!==mediaIndex),va.project.pieces.filter((_,i)=>i!==mediaIndex));
+ // Separate actual local office Planner, canonical work programme selected
+ // through synthetic tool data. No provider, account or credential is used.
+ const office={...newProject('office'),room:{w:3800,d:3200,h:2700},pieces:[]};
+ const officeInput={project:office,baseRevision:projectRevision(office),scope,designContext:{budgetJOD:3500}};
+ const oprep=await call('prepare',officeInput);assert.equal(oprep.status,200);const oc=await oprep.json();
+ const premiumOffice=oc.context.layoutCandidates.find(c=>c.canonicalLuxury===true);assert.ok(premiumOffice);assert.equal(premiumOffice.pricedSubtotalJOD,3602.04);
+ const officeTool={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:premiumOffice.id,edits:[],explanation:'A coordinated executive office'}}}]}};
+ const ores=await call('resolve',{...officeInput,result:officeTool});assert.equal(ores.status,200);const ov=await ores.json(),oa=approveProposal(office,ov.envelope,ov.review);
+ assert.equal(oa.project.pieces.length,7);assert.deepEqual(validate(oa.project),[]);assert.deepEqual(ov.review.estimate,estimate(oa.project));
+ const deskIndex=oa.project.pieces.findIndex(p=>p.type==='desk'),chairIndex=oa.project.pieces.findIndex(p=>p.type==='chair'),oi={project:oa.project,baseRevision:projectRevision(oa.project),scope,designContext:{budgetJOD:3500,selectedComponentIndex:deskIndex}};
+ const of=await call('prepare',oi);assert.equal(of.status,200);const ofc=(await of.json()).context;assert.equal(ofc.currentDesign.pairedWorkstations,1);assert.ok(ofc.currentDesign.officeConceptAccess.some(c=>c.kind==='OFFICE_CHAIR_REAR_ACCESS'&&c.component==='component-'+(chairIndex+1)&&c.desk==='component-'+(deskIndex+1)&&c.targetMm===800));
+ const oblocked={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-'+(chairIndex+1),patch:{rotation:0}}],explanation:'Adjust the chair direction.'}}}]}};assert.equal((await call('resolve',{...oi,result:oblocked})).status,400);
+ const oedit=structuredClone(oblocked);oedit.message.tool_calls[0].function.arguments.edits=[{op:'update',id:'component-'+(deskIndex+1),patch:{finish:'white'}}];
+ const oe=await call('resolve',{...oi,result:oedit});assert.equal(oe.status,200);const oev=await oe.json(),oea=approveProposal(oa.project,oev.envelope,oev.review);assert.equal(oea.project.pieces[deskIndex].finish,'white');assert.deepEqual(oea.project.pieces.filter((_,i)=>i!==deskIndex),oa.project.pieces.filter((_,i)=>i!==deskIndex));assert.deepEqual(oev.review.estimate,estimate(oea.project));
  const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
  const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
  assert.equal(focused.context.designContext.selectedComponent,'component-1');
@@ -90,5 +104,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, mirrored wardrobe and protected manual lighting; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus distinct luxury bedroom/follow-up, luxury living validated media/follow-up rejection, executive office pairing/follow-up rejection, mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

@@ -17,7 +17,7 @@ export function geometry(project,selected,az,options={}){
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
-    const frontEdge=/^(door-|drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
+    const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     // The exposed front end of an existing canonical carcass panel gets the
     // same millimetre-scale surface edge cue, never new trims, grips or mesh.
     const carcassEdge=/^(side-left|side-right|top|bottom|shelf-\d+)$/.test(part||'');
@@ -430,8 +430,26 @@ export function geometry(project,selected,az,options={}){
     b(-w/2+t/2,h/2,0,t,h,d,wood);b(w/2-t/2,h/2,0,t,h,d,wood);b(0,h/2,-d/2+t/2,w-2*t,h,t,tint(wood,.78));
     const n=Math.max(2,Math.min(7,Math.floor(h/350)));for(let i=0;i<=n;i++)b(0,t/2+i*(h-t)/n,0,w-2*t,t,d,wood);
   }
-  else if(desk){const ct=Math.min(32,h*.08),cw=Math.min(w*.29,450),ih=h-ct; b(0,h-ct/2,0,w,ct,d,wood);b(w/2-t,ih/2,0,t*2,ih,d,wood);
-    b(-w/2+cw/2,ih/2,0,cw,ih,d,wood);for(let j=0;j<3;j++){const fh=ih/3;b(-w/2+cw/2,fh*(j+.5),d/2-10,cw-4,fh-4,20,tint(wood,.88));} }
+  else if(desk){
+    // The existing desk assembly is an editable concept envelope, not a
+    // verified joinery template. Replace the coplanar solid pedestal/face
+    // blocks with a visible grounded shell, recessed three-front stack and
+    // tailored work surface. No hardware or additional priced component.
+    const deskTone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.16):wood;
+    const ct=Math.min(32,h*.08),cw=Math.min(w*.29,450),ih=h-ct,pt=Math.min(18,cw*.18,d*.10,ih*.10),px=-w/2+cw/2,front=d/2,faceD=Math.min(20,d*.12),pl=Math.min(65,ih*.12),gap=Math.min(4,cw*.03,ih*.025);
+    soft(0,h-ct/2,0,w,ct,d,deskTone,Math.min(12,ct*.30),'desk-top',wm);
+    // The right support is one actual full-height gable, slightly inset
+    // from the front/back edges, with a rounded visible front return.
+    soft(w/2-t,ih/2,0,t*2,ih,d*.94,deskTone,Math.min(4,t*.28),'desk-support',wm);
+    for(const sign of [-1,1])tagged('desk-pedestal-side-'+sign,px+sign*(cw-pt)/2,ih/2,-faceD/2,pt,ih,d-faceD,deskTone,wm);
+    tagged('desk-pedestal-back',px,ih/2,-d/2+pt/2,cw-2*pt,ih,pt,tint(deskTone,.86),wm);
+    tagged('desk-pedestal-bottom',px,pl+pt/2,-faceD/2,cw-2*pt,pt,d-faceD,tint(deskTone,.90),wm);
+    tagged('desk-pedestal-plinth',px,pl/2,-faceD/2,cw-2*pt,pl,(d-faceD)*.75,tint(deskTone,.59),wm);
+    // Each face remains in the original envelope and is inset very slightly
+    // behind the work surface; shell front and door surfaces never coincide.
+    const stack=ih-pl,fh=stack/3;
+    for(let j=0;j<3;j++)tagged('desk-drawer-front-'+j,px,pl+fh*(j+.5),front-faceD/2-gap,cw-gap*2,fh-gap,faceD,deskTone,wm);
+  }
   else if(table){
     // Existing table envelope and four leg silhouettes, with a gently softened
     // top and taper. The editable furniture finish drives every surface: a
