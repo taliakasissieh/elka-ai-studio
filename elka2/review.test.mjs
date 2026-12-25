@@ -26,3 +26,12 @@ test('wardrobe and seating front directions use rotated actual footprints, not n
  assert.ok(r.checks.some(c=>c.code==='SEATING_FRONT_ACCESS'&&c.direction==='north'&&c.valueMm===230));
  assert.equal(r.estimate.total,estimate(p).total);
 });
+
+test('requested cabinet lighting makes budget scope incomplete without inventing prices or factory hardware',()=>{
+ const p=newProject('wardrobe'),id=p.pieces.find(p=>p.type==='wardrobe').id,baseline=estimate(p),q=applyEdit(p,{op:'update',id,patch:{lighting:'vertical-led'}}),r=reviewProject(q,baseline.total+100);
+ assert.equal(r.estimate.total,baseline.total);assert.equal(r.estimate.unquotedLighting.length,1);
+ assert.ok(r.checks.some(c=>c.code==='UNQUOTED_CABINET_LIGHTING'&&/unquoted/i.test(c.detail)));
+ assert.ok(r.checks.some(c=>c.code==='BUDGET_INCOMPLETE'&&c.completePrice===false));assert.ok(!r.checks.some(c=>c.code==='BUDGET_WITHIN'));
+ const lower=reviewProject(q,baseline.total-100);assert.equal(lower.checks.find(c=>c.code==='BUDGET_OVER').completePrice,false);
+ const off=applyEdit(q,{op:'update',id,patch:{lighting:'none'}});assert.deepEqual(estimate(off),baseline);assert.ok(reviewProject(off,baseline.total+100).checks.some(c=>c.code==='BUDGET_WITHIN'));
+});

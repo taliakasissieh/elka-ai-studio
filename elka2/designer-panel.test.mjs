@@ -377,3 +377,21 @@ await byClass(styleOn,'designer-form').submit();
 assert.equal(byClass(styleOn,'designer-review').hidden,false);
 assert.equal(styleOn.setDraftText('Do not replace pending review'),false);
 console.log('PASS: old-style bilingual consultant card uses actual model/quote, disconnected local draft is retained but never sent, authorized examples fill only, pending review not overwritten.');
+
+// A manually lit wardrobe has an incomplete price, even after a valid AI
+// finish proposal. The fixture never invokes a real provider.
+let ledDesignerProject=newProject('wardrobe'),ledDesignerLang='en',ledDesignerBudget=10000;
+ledDesignerProject=applyEdit(ledDesignerProject,{op:'update',id:ledDesignerProject.pieces[0].id,patch:{lighting:'vertical-led'}});
+const ledDesignerPanel=mountDesignerPanel({root:doc,getProject:()=>ledDesignerProject,getLanguage:()=>ledDesignerLang,
+ getDesignContext:()=>({budgetJOD:ledDesignerBudget,selectedId:ledDesignerProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(ledDesignerProject,2)}});
+await ledDesignerPanel.refreshStatus();byClass(ledDesignerPanel,'designer-prompt').value='Change selected cabinet finish';
+await byClass(ledDesignerPanel,'designer-form').submit();
+assert.equal(byClass(ledDesignerPanel,'designer-review').hidden,false);
+assert.match(byClass(ledDesignerPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(ledDesignerPanel,'designer-review-note').textContent,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(byClass(ledDesignerPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+ledDesignerLang='ar';ledDesignerPanel.setLanguage();
+assert.match(byClass(ledDesignerPanel,'designer-review-note').textContent,/الأسلاك أو التركيب/);
+assert.match(byClass(ledDesignerPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: manual LED lighting remains unquoted after a synthetic finish proposal with bilingual budget caution.');

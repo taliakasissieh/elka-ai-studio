@@ -2,6 +2,8 @@
 // Vendored Three.js r180 (MIT); no network calls, photo substitutions, or manufacturing claims.
 import * as THREE from './vendor/three.module.min.js';
 import {geometry,detailGeometry} from './render.mjs';
+import {lightingPlan,interiorPlan} from './model.mjs';
+import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {addArchitecturalStyling} from './architectural-scene.mjs';
 import {materialMapKey,materialMapImage} from './pbr-materials.mjs';
 export {preloadMaterialMaps,loadedMaterialMaps} from './pbr-materials.mjs';
@@ -311,11 +313,71 @@ function installRoomIrradiance(scene,sources){
  }
  return ()=>restore.forEach(fn=>fn());
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores){
+// The actual canonical requested LED surface is always in the model geometry.
+// For diffuse appearance only illuminate interior-facing surfaces when the
+// opening is visible. Opaque stationary doors/drawers never emit faux light.
+export function cabinetLightingVisible(piece,operations,inspectId){
+ const plan=lightingPlan(piece);if(!plan?.segments.length)return false;const ip=interiorPlan(piece);if(!ip)return false;
+ if(ip.config.front==='open'||ip.config.front==='glass')return true;
+ const state=operations&&Object.hasOwn(operations,piece.id)?operations[piece.id]:null;
+ if(inspectId===piece.id&&!state)return true;
+ if(!state)return false;
+ const motion=cabinetOperationPlan(piece,state).transforms;
+ return Object.entries(motion).some(([part,t])=>/^door-/.test(part)&&((t.kind==='rotate'&&Math.abs(t.angleRadians)>.025)||(t.kind==='slide'&&Math.abs(t.dx)>8)));
+}
+// Aggregate each side's exact canonical segments into a bounded vertical diffuse
+// line field. Segment gaps reduce the field strength; no extra physical mesh.
+export function cabinetLedSources(piece){
+ const plan=lightingPlan(piece);if(!plan?.segments.length)return [];
+ const angle=(piece.rotation||0)*Math.PI/180,ca=Math.cos(angle),sa=Math.sin(angle),swap=piece.rotation%180!==0,tx=(piece.x+(swap?piece.d:piece.w)/2)/1000,tz=(piece.z+(swap?piece.w:piece.d)/2)/1000,Y=(piece.y??0)/1000;
+ return ['left','right'].flatMap(side=>{const parts=plan.segments.filter(s=>s.side===side);if(!parts.length)return [];
+  const first=parts[0],sign=side==='left'?1:-1,lo=Math.min(...parts.map(s=>s.y0)),hi=Math.max(...parts.map(s=>s.y1)),x=(first.x+sign*.08)/1000,z=first.z/1000,coverage=parts.reduce((n,s)=>n+s.y1-s.y0,0)/Math.max(1,hi-lo);
+  return [{position:new THREE.Vector3(tx+x*ca+z*sa,Y+lo/1000,tz-x*sa+z*ca),normal:new THREE.Vector3(sign*ca,0,-sign*sa),y1:Y+hi/1000,coverage}];
+ });
+}
+function interiorLedFace(face,piece){
+ if(!face.part||!piece)return false;
+ const a=(piece.rotation||0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),nx=face.n[0]*ca-face.n[2]*sa,nz=face.n[0]*sa+face.n[2]*ca,ny=face.n[1];
+ if(face.part==='side-left')return nx>.9;
+ if(face.part==='side-right')return nx<-.9;
+ if(face.part==='top')return ny<-.9;
+ if(face.part==='bottom')return ny>.9;
+ if(face.part==='back')return nz>.9;
+ return /^shelf-\d+$/.test(face.part);
+}
+function installCabinetLed(material,sources){
+ const previous=material.onBeforeCompile,previousKey=material.customProgramCacheKey,key=previousKey.call(material),positions=[],directions=[];
+ for(let i=0;i<2;i++){const s=sources[i];positions.push(s?new THREE.Vector4(s.position.x,s.position.y,s.position.z,s.y1):new THREE.Vector4(0,0,0,0));directions.push(s?new THREE.Vector4(s.normal.x,s.normal.y,s.normal.z,s.coverage):new THREE.Vector4(0,1,0,0));}
+ material.onBeforeCompile=(shader,renderer)=>{
+  previous.call(material,shader,renderer);shader.uniforms.elkaLedPosition={value:positions};shader.uniforms.elkaLedDirection={value:directions};shader.uniforms.elkaLedTint={value:new THREE.Color(0xffd49a)};
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vElkaLedPosition;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvElkaLedPosition=(modelMatrix*vec4(transformed,1.0)).xyz;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+   varying vec3 vElkaLedPosition;uniform vec4 elkaLedPosition[2],elkaLedDirection[2];uniform vec3 elkaLedTint;
+   vec3 elkaCabinetDiffuse(vec3 p,vec3 n){float power=0.;for(int i=0;i<2;i++){
+    vec3 source=elkaLedPosition[i].xyz;source.y=clamp(p.y,source.y,elkaLedPosition[i].w);
+    vec3 delta=source-p;float d2=max(dot(delta,delta),.006);vec3 direction=delta*inversesqrt(d2);
+    float inward=max(0.,dot(-direction,elkaLedDirection[i].xyz));float receiver=max(0.,dot(n,direction));
+    power+=min(1.3,elkaLedDirection[i].w*.54*inward*receiver/(.10+d2));
+    // The diffuser also scatters a soft warm reflection along its OWN gable.
+    // This is a surface irradiance gradient, never a wider strip or extra part.
+    float planeDistance=abs(dot(p-source,elkaLedDirection[i].xyz));
+    float gableFacing=max(0.,dot(n,elkaLedDirection[i].xyz));
+    float halo=(1.-smoothstep(.006,.070,length(delta)))*(1.-smoothstep(.002,.012,planeDistance));
+    power+=elkaLedDirection[i].w*.95*gableFacing*halo;
+   }return elkaLedTint*power;}
+   `).replace('#include <lights_fragment_end>','irradiance+=elkaCabinetDiffuse(vElkaLedPosition,inverseTransformDirection(geometryNormal,viewMatrix));\n#include <lights_fragment_end>');
+ };
+ material.customProgramCacheKey=()=>key+'|elka-cabinet-led-v1';material.needsUpdate=true;
+ return ()=>{material.onBeforeCompile=previous;material.customProgramCacheKey=previousKey;material.needsUpdate=true;};
+}
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination){
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
+ const requested=project.pieces.filter(p=>(!detail||detail.faces.some(f=>f.id===p.id))&&lightingPlan(p)?.segments.length),visible=requested.filter(p=>cabinetLightingVisible(p,operations,inspectId)),lit=new Map((ledIllumination?visible.slice(0,6):[]).map(p=>[p.id,cabinetLedSources(p)]));
+  Object.assign(ledDiagnostics,{requested:requested.length,visible:visible.length,illuminated:lit.size,mode:lit.size?'surface-lines+local-diffuse':requested.length?'surface-lines-only':'not-requested'});
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const roughFor=(kind,key)=>{const cacheKey=kind+'|'+(key||'procedural');if(!roughTex.has(cacheKey)){const t=roughnessTexture(kind,key);roughTex.set(cacheKey,t);resources.push(t);}return roughTex.get(cacheKey);};
- const materialFor=(f,kind,edge,mapKey,grip)=>{
+ const materialFor=(f,kind,edge,mapKey,grip,ledSources)=>{
+  if(kind===16){const lightMaterial=new THREE.MeshBasicMaterial({color:0xfff0c5,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});resources.push(lightMaterial);return lightMaterial;}
   const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14&&kind!==15?mapFor(kind,mapKey):null;
   const baseColor=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),c=baseColor.clone(),roughness=({1:.43,2:.25,3:.68,4:.84,5:.15,6:.27,7:.95,8:.24,9:.52,10:.07,11:.28,12:.16,13:.10,14:.69,15:.045})[kind]??.68;
   let clearPane=kind===5&&glassOptics;if(clearPane)c.lerp(new THREE.Color('#e2eae7'),.42);
@@ -333,6 +395,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
    };
    m.customProgramCacheKey=()=> kind===5?(clearPane?'elka-clear-glass-v2':'elka-glass-frame-v1'):'elka-panel-edge-v3-'+(grip||0);
   }
+  if(ledSources?.length)ledRestores.push(installCabinetLed(m,ledSources));
   resources.push(m);return m;
  };
  for(const f of detail?.faces??geometry(project,null,angle,{inspectId,fullWalls,operations,styledFurniture})){
@@ -342,9 +405,9 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   const kind=!fixture&&f.material===0?7:f.material;
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
   const wallCast=windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||''),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece);
-  const loaded=!!materialMapImage(mapKey);
-  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0);
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5&&kind!==13)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0)};groups.set(key,g);}
+  const loaded=!!materialMapImage(mapKey),ledSources=lit.has(f.id)&&interiorLedFace(f,piece)?lit.get(f.id):null;
+  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0)+(ledSources?'|led:'+f.id:'');
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5&&kind!==13&&kind!==16)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0,ledSources)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
@@ -459,7 +522,7 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
   lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples,detailResolve:'supersampled-area'};return true;
  }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -481,8 +544,8 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
-  const glassRestores=[],inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores);
+  const glassRestores=[],ledRestores=[],ledDiagnostics={},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
@@ -512,20 +575,20 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam)):inspectionSources.length?installRoomIrradiance(scene,inspectionSources):null;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
   const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?'measured-window-bounce':'studio-bounce'):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
-  if(restoreRoomField||glassRestores.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
+  if(restoreRoomField||glassRestores.length||ledRestores.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
   try{
    const enhanced=useAO&&renderWithGeometryAO(renderer,scene,cam,width,height,!!detail);
    if(fieldFailed)throw Error('Room diffuse shader unavailable');
    if(!enhanced)renderer.render(scene,cam);
   }catch(e){
-   if(!restoreRoomField&&!glassRestores.length)throw e;
+   if(!restoreRoomField&&!glassRestores.length&&!ledRestores.length)throw e;
    // A failed optional lighting shader must not erase the existing enhanced
    // concept render. Restore original materials and conventional light levels.
-   restoreRoomField?.();glassRestores.forEach(restore=>restore());renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
+   restoreRoomField?.();ledRestores.forEach(restore=>restore());glassRestores.forEach(restore=>restore());if(ledDiagnostics.illuminated){ledDiagnostics.illuminated=0;ledDiagnostics.mode='surface-lines-only';}renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
    hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
    lightingMode='standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,reflectionMode:hasMirror?'studio-example':'standard'};
+  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,reflectionMode:hasMirror?'studio-example':'standard',cabinetLighting:{...ledDiagnostics}};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

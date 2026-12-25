@@ -62,6 +62,14 @@ export function unquotedSlidingFrontNote(project,lang='en'){
   return ar?`تسعير ${n.format(count)} من خزائن الأبواب السحّابة يعتمد على السعر الأساسي المكافئ للخزائن المفصلية؛ لا يشمل مسارات وآليات السحب أو فرق تكلفة التشطيب والمرايا، ويلزم تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Pricing for ${n.format(count)} sliding-door wardrobe${count===1?'':'s'} uses the equivalent hinged baseline. Sliding tracks, mechanisms and mirror or finish surcharges are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
 }
+// Count explicit lighting in the editable model, not decoration in the render.
+export function unquotedLightingNote(project,lang='en'){
+  const count=(Array.isArray(project?.pieces)?project.pieces:[]).filter(p=>p?.lighting==='vertical-led').length;
+  if(!count)return '';
+  const ar=localeFor(lang)==='ar-JO', n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`إضاءة LED عمودية في ${n.format(count)} من وحدات الأثاث. التقدير لا يشمل شرائط الإضاءة أو مزوّدات الطاقة أو الأسلاك أو التركيب. يلزم تسعير المورد والمصنع؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Vertical LED lighting in ${n.format(count)} furniture unit${count===1?'':'s'}. LED strips, drivers, wiring and installation are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
 function actualInventory(pieces,lang,n) {
   const ar=localeFor(lang)==='ar-JO',counts=new Map();
   for(const piece of pieces){const label=pieceDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
@@ -88,15 +96,16 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   text += actualInventory(pieces,lang,n);
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
-  const slidingNote=unquotedSlidingFrontNote(project,lang);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),incomplete=!!(slidingNote||lightingNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
     const dinar = Math.floor(milli / 1000), fils = milli % 1000;
-    if (ar) text += ` ${slidingNote?'المجموع الجزئي الإرشادي للعناصر المسعّرة':'التقدير الإرشادي'}: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
-    else text += ` ${slidingNote?'Illustrative priced subtotal':'Illustrative estimate'}: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
+    if (ar) text += ` ${incomplete?'المجموع الجزئي الإرشادي للعناصر المسعّرة':'التقدير الإرشادي'}: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
+    else text += ` ${incomplete?'Illustrative priced subtotal':'Illustrative estimate'}: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
   } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
   if(slidingNote)text += ' '+slidingNote;
+  if(lightingNote)text += ' '+lightingNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

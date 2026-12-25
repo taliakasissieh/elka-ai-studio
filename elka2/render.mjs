@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -241,6 +241,15 @@ export function geometry(project,selected,az,options={}){
     }else box(x,Y+y,z,pw,ph,pd,col,id,theta,tx,tz,code,part,grip);
    }
    for(const r of plan.rails||[])rail(r,steel,id,theta,tx,tz,Y);
+   // Canonical requested LED placement intent, visual surface only. One zero-
+   // thickness quad per exact existing gable segment, never an electrical part.
+   const light=lightingPlan(p);if(light){
+    const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,Y+y,tz-x*sa+z*ca];
+    for(const seg of light.segments){const sign=seg.side==='left'?1:-1,x=seg.x+sign*.08,z0=seg.z-seg.widthMm/2,z1=seg.z+seg.widthMm/2;
+     let vs=[[x,seg.y0,z0],[x,seg.y1,z0],[x,seg.y1,z1],[x,seg.y0,z1]].map(tr);if(sign<0)vs=vs.reverse();
+     out.push({vs,n:[sign*ca,0,-sign*sa],c:rgb('#fff0c5'),id,material:16,part:seg.part,theta});
+    }
+   }
   }
   else if(kind==='dishwasher'){
    // Supply-excluded appliance space: a distinct neutral stainless concept front/kick
@@ -492,7 +501,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
-  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; attribute vec4 aEdge; attribute float aGrip; varying float vGrip; varying vec3 vCol; varying vec4 vMat; varying vec4 vEdge;void main(){gl_Position=vec4(aPos,1.);vCol=aCol;vMat=aMat;vEdge=aEdge;vGrip=aGrip;}'));
+  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; attribute vec4 aEdge; attribute float aGrip; varying float vGrip; varying vec3 vCol; varying vec4 vMat; varying vec4 vEdge;void main(){float decalBias=aMat.w>15.5&&aMat.w<16.5?0.00005:0.0;gl_Position=vec4(aPos.xy,aPos.z-decalBias,1.);vCol=aCol;vMat=aMat;vEdge=aEdge;vGrip=aGrip;}'));
   gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 vCol;varying vec4 vMat;varying vec4 vEdge;varying float vGrip;
    float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*4375.8545);}
    void main(){vec3 q=vMat.xyz;float shade=1.;
@@ -506,6 +515,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
    if(vMat.w>9.5&&vMat.w<10.5){base=mix(base,vec3(.86,.89,.88),.48);shade*=.94+.06*sin(q.y*3.);}
    if(vMat.w>10.5&&vMat.w<11.5){shade*=.97+.03*sin(q.y*105.);}
    if(vMat.w>14.5&&vMat.w<15.5){float v=vEdge.w>0.?vEdge.y/vEdge.w:fract(q.y*.43);float u=vEdge.z>0.?vEdge.x/vEdge.z:.5;float k=(u-v*.35-.22)*4.5;float band=exp(-k*k);base=mix(vec3(.57,.64,.65),vec3(.90,.93,.92),.34+.36*v+.20*band);}
+   if(vMat.w>15.5&&vMat.w<16.5){base=vec3(1.,.94,.77);shade=1.;}
    gl_FragColor=vec4(clamp(base*shade,0.,1.),alpha);}`));
   gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');edgeAttr=gl.getAttribLocation(prog,'aEdge');gripAttr=gl.getAttribLocation(prog,'aGrip');buf=gl.createBuffer();
  }}catch(e){gl=null;}

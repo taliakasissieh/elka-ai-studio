@@ -3,7 +3,7 @@
 // Run after wrangler deploy --dry-run --outdir PATH:
 // ELKA2_WORKER_BUNDLE=PATH/worker-entry.js ELKA2_MINIFLARE=PATH_TO_MINIFLARE_ENTRY node worker-runtime-smoke.mjs
 import assert from 'node:assert/strict';
-import {newProject,validate,estimate} from './model.mjs';
+import {newProject,validate,estimate,applyEdit} from './model.mjs';
 import {projectRevision,approveProposal} from './ai.mjs';
 import {pathToFileURL} from 'node:url';
 import {readFileSync} from 'node:fs';
@@ -48,6 +48,15 @@ try{
  const wa=approveProposal(wardrobe,wv.envelope,wv.review);assert.deepEqual(validate(wa.project),[]);assert.deepEqual(estimate(wa.project),wv.review.estimate);
  assert.ok(wa.project.pieces.filter(p=>p.type==='wardrobe').every(p=>p.interior.front==='sliding-mirror'&&p.interior.drawers===0));
  assert.ok(wv.review.estimate.unquotedFronts.length>0);
+ // Actual local Planner binding with manual-only lighting: preserve the lit
+ // component and explicitly incomplete estimate on a simulated finish edit.
+ const litBase=newProject('wardrobe'),litId=litBase.pieces[0].id,lit=applyEdit(litBase,{op:'update',id:litId,patch:{lighting:'vertical-led'}});
+ const litInput={project:lit,baseRevision:projectRevision(lit),scope:{allowRoomChange:false,allowRemove:true},designContext:{budgetJOD:10000}};
+ const lp=await call('prepare',litInput);assert.equal(lp.status,200);const lc=await lp.json();assert.equal(lc.context.pieces[0].lighting,'vertical-led');assert.equal(lc.context.layoutCandidates,undefined);assert.equal(lc.context.designContext.currentPricedScopeWithinTarget,null);
+ const litTool={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:'oak'}}],explanation:'A natural oak finish.'}}}]}};
+ const lr=await call('resolve',{...litInput,result:litTool});assert.equal(lr.status,200);const lv=await lr.json(),la=approveProposal(lit,lv.envelope,lv.review);assert.equal(la.project.pieces[0].lighting,'vertical-led');assert.equal(la.project.pieces[0].id,litId);assert.deepEqual(lv.review.estimate,estimate(la.project));assert.equal(lv.review.estimate.unquotedLighting[0].reason,'LED_AND_INSTALLATION_UNQUOTED');
+ const removeLit=structuredClone(litTool);removeLit.message.tool_calls[0].function.arguments.edits=[{op:'remove',id:'component-1'}];assert.equal((await call('resolve',{...litInput,result:removeLit})).status,400);
+
  assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);
@@ -58,5 +67,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus mirrored wardrobe; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components plus mirrored wardrobe and protected manual lighting; no provider call.');
 }finally{await mf.dispose();}

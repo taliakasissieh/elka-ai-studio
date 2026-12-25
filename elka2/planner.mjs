@@ -1,5 +1,5 @@
 // Deterministic design proposals for measured rooms, not model-generated AI.
-import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor} from './model.mjs';
+import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor,hasUnquotedOptions} from './model.mjs';
 import {validateRoomFeatures} from './room-features.mjs';
 
 const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','charcoal']};
@@ -44,7 +44,7 @@ function clearances(p,component,min=1000){
   return Object.entries(g).map(([side,gapMm])=>({component:component.id,side,gapMm,planningMinimumMm:min,meetsPlanningMinimum:gapMm>=min}));
 }
 const clearancesForFront=(p,c,side,min)=>clearances(p,c,min).find(g=>g.side===side);
-const quoteBudgetFit=(q,budget)=>budget===null?null:q.total>budget?false:q.unquotedFronts?.length?null:true;
+const quoteBudgetFit=(q,budget)=>budget===null?null:q.total>budget?false:hasUnquotedOptions(q)?null:true;
 function build(brief,id,label,labelAr,description,descriptionAr,components,reviewFn){
   try{
     const palette=styles[brief.style];
@@ -83,7 +83,7 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
       descriptionAr+=' تنجيد بلون رملي وأثاث متناسق من البلوط والجوز.';
     }
     return {id,label,labelAr,description,descriptionAr,project:p,estimate:price,
-      review:{...review,storageCount:p.pieces.filter(c=>['base','drawer','wall','tall','island','wardrobe','shelving','sideboard','tv','bedside','desk','dresser','display','media-wall','console','vanity','oven-tower'].includes(c.type)).length,storage:storageMetrics(p),excludedItems:price.excludedItems||[],budgetScope:price.unquotedFronts?.length?'incomplete-baseline-reference':price.excludedItems?.length?'priced-components-only':'priced-components',...(price.unquotedFronts?.length?{unquotedFronts:price.unquotedFronts}:{}),worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],withinBudget:quoteBudgetFit(price,budget),
+      review:{...review,storageCount:p.pieces.filter(c=>['base','drawer','wall','tall','island','wardrobe','shelving','sideboard','tv','bedside','desk','dresser','display','media-wall','console','vanity','oven-tower'].includes(c.type)).length,storage:storageMetrics(p),excludedItems:price.excludedItems||[],budgetScope:hasUnquotedOptions(price)?'incomplete-baseline-reference':price.excludedItems?.length?'priced-components-only':'priced-components',...(price.unquotedFronts?.length?{unquotedFronts:price.unquotedFronts}:{}),...(price.unquotedLighting?.length?{unquotedLighting:price.unquotedLighting}:{}),worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],withinBudget:quoteBudgetFit(price,budget),
         budgetJOD:budget,aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100),
         factoryApproved:false,provisional:true,notice:'Planning clearances are concept checks only. Door/window openings, services, installation, appliance access and actual manufacturing require designer review.',
         noticeAr:'المسافات التخطيطية مبدئية فقط. يجب على المصمم التحقق من الفتحات والخدمات والتركيب والأجهزة والتصنيع.'}};
@@ -454,7 +454,7 @@ function orientCandidate(o,brief,angle){
  return {...o,id:angle?o.id+'-r'+angle:o.id,label,labelAr,project:p,estimate:estimateNow,
   review:{...o.review,orientationDegrees:angle,measuredFeatures:brief.features.length,
    clearances:o.review.clearances.map(c=>({...c,side:directional[angle][c.side]??c.side})),
-   excludedItems:estimateNow.excludedItems||[],withinBudget:quoteBudgetFit(estimateNow,budget),...(estimateNow.unquotedFronts?.length?{unquotedFronts:estimateNow.unquotedFronts}:{}),
+   excludedItems:estimateNow.excludedItems||[],withinBudget:quoteBudgetFit(estimateNow,budget),...(estimateNow.unquotedFronts?.length?{unquotedFronts:estimateNow.unquotedFronts}:{}),...(estimateNow.unquotedLighting?.length?{unquotedLighting:estimateNow.unquotedLighting}:{}),
    aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((estimateNow.total-budget)*100)/100),
    notice:'Measured openings and doorway reserve checked against editable furniture. Concept aisle checks only; actual opening operation, services, installation, appliance access and factory approval require designer review.',
    noticeAr:'تم فحص الفتحات المقاسة ومساحة المدخل مقابل الأثاث القابل للتعديل. فحوصات الممرات مبدئية؛ يجب مراجعة حركة الأبواب والخدمات والتركيب والأجهزة والتصنيع مع المصمم.'}};

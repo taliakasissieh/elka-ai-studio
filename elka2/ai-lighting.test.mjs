@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {approveProposal,projectRevision,validateLightingQuote,validateProposal} from './ai.mjs';
+const msg=(edits,explanation='Oak gives the cabinet a natural finish.')=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation}}}]}});
+test('manual vertical LED is immutable in AI proposals, exact quote and revision are enforced',()=>{
+ const initial=newProject('wardrobe'),id=initial.pieces[0].id;
+ const p=applyEdit(initial,{op:'update',id,patch:{lighting:'vertical-led'}});
+ const rev=projectRevision(p),c=proposalContract(p,{allowRemove:true},{budgetJOD:10000});
+ assert.equal(c.context.layoutCandidates,undefined);assert.equal(c.context.pieces[0].lighting,'vertical-led');
+ const changes=[{op:'update',id:'component-1',patch:{finish:'oak'}}];
+ const r=c.read(msg(changes),p);
+ assert.equal(r.review.project.pieces[0].lighting,'vertical-led');assert.equal(r.review.project.pieces[0].id,id);
+ assert.deepEqual(r.review.estimate,estimate(r.review.project));assert.equal(projectRevision(p),rev);
+ assert.equal(approveProposal(p,r.envelope,r.review).project.pieces[0].lighting,'vertical-led');
+ const bad=structuredClone(r.review);delete bad.estimate.unquotedLighting;
+ assert.throws(()=>validateLightingQuote(bad.project,bad.estimate),/lighting quote/);
+ assert.throws(()=>approveProposal(p,r.envelope,bad),/changed after review/);
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{lighting:'none'}}]),p),/unexpected fields/);
+ assert.throws(()=>c.read(msg([{op:'remove',id:'component-1'}]),p),/manual lighting/);
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{interior:{...interiorFor(p.pieces[0]),drawers:1,shelves:1}}}]),p));
+ assert.throws(()=>c.read(msg(changes,'This design fits your budget.'),p),/unquoted lighting/);
+ assert.throws(()=>validateProposal(p,{...r.envelope,edits:[{op:'remove',id}]}),/manual lighting/);
+ assert.equal(projectRevision(p),rev);
+});

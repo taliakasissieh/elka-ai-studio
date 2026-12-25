@@ -67,6 +67,28 @@ export function validateSlidingQuote(project,quote){
   }
   if(quote.items.some(x=>x?.frontPriceStatus==='unquoted-sliding-front'&&!ids.has(x.id)))fail('invalid sliding-front quote scope');
 }
+// Manual lighting is locked for this AI release. A provider cannot remove
+// its component, replace the entire measured layout, or forge quote scope.
+const lit=p=>p.lighting==='vertical-led';
+export function validateLightingQuote(project,quote){
+  const expected=project.pieces.filter(lit),details=quote.unquotedLighting??[];
+  if(!Array.isArray(details)||details.length!==expected.length||!Array.isArray(quote.items))fail('invalid lighting quote scope');
+  const records=new Map(details.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==details.length||lines.size!==quote.items.length)fail('duplicate lighting quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted lighting');
+    shape(detail,['id','type','lighting','reason']);
+    if(detail.type!==p.type||detail.lighting!==p.lighting||detail.reason!=='LED_AND_INSTALLATION_UNQUOTED'||line.type!==p.type||
+       line.lighting!==p.lighting||line.lightingPriceStatus!=='unquoted-integrated-lighting')fail('invalid lighting quote scope');
+  }
+  if(quote.items.some(x=>(own(x,'lightingPriceStatus')||own(x,'lighting'))&&!ids.has(x.id)))fail('invalid lighting quote scope');
+}
+export function validateManualLightingPreservation(original,result){
+  const before=original.pieces.filter(lit);
+  if(before.some(p=>result.pieces.find(x=>x.id===p.id)?.lighting!==p.lighting)||
+     result.pieces.filter(lit).some(p=>!before.some(x=>p.id===x.id)))fail('manual lighting must be preserved; remove it manually first');
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -125,7 +147,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68)return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -271,6 +293,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
         fail('sliding front cannot discard existing drawers in this proposal; review a separate drawer change first');
     }
     if(edit.op==='update'&&own(edit.patch,'worktop')&&!WORKTOP_TYPES.includes(candidate.pieces.find(p=>p.id===edit.id)?.type))fail('worktop unsupported for this component');
+    if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&lit(p)))fail('manual lighting must be preserved; remove it manually first');
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
     if(edit.op==='add'||edit.op==='update'){
@@ -302,14 +325,16 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(!wardrobes.length||wardrobes.some(p=>interiorFor(p)?.front!==selected.frontPreference))
       fail('refinement violates selected sliding-front programme');
   }
+  validateManualLightingPreservation(project,candidate);
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');
   validateSlidingQuote(candidate,calculated);
+  validateLightingQuote(candidate,calculated);
   // Do not let model copy imply a price or savings when the selected sliding
   // mechanism/front surcharge is explicitly outside the demonstration total.
-  if(calculated.unquotedFronts?.length&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail('unquoted sliding fronts require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length)&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':'unquoted lighting requires design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

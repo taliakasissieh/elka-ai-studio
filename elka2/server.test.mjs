@@ -20,6 +20,9 @@ function fixture(){
       if(plannerBehaviour===path)throw Error('PRIVATE INTERNAL DATA');
       if(plannerBehaviour==='tamper'+path)return Response.json({revision:'wrong'});
       const response=await planner.fetch(request);
+      if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
+      }
       if(plannerBehaviour==='strip-front-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedFronts;return Response.json(data);
       }
@@ -366,5 +369,29 @@ test('Qwen benchmark requires separate adult flag, uses only bounded real-bindin
   assert.ok(!JSON.stringify(failure).includes('private provider text'));assert.equal(calls.length,3);
   const exhausted=await req('/api/elka2/proposal',b,renewed);assert.equal(exhausted.status,429);assert.equal((await exhausted.json()).code,'quota');
   assert.equal(calls.length,3);
+ }finally{f.db.close();}
+});
+
+test('manual LED context is read-only, exact aliased quote preserved, tampered lighting quote rejected',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),starter=newProject('wardrobe');
+   starter.pieces[0].id='private-lit-cabinet';
+   const p=applyEdit(starter,{op:'update',id:starter.pieces[0].id,patch:{lighting:'vertical-led'}});
+   const b={...body(p),scope:{allowRoomChange:false,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+   f.behave('selected');
+   const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.layoutCandidates,undefined);assert.equal(context.pieces[0].lighting,'vertical-led');
+   assert.equal(context.designContext.currentPricedScopeWithinTarget,null);assert.equal(context.designContext.quoteIncomplete,true);
+   assert.equal(context.currentDesign.unquotedLighting[0].component,'component-1');
+   assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-lit-cabinet'));
+   assert.equal(j.review.project.pieces[0].lighting,'vertical-led');assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.equal(j.review.estimate.items[0].lightingPriceStatus,'unquoted-integrated-lighting');
+   assert.equal(j.review.estimate.unquotedLighting[0].id,p.pieces[0].id);
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+   f.plannerBehave('strip-lighting-quote');
+   const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
+   assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
  }finally{f.db.close();}
 });

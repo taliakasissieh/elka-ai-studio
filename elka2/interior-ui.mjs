@@ -36,6 +36,18 @@ export function mountInteriorControls({piece,lang='en',onApply,onInspect,inspect
   const shelves=number('shelves',tr('Shelves','عدد الرفوف'),12);
   const drawers=number('drawers',tr('Drawers','عدد الأدراج'),6);
   const hanging=isWard?makeSelect('hanging',tr('Hanging space','مساحة التعليق'),[['none','No hanging','بدون تعليق'],['short','Short hanging','تعليق قصير'],['long','Long dresses','فساتين طويلة']]):null;
+  const lightEligibleType=['wardrobe','shelving','display'].includes(piece.type);
+  let lighting=null,lightOnOption=null,lightCurrent=null,lightNotice=null,lightConflict=null;
+  if(lightEligibleType){
+    const block=el('div','interior-lighting');block.append(el('p','interior-lighting-eyebrow',tr('OPTIONAL INTERIOR LIGHTING','إضاءة داخلية اختيارية')));
+    lighting=el('select','interior-select');lighting.id='interior-lighting';lighting.name='lighting';
+    const off=el('option','',tr('No lighting requested','لا توجد إضاءة مطلوبة'));off.value='none';
+    lightOnOption=el('option','',tr('Vertical LED strips (illustrative)','شرائط LED عمودية (توضيحية)'));lightOnOption.value='vertical-led';lighting.append(off,lightOnOption);lighting.value=piece.lighting==='vertical-led'?'vertical-led':'none';
+    const label=el('label','interior-field');label.htmlFor=lighting.id;label.append(el('span','interior-field-label',tr('Requested vertical lighting','الإضاءة العمودية المطلوبة')),lighting);
+    lightCurrent=el('p','interior-lighting-current');lightNotice=el('p','interior-lighting-notice',tr('Illustrative lighting request only. LED strips, driver, wiring and supplier installation are unquoted and require staff review.','طلب إضاءة توضيحي فقط. شرائط LED ووحدة التشغيل والأسلاك وتركيب المورّد غير مسعّرة وتحتاج مراجعة المختصين.'));lightNotice.id=uid+'-lighting-note';
+    lightConflict=el('p','interior-lighting-conflict');lightConflict.id=uid+'-lighting-conflict';lightConflict.setAttribute('role','status');lightConflict.setAttribute('aria-live','polite');lighting.setAttribute('aria-describedby',lightNotice.id+' '+lightConflict.id);
+    block.append(label,lightCurrent,lightNotice,lightConflict);fields.append(block);
+  }
   const panel=el('div','interior-panel-note');panel.append(el('span','',tr('Panel thickness','سماكة الألواح')),el('strong','','18 '+tr('mm','مم')));fields.append(panel);
   const presets=el('div','interior-presets');presets.hidden=!isWard;
   if(isWard){presets.append(el('p','interior-preset-label',tr('Storage starting points · review before applying','خيارات تخزين أولية · راجع قبل التطبيق')));
@@ -47,11 +59,12 @@ export function mountInteriorControls({piece,lang='en',onApply,onInspect,inspect
       button.addEventListener('click',()=>{shelves.value=String(values.shelves);drawers.value=String(values.drawers);hanging.value=values.hanging;status.textContent=tr('Draft only. Apply once you are satisfied.','مسودة فقط. طبّق عندما يناسبك التقسيم.');status.dataset.error='false';refresh()});presets.append(button);}
   }
   const room=el('p','interior-fit-hint',isWard?tr('Short and long hanging require dedicated clear heights (900 and 1500 mm). The model checks available space and rejects incompatible combinations.','التعليق القصير والطويل يحتاج إلى ارتفاعات صافية مخصصة (٩٠٠ و١٥٠٠ مم). يفحص النموذج المساحة ويرفض التقسيمات غير المتوافقة.'):tr('The model checks shelf and drawer clearances and rejects configurations that do not fit.','يفحص النموذج المسافات الصافية للرفوف والأدراج ويرفض التقسيمات التي لا تناسب القياسات.'));
-  const apply=el('button','primary interior-apply',tr('Apply interior changes','طبّق التقسيم الداخلي'));apply.id='interior-apply';apply.type='button';room.id=uid+'-fit-note';apply.setAttribute('aria-describedby',room.id+' '+frontNotice.id+' '+frontConflict.id);
+  const apply=el('button','primary interior-apply',tr('Apply interior changes','طبّق التقسيم الداخلي'));apply.id='interior-apply';apply.type='button';room.id=uid+'-fit-note';apply.setAttribute('aria-describedby',room.id+' '+frontNotice.id+' '+frontConflict.id);if(lighting)apply.setAttribute('aria-describedby',room.id+' '+frontNotice.id+' '+frontConflict.id+' '+lightNotice.id+' '+lightConflict.id);
   const status=el('p','interior-status');status.id=uid+'-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const disclaimer=el('p','interior-disclaimer',tr('Concept design and illustrative estimate only. Materials, hardware and fabrication details require factory approval.','تصميم مبدئي وتقدير إرشادي فقط. تحتاج الخامات والإكسسوارات وتفاصيل التصنيع إلى موافقة المصنع.'));
   root.append(header,inspectBox,presets,fields,room,apply,status,disclaimer);
   let busy=false,activeConfig={front:config.front,shelves:config.shelves,drawers:config.drawers,hanging:isWard?config.hanging:'none',panelMm:18};
+  let activeLighting=piece.lighting==='vertical-led'?'vertical-led':'none';const readLighting=()=>lighting?.value??activeLighting;
   const read=()=>({front:front.value,shelves:Number(shelves.value),drawers:Number(drawers.value),hanging:hanging?hanging.value:'none',panelMm:18});
   const equal=(a,b)=>Object.keys(a).every(k=>a[k]===b[k]);
   function conflicts(spec){
@@ -61,16 +74,27 @@ export function mountInteriorControls({piece,lang='en',onApply,onInspect,inspect
     if(spec.drawers!==0)result.push(tr('This concept supports no exposed drawers with sliding fronts. Your drawer count has not been changed. Explicitly set drawers to zero or choose another front.','هذا النموذج المبدئي لا يدعم الأدراج المكشوفة مع الدرف السحّابة. لم يتم تغيير عدد الأدراج. اضبط عدد الأدراج على صفر صراحةً أو اختر واجهة أخرى.'));
     return result;
   }
+  const lightEligibility=spec=>{
+    const issues=[];if(!lightEligibleType)return issues;
+    if(piece.w<400||piece.d<300||piece.h<600)issues.push(tr('Vertical lighting requires at least 400 mm width, 300 mm depth and 600 mm height. Adjust the piece dimensions first.','تحتاج الإضاءة العمودية إلى عرض ٤٠٠ مم وعمق ٣٠٠ مم وارتفاع ٦٠٠ مم على الأقل. عدّل قياسات القطعة أولاً.'));
+    if(spec.drawers!==0)issues.push(tr('Vertical lighting is supported only without drawers in this concept. Your drawer count is unchanged. Explicitly choose zero drawers or no lighting.','الإضاءة العمودية مدعومة دون أدراج في هذا النموذج. لم يتغيّر عدد الأدراج. اختر صفر أدراج أو عدم طلب الإضاءة صراحةً.'));
+    return issues;
+  };
+  const lightLabel=value=>value==='vertical-led'?tr('Vertical LED requested','إضاءة LED عمودية مطلوبة'):tr('No lighting requested','لا توجد إضاءة مطلوبة');
   const labelFor=id=>{const option=frontOptions.find(x=>x[0]===id);return option?tr(option[1],option[2]):id;};
   const refresh=()=>{
-    const spec=read(),issues=conflicts(spec);apply.disabled=busy||equal(activeConfig,spec);
+    const spec=read(),issues=conflicts(spec);apply.disabled=busy||(equal(activeConfig,spec)&&readLighting()===activeLighting);
     for(const button of frontButtons){button.disabled=busy;button.setAttribute('aria-pressed',String(button.dataset.frontChoice===spec.front));}
     chosenFront.textContent=tr('Current front: ','الواجهة الحالية: ')+labelFor(activeConfig.front)+(spec.front!==activeConfig.front?tr(' · Draft: ',' · مسودة: ')+labelFor(spec.front):'');
     frontNotice.hidden=!isSliding(spec.front);
     frontNotice.textContent=isSliding(spec.front)?tr('Two overlapping sliding leaves. Track and mirror options are not fully priced; the baseline furniture estimate excludes the sliding track and any mirror surcharge. A separate factory quotation is required.','درفتان سحّابتان متداخلتان. المسار وخيارات المرايا غير مسعّرة بالكامل؛ تقدير الأثاث الأساسي لا يشمل مسار السحب أو التكلفة الإضافية للمرايا. يلزم عرض سعر مستقل من المصنع.'):'';
     frontConflict.hidden=!issues.length;frontConflict.textContent=issues.join(' ');frontConflict.dataset.error=String(issues.length>0);
+    if(lighting){const choice=readLighting(),blocked=lightEligibility(spec);lightOnOption.disabled=blocked.length>0&&choice!=='vertical-led';
+      lightCurrent.textContent=tr('Current: ','الحالي: ')+lightLabel(activeLighting)+(choice!==activeLighting?tr(' · Draft: ',' · مسودة: ')+lightLabel(choice):'');
+      lightConflict.hidden=!blocked.length;lightConflict.textContent=blocked.join(' ');lightConflict.dataset.error=String(choice==='vertical-led'&&blocked.length>0);
+    }
   };refresh();
-  for(const input of [front,shelves,drawers,hanging].filter(Boolean))input.addEventListener('input',()=>{status.textContent='';status.dataset.error='false';refresh()});
+  for(const input of [front,shelves,drawers,hanging,lighting].filter(Boolean))input.addEventListener('input',()=>{status.textContent='';status.dataset.error='false';refresh()});
   inspect.addEventListener('click',async()=>{
     if(inspect.disabled)return;
     const next=inspect.getAttribute('aria-pressed')!=='true';inspect.disabled=true;
@@ -82,13 +106,13 @@ export function mountInteriorControls({piece,lang='en',onApply,onInspect,inspect
     if(busy)return;
     // Native widget constraints prevent empty or non-integer counts. Feasibility
     // is checked by the canonical model in the transaction callback.
-    for(const input of [front,shelves,drawers,hanging].filter(Boolean)){if(!input.checkValidity()){input.reportValidity();return}}
-    const spec=read();if(equal(activeConfig,spec))return;
-    const issues=conflicts(spec);if(issues.length){status.dataset.error='true';status.textContent=tr('Changes were not applied. Your existing design is unchanged. ','لم تُطبّق التغييرات. لم يتغيّر تصميمك الحالي. ')+issues.join(' ');return;}
+    for(const input of [front,shelves,drawers,hanging,lighting].filter(Boolean)){if(!input.checkValidity()){input.reportValidity();return}}
+    const spec=read(),light=readLighting();if(equal(activeConfig,spec)&&light===activeLighting)return;
+    const issues=[...conflicts(spec),...(light==='vertical-led'?lightEligibility(spec):[])];if(issues.length){status.dataset.error='true';status.textContent=tr('Changes were not applied. Your existing design is unchanged. ','لم تُطبّق التغييرات. لم يتغيّر تصميمك الحالي. ')+issues.join(' ');return;}
     busy=true;fields.disabled=true;refresh();status.textContent='';status.dataset.error='false';
-    try{const result=await onApply({...spec});
+    try{const result=await (light===activeLighting?onApply({...spec}):onApply({...spec},{lighting:light}));
       if(result===false||result?.ok===false){status.dataset.error='true';status.textContent=tr('Changes were not applied. Review the model feedback and adjust the storage layout.','لم تُطبّق التغييرات. راجع ملاحظات النموذج وعدّل تقسيم التخزين.');}
-      else if(result===true||result?.ok===true){activeConfig={...spec};status.textContent=tr('Interior changes applied.','تم تطبيق التقسيم الداخلي.');}
+      else if(result===true||result?.ok===true){activeConfig={...spec};activeLighting=light;status.textContent=tr('Cabinet interior changes applied.','تم تطبيق تغييرات التقسيم الداخلي للخزانة.');}
       // Undefined callback result is not proof of a committed edit.
     }catch{status.dataset.error='true';status.textContent=tr('Changes were not applied. Review the dimensions and try again.','لم تُطبّق التغييرات. راجع القياسات وحاول مجدداً.');}
     finally{busy=false;fields.disabled=false;refresh()}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {newProject,estimate,applyEdit} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -184,3 +184,42 @@ assert.match(slidingAr,/المجموع الجزئي الإرشادي للعنا�
 assert.match(slidingAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
 for(const piece of slidingProject.pieces)assert.ok(!slidingEn.includes(piece.id));
 console.log('PASS: actual sliding and mirror wardrobe counts, truthful bilingual priced subtotal, supplier/factory surcharge excluded, private IDs omitted.');
+
+
+// Vertical lighting is an explicit editable furniture setting. Counts and quote
+// warnings are based on the model, never on a rendered decorative glow.
+assert.equal(unquotedLightingNote(newProject('wardrobe')),'');
+const litFixture=structuredClone(slidingProject);
+litFixture.pieces[0].lighting='vertical-led';
+litFixture.pieces[1].lighting='none';
+assert.match(unquotedLightingNote(litFixture),/Vertical LED lighting in 1 furniture unit\./);
+assert.match(unquotedLightingNote(litFixture,'ar'),/إضاءة LED عمودية في ١ من وحدات الأثاث/);
+const litFixtureEn=designSpeechSummary(litFixture,{lang:'en',estimate:{total:1250.25}});
+const litFixtureAr=designSpeechSummary(litFixture,{lang:'ar',estimate:{total:1250.25}});
+assert.match(litFixtureEn,/Illustrative priced subtotal: 1250 Jordanian dinars and 250 fils/);
+assert.match(litFixtureEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(litFixtureEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(litFixtureEn,/Full budget fit cannot be confirmed/);
+assert.match(litFixtureAr,/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.match(litFixtureAr,/مزوّدات الطاقة أو الأسلاك أو التركيب/);
+assert.match(litFixtureAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+for(const piece of litFixture.pieces)assert.ok(!litFixtureEn.includes(piece.id));
+console.log('PASS: bilingual lighting count, unquoted LED hardware and installation, sliding warnings and exact JOD/fils retained.');
+
+const combinedBase=applyEdit(slidingProject,{op:'add',piece:{type:'fridge',id:'private-fridge',x:0,z:1800}});
+let combinedLit=applyEdit(combinedBase,{op:'update',id:combinedBase.pieces[0].id,patch:{lighting:'vertical-led'}});
+const baseQuote=estimate(combinedBase),litQuote=estimate(combinedLit);
+assert.equal(litQuote.total,baseQuote.total);
+assert.equal(litQuote.unquotedLighting.length,1);
+assert.equal(litQuote.unquotedLighting[0].reason,'LED_AND_INSTALLATION_UNQUOTED');
+assert.equal(litQuote.unquotedFronts.length,2);
+const combinedEn=designSpeechSummary(combinedLit,{estimate:litQuote});
+assert.match(combinedEn,/Illustrative priced subtotal/);
+assert.match(combinedEn,/Vertical LED lighting in 1 furniture unit/);
+assert.match(combinedEn,/Refrigerator supply excluded: 1/);
+assert.match(combinedEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+combinedLit=applyEdit(combinedLit,{op:'update',id:combinedLit.pieces[0].id,patch:{lighting:'none'}});
+assert.equal(unquotedLightingNote(combinedLit),'');
+assert.equal(estimate(combinedLit).unquotedLighting?.length||0,0);
+assert.doesNotMatch(designSpeechSummary(combinedLit,{estimate:estimate(combinedLit)}),/Vertical LED lighting/);
+console.log('PASS: canonical editable LED setting, baseline estimate unchanged, simultaneous sliding/appliance exclusions, none removes lighting warning.');

@@ -48,3 +48,11 @@
 .interior-front-notice,.interior-front-conflict{font-size:12px;line-height:1.5;margin:0;padding:9px;border-inline-start:3px solid #ab8559;background:#f5e8d5;color:#6f4c25}
 .interior-front-conflict{border-inline-start-color:#a34837;background:#fae7df;color:#963929}
 .interior-front-notice[hidden],.interior-front-conflict[hidden]{display:none}
+
+.interior-lighting{grid-column:1/-1;display:grid;gap:8px;padding:12px;background:#fff9ef;border:1px solid #d1b68e;min-width:0}
+.interior-lighting-eyebrow{margin:0;color:#80603f;font-size:11px;font-weight:700;letter-spacing:.08em}
+.interior-lighting-current,.interior-lighting-notice,.interior-lighting-conflict{font-size:12px;line-height:1.5;margin:0;color:#66584c}
+.interior-lighting-notice{border-inline-start:3px solid #af885c;background:#f4e6d0;padding:8px}
+.interior-lighting-conflict{border-inline-start:3px solid #b09270;background:#f3e9db;padding:8px}
+.interior-lighting-conflict[data-error=true]{border-inline-start-color:#a34837;background:#fae7df;color:#963929}
+.interior-lighting-conflict[hidden]{display:none}.interior-controls[dir=rtl] .interior-lighting-eyebrow{letter-spacing:0}
