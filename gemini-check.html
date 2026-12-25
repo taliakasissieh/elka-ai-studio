@@ -3,20 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://elka-gemini-relay.talia-kasissieh.workers.dev; base-uri 'none'; form-action 'none'">
-<title>ELKA Studio | Gemini connection check</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://*.workers.dev; base-uri 'none'; form-action 'none'">
+<title>ELKA Studio | AI connection check</title>
 <link rel="stylesheet" href="css/gemini-check.css">
+<script defer src="js/ai-config.js"></script>
 <script defer src="js/gemini-check.js"></script>
 </head>
 <body>
 <main>
 <a href="./#welcome">ELKA Studio</a>
-<h1>Check the showroom connection</h1>
-<p>This sends a fixed test message to Gemini. Your showroom code goes directly to the ELKA Worker and is cleared from this form. The Google API key stays in Cloudflare.</p>
+<h1>Check the isolated AI connection</h1>
+<p>This diagnostic requests an anonymous session and checks the configured relay's health. It does not send a design prompt, request a showroom code or use an AI generation. A healthy relay is not proof of successful inference.</p>
 <form>
-<label for="access">Showroom access code</label>
-<input id="access" type="password" required maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go">
-<button type="submit">Test Gemini</button>
+<button type="submit">Check relay health</button>
 </form>
 <p id="result" role="status" aria-live="polite"></p>
 </main>

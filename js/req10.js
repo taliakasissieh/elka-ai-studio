@@ -43,15 +43,19 @@
   const TOPK = /counter|worktop|work top|top\b|سطح|أسطح|اسطح|كاونتر/i;
   const FLEX = /if possible|ideally|prefer(?:ably|red)?|maybe|perhaps|or (?:something )?similar|open to|not sure|flexible|doesn'?t have to|not necessarily|nice to have|إذا أمكن|اذا امكن|يفضل|يُفضّل|ممكن|مش ضروري|مو ضروري|لو أمكن|لو امكن/i;
   const NEG = /\b(?:no|not|without|instead of|rather than|don'?t want|hate|dislike)\b[^,.;]{0,18}$|(?:بدون|بلا|مش|ما بدي|لا أريد|لا اريد|بدل)\s*[^,.;،]{0,12}$/i;
-  const CHANGE = /\b(?:change|switch|swap|make (?:it|them|the \w+)|go with|use|instead|replace|try)\b|غيّر|غير|بدّل|بدل|خلّيه|خليه|حوّل|حول|استخدم/i;
+  const CHANGE = /\b(?:change|switch|swap|make (?:it|them|the \w+)|go with|use|instead|replace|try)\b|غيّر|غير|بدّل|بدل|خلّيه|خليه|حوّل|حول|استخدم|استبدل/i;
   const ISL = /island|جزيرة|جزيره/i, NOISL = /\b(?:no|without|remove|drop|delete|get rid of|lose)\b[^,.;]{0,14}island|بدون جزير|بلا جزير|شيل الجزير|احذف الجزير|ما بدي جزير/i;
   const BIGISL = /(?:large|big|bigger|generous|long|spacious)\w*\s+island|island[^,.;]{0,12}(?:large|big)|جزيرة كبير|جزيره كبير/i;
   const LAY = [[/\bl[- ]?shaped?\b|حرف l|شكل l/i, 'L'], [/\bu[- ]?shaped?\b|حرف u|شكل u/i, 'U'], [/galley|parallel|متوازي/i, 'galley'], [/\bstraight\b|one wall|single wall|مستقيم|حائط واحد/i, 'straight'], [/peninsula|شبه جزيرة/i, 'peninsula']];
   const clauses = s => s.split(/[,.;!?\n]|\bbut\b|\band\b|\bwith\b|،| مع | لكن | بس /i);
   R.parse = (text, p) => { const s = AR_D(text), out = { money: R.money(s), cab: null, top: null, island: null, layout: null, unlock: [] };
     clauses(s).forEach(cl => { const flex = FLEX.test(cl);
-      const tp = TOP.find(([rx]) => rx.test(cl)), cb = CAB.find(([rx]) => rx.test(cl));
-      const negFor = rx => { const m = cl.match(rx); return m ? NEG.test(cl.slice(0, m.index)) : false; };
+      // In a change from A to B, select the destination, not the first material named.
+      const arabicReplacement=cl.match(/^\s*(?:استبدل|بدّل|بدل)\s+.+?\s+ب(?:ال)?(جوز|سنديان|بلوط|دردار|لاكر|دهان|ميلامين|أكريليك|اكريليك|كوارتز|رخام|جرانيت|غرانيت|بورسلان|بورسلين|لامينيت)(.*)$/i);
+      const destination=arabicReplacement?arabicReplacement[1]+arabicReplacement[2]:CHANGE.test(cl)?cl.match(/(?:\bto\b|إلى|الى)\s+(.+)$/i)?.[1]:null;
+      const tp = (destination&&TOP.find(([rx])=>rx.test(destination)))||TOP.find(([rx]) => rx.test(cl));
+      const cb = (destination&&CAB.find(([rx])=>rx.test(destination)))||CAB.find(([rx]) => rx.test(cl));
+      const negFor = rx => { if(arabicReplacement&&rx.test(destination))return false; const m = cl.match(rx); return m ? NEG.test(cl.slice(0, m.index)) : false; };
       if (tp && (TOPK.test(cl) || !cb) && !negFor(tp[0])) out.top = { id: tp[1], locked: !flex, change: CHANGE.test(cl) };
       if (cb && !negFor(cb[0]) && !(tp && TOPK.test(cl) && cl.search(cb[0]) > cl.search(TOPK))) out.cab = { id: cb[1], locked: !flex, change: CHANGE.test(cl) };
       if (cb && negFor(cb[0])) out.unlock.push('cabMat'); if (tp && negFor(tp[0])) out.unlock.push('counterMat'); });
@@ -61,7 +65,8 @@
     if (/(?:you can|feel free to|ok(?:ay)? to|fine to)\s+(?:change|swap)\s+(?:the )?(?:counter|worktop|top)/i.test(s)) out.unlock.push('counterMat');
     out.budget = R.pickBudget(out.money, p); out.target = (out.money.find(x => x.role === 'target') || {}).value || null;
     out.over = (out.money.find(x => x.role === 'over') || {}).value || null;
-    out.wantsFit = !!(out.target || out.over || /within (?:my |the |our )?budget|under (?:my |the )?budget|fit (?:in|into|within)? ?(?:my |the )?budget|bring (?:it|the price|the cost) (?:down|within)|too expensive|cheaper|less expensive|reduce the (?:price|cost)|ضمن (?:ال)?ميزاني|أرخص|ارخص|غالي|نزل السعر|خفض السعر/i.test(s));
+    out.wantsPriceReduction = /too expensive|cheaper|less expensive|reduce (?:the )?(?:price|cost)|lower (?:the )?(?:price|cost)|bring (?:it|the price|the cost) down|أرخص|ارخص|غالي|نزل السعر|خفض السعر|خفّض السعر/i.test(s);
+    out.wantsFit = !!(out.target || out.over || /within (?:my |the |our )?budget|under (?:my |the )?budget|fit (?:in|into|within)? ?(?:my |the )?budget|bring (?:it|the price|the cost) (?:down|within)|too expensive|cheaper|less expensive|reduce (?:the )?(?:price|cost)|lower (?:the )?(?:price|cost)|ضمن (?:ال)?ميزاني|أرخص|ارخص|غالي|نزل السعر|خفض السعر/i.test(s));
     return out; };
   /* the ONLY way a budget changes: an amount the customer states as their budget; or a lone amount given in answer to the budget question */
   R.pickBudget = (mon, p) => { const b = mon.filter(x => x.role === 'budget'); if (b.length) return b[b.length - 1].value;
@@ -76,7 +81,7 @@
     [['cab', 'cabMat'], ['top', 'counterMat']].forEach(([k, f]) => { const m = P[k]; if (!m) return; const was = q.materials[f]; q.materials[f] = { id: m.id, locked: m.locked, at: Date.now() }; if (!was || was.id !== m.id) note(q, f, was && was.id, m.id, text);
       if (m.locked) lk[f] = true; else delete lk[f]; });
     P.unlock.forEach(f => { delete lk[f]; if (q.materials[f]) q.materials[f].locked = false; note(q, f + '.unlocked', null, null, text); });
-    if (P.island) { if (P.island.want === false) { q.island = { want: false, at: Date.now() }; delete lk.island; delete lk.islandMin; note(q, 'island', 'wanted', 'none', text); }
+    if (P.island) { if (P.island.want === false) { q.island = { want: false, at: Date.now() }; delete lk.island; delete lk.islandMin; delete lk.islandWanted; note(q, 'island', 'wanted', 'none', text); }
       else { q.island = { want: true, min: Math.max(P.island.min || 0, (q.island && q.island.min) || 0), locked: P.island.locked, at: Date.now() }; if (P.island.locked) { lk.islandWanted = true; if (q.island.min) lk.islandMin = q.island.min; } } }
     if (P.layout) { q.layout = { id: P.layout.id, locked: P.layout.locked, at: Date.now() }; if (P.layout.locked) lk.layout = P.layout.id; }
     if (P.over && p.budget) q.lastOver = { value: P.over, at: Date.now() };          /* a calculated amount the customer quoted: kept for context, never a requirement */

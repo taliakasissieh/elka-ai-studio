@@ -126,8 +126,12 @@ def run():
         pg.evaluate("t => window.__recQueue.push(t)", 'Explain the layout'); mic()
         wait_state('speaking', 8000); c0 = T()['cancels']
         pg.evaluate("t => window.__recQueue.push(t)", 'Actually make the island smaller'); mic()
-        check('interrupt: tapping while speaking stops the voice and listens at once', wait_state('listening', 2000) or T()['users'] > 0, T())
-        check('interrupt: the speech was cancelled', T()['cancels'] > c0, T())
+        try:
+            pg.wait_for_function('n => window.__cancels > n', arg=c0, timeout=2000); interrupted = True
+        except Exception:
+            interrupted = False
+        check('interrupt: tapping while speaking stops the voice and listens at once', interrupted and wait_state('listening', 2000), T())
+        check('interrupt: the speech was cancelled', interrupted, T())
         pg.wait_for_timeout(2500); pg.evaluate("window.__ttsMs = 0")
         wait_state('idle', 6000); pg.wait_for_timeout(700)
 

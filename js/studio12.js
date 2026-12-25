@@ -5,23 +5,41 @@
 (function (E) {
   const S = E.S, ACT = E.ACT, W = E.W12, t = (k, v) => E.t(k, v), esc = s => E.esc(String(s == null ? '' : s)), $ = s => document.querySelector(s);
   const cm = mm => { const v = Math.round(mm) / 10; return (Number.isInteger(v) ? v : v.toFixed(1)) + ' cm'; };
-  const st = () => S.w12s || (S.w12s = { sel: null, hidden: [], dims: true, clothes: true, mode3d: true, undo: [], redo: [], msg: null, plan: null });
+  const historyKey=(state=S)=>state.project?.id&&state.fur?.id?JSON.stringify([state.project.id,state.fur.id,state.furEdit||null]):null;
+  E.furnitureHistoryKey=historyKey;
+  E.furnitureHistorySnapshot=(state=S)=>JSON.stringify({v:2,key:historyKey(state),piece:state.fur,linked:state.furEdit?state.project.furniture.find(f=>f.id===state.furEdit)||null:null});
+  const newState=state=>({historyKey:historyKey(state),sel:null,hidden:[],dims:true,clothes:true,mode3d:true,undo:[],redo:[],msg:null,plan:null});
+  const st = () => S.w12s?.historyKey===historyKey(S)?S.w12s:(S.w12s=newState(S));
+  E.furnitureHistoryCommit=(live,draft)=>{
+    const key=historyKey(live);
+    if(!key||key!==historyKey(draft)||!live.fur?.w12||!draft.fur?.w12)return;
+    const before=E.furnitureHistorySnapshot(live);
+    if(before===E.furnitureHistorySnapshot(draft))return;
+    const old=live.w12s?.historyKey===key?live.w12s:newState(live);
+    draft.w12s={...(draft.w12s?.historyKey===key?draft.w12s:newState(draft)),historyKey:key,undo:[...old.undo.slice(-59),before],redo:[]};
+  };
+  function pushFurniture(before){const s=st();if(!before||before===E.furnitureHistorySnapshot())return; s.undo.push(before);if(s.undo.length>60)s.undo.shift();s.redo=[];}
+
   const isW = c => !!c && W.CASE.includes(c.cat), isWard = c => !!c && c.cat === 'wardrobe';
   const active = () => S.route === 'furniture' && isW(S.fur);
   const ctx = () => { const r = (S.project && S.project.room) || {}; return { ceiling: S.project && S.project.type === 'wardrobe' && r.H ? r.H * 10 : null }; };
-  function model() { const c = S.fur; if (!isW(c)) return null;
+  function model() { const c = S.fur; if (!isW(c)) return null; if(S.furEdit&&S.furEdit!==c.id)S.furEdit=null;
     if (c.w12 && (c.w12.cat || 'wardrobe') !== c.cat) c.w12 = null;
     if (!c.w12) { const w = W.fromLegacy(c), cx = ctx(); if (cx.ceiling && w.H > cx.ceiling - 20) { w.H = cx.ceiling - 20; w.notes.push('scribe'); } c.w12 = w; W.syncLegacy(c, w); }
+    // Old projects and legacy finish selectors stored the quoted choice on c.handle.
+    // Reconcile once on entry (and after a legacy selector) before using the model.
+    const handle = W.validHandle(c.handle) ? c.handle : W.normalizeHandle(c.w12.handle);
+    c.w12.handle = handle; c.handle = handle;
     return c.w12; }
   const chip = (label, act, data, on, extra) => `<button class="chip sm${on ? ' on' : ''}" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')} aria-pressed="${!!on}"${extra || ''}>${label}</button>`;
   const ib = (act, label, data, icon) => `<button class="btn sm ghost" data-act="${act}"${Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${icon ? icon + ' ' : ''}${label}</button>`;
 
   /* ---------------- commit / undo ---------------- */
   function commit(ops, okText) {
-    const c = S.fur, w = model(), r = W.apply(w, ops, ctx());
+    const c = S.fur, w = model(), before=E.furnitureHistorySnapshot(), r = W.apply(w, ops, ctx());
     if (!r.ok) { st().msg = { bad: true, text: refusal(r, ops) }; paint(); return r; }
-    const s = st(); s.undo.push(JSON.stringify(w)); if (s.undo.length > 60) s.undo.shift(); s.redo = [];
-    c.w12 = r.model; W.syncLegacy(c, c.w12); s.msg = okText ? { text: okText } : null; if (s.sel && !W.find(c.w12, baseId(s.sel)) && !String(s.sel).startsWith('door-')) s.sel = null;
+    const s = st();
+    c.w12 = r.model; W.syncLegacy(c, c.w12);syncLinked();pushFurniture(before); s.msg = okText ? { text: okText } : null; if (s.sel && !W.find(c.w12, baseId(s.sel)) && !String(s.sel).startsWith('door-')) s.sel = null;
     paint(true); return r;
   }
   const baseId = id => String(id || '').split(':')[0];
@@ -39,9 +57,51 @@
     if (e.code === 'door.wide') alts.push(t('w12.alt.door'));
     return alts.length ? ' ' + alts.join(' ') : ''; }
   function vmsg(v) { const p = Object.assign({}, v.p); Object.keys(p).forEach(k => { if (typeof p[k] === 'number' && !['n', 'th'].includes(k)) p[k] = cm(p[k]); }); if (p.use) p.use = t('w12.g.' + p.use); if (p.k) p.k = t('w12.k.' + p.k); if (p.a) p.a = t('w12.k.' + p.a); if (p.b) p.b = t('w12.k.' + p.b); return t('w12.v.' + v.code, p); }
-  const syncLinked = () => { const i=S.project.furniture.findIndex(f=>f.id===S.furEdit); if(i>=0) S.project.furniture[i]=E.clone(S.fur); };
-  ACT.w12undo = () => { const s = st(), c = S.fur; if (!s.undo.length) return; s.redo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.undo.pop()); W.syncLegacy(c, c.w12); syncLinked(); s.msg = { text: t('w12.undone') }; paint(true); };
-  ACT.w12redo = () => { const s = st(), c = S.fur; if (!s.redo.length) return; s.undo.push(JSON.stringify(c.w12)); c.w12 = JSON.parse(s.redo.pop()); W.syncLegacy(c, c.w12); syncLinked(); s.msg = { text: t('w12.redone') }; paint(true); };
+  const syncLinked = () => { const i=S.project.furniture.findIndex(f=>f.id===S.furEdit); if(i>=0&&S.fur?.id===S.furEdit) S.project.furniture[i]=E.clone(S.fur); };
+  const fhd0 = ACT.fhd;
+  ACT.fhd = el => {
+    if (!active()) return fhd0(el);
+    const handle = el.dataset.v;
+    if (!W.validHandle(handle) || model().handle === handle) return;
+    const r = commit({ op: 'set', handle }, t('w12.updated'));
+    if (r.ok) syncLinked();
+    return r;
+  };
+  function travelW12(from,to){
+    if(!active()||E.Agent?.busy?.())return false;
+    const s=st(),stack=s[from],other=s[to];if(!stack.length||!S.fur?.w12)return false;
+    let next;try{next=JSON.parse(stack.at(-1));if(next?.v!==2||next.key!==historyKey(S)||next.piece?.id!==S.fur.id||next.piece.cat!==S.fur.cat||!next.piece.w12||W.errors(next.piece.w12,ctx()).length)return false;}catch{return false;}
+    const i=S.furEdit?S.project.furniture.findIndex(f=>f.id===S.furEdit):-1;
+    if(S.furEdit&&(i<0||next.linked?.id!==S.furEdit||next.linked.cat!==S.fur.cat))return false;
+    const before=E.furnitureHistorySnapshot();stack.pop();other.push(before);if(other.length>60)other.shift();
+    S.fur=E.clone(next.piece);if(i>=0)S.project.furniture[i]=E.clone(next.linked);
+    s.sel=null;s.msg={text:t(from==='undo'?'w12.undone':'w12.redone')};
+    S.aiContextEpoch=(S.aiContextEpoch||0)+1;S.libPlacement=null;
+    if(S.aiPending){const m=S.chat.find(x=>x.id===S.aiPending.msgId);if(m?.confirm)m.confirm.done='superseded';S.aiPending=null;E.Agent?.paint?.();}
+    E.render();return true;
+  }
+  ACT.w12undo=()=>travelW12('undo','redo');
+  ACT.w12redo=()=>travelW12('redo','undo');
+  // Legacy controls capture full piece before changing fields, then reconcile atomically.
+  for(const name of ['fstep','fdoor','ftog','fmat','fcol']){
+    const previous=ACT[name];ACT[name]=el=>{
+      if(!active())return previous(el);
+      if(E.Agent?.busy?.())return false;
+      model();const before=E.furnitureHistorySnapshot();
+      previous(el);syncLinked();pushFurniture(before);paint(true);return true;
+    };
+  }
+  const fcat0=ACT.fcat,fedit0=ACT.fedit,freset0=ACT.freset,fdel0=ACT.fdel,fadd0=ACT.fadd;
+  ACT.fcat=el=>{if(!W.CASE.includes(el.dataset.v)||S.fur?.cat===el.dataset.v)return;const go=()=>{E.resetAIProjectContext();S.w12s=null;fcat0(el);};if(active()&&!S.furEdit&&st().undo.length)E.confirm(S.lang==='ar'?'استبدال القطعة غير المضافة؟':'Replace the unsaved furniture piece?',S.lang==='ar'?'استبدال':'Replace',go);else go();};
+  ACT.fedit=el=>{if(S.furEdit===el.dataset.id)return;const go=()=>{E.resetAIProjectContext();S.w12s=null;fedit0(el);};if(active()&&!S.furEdit&&st().undo.length)E.confirm(S.lang==='ar'?'استبدال القطعة غير المضافة؟':'Replace the unsaved furniture piece?',S.lang==='ar'?'استبدال':'Replace',go);else go();};
+  ACT.freset=()=>{const go=()=>{E.resetAIProjectContext();S.w12s=null;freset0();};if(active()&&!S.furEdit&&st().undo.length)E.confirm(S.lang==='ar'?'استبدال القطعة غير المضافة؟':'Replace the unsaved furniture piece?',S.lang==='ar'?'استبدال':'Replace',go);else go();};
+  ACT.fdel=el=>{if(S.furEdit===el.dataset.id){E.resetAIProjectContext();S.w12s=null;}fdel0(el);};
+  ACT.fadd=()=>{if(!active())return fadd0();if(E.Agent?.busy?.())return false;model();if(W.errors(S.fur.w12,ctx()).length)return E.toast(t('w12.refusedGeneric'));
+    if(S.furEdit){syncLinked();E.toast(t('f.updated'));}
+    else {if(!S.project.modules.length&&!S.project.furniture.length){S.project.type=S.fur.cat;S.project.draft=false;}if(S.project.furniture.some(f=>f.id===S.fur.id))S.fur.id=E.uid('f');S.project.furniture.push(E.clone(S.fur));S.furEdit=S.fur.id;S.w12s=null;E.toast(t('f.added'));}
+    E.render();
+  };
+
 
   /* ---------------- views ---------------- */
   const sel = () => { const s = st(); if (!s.sel) return null; if (String(s.sel).startsWith('door-')) { const d = W.doorsOf(model()).find(x => x.id === s.sel); return d ? { kind: d.k === 'slide' ? 'slide' : 'door', door: d } : null; } const f = W.find(model(), baseId(s.sel)); return f ? (f.item ? { kind: f.item.k, item: f.item, sec: f.sec } : { kind: 'section', sec: f.sec }) : null; };
@@ -66,7 +126,8 @@
         <div class="chips tight">${['hinged', 'sliding', 'glass', 'open'].map(v => chip(t('door.' + v), 'w12set', { k: 'doors', v }, w.doors === v)).join('')}</div>
         ${x.kind === 'door' && d.n === 1 ? `<div class="chips tight">${['left', 'right'].map(v => chip(t('w12.hinge.' + v), 'w12hinge', { id: d.sec, v }, d.hinge === v)).join('')}</div>` : ''}
         ${x.kind === 'door' && n ? `<p class="sm mute">${t('w12.hinges', { n })} <span class="tag">${t('w12.kb.hardware')}</span></p>` : ''}
-        <div class="chips tight">${(E.HANDLES || []).map(hd => chip(esc(E.L(hd.name)), 'fhd', { v: hd.id }, S.fur.handle === hd.id)).join('')}</div>
+        <div class="chips tight">${(E.HANDLES || []).map(hd => chip(esc(E.L(hd.name)), 'fhd', { v: hd.id }, w.handle === hd.id)).join('')}</div>
+        ${x.kind === 'slide' ? '<p class="sm mute">' + esc(E.L({ en: 'Sliding handle preview only: confirm the selected hardware and track compatibility with the workshop.', ar: 'عرض توضيحي للمقبض: يجب التأكد من توافق المقبض والسكة مع ورشة التصنيع.' })) + '</p>' : ''}
         <div class="row wrap gap">${open && open.g ? ib('w12open', t(E.K3D.groupOpen(open.g) ? 'w12.close' : 'w12.open'), { g: open.g }) : ''}${ib('w12hide', t('w12.hide'), { id: d.id })}</div>`; }
     const it = x.item, sec = x.sec, its = W.sorted(sec), i = its.indexOf(it), below = its[i - 1], above = its[i + 1], top = it.y + W.ITEM_H(it);
     const fromFloor = num(t('w12.fromFloor'), 'floorY', it.id, (W.base(w) + w.t + it.y) / 10, 0, 300);
@@ -108,9 +169,9 @@
       ${qs.map(([k, d, mn, mx]) => mx === 1 && mn === 0 ? chip(t('w12.cq.' + k), 'w12cq', { k }, (a[k] != null ? a[k] : d) == 1) : `<label class="w12-num sm"><span>${t('w12.cq.' + k)}</span><input type="number" min="${mn}" max="${mx}" inputmode="numeric" data-w12cq="${k}" value="${a[k] != null ? a[k] : d}"></label>`).join('')}
       <button class="btn" data-act="w12cplan">${t('w12.planGo2')}</button></details>`; }
   ACT.w12cq = el => { const a = st().cplan.v, k = el.dataset.k, d = ((W.CATQ[S.fur.cat] || []).find(x => x[0] === k) || [0, 0])[1]; a[k] = (a[k] != null ? a[k] : d) == 1 ? 0 : 1; st().planOpen = true; E.render(); };
-  ACT.w12cplan = () => { const s = st(), w = model(), nw = W.planCat(S.fur.cat, { W: w.W, H: w.H, D: w.D }, s.cplan.v), errs = W.errors(nw, ctx());
+  ACT.w12cplan = () => { const s = st(), w = model(), nw = W.planCat(S.fur.cat, { W: w.W, H: w.H, D: w.D, handle: w.handle }, s.cplan.v), errs = W.errors(nw, ctx());
     if (errs.length) { s.msg = { bad: true, text: t('w12.planBad', { why: errs.map(vmsg).join(' ') }) }; paint(false); return; }
-    s.undo.push(JSON.stringify(w)); s.redo = []; S.fur.w12 = nw; W.syncLegacy(S.fur, nw); s.sel = null; s.planOpen = false;
+    const before=E.furnitureHistorySnapshot();S.fur.w12=nw;W.syncLegacy(S.fur,nw);syncLinked();pushFurniture(before); s.sel = null; s.planOpen = false;
     s.msg = { text: t('w12.planned2') + ' ' + (nw.planWhy || []).map(x => t('w12.why.' + x.k, { mm: x.mm ? cm(x.mm) : '', n: x.n || '' })).join(' ') }; E.render(); };
   ACT.w12max = () => {
     const stage = $('.w12-stage');
@@ -122,6 +183,7 @@
     button.setAttribute('aria-pressed', String(s.expanded));
     button.textContent = t(s.expanded ? 'ws.min' : 'ws.max');
   };
+  document.addEventListener('keydown',event=>{if(!active()||!(event.ctrlKey||event.metaKey)||event.altKey||event.defaultPrevented||event.target?.closest?.('input,textarea,select,[contenteditable=true]')||document.querySelector('#modal:not([hidden]),#vo:not([hidden])'))return;const k=event.key.toLowerCase();if(k==='z'||k==='y'){if((k==='y'||event.shiftKey?ACT.w12redo():ACT.w12undo()))event.preventDefault();}});
   document.addEventListener('keydown', event => {
     const stage = $('.w12-expanded');
     if (!stage || document.querySelector('#modal:not([hidden]), #vo:not([hidden])')) return;
@@ -149,10 +211,35 @@
       ${s.mode3d ? `<button class="btn sm ghost" data-act="w12still">${t('w12.still')}</button><button class="btn sm ghost" data-act="w12blend">${t('w12.blend')}</button>` : ''}
       <span class="grow"></span><button type="button" class="btn sm ghost" data-act="w12max" aria-pressed="${!!s.expanded}">${t(s.expanded ? 'ws.min' : 'ws.max')}</button><button class="ib" data-act="w12undo" aria-label="${t('ws.undo')}" ${s.undo.length ? '' : 'disabled'}>↶</button><button class="ib" data-act="w12redo" aria-label="${t('w12.redo')}" ${s.redo.length ? '' : 'disabled'}>↷</button></div>`; }
 
+  const catLabel={wardrobe:['Wardrobe / built-in closet','خزانة ملابس / خزانة مدمجة'],tv:['TV / media unit','وحدة تلفزيون'],living:['Display cabinet','خزانة عرض'],dining:['Dining sideboard','بوفيه غرفة الطعام'],bedroom:['Bedside cabinet','كومودينو'],office:['Desk','مكتب'],dressing:['Dressing table','تسريحة'],shelving:['Bookcase','مكتبة ورفوف'],storage:['Storage cabinet','خزانة تخزين'],custom:['Custom cabinetry','خزائن حسب الطلب']};
+  const local=(en,ar)=>S.lang==='ar'?ar:en;
+  function furniturePicker(c){return `<details class="w12-library" open><summary>${local('Editable furniture library','مكتبة الأثاث القابل للتعديل')}</summary><p class="mute">${local('Choose a real cabinet or storage template, then edit its dimensions, finish and interior. Add your piece before choosing another.','اختر قالب خزانة أو وحدة تخزين حقيقية ثم عدّل القياسات والخامات والتقسيمات. أضف القطعة قبل اختيار أخرى.')}</p><div class="w12-library-grid">${Object.entries(catLabel).filter(([k])=>W.CAT[k]&&E.FCATS[k]).map(([k,v])=>`<button type="button" data-act="fcat" data-v="${k}" aria-pressed="${c.cat===k}"><b>${esc(local(...v))}</b></button>`).join('')}</div></details>`;}
+  const starterLabels={
+    dress:[['Long-dress gallery','خزانة الفساتين الطويلة'],['Long hanging surrounded by open shelves','تعليق طويل محاط برفوف مفتوحة']],
+    balanced:[['Everyday wardrobe','خزانة الاستخدام اليومي'],['Shelves, long dresses and short hanging','رفوف وتعليق للفساتين الطويلة والملابس القصيرة']],
+    hanging:[['Tailored collection','خزانة التعليق'],['One long-hanging zone and short-hanging sections','قسم تعليق طويل وأقسام لتعليق الملابس القصيرة']]
+  };
+  function starterGallery(){return `<div class="w12-starters"><h2>${local('Wardrobe design starters','قوالب تصميم خزائن الملابس')}</h2><p class="mute">${local('Editable interior layouts, no AI required. No drawers. Keep your selected dimensions and finishes.','تقسيمات داخلية قابلة للتعديل دون ذكاء اصطناعي. بلا أدراج، مع الحفاظ على القياسات والخامات المختارة.')}</p><div class="w12-starter-grid">${W.STARTERS.map(key=>`<button type="button" data-act="w12starter" data-v="${key}"><b>${local(...starterLabels[key][0])}</b><small>${local(...starterLabels[key][1])}</small><span>${local('Review layout & estimate','راجع التقسيم والتقدير')} →</span></button>`).join('')}</div></div>`;}
+  ACT.w12starter=el=>{
+    if(!active()||!isWard(S.fur)||E.Agent?.busy?.())return false;
+    const key=el.dataset.v,w=model(),before=E.furnitureHistorySnapshot(),r=W.starter(w,key,ctx());
+    if(!r.ok){st().msg={bad:true,text:local('This starter does not fit the current dimensions. Your design is unchanged.','هذا القالب لا يناسب القياسات الحالية. لم يتغير تصميمك.')+' '+(r.errors||[]).map(vmsg).join(' ')};paint(false);return false;}
+    const candidate=E.clone(S.fur);candidate.w12=r.model;W.syncLegacy(candidate,r.model);
+    const estimate=E.m(E.furnitureLines(candidate).reduce((n,l)=>n+l.amount,0));
+    E.confirm(local('Replace the interior with this starter? Current dimensions and finishes stay unchanged. Illustrative piece estimate: ','استبدال التقسيم الداخلي بهذا القالب؟ ستبقى القياسات والخامات الحالية دون تغيير. التقدير الإرشادي للقطعة: ')+estimate,local('Apply editable layout','طبّق التقسيم القابل للتعديل'),()=>{
+      if(!active()||E.Agent?.busy?.()||before!==E.furnitureHistorySnapshot())return false;
+      S.fur=candidate;syncLinked();pushFurniture(before);
+      const s=st();s.sel=null;s.hidden=[];s.msg={text:local('Starter applied. Edit individual sections or use Undo.','تم تطبيق القالب. عدّل الأقسام أو استخدم التراجع.')};
+      S.aiContextEpoch=(S.aiContextEpoch||0)+1;
+      if(S.aiPending){const m=S.chat.find(x=>x.id===S.aiPending.msgId);if(m?.confirm)m.confirm.done='superseded';S.aiPending=null;E.Agent?.paint?.();}
+      E.render();return true;
+    });
+  };
+  function savedPieces(){const pieces=S.project.furniture||[];return `<h3>${t('f.inProject')}</h3>${pieces.length?`<ul class="flist">${pieces.map(f=>`<li><span><b>${esc(E.L(E.FNAME[f.cat]))}</b> · <span dir="ltr">${f.w12?[f.w12.W,f.w12.H,f.w12.D].join(' × ')+' mm':[f.w,f.h,f.d].join(' × ')+' cm'}</span></span><b>${esc(E.m(E.furnitureLines(f).reduce((n,l)=>n+l.amount,0)))}</b><button class="btn quiet sm" data-act="fedit" data-id="${esc(f.id)}" ${S.furEdit===f.id?'disabled':''}>${t('edit')}</button><button class="ib" data-act="fdel" data-id="${esc(f.id)}" aria-label="${t('remove')}">×</button></li>`).join('')}</ul>`:`<p class="mute">${t('f.none')}</p>`}`;}
   function view0(c) {
     const w = model(), s = st();
-    return `<section class="band studio w12"><div class="page-h"><h1>${isWard(c) ? t('w12.title') : t('w12.titleCat', { c: esc(E.L(E.FNAME[c.cat])) })}</h1><p class="mute">${t('w12.sub')}</p></div>
-      <div class="chips scrollx">${['wardrobe', 'tv', 'living', 'dining', 'bedroom', 'office', 'dressing', 'shelving', 'storage', 'custom'].filter(k => E.FCATS[k]).map(k => chip(esc(E.L(E.FNAME[k])), 'fcat', { v: k }, c.cat === k)).join('')}</div>
+    return `<section class="band studio w12"><div class="page-h"><h1>${isWard(c) ? t('w12.title') : t('w12.titleCat', { c: esc(E.L(E.FNAME[c.cat])) })}</h1><p class="mute">${t('w12.sub')}</p><span class="tag">V15 · ${local('Furniture editor','محرر الأثاث')}</span></div>
+      ${furniturePicker(c)}${isWard(c)?starterGallery():''}<div class="panel w12-saved" id="w12SavedPieces">${savedPieces()}</div>
       <div class="w12-grid"><div class="w12-stage${s.expanded ? ' w12-expanded' : ''}">${toolbar()}
         <div class="w12-view" id="w12v">${s.mode3d ? '' : elevSVG(w)}<svg class="w12-dim" id="w12dim" aria-hidden="true"></svg>${!S.w12hintOff ? `<div class="w12-hint" role="note"><span>${t('w12.hint')}</span><button class="ib" data-act="w12hintx" aria-label="${t('close')}">×</button></div>` : ''}</div>
         <div class="w12-msg" id="w12msg" aria-live="polite"></div>
@@ -169,9 +256,9 @@
   let raf = 0;
   function paint(rebuild) { if (S.previewingAI || !active()) return; const s = st(), w = model();
     const ins = $('#w12insp'); if (ins) ins.innerHTML = inspector(); const ch = $('#w12chk'); if (ch) ch.innerHTML = checks();
-    const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (s.msg && s.msg.bad ? ' bad' : ''); m.textContent = s.msg ? s.msg.text : ''; }
+    const m=$('#w12msg');if(m){m.className='w12-msg'+(s.msg?.bad?' bad':'');m.textContent=s.msg?.text||'';const pending=S.aiPending&&S.chat.find(x=>x.id===S.aiPending.msgId);if(pending&&E.msgCards)m.insertAdjacentHTML('beforeend',E.msgCards(pending));}
     const tb = $('.w12-tools'); if (tb) tb.outerHTML = toolbar();
-    if (E.after.furniture0) E.after.furniture0();
+    if(E.after.furniture0)E.after.furniture0();const list=$('#w12SavedPieces');if(list)list.innerHTML=savedPieces();
     const host = $('#w12v'); if (!host) return;
     if (!s.mode3d) { const svg = host.querySelector('.w12-elev'); if (svg) svg.outerHTML = elevSVG(w); else host.insertAdjacentHTML('afterbegin', elevSVG(w)); dims(); return; }
     if (rebuild !== false) { if (!E.K3D.mount(host)) { host.innerHTML = `<div class="nogl"><p>${t('k.no3d')}</p></div>` + elevSVG(w); return; }
@@ -197,10 +284,13 @@
   E.after.furniture0 = a0;
   E.views.furniture = () => { if (!S.fur) S.fur = E.newFurniture(['wardrobe', 'tv', 'living', 'dining', 'bedroom', 'office'].includes(S.project.type) ? S.project.type : 'wardrobe'); return isW(S.fur) ? view0(S.fur) : v0(); };
   E.after.furniture = () => { if (!isW(S.fur)) return a0 && a0(); reconcile(); paint(true);
-    const f = $('#w12cmd'); f && f.addEventListener('submit', async e => { e.preventDefault(); await E.providerReady; const i = $('#w12-in'); if(!i)return; const v = (i.value || '').trim(); if (!v) return; i.value = ''; if(E.AI9.pick()==="local"){ E.Agent.send(v).then(m=>{if(m&&active()){st().msg={text:m.text};paint(true)}});return; } const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
+    const f = $('#w12cmd'); f && f.addEventListener('submit', async e => { e.preventDefault();const i=$('#w12-in');if(!i)return;const v=(i.value||'').trim();if(!v)return;i.value='';if(E.historyCommandKind?.(v)){const m=await E.Agent.send(v);if(m&&active()){st().msg={text:m.text,bad:!m.historyApplied};paint(true);}return;}const epoch=S.aiContextEpoch||0;await E.providerReady;if((S.aiContextEpoch||0)!==epoch||!active())return; if(E.AI9.pick()==="local"){ E.Agent.send(v).then(m=>{if(m&&active()){st().msg={text:m.text};paint(true)}});return; } const r = E.W12UI.command(v); if (r) { st().msg = { text: r.text, bad: r.bad }; paint(false); const m = $('#w12msg'); if (m) { m.className = 'w12-msg' + (r.bad ? ' bad' : ''); m.textContent = r.text; } } else if (E.Agent) { E.go('ai'); setTimeout(() => E.Agent.send(v), 60); } });
     const host = $('#w12v'); host && host.addEventListener('pointerdown', dragStart, true); };
   /* the older configurator controls (size sliders, door chips, LED) write legacy fields: fold them into the model */
-  function reconcile() { const c = S.fur, w = model(); if (!w) return; const want = { W: c.w * 10, H: c.h * 10, D: c.d * 10 };
+  function reconcile() { const c = S.fur, w = model(); if (!w) return; const prior=E.clone(w); // Old saved records rounded legacy cm values. Never let that stale
+    // representation silently resize the authoritative millimetre model.
+    const mm=(legacy,exact)=>legacy===Math.round(exact/10)?exact:Math.round(legacy*10);
+    const want = { W: mm(c.w,w.W), H: mm(c.h,w.H), D: mm(c.d,w.D) };
     if (want.W !== w.W || want.H !== w.H || want.D !== w.D) { const r = W.apply(w, { op: 'setSize', W: want.W, H: want.H, D: want.D }, ctx()); if (r.ok) c.w12 = r.model; else { st().msg = { bad: true, text: refusal(r, {}) }; } }
     if (c.doors !== c.w12.doors && ['hinged', 'sliding', 'glass', 'open'].includes(c.doors)) c.w12.doors = c.doors; if (!!c.led !== !!c.w12.light) c.w12.light = !!c.led;
     /* the quick steppers and toggles of the earlier configurator become model operations */
@@ -210,8 +300,8 @@
     if (c.shelves > now.shelves) w2.sections.forEach(se => ops.push({ op: 'addItem', sec: se.id, k: 'shelf' })); else if (c.shelves < now.shelves) w2.sections.forEach(se => { const top = W.sorted(se).filter(i => i.k === 'shelf').pop(); if (top) ops.push({ op: 'removeItem', id: top.id }); });
     if (!!c.rail !== !!now.rail) { if (c.rail) ops.push({ op: 'presetSection', sec: w2.sections[0].id, kind: 'short' }); else w2.sections.forEach(se => se.items.filter(i => i.k === 'rail').forEach(i => ops.push({ op: 'removeItem', id: i.id }))); }
     if (!!c.shoe !== !!now.shoe) { if (c.shoe) ops.push({ op: 'presetSection', sec: w2.sections[w2.sections.length - 1].id, kind: 'shoes' }); else w2.sections.forEach(se => se.items.filter(i => i.k === 'shoe').forEach(i => ops.push({ op: 'removeItem', id: i.id }))); }
-    if (ops.length) { const r = W.apply(w2, ops, ctx()); if (r.ok) { st().undo.push(JSON.stringify(w2)); c.w12 = r.model; st().msg = { text: t('w12.updated') }; } else { const r1 = W.apply(w2, ops.slice(0, 1), ctx()); if (r1.ok && ops.length > 1) c.w12 = r1.model; st().msg = { bad: true, text: refusal(r, ops) }; } }
-    W.syncLegacy(c, c.w12); }
+    if (ops.length) { const r = W.apply(w2, ops, ctx()); if (r.ok) { c.w12=r.model;st().msg={text:t('w12.updated')}; } else {c.w12=prior;st().msg={bad:true,text:refusal(r,ops)};} }
+    if(W.errors(c.w12,ctx()).length)c.w12=prior;W.syncLegacy(c,c.w12); }
   /* drag the selected shelf, rail or drawer bank up and down in 3D (validated on release) */
   let drag = null;
   function dragStart(e) { const s = st(); if (!s.mode3d || !s.sel || e.button > 0) return; const hit = E.K3D.pickAt(e.clientX, e.clientY); if (!hit) return; const id = hit.item || hit.id; if (id !== baseId(s.sel) || !['shelf', 'rail', 'drawer', 'shoe', 'bag', 'trouser'].includes(hit.kind)) return;
@@ -235,7 +325,7 @@
   ACT.w12del = el => commit({ op: 'removeItem', id: el.dataset.id }, t('w12.removed'));
   ACT.w12hide = el => { const s = st(); s.hidden.push(baseId(el.dataset.id)); s.sel = null; s.msg = { text: t('w12.hidden') }; paint(); };
   ACT.w12showall = () => { st().hidden = []; paint(); };
-  ACT.w12set = el => { const k = el.dataset.k, v = k === 'doors' ? el.dataset.v : !!el.dataset.v; commit({ op: 'set', [k]: v }, t('w12.updated')); if (k === 'doors') S.fur.doors = v; };
+  ACT.w12set = el => { const k = el.dataset.k, v = k === 'doors' ? el.dataset.v : !!el.dataset.v; return commit({op:'set',[k]:v},t('w12.updated')); };
   ACT.w12hinge = el => commit({ op: 'set', sec: el.dataset.id, hinge: el.dataset.v }, t('w12.updated'));
   ACT.w12use = el => commit({ op: 'setRailUse', id: el.dataset.id, use: el.dataset.v }, t('w12.useSet', { use: t('w12.g.' + el.dataset.v) }));
   ACT.w12long = el => commit({ op: 'makeLong', id: el.dataset.id, use: 'longDresses' }, t('w12.madeLong'));
@@ -258,9 +348,9 @@
   ACT.w12who = el => { st().plan.who = el.dataset.v; st().planOpen = true; E.render(); };
   ACT.w12ptog = el => { const [k, f] = el.dataset.f.split('.'); const p = st().plan[k]; p[f] = !p[f]; st().planOpen = true; E.render(); };
   ACT.w12plan = () => { const s = st(), p = s.plan, w = model(), prof = p.who === 'shared' ? [p.a, p.b] : [Object.assign({}, p.a, { who: p.who })];
-    const nw = W.plan({ W: w.W, H: w.H, D: w.D }, prof, { doors: w.doors, light: w.light, mirror: w.mirror }), errs = W.errors(nw, ctx());
+    const nw = W.plan({ W: w.W, H: w.H, D: w.D }, prof, { doors: w.doors, handle: w.handle, plinth: w.plinth, light: w.light, mirror: w.mirror }), errs = W.errors(nw, ctx());
     if (errs.length) { s.msg = { bad: true, text: t('w12.planBad', { why: errs.map(vmsg).join(' ') }) }; paint(false); return; }
-    s.undo.push(JSON.stringify(w)); s.redo = []; S.fur.w12 = nw; W.syncLegacy(S.fur, nw); s.sel = null; s.planOpen = false;
+    const before=E.furnitureHistorySnapshot();S.fur.w12=nw;W.syncLegacy(S.fur,nw);syncLinked();pushFurniture(before); s.sel = null; s.planOpen = false;
     s.msg = { text: t('w12.planned') + ' ' + (nw.planWhy || []).map(x => t('w12.why.' + x.k, { mm: x.mm ? cm(x.mm) : '', n: x.n || '' })).join(' ') }; E.render(); };
   document.addEventListener('change', e => { const el = e.target;
     if (el.dataset && el.dataset.w12cq) { st().cplan.v[el.dataset.w12cq] = Math.max(0, Math.round(+el.value || 0)); return; }
@@ -280,6 +370,8 @@
   function hangingSec(w, x, dir) { if (x && x.sec && x.sec.items.some(i => i.k === 'rail')) return x.sec; const hs = w.sections.filter(s => s.items.some(i => i.k === 'rail')); if (hs.length <= 1) return hs[0] || null;
     const lg = hs.filter(s => s.kind === 'long'); if (lg.length === 1) return lg[0]; return hs.find(s => { const i = w.sections.indexOf(s); return dir ? (dir < 0 ? i > 0 : i < w.sections.length - 1) : true; }) || hs[0]; }
   E.W12UI = {
+    reply:m=>{if(m&&active()){st().msg={text:m.text,bad:!!m.errorCode||m.historyApplied===false};paint(true);}},
+    resizeLegacy:(field,v)=>{if(!active()||!['w','h','d'].includes(field)||!Number.isFinite(v))return false;return commit({op:'setSize',[field.toUpperCase()]:Math.round(v*10)},t('w12.updated')).ok;},
     command(raw) {
       const s0 = AR_NUM(String(raw || '')).trim(), s = s0.toLowerCase(); if (!s) return null;
       const K = E.S.route === 'furniture' && isW(S.fur), kitchen = !K && (S.project && (S.project.type === 'kitchen' || S.project.type === 'full')) && S.k3;
@@ -288,8 +380,7 @@
       const w = model(), sel0 = st().sel, x = sel(), num = toMm(s.match(NUM)), say = (text, bad) => ({ text, bad: !!bad, src: 'guided' });
       const r = (ops, txt) => { const res = commit(ops, txt); return res.ok ? say(txt + summaryLine()) : say(st().msg.text, true); };
       const up = /higher|up\b|raise|lift|ارفع|أعلى|اعلى|لفوق|فوق/.test(s), down = /lower|down\b|drop it|نزّل|نزل|انزل|أخفض|اخفض|لتحت|تحت/.test(s);
-      if (/^(undo|تراجع)/.test(s)) { ACT.w12undo(); return say(t('w12.undone')); }
-      if (/^(redo|إعادة|اعادة)/.test(s)) { ACT.w12redo(); return say(t('w12.redone')); }
+      const h=E.historyCommandKind?.(s);if(h){const r=E.runHistoryCommand(h);return say(r.text,!r.ok);}
       if (/(open|افتح|فتح).*(all|every|كل|جميع).*(door|باب|أبواب|ابواب)|open (the )?(wardrobe )?doors|افتح (ال)?(أبواب|ابواب)/.test(s)) { E.K3D.openAll('door'); return say(t('w12.openedAll')); }
       if (/(open|افتح).*(all|every|كل).*(drawer|درج|أدراج|ادراج)/.test(s)) { E.K3D.openAll('drawer'); return say(t('w12.openedDrawers')); }
       if (/(show|open).*(all|every).*(interior|inside)|show (me )?everything inside|افتح كل شي|ورجيني كل/.test(s)) { E.K3D.openAll(); return say(t('w12.openedAll')); }
@@ -376,7 +467,7 @@
     if (/(open|show|افتح|ورجيني).*(this|هذه|هاي|هاد).*(cabinet|unit|خزانة|وحدة)|(inside|داخل).*(this|هذه|هاي).*(cabinet|خزانة)/.test(s)) { if (!g) return say(t('w12.r.pickCab')); E.K3D.setGroup(g, true); return say(t('w12.cabOpen')); }
     return null; }
   const kGroup = id => { const sc = E.K3D && E.K3D.scene(); const p = sc && sc.kind === 'kitchen' && (sc.picks || []).find(x => x.id === id); return p ? p.gi : null; };
-  if (E.Design && E.Design.build) { const b0 = E.Design.build; E.Design.build = function (p) { const d = b0.apply(this, arguments); try { const pieces = (p.furniture || []).filter(f => f.w12).map(f => ({ id: f.id, category: f.cat, material: f.mat, model: f.w12, panelsMm: W.panels(f.w12), checks: W.validate(f.w12).map(v => ({ severity: v.sev, code: v.code })) })); if (pieces.length) d.furniturePieces = pieces; } catch (e) { } return d; }; }
+  if (E.Design && E.Design.build) { const b0 = E.Design.build; E.Design.build = function (p) { const d = b0.apply(this, arguments); try { const pieces = (d.native.project.furniture || []).filter(f => f.w12).map(f => ({ id: f.id, category: f.cat, material: f.mat, model: f.w12, panelsMm: W.panels(f.w12), checks: W.validate(f.w12).map(v => ({ severity: v.sev, code: v.code })) })); if (pieces.length) d.furniturePieces = pieces; } catch (e) { } return d; }; }
   const vc0 = E.VCmd && E.VCmd.handle;
   if (E.VCmd) E.VCmd.handle = (text, md) => { const r = E.W12UI.command(text); if (r) { if (active()) setTimeout(() => paint(false), 30); return r; } return vc0(text, md); };
   /* kitchen 3D: floating inspector for the tapped cabinet */
@@ -387,19 +478,16 @@
       <span class="w12-nudge">${[['−5', -5], ['+5', 5]].map(([l, d]) => `<button class="ib" data-act="k12nudge" data-d="${d}" aria-label="${t('w12.nudge')} ${l} cm">${d < 0 ? '◀' : '▶'}5</button>`).join('')}</span>
       <button class="ib" data-act="krot" aria-label="${t('k.rotate')}">⟳</button><button class="ib" data-act="kdup" aria-label="${t('k.dup')}">⧉</button><button class="ib" data-act="k12hide" aria-label="${t('w12.hide')}">◌</button><button class="ib danger" data-act="kdel" aria-label="${t('remove')}">✕</button><button class="ib" data-act="k12x" aria-label="${t('close')}">×</button>`; }
   ACT.k12open = () => { const g = kGroup(S.sel); if (g) { E.K3D.setGroup(g, !E.K3D.groupOpen(g)); setTimeout(kPanel, 640); } };
-  ACT.k12nudge = el => { const m = S.project.modules.find(x => x.id === S.sel); if (!m) return; const d = +el.dataset.d, a = (m.rot || 0) % 360; S.undo.push(JSON.stringify(S.project.modules)); S.redo = [];
+  ACT.k12nudge = el => { const m = S.project.modules.find(x => x.id === S.sel); if (!m) return; const d = +el.dataset.d, a = (m.rot || 0) % 360; E.pushUndo();
     if (a === 90 || a === 270) m.y += (a === 90 ? -d : d); else m.x += (a === 180 ? -d : d); S.project.manual = true; E.kRefresh(); E.toast && E.toast(t('w12.nudged', { d: (d > 0 ? '+' : '−') + Math.abs(d) + ' cm' })); };
   ACT.k12hide = () => { S.hide3d = (S.hide3d || []).concat(S.sel); E.kRefresh(); E.toast && E.toast(t('w12.hiddenK')); };
   ACT.k12showall = () => { S.hide3d = []; E.kRefresh(); };
   ACT.k12x = () => { S.sel = null; E.kRefresh(false); };
   ACT.k12closeall = () => E.K3D.closeAll();
-  /* redo for the kitchen plan (undo existed; V12 adds the other direction) */
-  const ku0 = ACT.kundo; ACT.kundo = el => { if (S.undo.length) (S.redo = S.redo || []).push(JSON.stringify(S.project.modules)); return ku0(el); };
-  ACT.kredo = () => { const r = (S.redo || []).pop(); if (!r) return; S.undo.push(JSON.stringify(S.project.modules)); S.project.modules = JSON.parse(r); S.sel = null; E.kRefresh(); E.render(); };
   const kr0 = E.kRefresh; E.kRefresh = function (rb) { const out = kr0.apply(this, arguments); if (S.k3 && E.K3D && E.K3D.onTap) { E.K3D.onTap(hit => { if (E.K3D.kind() !== 'kitchen') return; S.sel = hit && hit.kind === 'module' ? hit.id : null; kr0(false); kPanel(); }); kPanel(); extraTools(); } return out; };
   function kHint() { const host = $('#v3d'); if (!host || S.k12hintOff || host.querySelector('.w12-hint')) return; host.insertAdjacentHTML('beforeend', `<div class="w12-hint k12hint" role="note"><span>${t('k12.hint')}</span><button class="ib" data-act="k12hintx" aria-label="${t('close')}">×</button></div>`); }
   ACT.k12hintx = () => { S.k12hintOff = true; const h = $('.k12hint'); if (h) h.remove(); };
-  function extraTools() { kHint(); const tb = $('.ws-tool'); if (!tb || tb.querySelector('[data-act="kredo"]')) return; const u = tb.querySelector('[data-act="kundo"]'); if (u) u.insertAdjacentHTML('afterend', `<button class="ib" data-act="kredo" aria-label="${t('w12.redo')}" title="${t('w12.redo')}" ${(S.redo || []).length ? '' : 'disabled'}>↷</button>`);
+  function extraTools() { kHint(); const tb = $('.ws-tool'); if (!tb) return;
     const vw = tb.querySelector('.k3views'); if (vw && !vw.querySelector('[data-v="side"]')) { vw.insertAdjacentHTML('beforeend', `<button data-act="k3p" data-v="side">${t('w12.vSide')}</button>`); vw.insertAdjacentHTML('afterend', `<button class="btn sm ghost" data-act="k3p" data-v="auto">${t('w12.reset')}</button><button class="btn sm ghost" data-act="k12closeall">${t('w12.closeAll')}</button>${(S.hide3d || []).length ? `<button class="btn sm ghost" data-act="k12showall">${t('w12.showAll', { n: S.hide3d.length })}</button>` : ''}`); } }
 
   /* ---------------- AI tools: the assistant edits the same model through the same validated operations ---------------- */
@@ -407,10 +495,10 @@
   if (tools0) E.AI9.tools = (list, chips) => tools0(list, chips).concat([
     { name: 'wardrobe_get', description: 'The wardrobe being designed, in millimetres: overall size, inner height and depth, doors, sections with their items (shelf, rail with garment use, drawers, shoe, trouser, bag; y = mm above the interior floor), the deterministic engineering checks, and which item the customer has selected.', inputSchema: { type: 'object', properties: {} },
       execute: () => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; return { model: w, innerHeight: W.innerH(w), innerDepth: W.innerD(w), selected: st().sel, checks: W.validate(w, ctx()).map(v => ({ severity: v.sev, code: v.code, values: v.p, item: v.id, knowledge: v.kb })) }; } },
-    { name: 'wardrobe_edit', description: 'Change the wardrobe. ops is a JSON array of operations, applied together and validated before anything is changed; impossible geometry is refused with reasons. Operations: moveItem{id,dy}, setItemY{id,y}, setGap{id,gap,dir:"above"|"below"}, spaceShelves{sec,gap}, addItem{sec,k:"shelf"|"rail"|"drawers"|"shoe"|"trouser"|"bag",n?,use?,y?}, removeItem{id}, duplicateItem{id}, setRailUse{id,use:"shirts"|"jackets"|"trousers"|"shortDresses"|"coats"|"longDresses"|"abayas"|"child"}, makeLong{sec or id,use}, addDrawers{id(rail) or sec,n}, setDrawers{id,n?,h?}, moveSection{sec,dir:-1|1}, setSectionW{sec,w}, addSection{kind?}, removeSection{sec}, duplicateSection{sec}, presetSection{sec,kind:"long"|"double"|"short"|"shelves"|"shoes"|"bags"}, setSize{W?,H?,D?}, set{doors?,light?,mirror?}. All sizes in mm.', inputSchema: { type: 'object', properties: { ops: { type: 'string', description: 'JSON array of operations' } }, required: ['ops'] },
+    { name: 'wardrobe_edit', description: 'Change the wardrobe. ops is a JSON array of operations, applied together and validated before anything is changed; impossible geometry is refused with reasons. Operations: moveItem{id,dy}, setItemY{id,y}, setGap{id,gap,dir:"above"|"below"}, spaceShelves{sec,gap}, addItem{sec,k:"shelf"|"rail"|"drawers"|"shoe"|"trouser"|"bag",n?,use?,y?}, removeItem{id}, duplicateItem{id}, setRailUse{id,use:"shirts"|"jackets"|"trousers"|"shortDresses"|"coats"|"longDresses"|"abayas"|"child"}, makeLong{sec or id,use}, addDrawers{id(rail) or sec,n}, setDrawers{id,n?,h?}, moveSection{sec,dir:-1|1}, setSectionW{sec,w}, addSection{kind?}, removeSection{sec}, duplicateSection{sec}, presetSection{sec,kind:"long"|"double"|"short"|"shelves"|"shoes"|"bags"}, setSize{W?,H?,D?}, set{doors?,handle?,light?,mirror?} (handle must be a catalogue ID: h-profile, h-champ, h-black, h-knob, h-push). All sizes in mm.', inputSchema: { type: 'object', properties: { ops: { type: 'string', description: 'JSON array of operations' } }, required: ['ops'] },
       execute: inp => { if (!model()) return { error: 'No wardrobe is open in the editor.' }; let ops; try { ops = JSON.parse(inp.ops); } catch (e) { return { error: 'ops must be a JSON array' }; } const r = commit(ops, t('w12.updated')); return r.ok ? { ok: true, checks: r.checks.map(v => ({ severity: v.sev, code: v.code, values: v.p })) } : { ok: false, refused: st().msg && st().msg.text, errors: (r.errors || []).map(v => ({ code: v.code, values: v.p })) }; } },
     { name: 'wardrobe_plan', description: 'Plan the whole wardrobe interior from the customer\'s storage needs. profiles is a JSON array with one object per person: {who:"adult"|"child", items:{shirts,jackets,trousers,shortDresses,coats,longDresses,abayas (counts)}, folded (stacks), shoes (pairs), bags, accessories, jewellery, seasonal}. Ask about real storage needs first; never assume them from gender.', inputSchema: { type: 'object', properties: { profiles: { type: 'string' } }, required: ['profiles'] },
-      execute: inp => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; let p; try { p = JSON.parse(inp.profiles); } catch (e) { return { error: 'profiles must be JSON' }; } const nw = W.plan({ W: w.W, H: w.H, D: w.D }, p, { doors: w.doors, handle: w.handle, plinth: w.plinth, light: w.light, mirror: w.mirror }); const errs = W.errors(nw, ctx()); if (errs.length) return { ok: false, errors: errs }; st().undo.push(JSON.stringify(w)); S.fur.w12 = nw; W.syncLegacy(S.fur, nw); paint(true); return { ok: true, sections: nw.sections.map(s => ({ kind: s.kind, widthMm: s.w, items: s.items.map(i => i.k + (i.use ? ':' + i.use : '')) })), why: nw.planWhy }; } },
+      execute: inp => { const w = model(); if (!w) return { error: 'No wardrobe is open in the editor.' }; let p; try { p = JSON.parse(inp.profiles); } catch (e) { return { error: 'profiles must be JSON' }; } const nw = W.plan({ W: w.W, H: w.H, D: w.D }, p, { doors: w.doors, handle: w.handle, plinth: w.plinth, light: w.light, mirror: w.mirror }); const errs = W.errors(nw, ctx()); if (errs.length) return { ok: false, errors: errs }; const before=E.furnitureHistorySnapshot();S.fur.w12=nw;W.syncLegacy(S.fur,nw);syncLinked();pushFurniture(before); paint(true); return { ok: true, sections: nw.sections.map(s => ({ kind: s.kind, widthMm: s.w, items: s.items.map(i => i.k + (i.use ? ':' + i.use : '')) })), why: nw.planWhy }; } },
     { name: 'design_knowledge', description: 'ELKA\'s source-referenced design knowledge base (garment hanging lengths, depths, shelf spans, hinge and drawer hardware, kitchen clearances). Each entry says whether it is typical guidance, ergonomic, hardware-specific, engineering, ELKA-approved or an assumption needing review.', inputSchema: { type: 'object', properties: {} }, execute: () => ({ entries: E.KB.forAI(), checked: E.KB.checked }) }
   ]);
   if (E.Agent && E.Agent.Tools && E.Agent.Tools.summary) { const s0 = E.Agent.Tools.summary; E.Agent.Tools.summary = () => { const o = s0(); const w = model(); if (w) o.wardrobe = { sizeMm: [w.W, w.H, w.D], doors: w.doors, sections: w.sections.map(s => ({ id: s.id, kind: s.kind, widthMm: s.w, items: s.items.map(i => ({ id: i.id, k: i.k, y: i.y, use: i.use, n: i.n })) })), selected: st().sel, errors: W.errors(w, ctx()).length }; return o; }; }

@@ -1,0 +1,42 @@
+# Separate, inactive-by-default review Worker. Never deploy over the live V13
+# Worker. Only an authorized adult ELKA administrator may provision it on Free.
+name = "elka-gemini-v15"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = "gemini-3.1-flash-lite"
+# Replace ONLY with the exact isolated review site's HTTPS origin before deployment.
+# A reserved .invalid hostname deliberately prevents browser access until configured.
+ALLOWED_ORIGINS = "https://elka-review.invalid"
+RATE_PER_MINUTE = "10"
+RATE_PER_DAY = "150"
+REQUIRE_ACCESS_CODE = "true"
+PUBLIC_SESSIONS = "true"
+MULTI_PROVIDER_ENABLED = "true"
+GROQ_FREE_ENABLED = "false"
+WORKERS_AI_FREE_ENABLED = "false"
+PUBLIC_REQUESTS_PER_DAY = "40"
+PUBLIC_REQUESTS_PER_VISITOR = "12"
+PUBLIC_GEMINI_PER_DAY = "24"
+PUBLIC_GROQ_PER_DAY = "12"
+PUBLIC_WORKERS_AI_PER_DAY = "3"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+[ratelimits.simple]
+limit = 10
+period = 60
+
+[[durable_objects.bindings]]
+name = "PUBLIC_QUOTA"
+class_name = "PublicQuota"
+
+[[migrations]]
+tag = "v15-public-quota-1"
+new_sqlite_classes = [ "PublicQuota" ]
+
+[ai]
+binding = "AI"

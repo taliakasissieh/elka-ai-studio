@@ -62,8 +62,22 @@
       if (rev !== f.project.revision) errs.push('revision fingerprint differs (' + rev.slice(0, 8) + ' here, ' + f.project.revision.slice(0, 8) + ' in the file): construction rules or the file have changed');
       const a = (f.cabinets || []).flatMap(c => c.panels || []).map(x => [x.id, x.L, x.W, x.T, x.qty, x.material].join('|')).sort().join(';'), b = mdl.cabs.flatMap(c => c.parts || []).map(x => [x.id, x.L, x.W, x.T, x.qty, x.mat].join('|')).sort().join(';');
       if (a !== b) errs.push('panel list differs from the design');
+      // Standalone W12 furniture is preliminary geometry, not a verified
+      // Cabinet Vision order item, but its portable panels must match the model.
+      const models=(p.furniture||[]).filter(x=>x.w12), supplied=f.furniturePieces;
+      let furniturePanels=0;
+      if(models.length||supplied!==undefined){
+        if(!Array.isArray(supplied)||!E.W12)errs.push('furniture panel list missing or invalid');
+        else {
+          const expected=models.map(x=>({id:x.id,category:x.cat,material:x.mat,model:x.w12,panelsMm:E.W12.panels(x.w12)}));
+          furniturePanels=expected.reduce((n,x)=>n+x.panelsMm.length,0);
+          const actual=supplied.map(({id,category,material,model,panelsMm})=>({id,category,material,model,panelsMm}));
+          const canonical=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
+          if(canonical(expected)!==canonical(actual))errs.push('furniture model or preliminary panel list differs from the design');
+        }
+      }
       if (f.pricing && f.pricing.totalJOD != null && Math.abs(E.total(p) - f.pricing.totalJOD) > 0.5) errs.push('price differs (' + E.total(p) + ' here, ' + f.pricing.totalJOD + ' in the file): prices or rules changed since export');
-      out = { ok: !errs.length, errors: errs, rev, panels: mdl.parts.reduce((s, x) => s + x.qty, 0), total: E.total(p) }; } catch (e) { out = { ok: false, errors: ['could not rebuild: ' + (e && e.message || e)] }; } finally { S.project = keep; } return out; };
+      out = { ok: !errs.length, errors: errs, rev, panels: mdl.parts.reduce((s, x) => s + x.qty, 0), furniturePanels, total: E.total(p) }; } catch (e) { out = { ok: false, errors: ['could not rebuild: ' + (e && e.message || e)] }; } finally { S.project = keep; } return out; };
 
   /* ---------------- ZIP (stored entries) ---------------- */
   const CRC = (() => { const T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; } return b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }; })();
@@ -96,7 +110,7 @@
     return { files: files.filter(x => x.data !== ''), validation: val, consistency: cons }; };
   D.importFile = (name, buf) => { let f; if (/\.zip$/i.test(name)) { const z = D.unzip(buf); if (!z['project.json']) throw new Error('project.json missing'); f = JSON.parse(new TextDecoder().decode(z['project.json'])); } else f = JSON.parse(new TextDecoder().decode(new Uint8Array(buf)));
     const val = D.validate(f); if (!val.ok) return { ok: false, validation: val }; const cons = D.consistency(f); return { ok: true, file: f, validation: val, consistency: cons }; };
-  D.open = f => { const p = E.clone(f.native.project); p.id = p.id || E.uid('P'); p.session = S.session; p.importedFrom = { revision: f.project.revision, at: Date.now() }; S.project = p; if (E.Req) E.Req.ensure(p); if (E.Hist && E.Hist.ensureBase) E.Hist.ensureBase(); return p; };
+  D.open = f => { const p = E.clone(f.native.project); p.id = p.id || E.uid('P'); p.session = S.session; p.importedFrom = { revision: f.project.revision, at: Date.now() }; E.resetAIProjectContext(); S.chat=[]; S.fur=null; S.furEdit=null; S.w12s=null; S.sel=null; S.undo=[]; S.redo=[]; S.project = p; if (E.Req) E.Req.ensure(p); if (E.Hist && E.Hist.ensureBase) E.Hist.ensureBase(); return p; };
 
   /* ---------------- UI: a tab in the technical workspace ---------------- */
   const fname = (p, s, ext) => `ELKA-${p.ref}-${M9.rev(p).slice(0, 8)}-${s}.${ext}`;

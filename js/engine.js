@@ -266,6 +266,21 @@
       lines() { return [...m.values()].map(l => Object.assign(l, { amount: r0(l.qty * l.rate) })); }
     };
   }
+  // One provisional front/runner configuration for the drawing, quote and cut list.
+  E.kitchenFrontConfig = (m,p,R=E.Mfg?.rules?.()||{}) => {
+    const w=Math.round(m.w*10), limit=Math.max(150,Number(R.maxDoorW)||600), islandMax=Math.max(150,Number(R.islandUnitMax)||900);
+    const n=Math.max(1,m.w>=80?2:1,Math.ceil(w/limit)), banks=Math.max(1,Math.floor(w/600),Math.ceil(w/islandMax));
+    const type=m.type, config={leaves:n,banks:1,doors:0,drawers:0};
+    if(type==='island'){config.banks=banks;config.drawers=3*banks;}
+    else if(type==='drawer')config.drawers=3;
+    else if(type==='hob')config.drawers=m.oven?0:2;
+    else if(['base','sink','corner','wall','glass'].includes(type))config.doors=n;
+    else if(['tall','coffee'].includes(type))config.doors=2*n;
+    else if(type==='oven'){config.doors=n;config.drawers=1;}
+    else if(type==='fridge')config.doors=p.hidden?.fridge?2:n;
+    else if(type==='dw')config.doors=1;
+    return config;
+  };
   E.kitchenLines = function (p) {
     const R = E.cfg.rules, cab = E.mat(p.cabMat) || E.cfg.mats[0], top = E.mat(p.counterMat), hd = E.handle(p.handle), f = cab.factor || 1, b = lineBook();
     const cn = cab.name, tn = top ? top.name : Lbl('Countertop', 'سطح العمل');
@@ -282,11 +297,7 @@
       if (t === 'island') b.add('island', Lbl((m.pen ? 'Peninsula' : 'Island') + ', ' + cn.en, (m.pen ? 'بار متصل' : 'جزيرة') + '، ' + cn.ar), w, 'lm', R.islandLm * f);
       if (t === 'corner') b.add('cmech', Lbl('Corner carousel mechanism', 'آلية زاوية دوّارة'), 1, 'pc', R.cornerMech);
       if (t === 'filler') b.add('filler', Lbl('Filler panels', 'ألواح تعبئة'), 1, 'pc', R.filler);
-      // fronts & drawers
-      if (t === 'drawer') drawers += 3; else if (t === 'hob') drawers += 2;
-      else if (t === 'island') drawers += 3 * Math.max(1, Math.floor(m.w / 60));
-      else if (['base', 'sink', 'corner', 'wall', 'glass'].includes(t)) fronts += m.w >= 80 ? 2 : 1;
-      else if (['tall', 'oven', 'coffee'].includes(t)) fronts += 2; else if (t === 'fridge' || t === 'dw') fronts += 1;
+      const config=E.kitchenFrontConfig(m,p); fronts+=config.doors; drawers+=config.drawers;
       if (['base', 'drawer', 'sink', 'hob', 'corner', 'dw', 'filler'].includes(t)) area += w * 0.62;
       if (t === 'island') area += w * (m.d + 5) / 100;
       if (t === 'sink' || t === 'hob') cut++;
@@ -319,22 +330,41 @@
   E.newFurniture = cat => { const c = E.FCATS[cat] || E.FCATS.custom; return { id: E.uid('f'), cat, w: c.w, h: c.h, d: c.d, sections: c.sections, doors: c.doors, drawers: c.drawers, shelves: c.shelves, rail: c.rail, shoe: false, led: false, mat: 'm-walnut', colour: '', handle: 'h-profile' }; };
   E.furnitureLines = function (c) {
     const R = E.cfg.rules, F = R.f, m = E.mat(c.mat) || E.cfg.mats[0], f = m.factor || 1, hd = E.handle(c.handle), b = lineBook();
-    const area = r2(c.w * c.h / 1e4), depthF = 0.6 + 0.4 * (c.d / 60), tag = c.id.slice(-4);
+    const [width,height,depth]=c.w12&&[c.w12.W,c.w12.H,c.w12.D].every(v=>Number.isFinite(v)&&v>0)?[c.w12.W/10,c.w12.H/10,c.w12.D/10]:[c.w,c.h,c.d];
+    const area = r2(width * height / 1e4), depthF = 0.6 + 0.4 * (depth / 60), tag = c.id.slice(-4);
     const nm = Lbl(E.FNAME[c.cat].en, E.FNAME[c.cat].ar);
     if (c.cat === 'office') {
-      b.add('desk' + tag, Lbl('Desk top and frame, ' + m.name.en, 'سطح المكتب والهيكل، ' + m.name.ar), r2(c.w / 100), 'lm', F.desk * f);
+      b.add('desk' + tag, Lbl('Desk top and frame, ' + m.name.en, 'سطح المكتب والهيكل، ' + m.name.ar), r2(width / 100), 'lm', F.desk * f);
     } else b.add('car' + tag, Lbl(nm.en + ' carcass, ' + m.name.en, 'هيكل ' + nm.ar + '، ' + m.name.ar), area, 'm2', r2(F.carcassM2 * f * depthF));
-    const drawerArea = c.drawers * (c.w / Math.max(1, c.sections)) * 22 / 1e4;
-    const doorArea = Math.max(0, area - drawerArea);
-    if (c.doors === 'hinged' || c.doors === 'sliding') b.add('door' + tag, Lbl('Doors, ' + m.name.en, 'أبواب، ' + m.name.ar), r2(doorArea), 'm2', F.doorM2 * f);
-    if (c.doors === 'glass') b.add('glass' + tag, Lbl('Glass doors in slim frames', 'أبواب زجاجية بإطار رفيع'), r2(doorArea), 'm2', F.glassM2);
+    // W12 quote follows actual door-panel geometry, excluding open bays and drawer fronts.
+    let solidArea = 0, glassArea = 0;
+    if (c.w12 && E.W12?.doorsOf && E.W12?.panels) {
+      const w = c.w12, panels = new Map(E.W12.panels(w).map(x => [x.id, x]));
+      for (const door of E.W12.doorsOf(w)) {
+        const panel = panels.get(door.k === 'slide' ? 'SD-' + door.i : 'DR-' + door.id);
+        if (!panel || ![panel.sx,panel.sy].every(v=>Number.isFinite(v)&&v>0)) throw new Error('Invalid W12 door panel geometry');
+        const panelArea = panel.sx * panel.sy / 1e6;
+        const section = w.sections.find(s => s.id === door.sec);
+        if (w.doors === 'glass' || section?.kind === 'display') glassArea += panelArea;
+        else solidArea += panelArea;
+      }
+    } else {
+      const drawerArea = c.drawers * (width / Math.max(1, c.sections)) * 22 / 1e4;
+      const doorArea = Math.max(0, area - drawerArea);
+      if (c.doors === 'hinged' || c.doors === 'sliding') solidArea = doorArea;
+      if (c.doors === 'glass') glassArea = doorArea;
+    }
+    if (solidArea) b.add('door' + tag, Lbl('Doors, ' + m.name.en, 'أبواب، ' + m.name.ar), r2(solidArea), 'm2', F.doorM2 * f);
+    if (glassArea) b.add('glass' + tag, Lbl('Glass doors in slim frames', 'أبواب زجاجية بإطار رفيع'), r2(glassArea), 'm2', F.glassM2);
     if (c.doors === 'sliding') b.add('slide' + tag, Lbl('Soft-close sliding track', 'سكة أبواب منزلقة هادئة'), Math.max(1, Math.ceil(c.sections / 2)), 'pc', F.slidingKit);
     if (c.drawers) b.add('drw' + tag, Lbl('Soft-close drawers', 'أدراج هادئة الإغلاق'), c.drawers, 'pc', R.drawer);
-    if (c.shelves && c.cat !== 'office') b.add('sh' + tag, Lbl('Adjustable shelves', 'رفوف قابلة للتعديل'), c.shelves * c.sections, 'pc', F.shelf);
+    const shelfCount = Array.isArray(c.w12?.sections) && c.w12.sections.every(s=>Array.isArray(s.items)) ? c.w12.sections.reduce((n,s)=>n+s.items.filter(i=>i.k==='shelf').length,0) : c.shelves * c.sections;
+    if (shelfCount && c.cat !== 'office') b.add('sh' + tag, Lbl('Adjustable shelves', 'رفوف قابلة للتعديل'), shelfCount, 'pc', F.shelf);
     if (c.rail) b.add('rail' + tag, Lbl('Hanging rails', 'قضبان تعليق'), Math.max(1, Math.round(c.sections / 2)), 'pc', F.rail);
     if (c.shoe) b.add('shoe' + tag, Lbl('Pull-out shoe rack', 'رف أحذية منزلق'), 1, 'pc', 65);
-    if (c.led) b.add('led' + tag, Lbl('LED section lighting', 'إضاءة LED للأقسام'), c.sections, 'pc', F.led);
-    const fronts = (c.doors === 'open' ? 0 : c.doors === 'sliding' ? Math.max(2, Math.ceil(c.sections / 2)) : c.sections) + c.drawers;
+    const ledCount = c.w12 && E.W12?.lightLayout ? E.W12.lightLayout(c.w12).length : (c.led ? c.sections : 0);
+    if (ledCount) b.add('led' + tag, Lbl('LED section lighting', 'إضاءة LED للأقسام'), ledCount, 'pc', F.led);
+    const fronts = c.w12&&E.W12?.doorsOf?E.W12.doorsOf(c.w12).length+c.w12.sections.flatMap(s=>s.items).filter(i=>i.k==='drawers').reduce((n,i)=>n+(i.n||1),0):(c.doors === 'open' ? 0 : c.doors === 'sliding' ? Math.max(2, Math.ceil(c.sections / 2)) : c.sections) + c.drawers;
     if (fronts) b.add('hd' + tag, Lbl('Handles: ' + hd.name.en, 'المقابض: ' + hd.name.ar), fronts, 'pc', hd.price);
     return b.lines();
   };
@@ -348,7 +378,7 @@
   E.buildQuote = function (p, opt) {
     opt = opt || {}; const R = E.cfg.rules, sections = [];
     if (p.modules && p.modules.length && opt.kitchen !== false) sections.push({ key: 'kitchen', title: Lbl('Kitchen', 'المطبخ'), lines: E.kitchenLines(p) });
-    (p.furniture || []).forEach(c => sections.push({ key: c.id, title: Lbl(E.FNAME[c.cat].en + ' ' + c.w + '×' + c.h + '×' + c.d + ' cm', E.FNAME[c.cat].ar + ' ' + c.w + '×' + c.h + '×' + c.d + ' سم'), lines: E.furnitureLines(c) }));
+    (p.furniture || []).forEach(c => {const dims=c.w12&&[c.w12.W,c.w12.H,c.w12.D].every(v=>Number.isFinite(v)&&v>0)?[c.w12.W/10,c.w12.H/10,c.w12.D/10]:[c.w,c.h,c.d]; sections.push({ key: c.id, title: Lbl(E.FNAME[c.cat].en + ' ' + dims.join('×') + ' cm', E.FNAME[c.cat].ar + ' ' + dims.join('×') + ' سم'), lines: E.furnitureLines(c) });});
     const ex = lineBook();
     (p.extras || []).forEach(x => { const pr = E.prod(x.pid); if (pr) ex.add('x-' + pr.id, pr.name, x.qty || 1, pr.unit === 'lm' ? 'lm' : 'pc', pr.price); });
     const exl = ex.lines(); if (exl.length) sections.push({ key: 'extras', title: Lbl('Selected products', 'منتجات مختارة'), lines: exl });

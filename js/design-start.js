@@ -116,6 +116,7 @@
     function finish() {
       const factor = answers.unit === 'm' ? 100 : 1;
       const cm = key => Math.round(Number(answers[key]) * factor);
+      E.resetAIProjectContext(); S.fur=null; S.furEdit=null; S.w12s=null;
       const p = E.newProject();
       p.budget = Number(answers.budget) || null;
       p.answered.budget = !!p.budget;

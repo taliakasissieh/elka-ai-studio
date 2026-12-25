@@ -29,56 +29,54 @@ const boundedLimit = (value, fallback, max) => {
   const limit = Number(value);
   return Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, max) : fallback;
 };
-
-export async function takePublicQuota(env, operation, visitor, session = '') {
-  if (!env.PUBLIC_QUOTA) throw new Error('Missing public quota binding');
-  const quota = env.PUBLIC_QUOTA.get(env.PUBLIC_QUOTA.idFromName('public-gemini'));
-  const response = await quota.fetch('https://quota.internal/take', {
-    method: 'POST',
-    body: JSON.stringify({ operation, visitor, session }),
-  });
-  if (!response.ok) throw new Error('Public quota unavailable');
+const PROVIDERS = ['gemini','groq','workers-ai'];
+const defaults = {gemini:24,groq:12,'workers-ai':3};
+const v2 = env => env.REVIEW_QUOTA_V2 === 'true';
+const providerCap = (env, operation) => {
+  const override = env['PUBLIC_' + operation.toUpperCase().replace('-', '_') + '_PER_DAY'];
+  return v2(env) ? boundedLimit(override,3,16) : boundedLimit(override,defaults[operation],defaults[operation]);
+};
+const generationLimits = (env,visitor,session,day,minute) => {
+  const nextDay=(day+1)*86400000,nextMinute=(minute+1)*60000,review=v2(env);
+  return [
+    [`google:${day}`,nextDay,review?boundedLimit(env.PUBLIC_REQUESTS_PER_DAY,3,16):boundedLimit(env.PUBLIC_REQUESTS_PER_DAY,40,300),review?'local_global_quota':'quota'],
+    [`visitor:${visitor}:${day}`,nextDay,review?boundedLimit(env.PUBLIC_REQUESTS_PER_VISITOR,3,16):boundedLimit(env.PUBLIC_REQUESTS_PER_VISITOR,12,60),review?'local_visitor_quota':'rate'],
+    [`session:${session}:${minute}`,nextMinute,6,review?'local_session_rate':'rate'],
+  ];
+};
+const providerLimit=(env,operation,day)=>[`provider:${operation}:${day}`,(day+1)*86400000,providerCap(env,operation),v2(env)?'local_provider_quota':'provider_quota'];
+async function quotaRequest(env,path,body){
+  if(!env.PUBLIC_QUOTA)throw new Error('Missing public quota binding');
+  const quota=env.PUBLIC_QUOTA.get(env.PUBLIC_QUOTA.idFromName('public-gemini'));
+  const response=await quota.fetch('https://quota.internal/'+path,{method:'POST',body:JSON.stringify(body)});
+  if(!response.ok)throw new Error('Public quota unavailable');
   return response.json();
 }
-
+export function takePublicQuota(env,operation,visitor,session=''){return quotaRequest(env,'take',{operation,visitor,session});}
+export function getPublicUsage(env,visitor,session,operations=['workers-ai']){return quotaRequest(env,'usage',{visitor,session,operations});}
 export class PublicQuota {
-  constructor(state, env) {
-    this.storage = state.storage;
-    this.env = env;
-    this.sql = state.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS limits (bucket TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL)');
-  }
-
-  async fetch(request) {
-    const { operation, visitor, session } = await request.json();
-    const now = Date.now();
-    const minute = Math.floor(now / 60000);
-    const day = Math.floor(now / 86400000);
-    const nextMinute = (minute + 1) * 60000;
-    const nextDay = (day + 1) * 86400000;
-    const limits = operation === 'session' ? [
-      [`issue:${visitor}:${minute}`, nextMinute, 6, 'rate'],
-      [`issue:${day}`, nextDay, 300, 'quota'],
-    ] : [
-      [`google:${day}`, nextDay, boundedLimit(this.env.PUBLIC_REQUESTS_PER_DAY, 40, 300), 'quota'],
-      [`visitor:${visitor}:${day}`, nextDay, boundedLimit(this.env.PUBLIC_REQUESTS_PER_VISITOR, 12, 60), 'rate'],
-      [`session:${session}:${minute}`, nextMinute, 6, 'rate'],
-    ];
-    if (['gemini', 'groq', 'workers-ai'].includes(operation)) {
-      const defaults = { gemini: 24, groq: 12, 'workers-ai': 3 };
-      const override = this.env['PUBLIC_' + operation.toUpperCase().replace('-', '_') + '_PER_DAY'];
-      limits.push([`provider:${operation}:${day}`, nextDay, boundedLimit(override, defaults[operation], defaults[operation]), 'provider_quota']);
+  constructor(state,env){this.storage=state.storage;this.env=env;this.sql=state.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS limits (bucket TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL)');}
+  async fetch(request){
+    const {operation,visitor,session,operations}=await request.json();
+    const now=Date.now(),minute=Math.floor(now/60000),day=Math.floor(now/86400000),nextMinute=(minute+1)*60000,nextDay=(day+1)*86400000;
+    const base=generationLimits(this.env,visitor,session,day,minute),path=new URL(request.url).pathname;
+    const count=bucket=>this.sql.exec('SELECT count FROM limits WHERE bucket = ?',bucket).toArray()[0]?.count||0;
+    // Status never deletes or increments rows; only reads current time buckets.
+    if(path==='/usage'){
+      if(!Array.isArray(operations)||operations.some(p=>!PROVIDERS.includes(p))||typeof visitor!=='string'||typeof session!=='string')return Response.json({error:'Invalid usage request'},{status:400});
+      const bucketInfo=([bucket,resetAt,cap])=>{const used=count(bucket);return {cap,used,remaining:Math.max(0,cap-used),resetAt};};
+      const [global,visitorUsage,sessionUsage]=base.map(bucketInfo);
+      const providers=Object.fromEntries([...new Set(operations)].map(p=>[p,bucketInfo(providerLimit(this.env,p,day))]));
+      return Response.json({resetAt:nextDay,global,visitor:visitorUsage,session:sessionUsage,providers});
     }
-    const result = this.storage.transactionSync(() => {
-      this.sql.exec('DELETE FROM limits WHERE expires <= ?', now);
-      for (const [bucket, expires, limit, code] of limits) {
-        const current = this.sql.exec('SELECT count FROM limits WHERE bucket = ?', bucket).toArray()[0];
-        if ((current?.count || 0) >= limit) return { allowed: false, code, retryAfter: Math.ceil((expires - now) / 1000) };
-      }
-      for (const [bucket, expires] of limits) {
-        this.sql.exec('INSERT INTO limits VALUES (?, ?, 1) ON CONFLICT(bucket) DO UPDATE SET count = count + 1', bucket, expires);
-      }
-      return { allowed: true };
+    if(path!=='/take')return Response.json({error:'Unknown quota request'},{status:404});
+    const limits=operation==='review_login'?[[`review-login:visitor:${visitor}:${minute}`,nextMinute,6,'rate'],[`review-login:shared:${minute}`,nextMinute,30,'rate']]:operation==='session'?[[`issue:${visitor}:${minute}`,nextMinute,6,'rate'],[`issue:${day}`,nextDay,300,'quota']]:base;
+    if(PROVIDERS.includes(operation))limits.push(providerLimit(this.env,operation,day));
+    const result=this.storage.transactionSync(()=>{
+      this.sql.exec('DELETE FROM limits WHERE expires <= ?',now);
+      for(const [bucket,expires,limit,code] of limits){if(count(bucket)>=limit)return {allowed:false,code,retryAfter:Math.ceil((expires-now)/1000),...(v2(this.env)?{resetAt:expires,remaining:0,cap:limit}:{})};}
+      for(const [bucket,expires] of limits)this.sql.exec('INSERT INTO limits VALUES (?, ?, 1) ON CONFLICT(bucket) DO UPDATE SET count = count + 1',bucket,expires);
+      return {allowed:true};
     });
     return Response.json(result);
   }

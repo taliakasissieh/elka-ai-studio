@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = process.env.ELKA_URL || 'http://127.0.0.1:8765/';
-const relay = 'https://elka-gemini-relay.talia-kasissieh.workers.dev';
+const relay = 'https://relay.elka.test';
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--disable-webgl'] });
   try {
@@ -10,6 +10,11 @@ const relay = 'https://elka-gemini-relay.talia-kasissieh.workers.dev';
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.route('https://fonts.googleapis.com/**', route => route.abort());
+      // V13 staff login remains a fixture, not the isolated preview's default configuration.
+      await page.route('**/js/ai-config.js', route => route.fulfill({
+        contentType:'application/javascript',
+        body:'window.ELKA.AI_CONFIG=' + JSON.stringify({relay,provider:'gemini',publicSessions:false})
+      }));
       await page.route(relay + '/api/**', async route => {
         const req = route.request();
         const headers = {'Access-Control-Allow-Origin': new URL(root).origin, 'Access-Control-Allow-Headers':'Content-Type, X-ELKA-Access'};

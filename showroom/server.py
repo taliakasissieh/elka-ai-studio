@@ -18,8 +18,10 @@ MAX_BODY = 512 * 1024
 PROVIDER = os.environ.get("ELKA_AI_PROVIDER", "ollama")
 try:
     from .providers import groq_chat, groq_ready, gemini_chat, gemini_ready, GeminiError
+    from . import llama_cpp_provider
 except ImportError:
     from providers import groq_chat, groq_ready, gemini_chat, gemini_ready, GeminiError
+    import llama_cpp_provider
 
 
 def ollama(path, data=None):
@@ -27,6 +29,16 @@ def ollama(path, data=None):
     request = Request(OLLAMA + path, body, {"Content-Type": "application/json"})
     with urlopen(request, timeout=90 if body else 3) as response:
         return json.load(response)
+
+
+def local_origin_allowed(host, origin, port, provider, review_origin):
+    hosts = {f"{name}:{port}" for name in ("localhost", "127.0.0.1")}
+    # The managed, private review proxy uses a distinct loopback front port.
+    # Opt in only for the experimental local model, never for public/cloud keys.
+    if provider == "llama_cpp" and review_origin == "http://127.0.0.1:4173":
+        hosts.add("127.0.0.1:4173")
+        return host in hosts and origin in {None, f"http://{host}", review_origin}
+    return host in hosts and origin in {None, f"http://{host}"}
 
 
 class Showroom(SimpleHTTPRequestHandler):
@@ -73,6 +85,8 @@ class Showroom(SimpleHTTPRequestHandler):
             return self.send_json(200, {"stt": False, "tts": {}})
         if self.path != "/api/health":
             return super().do_GET()
+        if PROVIDER == "llama_cpp":
+            return self.send_json(200, {"provider": "ollama", "ollama": {"ok": llama_cpp_provider.ready(), "model": llama_cpp_provider.MODEL_LABEL}})
         if PROVIDER == "gemini":
             ready, model = gemini_ready()
             return self.send_json(200, {"ok": ready, "verified": ready, "provider": "gemini", "model": model, "freeTier": True, "ollama": {"ok": ready, "model": "Gemini · " + model}})
@@ -88,9 +102,8 @@ class Showroom(SimpleHTTPRequestHandler):
         if self.path != "/api/agent/chat":
             return self.send_json(404, {"error": "Unknown endpoint"})
         host = self.headers.get("Host", "")
-        if host not in {f"{name}:{self.server.server_port}" for name in ("localhost", "127.0.0.1")} or (
-            self.headers.get("Origin") not in {None, f"http://{host}"}
-        ):
+        if not local_origin_allowed(host, self.headers.get("Origin"), self.server.server_port,
+                                    PROVIDER, os.environ.get("ELKA_REVIEW_PROXY_ORIGIN", "")):
             return self.send_json(403, {"error": "Local showroom origin required"})
         if self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"error": "Expected JSON"})
@@ -122,7 +135,7 @@ class Showroom(SimpleHTTPRequestHandler):
                     status = {"quota": 429, "timeout": 504, "not_configured": 503, "key_rejected": 503, "model_unavailable": 503}.get(err.code, 502)
                     return self.send_json(status, {"error": "Gemini is unavailable right now.", "code": err.code})
                 return self.send_json(200, result)
-            output = groq_chat(messages, tools) if PROVIDER == "groq" else ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
+            output = llama_cpp_provider.chat(messages, tools) if PROVIDER == "llama_cpp" else groq_chat(messages, tools) if PROVIDER == "groq" else ollama("/api/chat", {"model": MODEL, "messages": messages, "tools": tools, "stream": False})
             msg = output['message']
             if not isinstance(msg, dict) or not isinstance(msg.get('content'), str) or len(msg['content']) > 16000:
                 raise ValueError

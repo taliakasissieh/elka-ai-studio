@@ -14,10 +14,10 @@
   const Demo = E.Demo = {
     start() {
       if (S.demo) return;
-      S.demo = { i: 0, play: false, done: {}, timer: 0, saved: { project: S.project, chat: S.chat, aiMode: S.aiMode, k3: S.k3, sel: S.sel } };
-      S.project = E.newProject(); Object.assign(S.project.customer, { name: t('dm.cust'), consent: true }); S.project.answered.consent = true; S.chat = []; S.aiMode = 'guided';
+      S.demo = { i: 0, play: false, done: {}, timer: 0, saved: { project: S.project, chat: S.chat, aiMode: S.aiMode, k3: S.k3, sel: S.sel, fur:S.fur,furEdit:S.furEdit,w12s:S.w12s,undo:S.undo,redo:S.redo } };
+      E.resetAIProjectContext(); S.fur=null; S.furEdit=null; S.w12s=null; S.undo=[]; S.redo=[]; S.sel=null; S.project = E.newProject(); Object.assign(S.project.customer, { name: t('dm.cust'), consent: true }); S.project.answered.consent = true; S.chat = []; S.aiMode = 'guided';
     },
-    stop() { if (!S.demo) return; clearTimeout(S.demo.timer); const sv = S.demo.saved; Object.assign(S, { project: sv.project, chat: sv.chat, aiMode: sv.aiMode, k3: sv.k3, sel: sv.sel }); S.demo = null; },
+    stop() { if (!S.demo) return; clearTimeout(S.demo.timer); const sv = S.demo.saved; E.resetAIProjectContext(); Object.assign(S,sv); S.demo = null; },
     async upTo(i) { for (let j = 0; j <= i; j++) await run(j); }
   };
   async function run(i) {
@@ -60,7 +60,7 @@
     if (k === 'options') E.fillThumbs();
     clearTimeout(d.timer); if (d.play && d.i < STEPS.length - 1) d.timer = setTimeout(() => ACT.dmgo({ dataset: { i: d.i + 1 } }), 8000);
   };
-  ACT.dmgo = async el => { const d = S.demo; if (!d) return; const i = E.clamp(+el.dataset.i, 0, STEPS.length - 1); if (i === 0 && d.i === STEPS.length - 1) { Demo.stop(); Demo.start(); } else await Demo.upTo(i); S.demo.i = i; if (i === STEPS.length - 1) S.demo.play = false; E.render(); };
+  ACT.dmgo = async el => { const d = S.demo; if (!d) return; const i = E.clamp(+el.dataset.i, 0, STEPS.length - 1); if (i === 0 && d.i === STEPS.length - 1) { Demo.stop(); Demo.start(); } else await Demo.upTo(i); if(!S.demo)return; S.demo.i = i; if (i === STEPS.length - 1) S.demo.play = false; E.render(); };
   ACT.dmplay = () => { const d = S.demo; d.play = !d.play; E.render(); };
   ACT.dmexit = el => { Demo.stop(); E.go(el.dataset.r || 'welcome'); };
 })(window.ELKA);

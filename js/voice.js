@@ -32,14 +32,25 @@
 
   /* ================= pronunciation ================= */
   const dinarAr = n => { const r = n % 100; return n === 1 ? 'دينار واحد' : n === 2 ? 'ديناران' : (r >= 3 && r <= 10) ? n + ' دنانير' : (r >= 11 && r <= 99) ? n + ' ديناراً أردنياً' : n + ' دينار أردني'; };
+  // Match explicit JOD currency labels only; keep ordinary measurements and numbers untouched.
+  const jodAmount = /(^|[^\w\d,.+−-])(?:([+−-])\s*)?(?:JOD\s*([\d]+(?:,\d{3})*(?:\.\d+)?)|([\d]+(?:,\d{3})*(?:\.\d+)?)\s*(?:JOD|د\.أ)|د\.أ\s*([\d]+(?:,\d{3})*(?:\.\d+)?))(?![\w\d])/gi;
+  const arabicDinarAmount = raw => {
+    const [whole, decimal = ''] = raw.replace(/,/g, '').split('.');
+    const fraction = decimal.replace(/0+$/, '');
+    const dinars = Number(whole);
+    if (!fraction) return dinarAr(dinars);
+    if (fraction.length > 3) return whole + ' فاصلة ' + decimal.split('').join(' ') + ' دينار أردني';
+    const fils = Number(fraction.padEnd(3, '0'));
+    return (dinars ? dinarAr(dinars) + ' و' : '') + fils + ' فلس';
+  };
   V.prep = (text, lang) => {
     let s = String(text || '').replace(/\s*\n+\s*/g, ' . ').replace(/[•▪◦●]/g, ', ').replace(/\s*·\s*/g, ', ').replace(/ ?— ?/g, ', ').replace(/±/g, '');
     if (lang === 'ar') {
-      s = s.replace(/(?:JOD\s?)?([\d,]+(?:\.\d+)?)\s?(?:د\.أ|JOD)?(?=[\s،.؟!)]|$)/g, (m, n, off, all) => /د\.أ|JOD/.test(m) ? dinarAr(Math.round(+n.replace(/,/g, ''))) : m)
+      s = s.replace(jodAmount, (m, boundary, sign, prefix, suffix, arabicPrefix) => boundary + (sign === '-' || sign === '−' ? 'ناقص ' : sign === '+' ? 'زائد ' : '') + arabicDinarAmount(prefix || suffix || arabicPrefix))
         .replace(/(\d+(?:\.\d+)?)\s?سم/g, '$1 سنتيمتر').replace(/(\d+(?:\.\d+)?)\s?مم/g, '$1 مليمتر').replace(/(\d+(?:\.\d+)?)\s?م(?=[\s،.؟!)]|$)/g, '$1 متر')
         .replace(/(\d)\s?[×x]\s?(\d)/g, '$1 في $2').replace(/ELKA/g, 'إلكا').replace(/(\d),(?=\d{3})/g, '$1').replace(/−/g, 'ناقص ');
     } else {
-      s = s.replace(/(?:([+−-])\s?)?JOD\s?([\d,]+(?:\.\d+)?)/g, (m, sg, n) => { const v = +n.replace(/,/g, ''); return (sg === '−' || sg === '-' ? 'minus ' : '') + n + (v === 1 ? ' Jordanian dinar' : ' Jordanian dinars'); })
+      s = s.replace(jodAmount, (m, boundary, sign, prefix, suffix, arabicPrefix) => { const n = prefix || suffix || arabicPrefix; return boundary + (sign === '-' || sign === '−' ? 'minus ' : sign === '+' ? 'plus ' : '') + n + (Number(n.replace(/,/g, '')) === 1 ? ' Jordanian dinar' : ' Jordanian dinars'); })
         .replace(/(\d+(?:\.\d+)?)\s?cm\b/g, (m, n) => n + (n === '1' ? ' centimetre' : ' centimetres')).replace(/(\d+(?:\.\d+)?)\s?mm\b/g, '$1 millimetres')
         .replace(/(\d+(?:\.\d+)?)\s?m²/g, '$1 square metres').replace(/(\d+(?:\.\d+)?)\s?m\b/g, (m, n) => n + (n === '1' ? ' metre' : ' metres'))
         .replace(/(\d)\s?[×x]\s?(\d)/g, '$1 by $2').replace(/\bELKA\b/g, 'Elka').replace(/\b2020 Design\b/g, 'twenty twenty Design').replace(/\be\.g\./g, 'for example').replace(/&/g, ' and ').replace(/−/g, 'minus ');
@@ -144,6 +155,7 @@
   V.speak = (text, o = {}) => {
     const lang = o.lang || (isAr(text) ? 'ar' : 'en'), eng = V.engineFor(lang);
     if (!eng) { V.set('novoice'); V.note(t('vo.noVoiceLang', { l: t('vo.lang.' + lang) })); return Promise.resolve('unavailable'); }
+    if(rec||cap||V.state==='listening')V.stopListening(true);
     V.stopSpeaking(true); const tok = ++V.token; V.speakAt = Date.now(); V.log('speak', (o.id || '') + ' ' + String(text).slice(0, 40)); V.speakingId = o.id || null; V.paused = false; V.lastSpoken = { text, lang, id: o.id };
     V.parts = eng === 'device' ? chunks(text) : [text]; V.engine = eng; V.set('speaking'); paintCaption();
     const p = eng === 'device' ? devSpeak(V.parts, lang, tok) : eng === 'local' ? localSpeak(text, lang, tok) : claudeSpeak(text, lang, tok);
@@ -172,12 +184,12 @@
   const lastBot = () => { for (let i = S.chat.length - 1; i >= 0; i--) if (S.chat[i].role === 'assistant' && !S.chat[i].pending) return S.chat[i]; return null; };
   const needsConfirm = m => !!(m.card && ['proposal', 'opts'].includes(m.card.type)) || (m.chips || []).some(c => c[0] === 'vconfirm');
 
-  V.feedStart = m => { if (!(autoOn() && S.vx.activated)) return false; const lang = S.lang, eng = V.engineFor(lang); if (eng !== 'device') return false; V.stopSpeaking(true); V.fs = { id: m.id, said: 0, q: [], lang, tok: ++V.token, busy: false }; V.speakingId = m.id; V.engine = 'device'; return true; };
+  V.feedStart = m => { if (!(autoOn() && S.vx.activated)) return false; const lang = S.lang, eng = V.engineFor(lang); if (eng !== 'device') return false; if(rec||cap||V.state==='listening')V.stopListening(true); V.stopSpeaking(true); V.fs = { id: m.id, said: 0, q: [], lang, tok: ++V.token, busy: false }; V.speakingId = m.id; V.engine = 'device'; return true; };
   V.feed = (m, text, done) => { const f = V.fs; if (!f || f.id !== m.id || f.tok !== V.token) return; const rest = text.slice(f.said), sent = rest.match(/^[\s\S]*?[.!?؟](?=\s|$)/); let cut = sent ? sent[0] : done ? rest : '';
     while (cut) { f.said += cut.length; const sp = V.prep(cut.trim(), f.lang); if (sp) f.q.push(sp); const r2 = text.slice(f.said).match(/^[\s\S]*?[.!?؟](?=\s|$)/); cut = r2 ? r2[0] : done ? text.slice(f.said) : ''; if (!text.slice(f.said)) break; }
-    pump(); if (done) f.done = true; };
+    if (done) f.done = true; pump(); };
   function pump() { const f = V.fs; if (!f || f.busy || f.tok !== V.token) return; if (!f.q.length) { if (f.done) { V.fs = null; V.speakingId = null; V.afterSpeak(); } return; }
-    f.busy = true; V.parts = f.q.slice(); V.set('speaking'); devSpeak([f.q.shift()], f.lang, f.tok).then(() => { f.busy = false; pump(); }).catch(() => { f.busy = false; V.fs = null; V.set('ready'); }); }
+    f.busy = true; V.parts = f.q.slice(); V.set('speaking'); devSpeak([f.q.shift()], f.lang, f.tok).then(() => { if(V.fs!==f||f.tok!==V.token)return; f.busy = false; pump(); }).catch(() => { if(V.fs!==f||f.tok!==V.token)return; f.busy = false; V.fs = null; V.set('ready'); }); }
   /* auto-speak only after the visitor has touched the page (Safari and Chrome block sound before that) */
   const autoOn = () => !S.vx.muted && (S.vx.auto != null ? S.vx.auto : (V.mode !== 'text' && VS().autoSpeak));
   V.spokenIds = new Set();
@@ -258,7 +270,7 @@
     let ac; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { V.set('nomic'); return; }
     V.set('listening'); let stream; ac.resume().catch(()=>{});
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-    catch (e) { ac.close(); V.set('nomic'); V.note(t('vo.err.micDenied')); return; }
+    catch (e) { ac.close(); if(sess!==V.sess)return; V.set('nomic'); V.note(t('vo.err.micDenied')); return; }
     if(sess!==V.sess || V.state!=='listening'){stream.getTracks().forEach(t=>t.stop()); ac.close(); return;}
     const src = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), bufs = []; let noise = 0.01, n = 0, voiced = 0, quietMs = 0;
     proc.onaudioprocess = e => { const d = e.inputBuffer.getChannelData(0); bufs.push(new Float32Array(d)); let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; const rms = Math.sqrt(s / d.length);
@@ -292,9 +304,9 @@
     if (VS().autoLang && isAr(txt) && S.lang !== 'ar') { E.setLang('ar'); V.note(t('vo.switchedAr')); }
     else if (VS().autoLang && !/[؀-ۿ]/.test(txt) && /[a-z]{3,}/i.test(txt) && S.lang === 'ar' && txt.split(/\s+/).length > 2) { E.setLang('en'); V.note(t('vo.switchedEn')); }
     if (V.mode === 'text' && !V.sendNow) { const ta = $('#w12-in') || $('#ai-in'); if (ta) { ta.value = (ta.value ? ta.value + ' ' : '') + txt; ta.focus(); } V.set('ready'); return; }
-    V.set('processing'); const n0 = S.chat.length;
-    try { const m = await E.Agent.send(txt); if (!m) { V.set('ready'); return; } if (V.mode === 'voice') paintTranscript(); }
-    catch (e) { V.set('ready'); V.note(t('vo.err.reply')); }
+    V.set('processing'); const n0 = S.chat.length,epoch=S.aiContextEpoch||0;
+    try { const m = await E.Agent.send(txt); if((S.aiContextEpoch||0)!==epoch)return; if (!m) { V.set('ready'); return; } if (V.mode === 'voice') paintTranscript(); }
+    catch (e) { if((S.aiContextEpoch||0)!==epoch)return; V.set('ready'); V.note(t('vo.err.reply')); }
     if (S.chat.length === n0) V.set('ready');
   };
 
@@ -459,7 +471,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { S.vx.loop=false; V.stopListening(true); } });
 
   /* replies created by buttons (chips, keep or undo, options) are spoken the same way */
-  ['ai-chip', 'cardundo', 'cardkeep', 'propapply', 'propkeep', 'o4apply', 'styleapply', 'vgo'].forEach(k => { const f = ACT[k]; if (!f) return; ACT[k] = (el, ev) => { const n0 = S.chat.length; const r = f(el, ev); const done = () => { if (S.chat.length > n0) { const m = S.chat[S.chat.length - 1]; if (m.role === 'assistant') V.onReply(m); } };
+  ['ai-chip', 'cardundo', 'cardkeep', 'propapply', 'propkeep', 'o4apply', 'styleapply', 'vgo'].forEach(k => { const f = ACT[k]; if (!f) return; ACT[k] = (el, ev) => { const n0 = S.chat.length,epoch=S.aiContextEpoch||0; const r = f(el, ev); const done = () => { if ((S.aiContextEpoch||0)===epoch&&S.chat.length > n0) { const m = S.chat[S.chat.length - 1]; if (m.role === 'assistant') V.onReply(m); } };
     if (r && r.then) r.then(done); else setTimeout(done, 0); return r; }; });
 
   /* ---------- kiosk: a new visitor starts with nothing from the previous one ---------- */

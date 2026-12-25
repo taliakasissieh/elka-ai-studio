@@ -371,15 +371,15 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         const cd = 0.6, zc = d / 2 - cd / 2;
         B.box(M.plinth, tf, 0, 0.05, zc - 0.04, w - 0.08, 0.1, cd - 0.08);
         B.box(M.side, tf, 0, 0.46, zc - 0.02, w - 0.04, 0.72, cd - 0.04, [0]); B.anim(4, tf, 0, 0); B.box(M.gap, tf, 0, 0.46, z0 - FT - 0.006, w - 0.05, 0.716, 0.006); B.anim(0);
-        const units = Math.max(1, Math.floor(m.w / 60)), uw = (w - 0.06) / units;
+        const units = E.kitchenFrontConfig(m,p).banks, uw = (w - 0.06) / units;
         for (let u = 0; u < units; u++) { const cx = -w / 2 + 0.03 + uw * u + uw / 2; let y = 0.1; [0.18, 0.24, 0.3].forEach(h => { const tf2 = tf; B.anim(2, tf, 0, z0, 0.38); B.box(M.front, tf2, cx, y + h / 2, z0 - FT / 2, uw - 0.004, h - 0.004, FT); if (hd.id !== 'h-push' && hd.id !== 'h-profile') { B.box(M.handle, tf2, cx, y + h - 0.05, z0 + 0.03, Math.min(0.3, uw * 0.5), 0.011, 0.011); } B.box(M.side, tf, cx, y + 0.02 + (h - 0.07) / 2, z0 - FT - 0.006 - (cd - 0.12) / 2, uw - 0.05, h - 0.07, cd - 0.12, [4]); B.anim(0); y += h; }); }
         const backFace = d / 2 - cd;
         if (fluted) { const n = Math.round((w - 0.06) / 0.03); for (let i = 0; i < n; i++) B.cyl(M.flute, tf, -w / 2 + 0.03 + (i + 0.5) * (w - 0.06) / n, 0.46, backFace - 0.004, 0.0165, 0.72, 8); }
         else B.box(M.front, tf, 0, 0.46, backFace - 0.01, w - 0.06, 0.72, 0.02);
         B.box(M.front, tf, -w / 2 + 0.015, 0.43, 0, 0.03, 0.86, d); B.box(M.front, tf, w / 2 - 0.015, 0.43, 0, 0.03, 0.86, d);
         B.box(M.top, tf, 0, 0.88, 0, w + 0.04, 0.04, d + 0.06);
-        if (!m.pen) { const n = Math.max(1, Math.floor(m.w / 65)); for (let i = 0; i < n; i++) { const sx = -w / 2 + (w / n) * (i + 0.5); const sz = -d / 2 - 0.14; B.rbox(M.fabric, tf, sx, 0.665, sz, 0.4, 0.075, 0.38, 0.034, 3); B.rbox(M.fabric, tf, sx, 0.79, sz - 0.17, 0.38, 0.2, 0.055, 0.025, 3); B.cyl(M.steel, tf, sx, 0.32, sz, 0.016, 0.62, 10); B.cyl(M.steel, tf, sx, 0.012, sz, 0.19, 0.016, 20); B.cyl(M.steel, tf, sx, 0.24, sz, 0.14, 0.01, 20); stools.push([tf.x + sx * tf.c + sz * tf.s, tf.z - sx * tf.s + sz * tf.c]); }
-          const np = Math.max(2, Math.min(3, Math.round(m.w / 90))); for (let i = 0; i < np; i++) { const px = -w / 2 + (w / np) * (i + 0.5), py = Math.min(R.H - 0.65, 1.75); B.cyl(M.plinth, tf, px, (py + R.H) / 2, 0, 0.004, R.H - py, 6); B.sphere(M.shade, tf, px, py, 0, 0.13); B.box(M.bulb, tf, px, py - 0.12, 0, 0.1, 0.012, 0.1); pend.push([tf.x + px * tf.c, py - 0.2, tf.z - px * tf.s]); } }
+        if (!m.pen) { const n = Math.max(1, Math.floor(m.w / 65)); for (let i = 0; i < n; i++) { const sx = -w / 2 + (w / n) * (i + 0.5); const sz = -d / 2 - 0.14; B.rbox(M.fabric, tf, sx, 0.665, sz, 0.4, 0.075, 0.38, 0.034, 3); B.rbox(M.fabric, tf, sx, 0.79, sz - 0.17, 0.38, 0.2, 0.055, 0.025, 3); B.cyl(M.steel, tf, sx, 0.32, sz, 0.016, 0.62, 10); B.cyl(M.steel, tf, sx, 0.012, sz, 0.19, 0.016, 20); B.cyl(M.steel, tf, sx, 0.24, sz, 0.14, 0.01, 20); stools.push([tf.x + sx * tf.c + sz * tf.s, tf.z - sx * tf.s + sz * tf.c]); } }
+        if(LT.pendants&&p.modules.find(v=>v.type==='island')===m){const np = Math.max(2, Math.round(m.w / 70)); for (let i = 0; i < np; i++) { const px = -w / 2 + (w / np) * (i + 0.5), py = Math.min(R.H - 0.65, 1.75); B.cyl(M.plinth, tf, px, (py + R.H) / 2, 0, 0.004, R.H - py, 6); B.sphere(M.shade, tf, px, py, 0, 0.13); B.box(M.bulb, tf, px, py - 0.12, 0, 0.1, 0.012, 0.1); pend.push([tf.x + px * tf.c, py - 0.2, tf.z - px * tf.s]); } }
         return;
       }
       if (lv === 'base') {
@@ -394,7 +394,7 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         else if (t === 'hob') { if (m.oven) { B.box(M.oven, tf, 0, 0.47, z0 - 0.01, w - 0.01, 0.6, 0.02); B.box(M.steel, tf, 0, 0.72, z0 + 0.03, w * 0.7, 0.014, 0.014); panel(0, 0.135, w - gapM * 2, 0.07, M.front, 'flat'); } else drawers(0.1, [0.28, topY - 0.38]); }
         else if (t === 'filler') B.box(M.front, tf, 0, 0.46, z0 - FT / 2, w - 0.002, 0.72, FT);
         else if (t === 'dw') { panel(0, (0.1 + topY) / 2, w - gapM * 2, topY - 0.1 - gapM * 2, M.front, styleDoor); handle(0, topY - 0.06, true, 0.3); }
-        else doors(0.1, topY, m.w >= 80 ? 2 : 1, M.front, false);
+        else doors(0.1, topY, E.kitchenFrontConfig(m,p).leaves, M.front, false);
         B.box(M.top, tf, 0, 0.84, 0.01, w, 0.04, d + 0.02);
         if (LT.plinth) B.box(M.led, tf, 0, 0.012, z0 - 0.09, w - 0.02, 0.006, 0.01);
         if (t === 'sink') { B.box(M.steel, tf, 0, 0.862, 0.02, w * 0.66, 0.004, d * 0.6); B.box(M.black, tf, 0, 0.8585, 0.02, w * 0.6, 0.002, d * 0.52); B.cyl(M.steel, tf, 0, 0.97, -d / 2 + 0.07, 0.016, 0.22, 12); B.box(M.steel, tf, 0, 1.08, -d / 2 + 0.16, 0.024, 0.024, 0.2); B.box(M.steel, tf, 0, 1.04, -d / 2 + 0.255, 0.022, 0.07, 0.022); }
@@ -407,21 +407,21 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
         B.box(M.plinth, tf, 0, 0.05, -0.04, w - 0.004, 0.1, d - 0.08); B.box(M.side, tf, 0, 0.1 + (th - 0.1) / 2, -0.025, w - 0.002, th - 0.1, d - 0.07, topen ? [0] : null);
         if (topen) for (let y = 0.5; y < th - 0.2; y += 0.38) B.box(M.side, tf, 0, y, -0.04, w - 0.04, 0.018, d - 0.14);
         B.anim(topen ? 3 : 0, tf, 0, 0); B.box(M.gap, tf, 0, 0.1 + (th - 0.1) / 2, z0 - FT - 0.004, w - 0.004, th - 0.104, 0.006); B.anim(0);
-        if (t === 'oven') { panel(0, 0.25, w - gapM * 2, 0.3, M.front, 'flat'); B.box(M.oven, tf, 0, 0.71, z0 - 0.01, w - 0.01, 0.58, 0.02); B.box(M.steel, tf, 0, 0.94, z0 + 0.03, w * 0.7, 0.014, 0.014); B.box(M.black, tf, 0, 1.22, z0 - 0.01, w - 0.01, 0.38, 0.02); B.box(M.steel, tf, 0, 1.22, z0 + 0.005, w - 0.05, 0.3, 0.004); B.box(M.black, tf, 0, 1.22, z0 + 0.008, w - 0.08, 0.26, 0.004); panel(0, 1.41 + (th - 1.41) / 2, w - gapM * 2, th - 1.41 - gapM * 2, M.front, styleDoor); }
+        if (t === 'oven') { drawers(0.1,[0.3]); B.box(M.oven, tf, 0, 0.71, z0 - 0.01, w - 0.01, 0.58, 0.02); B.box(M.steel, tf, 0, 0.94, z0 + 0.03, w * 0.7, 0.014, 0.014); B.box(M.black, tf, 0, 1.22, z0 - 0.01, w - 0.01, 0.38, 0.02); B.box(M.steel, tf, 0, 1.22, z0 + 0.005, w - 0.05, 0.3, 0.004); B.box(M.black, tf, 0, 1.22, z0 + 0.008, w - 0.08, 0.26, 0.004); doors(1.41,th,E.kitchenFrontConfig(m,p).leaves,M.front,true); }
         else if (t === 'fridge' && !HID.fridge) {
           /* freestanding-look fridge in a tall housing: brushed steel doors, bar handles, panel above */
           const top = Math.min(1.9, th - 0.25); B.box(M.steel, tf, 0, 0.1 + (0.86 - 0.1) / 2, z0 - 0.004, w - 0.03, 0.86 - 0.1 - 0.006, 0.03); B.box(M.steel, tf, 0, 0.86 + (top - 0.86) / 2, z0 - 0.004, w - 0.03, top - 0.86 - 0.006, 0.03);
           B.box(M.black, tf, 0, 0.86, z0 + 0.012, w - 0.03, 0.004, 0.004); B.box(M.black, tf, w / 2 - 0.06, 0.6, z0 + 0.03, 0.02, 0.34, 0.03); B.box(M.black, tf, w / 2 - 0.06, 1.2, z0 + 0.03, 0.02, 0.5, 0.03);
-          panel(0, top + (th - top) / 2, w - gapM * 2, th - top - gapM * 2, M.front, styleDoor);
+          doors(top,th,E.kitchenFrontConfig(m,p).leaves,M.front,true);
         } else if (t === 'coffee') {
           /* coffee station: open niche with a machine, pocket doors drawn open, drawers below, cupboard above */
-          const n0 = 0.92, n1 = 1.5; doors(0.1, n0 - 0.02, 1, M.front, false); panel(0, n1 + (th - n1) / 2, w - gapM * 2, th - n1 - gapM * 2, M.front, styleDoor); handle(w / 2 - 0.05, n1 + 0.12, false, 0.3);
+          const n0 = 0.92, n1 = 1.5; doors(0.1,n0-0.02,E.kitchenFrontConfig(m,p).leaves,M.front,false);doors(n1,th,E.kitchenFrontConfig(m,p).leaves,M.front,true);
           B.box(M.splash, tf, 0, (n0 + n1) / 2, -d / 2 + 0.03, w - 0.04, n1 - n0, 0.01); B.box(M.top, tf, 0, n0, z0 - 0.26, w - 0.03, 0.03, 0.5);
           B.box(M.black, tf, -0.06, n0 + 0.2, z0 - 0.3, 0.26, 0.36, 0.34); B.box(M.steel, tf, -0.06, n0 + 0.13, z0 - 0.12, 0.2, 0.03, 0.04); B.cyl(M.steel, tf, 0.16, n0 + 0.06, z0 - 0.2, 0.035, 0.09, 12);
           B.box(M.front, tf, -w / 2 + 0.012, (n0 + n1) / 2, z0 - 0.03, 0.018, n1 - n0 - 0.01, 0.06); B.box(M.front, tf, w / 2 - 0.012, (n0 + n1) / 2, z0 - 0.03, 0.018, n1 - n0 - 0.01, 0.06);
-          B.box(M.led, tf, 0, n1 - 0.012, z0 - 0.2, w - 0.08, 0.004, 0.012); led.push([tf.x + (z0 - 0.2) * tf.s, n1 - 0.05, tf.z + (z0 - 0.2) * tf.c]);
+          if(LT.inside){B.box(M.led, tf, 0, n1 - 0.012, z0 - 0.2, w - 0.08, 0.004, 0.012); led.push([tf.x + (z0 - 0.2) * tf.s, n1 - 0.05, tf.z + (z0 - 0.2) * tf.c]);}
         }
-        else { const cut = t === 'fridge' ? 0.82 : 1.42; if (t === 'tall') B.anim(1, tf, -w / 2 + gapM, z0); panel(0, 0.1 + (cut - 0.1) / 2, w - gapM * 2, cut - 0.1 - gapM * 2, M.front, styleDoor); panel(0, cut + (th - cut) / 2, w - gapM * 2, th - cut - gapM * 2, M.front, styleDoor); handle(w / 2 - 0.05, cut - 0.25, false, 0.4); handle(w / 2 - 0.05, cut + 0.3, false, 0.4); B.anim(0); }
+        else { const cut=t==='fridge'?0.1+Math.min(1.78,th-.4):0.1+(th-.1)*.64,n=t==='fridge'?1:E.kitchenFrontConfig(m,p).leaves;doors(.1,cut,n,M.front,false);doors(cut,th,n,M.front,true); }
         if (LT.plinth) B.box(M.led, tf, 0, 0.012, z0 - 0.09, w - 0.02, 0.006, 0.01);
       } else if (t === 'hood' && HID.hood) {
         /* concealed hood: a wall cabinet front with a slim steel visor */
@@ -431,7 +431,7 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       } else {
         B.box(M.side, tf, 0, 1.45 + wallH / 2, -0.02, w - 0.002, wallH, d - 0.045, [0]); B.box(M.side, tf, 0, 1.45 + wallH / 2, -0.03, w - 0.04, 0.018, d - 0.09);
         B.anim(3, tf, 0, 0); B.box(M.gap, tf, 0, 1.45 + wallH / 2, z0 - FT - 0.004, w - 0.004, wallH - 0.004, 0.006); B.anim(0);
-        const n = m.w >= 80 ? 2 : 1, ww = w / n;
+        const n = E.kitchenFrontConfig(m,p).leaves, ww = w / n;
         for (let i = 0; i < n; i++) { const cx = -w / 2 + ww * i + ww / 2, left = n === 1 || i === 0; B.anim(left ? 1 : -1, tf, left ? cx - ww / 2 + gapM : cx + ww / 2 - gapM, z0); if (t === 'glass') { B.box(M.frame, tf, cx, 1.45 + wallH / 2, z0 - 0.012, ww - 0.006, wallH - 0.006, 0.012); B.box(M.bronze, tf, cx, 1.45 + wallH / 2, z0 - 0.004, ww - 0.05, wallH - 0.05, 0.006); } else panel(cx, 1.45 + wallH / 2, ww - gapM * 2, wallH - gapM * 2, M.front, styleDoor); handle(n === 1 ? w / 2 - 0.05 : (i === 0 ? cx + ww / 2 - 0.05 : cx - ww / 2 + 0.05), 1.45 + 0.12, false, 0.18); B.anim(0); }
         B.box(M.led, tf, 0, 1.447, z0 - 0.05, w - 0.04, 0.004, 0.012);
         led.push([tf.x + 0 * tf.c + (z0 - 0.1) * tf.s, 1.38, tf.z - 0 * tf.s + (z0 - 0.1) * tf.c]);
@@ -481,7 +481,25 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     }
     const B = new Builder(), T = (k, mk) => G.tex(k, mk), ft = (key, fb) => T('f:' + key, () => { const im = E.texImg(E.TEXF[key]); im.fallback = fb; return im; });
     const fin = E.mat(o.fin || 'm-walnut') || E.cfg.mats[0];
-    const wood = { key: 'pw', tex: E.TEXF[fin.id] && !fin.paint ? ft(fin.id, () => E.texCanvas(fin.id, o.colour, 512)) : T('m:' + fin.id + ':' + (o.colour || ''), () => E.texCanvas(fin.id, o.colour, 512)), color: [1, 1, 1], rough: fin.tex === 'gloss' ? 0.14 : fin.tex==='wood'?0.39:0.5, spec: 0.52, uvs: 1.36 };
+    // Furniture uses the same physical material scale and approved swatches as the kitchen.
+    // Optional locally supplied PBR maps are attached without changing editable geometry.
+    const photo = E.S && E.S.settings && E.S.settings.matImg && E.S.settings.matImg[fin.id];
+    const fallback = () => E.texCanvas(fin.id, o.colour, 512);
+    const frontTex = photo ? T('m:' + fin.id + ':' + (o.colour || '') + ':p', () => { const im = new Image(); im.src = photo; im.fallback = fallback; return im; }) :
+      E.TEXF[fin.id] && !fin.paint ? ft(fin.id, fallback) : T('m:' + fin.id + ':' + (o.colour || ''), fallback);
+    const wood = { key: 'pw', tex: frontTex, color: [1, 1, 1],
+      rough: ({ gloss: 0.14, paint: 0.62, wood: 0.5, metal: 0.32, glass: 0.08 })[fin.tex] ?? 0.5,
+      metal: fin.tex === 'metal' ? 1 : 0, spec: fin.tex === 'gloss' ? 0.9 : 0.5,
+      uvs: fin.tex === 'wood' && E.TEXF[fin.id] ? 0.62 : 0.9 };
+    const MP = E.TEXMAPS || {};
+    const maps = (m, id) => {
+      const k = (E.TEXF[id] || '').replace(/^tex\//, '').replace(/\.jpg$/, ''), e = MP[k];
+      if (!e) return;
+      if (e.n) m.nrm = T('n:' + k, () => E.texImg(e.n));
+      if (e.r) m.rgh = T('r:' + k, () => E.texImg(e.r));
+    };
+    if (!photo && !fin.paint) maps(wood, fin.id);
+    const envTex = MP.env ? T('env', () => E.texImg(MP.env)) : null;
     const fabK = o.fab || 'boucle', fab = { key: 'pf', tex: ft(fabK), color: [1, 1, 1], rough: fabK === 'leather' ? 0.45 : 0.95, spec: fabK === 'leather' ? 0.6 : 0.2, uvs: fabK === 'leather' ? 0.6 : 0.3 };
     const legK = o.leg || 'brass', leg = legK === 'black' ? { key: 'pl', color: lin('#151413'), rough: 0.35, metal: 1, spec: 0.8 } : legK === 'wood' ? wood : { key: 'pl', tex: ft(legK === 'steel' ? 'steel' : 'brass'), color: [1, 1, 1], metal: 1, rough: 0.3, uvs: 0.3 };
     const stone = { key: 'ps', tex: ft(o.stone || 'marble'), color: [1, 1, 1], rough: 0.16, spec: 0.6, uvs: 1.4 };
@@ -517,13 +535,33 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     }
     /* backdrop: floor and a wall behind */
     const fl = { key: 'pfl', tex: ft('floor', () => canvasTex('floor')), color: [1, 1, 1], rough: 0.42, uvs: 1.25, ao: 1, spec: 0.5, cast: false }, wl = { key: 'pwl', tex: ft('wall', () => canvasTex('plaster')), color: [1, 1, 1], rough: 0.92, uvs: 1.6, cast: false };
+    maps(fab, fabK); maps(stone, o.stone || 'marble'); maps(linen, 'linen'); maps(brass, 'brass'); if (leg !== wood && legK !== 'black') maps(leg, legK === 'steel' ? 'steel' : 'brass'); maps(fl, 'floor'); maps(wl, 'wall');
     const span = Math.max(W, D) + 3; B.box(fl, ID, 0, -0.01, 0, span * 2, 0.02, span * 2); B.box(wl, ID, 0, 2.2, -D / 2 - (kind === 'bookcase' || kind === 'w12' ? 0.01 : 0.35), span * 2, 4.4, 0.05);
     const AOS = 512, ext = span, acv = document.createElement('canvas'); acv.width = acv.height = AOS; const x2 = acv.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, AOS, AOS); x2.fillStyle = '#000';
-    const PX = v => (v + ext) / (ext * 2) * AOS; for (let k = 8; k >= 0; k--) { x2.globalAlpha = 0.12; x2.fillRect(PX(-W / 2) - k * 1.6, PX(-D / 2) - k * 1.6, PX(W / 2) - PX(-W / 2) + k * 3.2, PX(D / 2) - PX(-D / 2) + k * 3.2); } x2.globalAlpha = 1;
-    const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, 0, 0], sp = Math.max(W, D) + 1.5, lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, 1, 30), M4.look([dir[0] * 12, dir[1] * 12, dir[2] * 12], ctr, [0, 1, 0]));
+    const PX = v => (v + ext) / (ext * 2) * AOS;
+    const contact = (cx, cz, w, d, alpha, blur) => { for (let k = 8; k >= 0; k--) {
+      const pad = k * blur;
+      x2.globalAlpha = alpha;
+      x2.fillRect(PX(cx - w / 2) - pad, PX(cz - d / 2) - pad, PX(cx + w / 2) - PX(cx - w / 2) + 2 * pad, PX(cz + d / 2) - PX(cz - d / 2) + 2 * pad);
+    } };
+    // Leg-supported editable furniture needs contact near the feet, not a solid floor shadow
+    // beneath the whole carcass. Directional shadows still follow the actual geometry.
+    if (kind === 'w12' && o.w12?.legs > 0) {
+      contact(0, 0, W, D, 0.025, 1.3);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const carcassDepth = D - (o.w12.doors === 'hinged' || o.w12.doors === 'glass' ? 0.019 : 0);
+        contact(sx * Math.max(0, W / 2 - 0.05), -D / 2 + carcassDepth / 2 + sz * Math.max(0, carcassDepth / 2 - 0.05), 0.035, 0.035, 0.13, 0.55);
+      }
+    } else contact(0, 0, W, D, 0.12, 1.6);
+    x2.globalAlpha = 1;
+    // Fit the sun camera to the product, using the existing finite shadow map more efficiently.
+    // The floor and wall do not cast; the extra margin includes fittings and opened fronts.
+    const dir = V.norm([0.5, 1.0, 0.75]), ctr = [0, H / 2, 0], sp = Math.hypot(W, D, H) / 2 + 0.9;
+    const dist = Math.max(8, sp + 2), eye = ctr.map((x,i) => x + dir[i] * dist);
+    const lvp = M4.mul(M4.ortho(-sp, sp, -sp, sp, Math.max(0.1, dist - sp), dist + sp), M4.look(eye, ctr, [0, 1, 0]));
     const plp = new Float32Array([0, -10, 0, 0, -10, 0, 0, -10, 0, 0, -10, 0]), plc = new Float32Array(12);
     (L12 || []).slice(0, 4).forEach((l, i) => { plp.set(l.slice(0, 3), i * 3); plc.set(l.slice(3, 6), i * 3); });
-    const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.45, 1.26, 1.02], sky: [0.43, 0.45, 0.48], ground: [0.24, 0.19, 0.15] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], hideFor: () => ({}) };
+    const sc = { draws: G.upload(B), light: { vp: lvp, dir, col: [1.45, 1.26, 1.02], sky: [0.43, 0.45, 0.48], ground: [0.24, 0.19, 0.15] }, plp, plc, room: { L: W, W: D, H }, aoTex: G.noAO ? null : G.rawTex(acv), aoM: [-ext, -ext, ext * 2, ext * 2], env: envTex, envI: MP.envI || 1, hideFor: () => ({}) };
     sc.bbox = { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2, y1: H }; sc.tris = sc.draws.reduce((a, d) => a + d.n / 3, 0); sc.picks = B.picks; sc.kind = kind; return sc;
   }
 
@@ -572,8 +610,21 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     /* automatic framing: fit everything that was designed, not just the room */
     function frameBox() { const sc = G && G.scene; if (!sc) return null; const b = sc.bbox || { x0: 0, x1: room.L, z0: 0, z1: room.W, y1: 2.2 }; return b; }
     function autoAng() { const lay = (G && G.scene && G.scene.layout) || ''; return lay === 'U' ? [0, 0.88] : lay === 'galley' ? [Math.PI / 2, 0.85] : [Math.PI / 4, 1.08]; }
+    function productFrame(b, th, ph, asp, fov) {
+      const tx = (b.x0 + b.x1) / 2, ty = b.y1 / 2, tz = (b.z0 + b.z1) / 2;
+      const dir = [Math.sin(ph) * Math.sin(th), Math.cos(ph), Math.sin(ph) * Math.cos(th)];
+      const right = V.norm(V.cross([0, 1, 0], dir)), up = V.cross(dir, right);
+      const vTan = Math.tan(fov / 2) * 0.88, hTan = vTan * Math.max(0.1, asp);
+      let r = 0;
+      for (const x of [b.x0, b.x1]) for (const y of [0, b.y1]) for (const z of [b.z0, b.z1]) {
+        const q = [x - tx, y - ty, z - tz];
+        r = Math.max(r, V.dot(q, dir) + Math.max(Math.abs(V.dot(q, right)) / hTan, Math.abs(V.dot(q, up)) / vTan));
+      }
+      return {tx,ty,tz,r:E.clamp(r + 0.1, 1.2, 30),th,ph};
+    }
     function framed(th, ph) { const b = frameBox(), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, rad = Math.hypot(b.x1 - b.x0, b.z1 - b.z0, b.y1) / 2 + 0.25;
       const asp = G && G.cv.height ? G.cv.width / G.cv.height : 1.5, fov = view.fov || 0.72, f = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * asp));
+      if (curKind !== 'kitchen') return productFrame(b, th, ph, asp, fov);
       return { tx: cx, ty: Math.min(1.1, b.y1 / 2), tz: cz, r: E.clamp(rad / Math.sin(f / 2) * 0.92, 2, 30), th: th, ph: ph }; }
     /* first-person walkthrough: eye height 1.6 m, collisions with cabinets and walls */
     const EYE = 1.6;
@@ -610,19 +661,33 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
     let adapt = 1, slow = 0, lastF = 0, ema = 16;
     /* adaptive resolution: frame intervals are measured only while the view is moving; sustained slow frames lower the resolution one step (never below 1x) */
     function pace() { const now = performance.now(), d = now - lastF; lastF = now; if (d > 120 || quality !== 'auto') return; ema = ema * 0.85 + d * 0.15; if (ema > 40) { if (++slow > 24 && adapt > 0.62) { adapt = Math.max(0.6, adapt * 0.8); slow = 0; ema = 20; size(); } } else slow = Math.max(0, slow - 1); }
-    const dprNow = () => { const dev = window.devicePixelRatio || 1; return quality === 'lite' ? 1 : quality === 'high' ? Math.min(2, dev) : Math.max(1, Math.min(2, dev) * adapt); };
-    function size() { if (!G || !host) return; const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const dpr = dprNow(); G.cv.width = Math.round(w * dpr); G.cv.height = Math.round(h * dpr); G.cv.style.width = w + 'px'; G.cv.style.height = h + 'px'; render(); }
+    // Retina phone previews can be sharper than 2x without paying for a full 3x tablet buffer.
+    // Cap total pixels so the same renderer remains practical on large iPads and desktops.
+    function pixelRatio(mode, device, w, h, adaptive = 1) {
+      if (mode === 'lite') return Math.min(1, Math.sqrt(1800000 / Math.max(1, w * h)));
+      const high = mode === 'high', target = Math.min(high ? 3 : 2.5, Math.max(1, device || 1));
+      return Math.min(Math.max(1, target * (high ? 1 : adaptive)), Math.sqrt((high ? 3200000 : 1800000) / Math.max(1, w * h)));
+    }
+    const dprNow = () => pixelRatio(quality, window.devicePixelRatio || 1, host?.clientWidth || 1, host?.clientHeight || 1, adapt);
+    function size() { if (!G || !host) return; const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; const dpr = dprNow(), sw = Math.max(1, Math.floor(w * dpr)), sh = Math.max(1, Math.floor(h * dpr));
+      const aspectChanged = Math.abs(G.cv.width / Math.max(1, G.cv.height) - sw / sh) > 0.015;
+      if (G.cv.width !== sw) G.cv.width = sw;
+      if (G.cv.height !== sh) G.cv.height = sh;
+      // Keep the automatic product camera framed after responsive/orientation changes;
+      // manual orbit/zoom stays under the customer's control.
+      if (aspectChanged && G.scene && curKind !== 'kitchen' && !userView && !view.walk) Object.assign(view, framed(view.th, view.ph));
+      G.cv.style.width = w + 'px'; G.cv.style.height = h + 'px'; render(); }
     function mount(el) { if (!init()) return false; host = el; if (G.cv.parentNode !== el) el.appendChild(G.cv); if (ro) ro.disconnect(); ro = new ResizeObserver(size); ro.observe(el); size(); return true; }
     function build(p) {
       if (!init()) return;
-      const t0 = performance.now(); lastP = p; if (curKind !== 'kitchen') userView = false; curKind = 'kitchen'; G.setScene(buildKitchen(G, p)); room = G.scene.room;
+      const t0 = performance.now(); lastP = p; if (curKind !== 'kitchen') { userView = false; view.walk = false; view.fov = 0.72; } curKind = 'kitchen'; G.setScene(buildKitchen(G, p)); room = G.scene.room;
       G.openD = G.openD || 0; G.openW = G.openW || 0;
       if (view.walk) { if (blocked(view.ex, view.ez)) { const sp = standPoint(); view.ex = sp.ex; view.ez = sp.ez; } }
       else if (!userView) Object.assign(view, framed(...autoAng())); else { view.tx = room.L / 2; view.tz = room.W / 2; view.ty = 0.95; }
       E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length, buildMs: Math.round(performance.now() - t0), shadows: G.shadowOK, renderer: G.rendererName };
       render(); selfCheck();
     }
-    function render() { if (!G || !G.ok || !host || !G.scene) return; const t0 = performance.now(); G.draw(view, G.cv.width, G.cv.height, bg()); pace(); if (E.K3D.stats) { E.K3D.stats.frameMs = Math.round(performance.now() - t0); E.K3D.stats.dpr = +dprNow().toFixed(2); E.K3D.stats.canvas = [G.cv.width, G.cv.height]; E.K3D.stats.shadowMap = G.SS; E.K3D.stats.aniso = G.aniso; } }
+    function render() { if (!G || !G.ok || !host || !G.scene) return; const t0 = performance.now(); G.draw(view, G.cv.width, G.cv.height, bg()); pace(); if (E.K3D.stats) { E.K3D.stats.frameMs = Math.round(performance.now() - t0); E.K3D.stats.dpr = +dprNow().toFixed(2); E.K3D.stats.canvas = [G.cv.width, G.cv.height]; E.K3D.stats.shadowMap = G.SS; E.K3D.stats.aniso = G.aniso; E.K3D.stats.antialias = !!G.gl.getContextAttributes()?.antialias; } }
     /* on-device verification: read back pixels and confirm real geometry was drawn */
     function selfCheck() {
       if (!G || !G.ok || !G.cv.width) return null;
@@ -709,7 +774,7 @@ col*=0.99;col=clamp((col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14),0.0,1.0);gl
       G.cv.addEventListener('pointerdown', e => { st = { x: e.clientX, y: e.clientY, t: performance.now(), n: (st && performance.now() - st.t < 50) ? 2 : 1 }; });
       G.cv.addEventListener('pointerup', e => { if (!st || view.walk) return; const moved = Math.hypot(e.clientX - st.x, e.clientY - st.y), dt = performance.now() - st.t; if (moved < 7 && dt < 450 && tapCb) { const hit = pickAt(e.clientX, e.clientY); tapCb(hit, e); } st = null; }); }
     function showProduct(kind, o) { if (!init()) return false; const fresh = curKind !== kind; curKind = kind; lastProd = [kind, o || {}]; G.setScene(buildProduct(G, kind, o || {})); room = G.scene.room;
-      if (fresh || !userView) { userView = false; const b = G.scene.bbox || {}; Object.assign(view, framed(0.32, 1.39)); view.r *= 1.12; if (b.y1) view.ty = b.y1 * 0.48; } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
+      if (fresh || !userView) { userView = false; view.walk = false; view.fov = 0.72; Object.assign(view, framed(0.32, 1.39)); } E.K3D.stats = { tris: G.scene.tris, draws: G.scene.draws.length }; bindTap(); render(); return true; }
     return { mount, build, render, preset, setGroup, groupOpen, closeAll, openAll, pickAt, pickRay, rayAt, showProduct, project, cam: () => G && G.lastCam, scene: () => G && G.scene, onTap: f => { tapCb = f; bindTap(); }, kind: () => curKind, refresh: () => { if (curKind === 'kitchen') { if (lastP && G && G.ok) build(lastP); } else if (lastProd) showProduct(lastProd[0], lastProd[1]); }, snapshot, thumb, still, productThumb, selfCheck, available: () => init(), failed: () => failed, view,
       walk: on => setWalk(on == null ? !view.walk : on), isWalk: () => !!view.walk, move: (f, sd) => move(f, sd || 0), turn: a => { view.yaw += a; req(); },
       rebuild: () => { if (lastP && G && G.ok) build(lastP); }, open, openState: () => ({ doors: !!(G && G.openD > 0.5), drawers: !!(G && G.openW > 0.5) }), quality: setQuality, getQuality: () => quality, frame: () => preset('auto') };

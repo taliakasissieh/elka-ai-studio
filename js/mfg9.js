@@ -16,7 +16,7 @@
     worktopT: 30, worktopOverhang: 20, worktopMaxL: 3000, shelfSetback: 20, drawerSideClear: 13, drawerBoxT: 16, drawerBottomT: 8, railDepth: 100, maxDoorW: 600, islandUnitMax: 900,
     sheetL: 2800, sheetW: 2070, sheetMargin: 10, kerf: 4, rotateNoGrain: true, grainMats: ['m-walnut', 'm-oak', 'm-ash', 'm-fumed'],
     codes: { carcass: 'DEMO-MEL-WHT-18', back: 'DEMO-HDF-WHT-8', shelf: 'DEMO-MEL-WHT-18', drawerBox: 'DEMO-MEL-WHT-16', drawerBottom: 'DEMO-HDF-WHT-8', plinth: 'DEMO-MEL-ANT-18', edgeCarcass: 'DEMO-ABS-WHT', edgeFront: 'DEMO-ABS-FRONT' },
-    hw: { hinge: 'Demo concealed hinge 110°', runner: 'Demo full-extension runner (pair)', leg: 'Demo adjustable leg 100–150 mm', hanger: 'Demo wall-cabinet hanger (pair)', support: 'Demo shelf support', corner: 'Demo corner mechanism' } };
+    hw: { push: 'Demo push-to-open mechanism (requires hardware selection)', hinge: 'Demo concealed hinge 110°', runner: 'Demo full-extension runner (pair)', leg: 'Demo adjustable leg 100–150 mm', hanger: 'Demo wall-cabinet hanger (pair)', support: 'Demo shelf support', corner: 'Demo corner mechanism' } };
   M9.rules = () => { const r = Object.assign({}, M9.DEMO, S.settings.mfgRules || {}); r.codes = Object.assign({}, M9.DEMO.codes, (S.settings.mfgRules || {}).codes || {}); r.hw = Object.assign({}, M9.DEMO.hw, (S.settings.mfgRules || {}).hw || {}); return r; };
   M9.who = () => (S.staff && S.staff.user && S.staff.user.username) || (S.staff && S.staff.authed ? t('m9.demoStaff') : 'staff');
   M9.isDemoRules = () => !(S.settings.mfgRules && S.settings.mfgRules.confirmedBy);
@@ -28,14 +28,14 @@
   const hash = s => { let h1 = 0x811c9dc5, h2 = 0; for (let i = 0; i < s.length; i++) { h1 ^= s.charCodeAt(i); h1 = Math.imul(h1, 16777619) >>> 0; h2 = (h2 * 31 + s.charCodeAt(i)) >>> 0; } return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 12); };
   /* the revision covers rule VALUES; who confirmed them is a record, not a design change */
   const ruleValues = () => { const r = Object.assign({}, M9.rules()); delete r.confirmedBy; delete r.confirmedAt; delete r.demo; return r; };
-  M9.rev = p => hash(JSON.stringify({ r: p.room, m: (p.modules || []).map(m => [m.id, m.type, m.w, m.d, m.x, m.y, m.rot, m.run, m.pen || 0]), c: [p.cabMat, p.colour, p.counterMat, p.handle], l: p.lighting || {}, rules: ruleValues(), furniture: p.furniture?.length ? p.furniture : undefined }));
+  M9.rev = p => hash(JSON.stringify({ frontConfig:2, hidden:p.hidden||{}, r: p.room, m: (p.modules || []).map(m => [m.id, m.type, m.w, m.d, m.x, m.y, m.rot, m.run, m.pen || 0, ...(m.type === 'hob' && m.oven ? [true] : [])]), c: [p.cabMat, p.colour, p.counterMat, p.handle], l: p.lighting || {}, rules: ruleValues(), furniture: p.furniture?.length ? p.furniture : undefined }));
 
   /* ---------------- cabinet order and codes ---------------- */
   const along = m => { const f = E.fp(m); return m.run === 'N' || m.run === 'S' ? f.x : f.y; };
   M9.cabinets = p => { const R = M9.rules(), ord = { N: 0, E: 1, S: 2, W: 3 };
     const mods = (p.modules || []).filter(m => E.MOD[m.type]).slice().sort((a, b) => ((a.type === 'island') - (b.type === 'island')) || (ord[a.run] ?? 9) - (ord[b.run] ?? 9) || ({ tall: 0, base: 1, wall: 2 }[E.MOD[a.type].level] - { tall: 0, base: 1, wall: 2 }[E.MOD[b.type].level]) || along(a) - along(b));
-    let n = 0; return mods.flatMap(m => { const Wm = Math.round(m.w * 10); if (m.type !== 'island' || Wm <= R.islandUnitMax) return [one(m, Wm, 0)];
-      const k = Math.ceil(Wm / R.islandUnitMax), base = Math.floor(Wm / k), out = []; let ox = 0; for (let i = 0; i < k; i++) { const w = i === k - 1 ? Wm - ox : base; out.push(one(m, w, ox, Wm)); ox += w; } return out; });
+    let n = 0; return mods.flatMap(m => { const Wm = Math.round(m.w * 10); if (m.type !== 'island') return [one(m, Wm, 0)];
+      const k = E.kitchenFrontConfig(m,p,R).banks, base = Math.floor(Wm / k), out = []; let ox = 0; for (let i = 0; i < k; i++) { const w = i === k - 1 ? Wm - ox : base; out.push(one(m, w, ox, Wm)); ox += w; } return out; });
     function one(m, W, ox, mW) { const lv = E.MOD[m.type].level, wt = wallTop(p, R);
       const H = m.type === 'island' ? R.baseCarcassH : lv === 'wall' ? wt - R.wallBottom : lv === 'tall' ? wt - R.plinthH : R.baseCarcassH;
       const D = m.type === 'island' ? Math.round(m.d * 10) : lv === 'wall' ? R.wallCarcassD : lv === 'tall' ? R.tallCarcassD : R.baseCarcassD;
@@ -52,8 +52,9 @@
     const add = (part, mat, L_, W_, T_, o) => { const id = `${c.code}-${part}`; out.push(Object.assign({ id, cab: c.code, part, mat, L: Math.round(L_), W: Math.round(W_), T: T_, qty: 1, grain: '', edges: '' }, o || {})); };
     const H = c.H, W = c.W, D = c.D, inW = W - 2 * T;
     const noCarcass = ['dw', 'hood', 'filler'].includes(c.type);
+    let doorIndex = 0;
     const doors = (h, y, n) => { n = n || Math.max(1, Math.ceil(W / R.maxDoorW)); const dw = (W - R.doorGap * (n + 1)) / n, dh = h - R.doorGap;
-      for (let i = 0; i < n; i++) { add('DR' + (i + 1), fc, dh, dw, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap + i * (dw + R.doorGap), y, z: D, ex: 'z' });
+      for (let i = 0; i < n; i++) { add('DR' + (++doorIndex), fc, dh, dw, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap + i * (dw + R.doorGap), y, z: D, ex: 'z' });
         const nh = dh <= 900 ? 2 : dh <= 1500 ? 3 : 4; hw.push(['hinge', nh]); hw.push(['handle', 1]); } };
     const drawers = (hs, y) => { let yy = y; hs.forEach((h, i) => { const fh = h - R.doorGap; add('DF' + (i + 1), fc, W - 2 * R.doorGap, fh, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, x: R.doorGap, y: yy, z: D, ex: 'z' });
         const bw = inW - 2 * R.drawerSideClear, bd = D - 60, bh = Math.max(70, fh - 60);
@@ -64,6 +65,12 @@
     if (c.type === 'dw') { add('DW', fc, H - R.doorGap, W - 2 * R.doorGap, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, note: t('m9.n.dwPanel'), x: R.doorGap, y: 0, z: D }); hw.push(['handle', 1]); ops.push({ kind: 'dishwasher', w: W, h: H, d: D }); return { parts: out, hw, ops }; }
     if (c.type === 'hood') { ops.push({ kind: 'hood', w: W, h: H, d: D }); return { parts: out, hw, ops }; }
     if (c.type === 'filler') { add('FL', fc, H, W, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2', band: R.codes.edgeFront, x: 0, y: 0, z: D }); return { parts: out, hw, ops }; }
+    // An under-counter oven is rendered instead of the normal three drawers.
+    // Until an approved appliance template is specified, do not invent a cut list.
+    if (c.type === 'hob' && c.m.oven) {
+      ops.push({ kind: 'hob', w: W, note: t('m9.n.hobCut') }, { kind: 'undercounterOven', note: t('m9.n.undercounterOven') });
+      return { parts: out, hw, ops };
+    }
     /* carcass */
     const sideL = H, sideW = D;
     add('SL', R.codes.carcass, sideL, sideW, T, { edges: 'L1', band: R.codes.edgeCarcass, x: 0, y: 0, z: 0, sx: T, sy: H, sz: D, ex: 'x-' });
@@ -76,16 +83,22 @@
     if (c.level !== 'wall') hw.push(['leg', c.W <= 600 ? 4 : 6]); else hw.push(['hanger', 1]);
     /* interior and fronts by type */
     const shelf = (n) => { if (n <= 0) return; const sl = inW - 2, sw = D - R.shelfSetback - BT; for (let i = 0; i < n; i++) add('SH' + (i + 1), R.codes.shelf, sl, sw, R.shelfT, { edges: 'L1', band: R.codes.edgeCarcass, x: T + 1, y: Math.round((H / (n + 1)) * (i + 1)), z: BT, sx: sl, sy: R.shelfT, sz: sw }); hw.push(['support', 4 * n]); };
-    const tp = c.type;
-    if (tp === 'drawer' || tp === 'hob') { const hs = tp === 'hob' ? [Math.round(H * 0.32), Math.round(H * 0.34), H - Math.round(H * 0.32) - Math.round(H * 0.34)] : [Math.round(H * 0.25), Math.round(H * 0.33), H - Math.round(H * 0.25) - Math.round(H * 0.33)]; drawers(hs, 0); if (tp === 'hob') ops.push({ kind: 'hob', w: W, note: t('m9.n.hobCut') }); }
-    else if (tp === 'sink') { doors(H, 0); ops.push({ kind: 'sink', w: W, note: t('m9.n.sinkCut') }); }
-    else if (tp === 'corner') { doors(H, 0, 1); shelf(1); hw.push(['corner', 1]); }
-    else if (tp === 'oven') { const ov = 600, low = 300; drawers([low], 0); ops.push({ kind: 'oven', w: W - 2 * T, h: ov, y: low }); add('FX', R.codes.shelf, inW, D - BT, T, { edges: 'L1', band: R.codes.edgeCarcass, note: t('m9.n.fixed'), x: T, y: low + ov, z: BT }); doors(H - low - ov, low + ov); shelf(2); }
-    else if (tp === 'fridge') { const fh = Math.min(1780, H - 300); ops.push({ kind: 'fridge', w: W - 2 * T, h: fh }); add('FX', R.codes.shelf, inW, D - BT, T, { edges: 'L1', band: R.codes.edgeCarcass, note: t('m9.n.fixed'), x: T, y: fh, z: BT }); doors(fh, 0, 1); doors(H - fh, fh, 1); }
-    else if (tp === 'tall' || tp === 'coffee') { doors(H, 0); shelf(4); if (tp === 'coffee') ops.push({ kind: 'coffee', w: W - 2 * T, h: 450 }); }
-    else if (tp === 'wall' || tp === 'glass') { if (tp === 'glass') { const n = Math.max(1, Math.ceil(W / R.maxDoorW)), dw = (W - R.doorGap * (n + 1)) / n; for (let i = 0; i < n; i++) { add('GD' + (i + 1), 'GLASS-FRAME-' + (p.cabMat || '').replace(/^m-/, '').toUpperCase(), H - R.doorGap, dw, R.frontT, { edges: '', note: t('m9.n.glass'), x: R.doorGap + i * (dw + R.doorGap), y: 0, z: D }); hw.push(['hinge', 2]); hw.push(['handle', 1]); } } else doors(H, 0); shelf(2); }
-    else if (tp === 'island') { /* working side: base units; seating side: finished back panel */ doors(H, 0); shelf(1); add('EP', fc, H, W, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, note: t('m9.n.islandBack'), x: 0, y: 0, z: -R.frontT }); }
-    else { doors(H, 0); shelf(1); }
+    const tp = c.type, cfg=E.kitchenFrontConfig(c.m,p,R);
+    if (tp === 'drawer' || tp === 'hob') { const hs = tp === 'hob' ? [Math.round(H * 0.40), H - Math.round(H * 0.40)] : [Math.round(H * 0.25), Math.round(H * 0.33), H - Math.round(H * 0.25) - Math.round(H * 0.33)]; drawers(hs, 0); if (tp === 'hob') ops.push({ kind: 'hob', w: W, note: t('m9.n.hobCut') }); }
+    else if (tp === 'sink') { doors(H, 0, cfg.leaves); ops.push({ kind: 'sink', w: W, note: t('m9.n.sinkCut') }); }
+    else if (tp === 'corner') { doors(H, 0, cfg.leaves); shelf(1); hw.push(['corner', 1]); }
+    else if (tp === 'oven') { const ov=600, low=300, micro=400, top=low+ov+micro;
+      drawers([low],0); ops.push({kind:'oven',w:inW,h:ov,y:low},{kind:'microwave',w:inW,h:micro,y:low+ov});
+      if(H>top+R.doorGap){add('FX',R.codes.shelf,inW,D-BT,T,{edges:'L1',band:R.codes.edgeCarcass,note:t('m9.n.fixed'),x:T,y:top,z:BT});doors(H-top,top,cfg.leaves);}
+    }
+    else if (tp === 'fridge') { const fh=Math.min(1780,H-300);ops.push({kind:'fridge',w:inW,h:fh});add('FX',R.codes.shelf,inW,D-BT,T,{edges:'L1',band:R.codes.edgeCarcass,note:t('m9.n.fixed'),x:T,y:fh,z:BT});
+      if(p.hidden?.fridge) {doors(fh,0,1);doors(H-fh,fh,1);}else doors(H-fh,fh,cfg.leaves);
+    }
+    else if (tp === 'tall') { const low=Math.round(H*.64);doors(low,0,cfg.leaves);doors(H-low,low,cfg.leaves);shelf(4); }
+    else if (tp === 'coffee') { const low=Math.round(H*.39), niche=Math.min(580,Math.floor(H*.3)), top=low+niche;doors(low,0,cfg.leaves);doors(H-top,top,cfg.leaves);ops.push({kind:'coffee',w:inW,h:niche,y:low}); }
+    else if (tp === 'wall' || tp === 'glass') { if (tp === 'glass') { const n = cfg.leaves, dw = (W - R.doorGap * (n + 1)) / n; for (let i = 0; i < n; i++) { add('GD' + (i + 1), 'GLASS-FRAME-' + (p.cabMat || '').replace(/^m-/, '').toUpperCase(), H - R.doorGap, dw, R.frontT, { edges: '', note: t('m9.n.glass'), x: R.doorGap + i * (dw + R.doorGap), y: 0, z: D }); hw.push(['hinge', 2]); hw.push(['handle', 1]); } } else doors(H, 0, cfg.leaves); shelf(2); }
+    else if (tp === 'island') { /* working side: base units; seating side: finished back panel */ drawers([Math.round(H*.25),Math.round(H/3),H-Math.round(H*.25)-Math.round(H/3)],0); add('EP', fc, H, W, R.frontT, { grain: gr ? 'L' : '', edges: 'L1 L2 W1 W2', band: R.codes.edgeFront, note: t('m9.n.islandBack'), x: 0, y: 0, z: -R.frontT }); }
+    else { doors(H, 0, cfg.leaves); shelf(1); }
     return { parts: out, hw, ops };
   };
 
@@ -109,7 +122,7 @@
     const maxL = R.sheetL - 2 * R.sheetMargin;
     runs.plinth.forEach(pl => { const k = Math.ceil(pl.L / maxL); for (let i = 0; i < k; i++) { const L_ = i === k - 1 ? pl.L - Math.floor(pl.L / k) * (k - 1) : Math.floor(pl.L / k);
       parts.push({ id: k > 1 ? pl.id + '-' + (i + 1) : pl.id, cab: pl.cabs.join(' '), part: 'PL', mat: pl.mat, L: L_, W: pl.H, T: R.carcassT, qty: 1, grain: '', edges: 'L1', band: R.codes.edgeCarcass, note: t('m9.n.plinth') + (k > 1 ? ' · ' + t('m9.n.joint') : '') }); } });
-    if (p.handle === 'h-push') delete hw.handle;
+    if (p.handle === 'h-push' && hw.handle) {hw.push=hw.handle;delete hw.handle;}
     cabs.forEach(c => { if (!c.parts) c.parts = []; }); const valid = M9.check(p, cabs, R);
     runs.tops.forEach(w => { if (w.L > R.worktopMaxL) { w.joints = Math.ceil(w.L / R.worktopMaxL) - 1; valid.push({ sev: 'warn', cab: w.id, k: 'topJoint', v: w.L }); } });
     const model = { rev, pid: p.id, ref: p.ref, rules: R, demoRules: M9.isDemoRules(), cabs, parts, hw, ops, runs, valid, at: Date.now() };
@@ -119,6 +132,10 @@
   M9.check = (p, cabs, R) => { const out = [];
     cabs.forEach(c => { if (c.W < 150 && c.type !== 'filler') out.push({ sev: 'err', cab: c.code, k: 'tooNarrow', v: c.W }); if (c.W > 1200 && !['island', 'fridge'].includes(c.type)) out.push({ sev: 'warn', cab: c.code, k: 'wide', v: c.W });
       if (c.H <= 0) out.push({ sev: 'err', cab: c.code, k: 'height', v: c.H }); });
+    for (const c of cabs) if (['oven','fridge','coffee','island','corner'].includes(c.type)) out.push({sev:'warn',cab:c.code,k:'templateReview',v:c.type});
+    for (const c of cabs) if (c.type === 'hob' && c.m.oven) out.push({ sev: 'err', cab: c.code, k: 'undercounterOven', v: c.code });
+    const ids = new Set();
+    for (const x of M9.parts0(cabs)) { if (ids.has(x.id)) out.push({ sev: 'err', cab: x.cab, k: 'duplicatePanelId', v: x.id }); ids.add(x.id); }
     const oversize = M9.parts0(cabs).filter(x => Math.max(x.L, x.W) > R.sheetL - 2 * R.sheetMargin || Math.min(x.L, x.W) > R.sheetW - 2 * R.sheetMargin);
     oversize.forEach(x => out.push({ sev: 'err', cab: x.cab, k: 'oversize', v: x.id }));
     const v = E.validate ? E.validate(p, 0).filter(x => x.sev === 'err') : []; v.forEach(x => out.push({ sev: 'err', cab: '', k: 'layout', v: E.vmsg ? E.vmsg(x) : x.k }));

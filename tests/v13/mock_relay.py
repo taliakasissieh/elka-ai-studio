@@ -2,7 +2,6 @@
 Nothing here calls Google: every model reply is scripted by the test. Used to check the studio's side of the
 contract (validation, transactions, confirmation, undo, labels, fallbacks, voice) — not Gemini's intelligence."""
 import json
-import re
 import time
 
 RELAY = 'https://relay.elka.test'
@@ -21,8 +20,18 @@ def init_script(consent=True):
 def context(body):
     """The project context the studio sent in the system message."""
     sysmsg = body['messages'][0]['content']
-    m = re.search(r'Current project: (\{.*\}) Use wardrobe_edit', sysmsg, re.S)
-    return json.loads(m.group(1)) if m else {}
+    # V15 puts the accepted project at the end of the system message.
+    # Older builds include a following instruction; raw_decode handles both.
+    for marker in ('Current accepted project: ', 'Current project: '):
+        offset = sysmsg.rfind(marker)
+        if offset >= 0:
+            try:
+                value, _ = json.JSONDecoder().raw_decode(sysmsg[offset+len(marker):].lstrip())
+                if isinstance(value, dict):
+                    return value
+            except ValueError:
+                pass
+    return {}
 
 
 class Relay:
@@ -42,6 +51,22 @@ class Relay:
 
     def script(self, *items):
         self.queue.extend(items)
+
+    def envelope(self, msg, item, body):
+        response = {'message': msg, 'model': item.get('model', MODEL)}
+        provider = item.get('provider')
+        # Model the platform contract: genuine provider identity is required
+        # on every successful round, including delayed simulated responses.
+        if self.health.get('platform') and provider is None:
+            pinned = body.get('providerRoute')
+            if pinned and ':' in pinned:
+                provider, model = pinned.split(':', 1)
+                response['model'] = model
+            else:
+                provider = 'gemini'
+        if provider is not None:
+            response.update(provider=provider, providerRoute=provider + ':' + response['model'])
+        return response
 
     def handle(self, route, request):
         cors = {'Access-Control-Allow-Origin': ORIGIN, 'Access-Control-Allow-Headers': 'Content-Type, X-ELKA-Access, X-ELKA-Session', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Vary': 'Origin'}
@@ -82,10 +107,7 @@ class Relay:
                 return route.fulfill(status=item.get('status', 200), headers=cors, body=item['raw'] if isinstance(item['raw'], str) else json.dumps(item['raw']))
             calls = [{'id': 'fc_%d_%d' % (len(self.requests), i), 'type': 'function', 'function': {'name': n, 'arguments': a}, 'thought_signature': 'sig-%d' % i} for i, (n, a) in enumerate(item.get('calls', []))]
             msg = {'role': 'assistant', 'content': item.get('content', ''), 'tool_calls': calls}
-            response = {'message': msg, 'model': item.get('model', MODEL)}
-            if 'provider' in item:
-                response['provider'] = item['provider']
-                response['providerRoute'] = item['provider'] + ':' + response['model']
+            response = self.envelope(msg, item, body)
             return route.fulfill(status=200, headers=cors, body=json.dumps(response))
         return route.fulfill(status=404, headers=cors, body='{}')
 
@@ -94,7 +116,7 @@ class Relay:
         for route, cors, body in held:
             item = self.queue.pop(0) if self.queue else {'content': 'Scripted reply.'}
             msg = {'role': 'assistant', 'content': item.get('content', ''), 'tool_calls': []}
-            route.fulfill(status=200, headers=cors, body=json.dumps({'message': msg, 'model': MODEL}))
+            route.fulfill(status=200, headers=cors, body=json.dumps(self.envelope(msg, item, body)))
 
     def tool_results(self, n=-1):
         """The tool results the studio sent back in request n."""

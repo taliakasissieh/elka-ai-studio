@@ -22,13 +22,13 @@
   /* what ELKA needs mapped for a given design */
   CV.keys = p => { const mdl = M9.model(p), b = M9.bom(mdl, M9.nest(mdl)); return { assemblies: [...new Set(mdl.cabs.map(c => c.type))], materials: ['carcass', 'back', 'fronts'].concat(p.counterMat ? ['top'] : []), hardware: b.hw.map(h => h.k), profiles: ['cabinet'] }; };
   /* features the CSV order route cannot carry, with the exact reason */
-  const UNSUP = { glass: 'framed glass doors: the glass and frame are supplier items; map to a factory glass-door assembly or add manually', coffee: 'appliance niche height comes from the chosen machine; confirm the niche in CABINET VISION', dw: 'integrated dishwasher front: the panel size follows the appliance template', hood: 'extractor hood: an appliance, not a cabinet; place the housing in CABINET VISION', island: 'finished back panel on the seating side: confirm the island back option exists in the factory assembly' };
+  const UNSUP = { oven:'oven/microwave housing: appliance cutouts and mounting clearances need factory template', fridge:'refrigerator housing: ventilation and installation dimensions need appliance template', corner:'corner mechanism and access require factory mapping', glass: 'framed glass doors: the glass and frame are supplier items; map to a factory glass-door assembly or add manually', coffee: 'appliance niche height comes from the chosen machine; confirm the niche in CABINET VISION', dw: 'integrated dishwasher front: the panel size follows the appliance template', hood: 'extractor hood: an appliance, not a cabinet; place the housing in CABINET VISION', island: 'finished back panel on the seating side: confirm the island back option exists in the factory assembly' };
   CV.convert = p => { p = p || S.project; const mdl = M9.model(p), m = map(), items = [], job = [];
     const mat = k => { const x = m.materials[k]; return x && x.name ? x : null; };
     mdl.cabs.forEach((c, i) => { const r = M9.rect(c), a = m.assemblies[c.type], reasons = [], warn = [];
       if (!a || !a.name) reasons.push(t('cv.r.noAssembly', { type: c.type })); else if (a.demo) warn.push(t('cv.r.demo')); else if (!a.verified) reasons.push(t('cv.r.unverified', { v: a.name }));
       ['carcass', 'fronts'].forEach(k => { const x = mat(k); if (!x) reasons.push(t('cv.r.noMaterial', { k })); else if (!x.verified && !x.demo) reasons.push(t('cv.r.unverifiedMat', { k })); });
-      if (UNSUP[c.type]) warn.push(UNSUP[c.type]);
+      if (UNSUP[c.type]) reasons.push(UNSUP[c.type]);
       const demoUsed = (a && a.demo) || ['carcass', 'fronts'].some(k => (mat(k) || {}).demo); const status = reasons.length ? 'blocked' : demoUsed ? 'demo' : 'ready';
       items.push({ line: i + 1, elka: c.code, type: c.type, wall: c.run, assembly: a && a.name || '', width: c.W, height: c.H, depth: c.D, x: Math.round(r.x), y: Math.round(r.y), rotation: ((c.m.rot || 0) % 360 + 360) % 360, bottomZ: c.y0,
         fronts: (c.parts || []).filter(x => /^(DR|GD)/.test(x.part)).length, drawers: (c.parts || []).filter(x => /^DF/.test(x.part)).length, shelves: (c.parts || []).filter(x => /^(SH|FX)/.test(x.part)).length, status, reasons, notes: warn }); });
@@ -36,10 +36,12 @@
     job.push({ k: 'room', status: 'manual', text: t('cv.j.room') }); job.push({ k: 'positions', status: 'manual', text: t('cv.j.positions') });
     mdl.runs.tops.forEach(w => job.push({ k: 'countertop', id: w.id, status: 'manual', text: t('cv.j.top', { id: w.id, l: w.L, d: w.D, n: w.cutouts.length }) }));
     (p.room.doors || []).concat(p.room.windows || []).forEach((o, i) => job.push({ k: 'opening', status: 'manual', text: t('cv.j.opening', { w: o.wall, pos: Math.round((o.pos || 0) * 10), wd: Math.round((o.w || 90) * 10) }) }));
+    const furniturePresent=!!p.furniture?.length;
+    if(furniturePresent)job.push({k:'furniture',status:'manual',text:t('cv.j.furniture')});
     if (p.lighting && Object.values(p.lighting).some(Boolean)) job.push({ k: 'lighting', status: 'manual', text: t('cv.j.lighting') });
     job.push({ k: 'ord', status: 'off', text: t('cv.j.ord') }); job.push({ k: 'ordx', status: 'off', text: t('cv.j.ordx') });
     const n = s => items.filter(x => x.status === s).length;
-    return { rev: mdl.rev, ref: p.ref, items, job, counts: { ready: n('ready'), demo: n('demo'), blocked: n('blocked'), total: items.length }, readyToTest: items.length > 0 && n('blocked') === 0 && n('demo') === 0, demoRules: M9.isDemoRules() }; };
+    return { rev: mdl.rev, ref: p.ref, items, job, counts: { ready: n('ready'), demo: n('demo'), blocked: n('blocked'), total: items.length }, readyToTest: !furniturePresent && !mdl.cabs.some(c=>UNSUP[c.type]) && items.length > 0 && n('blocked') === 0 && n('demo') === 0, demoRules: M9.isDemoRules() }; };
   const csv = rows => rows.map(r => r.map(v => /[",\n]/.test(String(v == null ? '' : v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v == null ? '' : v)).join(',')).join('\n') + '\n';
   const matName = (k, p) => { const x = map().materials[k]; if (!x || !x.name) return ''; return x.name.replace('{fronts}', L(E.mat(p.cabMat).name)).replace('{top}', p.counterMat && E.mat(p.counterMat) ? L(E.mat(p.counterMat).name) : ''); };
   /* the documented ELKA order CSV (columns are ELKA's; the factory maps them once in CABINET VISION's Custom Order Import) */

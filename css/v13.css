@@ -82,7 +82,9 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
 /* narrow screens: the status title stays whole; the detail is in the status sheet */
 .ai13c{overflow:hidden}
 @media (max-width:600px){.ai13bar .ai13c .ai9k{display:none}}
-.ai13home-setup { display:inline-flex; align-items:center; min-height:44px; margin-inline-start:.6rem; color:inherit; text-underline-offset:.2em; }
+.ai13home-setup,.ai13home-status { display:inline-flex; align-items:center; min-height:44px; margin-inline-start:.6rem; color:inherit; text-underline-offset:.2em; }
+.ai13home-status { font:inherit; font-size:13px; padding:0 4px; border:0; background:none; text-decoration:underline; cursor:pointer; }
+.ai13home-status:focus-visible { outline:2px solid var(--champ,#c9a96e); outline-offset:2px; }
 .ai13form input { font-size:16px; }
 .ai13dl code { overflow-wrap:anywhere; }
 
@@ -97,3 +99,49 @@ body[data-tstate=listening] .vo .vbtn.mic.big{box-shadow:0 0 0 6px rgba(227,197,
   background: var(--paper);
 }
 .w12 .w12-expanded .w12-view { height: 100%; min-height: 0; }
+
+.ai15-progress{display:flex;align-items:center;gap:10px;line-height:1.5;font-weight:500;overflow-wrap:anywhere}
+.ai15-progress .dots{flex:none}
+.ai15-error{margin-block-start:10px;padding:10px 12px;border-inline-start:3px solid #a2552f;background:#f8efe9;color:#3f2d21;border-radius:4px;font-size:14px;line-height:1.45}
+.ai15-error p{margin:4px 0 8px;overflow-wrap:anywhere}
+.ai15-error .btn{min-height:44px;white-space:normal;text-align:start}
+@media(prefers-reduced-motion:reduce){.ai15-progress .dots i{animation:none}}
+
+.ai15-usage{margin-block:10px;padding:12px;border:1px solid #c9ad88;border-radius:6px;background:#fbf6ec;color:#3f2d21;overflow-wrap:anywhere}
+.ai15-usage-count{font-weight:600;font-size:17px;margin-block:5px}
+.ai15-usage ul{list-style:none;padding:0;margin-block:8px}
+.ai15-usage li{display:grid;gap:3px;padding-block:6px;border-block-start:1px solid #e6d8c4}
+.ai15-usage li span,.ai15-usage .help{font-size:13px;line-height:1.5}
+.ai15-usage .btn{min-height:44px}
+
+.ai15-budget{margin-block:10px;padding:12px;border:1px solid #c9ad88;border-inline-start:4px solid #b99560;border-radius:6px;background:#fbf6ec;color:#3f2d21;overflow-wrap:anywhere;line-height:1.45}
+.ai15-budget.over{border-inline-start-color:#a2552f}
+.ai15-budget.within{border-inline-start-color:#4f7a43}
+.ai15-budget-own{font-size:13px;margin-block:4px 8px}
+.ai15-budget dl{display:grid;gap:4px;margin:8px 0}
+.ai15-budget dl>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding-block:4px;border-block-end:1px solid #e6d8c4}
+.ai15-budget dd{font-weight:600;margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ai15-budget .gap{font-weight:600}
+.ai15-budget.over .gap{color:#914020}
+.ai15-budget.within .gap{color:#365b2d}
+.ai15-budget-locks{display:flex;gap:5px;flex-wrap:wrap;list-style:none;padding:0;margin:4px 0 8px}
+.ai15-budget-locks li{border:1px solid #c9ad88;border-radius:4px;padding:3px 6px;background:#fffdf8;font-size:13px}
+.ai15-budget-alts ol{padding-inline-start:20px;margin-block:6px}
+.ai15-budget-alts li{margin-block:5px}
+.ai15-budget-alts ul{padding-inline-start:17px;font-size:13px}
+.ai15-budget .help{margin:8px 0 0;line-height:1.55}
+
+/* Parametric component library */
+#elkaComponentLibrary input,#elkaComponentLibrary select{width:100%;margin-block:3px 8px;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.elka-lib-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;max-height:460px;overflow:auto;overscroll-behavior:contain}
+.elka-lib-card{display:flex;align-items:center;gap:7px;text-align:start;color:var(--ink);border:1px solid var(--line);border-radius:9px;min-height:76px;padding:8px;background:var(--bg);cursor:grab}
+.elka-lib-card[hidden]{display:none!important}.elka-lib-card:focus-visible{outline:2px solid var(--champ);outline-offset:2px}
+.elka-lib-card svg{width:42px;height:52px;flex:0 0 42px;color:var(--champ)}
+.elka-lib-card span,.elka-lib-card small{display:block}.elka-lib-card small{font-size:.76rem;color:var(--mute)}
+
+/* Studio release and commands remain visible while the chat tab is active. */
+.ws15-access{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px;background:#36261c;color:#fff8ed;border-block-end:1px solid #c9a96e}.ws15-brand{display:grid;gap:2px;flex:none}.ws15-brand b{letter-spacing:.09em;font-size:13px}.ws15-brand small{color:#e9d2a9;font-size:12px}.ws15-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end;min-width:0}.ws15-actions .btn{min-height:44px;white-space:normal}.ws15-actions .btn.ghost{color:#fff8ed;border-color:#b99d78}.ws15-actions .btn:disabled{opacity:.45;cursor:default}.ws15-mode[aria-pressed=true]{background:#d6bd95;color:#30241d}.ws15-release{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 5vw;background:#f1e5d1;color:#36261c;border-block-end:1px solid #c9a96e;flex-wrap:wrap}.ws15-release p{margin:0;flex:1 1 240px}.ws15-release .btn{min-height:44px}
+@media(max-width:760px){.ws15-access{padding:8px;display:grid;gap:6px}.ws15-brand{display:flex;align-items:center;justify-content:space-between}.ws15-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.ws15-actions .btn{justify-content:center;text-align:center;padding:6px 8px}}[dir=rtl] .ws15-brand b{letter-spacing:normal}body.kb-open .ws15-access{display:none}
+
+/* Editable furniture library */
+.w12-library{border:1px solid #d6c8b4;border-radius:14px;background:#f5f0e8;padding:14px;margin-block:12px}.w12-library summary{font-weight:700;cursor:pointer}.w12-library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px}.w12-library-grid button{display:grid;text-align:start;padding:12px;min-height:64px;background:#fff;border:1px solid #d6c8b4;border-radius:8px;color:#30261e}.w12-library-grid button[aria-pressed=true]{background:#38291e;color:#fff;border-color:#38291e}.w12-library-grid button:focus-visible{outline:2px solid #af8a51;outline-offset:2px}.w12-saved{margin-block:12px}.w12-saved .flist li{flex-wrap:wrap}

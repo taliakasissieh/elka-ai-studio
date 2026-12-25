@@ -61,7 +61,7 @@
     E.modal(`<h2>${esc(r.customerName || t('anon'))}</h2><p class="mute">${t('kind.' + r.kind)} · ${t('stat.' + r.status)} · ${date(r.created)}${r.no ? ' · ' + esc(r.no) : ''}</p>
       ${r.req ? `<dl class="dl"><dt>${t('m2.type')}</dt><dd>${t('m2.' + (r.req.meeting || 'showroom'))}</dd><dt>${t('m2.date')}</dt><dd>${esc(r.req.date || '—')} · ${t('m2.' + (r.req.time || 'morning'))}</dd><dt>${t('m2.via')}</dt><dd>${t('m2.' + (r.req.via || 'phone'))}</dd><dt>${t('q.phone')}</dt><dd>${esc(r.phone || '—')}</dd><dt>${t('m2.notes')}</dt><dd>${esc(r.req.notes || '—')}</dd></dl>` : ''}
       ${r.project ? `<div class="row wrap"><button class="btn sm" data-act="sfload" data-id="${esc(r.id)}">${t('sf.load')}</button></div>${E.briefHTML(r.project, false)}` : ''}`, 'wide'); };
-  ACT.sfload = el => { const r = S.records.find(x => x.id === el.dataset.id); if (r && r.project) { S.project = E.clone(r.project); S.undo = []; S.sel = null; E.closeModal(); E.go('kitchen'); } };
+  ACT.sfload = el => { const r = S.records.find(x => x.id === el.dataset.id); if (r && r.project) { E.resetAIProjectContext(); S.chat=[]; S.fur=null; S.furEdit=null; S.w12s=null; S.redo=[]; S.project = E.clone(r.project); S.undo = []; S.sel = null; E.closeModal(); E.go('kitchen'); } };
   ACT.sfcontacted = el => { const r = S.records.find(x => x.id === el.dataset.id); if (r) { r.status = 'contacted'; E.Store.put(r); E.render(); } };
   ACT.sfdel = el => E.confirm(t('sf.delQ'), t('remove'), () => { E.Store.del(el.dataset.id); E.log('Record deleted by staff: ' + el.dataset.id); E.render(); }, true);
 
