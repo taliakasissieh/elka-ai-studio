@@ -13,7 +13,7 @@ with **Gemma 4 26B as the practical lower-cost multimodal competitor** and
 **GLM 4.7 Flash as the existing fast baseline**. This is a hypothesis based
 on capabilities and integration, not an ELKA design-quality ranking. GPT-OSS
 120B is a strong research candidate for complex reasoning, but requires a
-separately verified Responses API adapter before inclusion. The winning model
+separately verified binding contract before inclusion. The winning model
 must prove itself on the same editable geometry tasks, not on parameter count,
 a generic chat demo or marketing benchmark.
 
@@ -22,8 +22,8 @@ a generic chat demo or marketing benchmark.
 | GLM 4.7 Flash | `@cf/zai-org/glm-4.7-flash` | 131,072 | Multilingual, reasoning, function calling | 5,500 / 36,400 | Existing allowlisted baseline; no vision claim |
 | Gemma 4 26B A4B | `@cf/google/gemma-4-26b-a4b-it` | 256,000 | Vision, reasoning, function calling | 9,091 / 27,273 | Existing allowlisted; attractive price/capability balance |
 | Qwen 3.8 27B | `@cf/qwen/qwen3.8-27b` | 262,144 | Vision, function calling, reasoning low/medium/xhigh | 40,909 / 290,909 | Separate explicit Qwen benchmark flag, low reasoning initially |
-| GPT-OSS 120B | `@cf/openai/gpt-oss-120b` | 128,000 | Open-weight high reasoning, function calling, low/medium/high | 31,818 / 68,182 | Research only: Responses API protocol adapter needed |
-| GPT-OSS 20B | `@cf/openai/gpt-oss-20b` | 128,000 | Reasoning, function calling, lower-latency local/specialized model | 18,182 / 27,273 | Research only, same Responses adapter requirement |
+| GPT-OSS 120B | `@cf/openai/gpt-oss-120b` | 128,000 | Open-weight high reasoning, function calling, low/medium/high | 31,818 / 68,182 | Research only: exact bounded tool protocol unverified |
+| GPT-OSS 20B | `@cf/openai/gpt-oss-20b` | 128,000 | Reasoning, function calling, lower-latency local/specialized model | 18,182 / 27,273 | Research only, same bounded protocol requirement |
 
 Current model pages and [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 list these active models; none appears in the Dec 23 paid-only list. The
@@ -125,20 +125,37 @@ considered in a later separately approved benchmark if the low-effort
 profile proves insufficient. No vision image data is currently sent; vision
 capability is a future research option with separate explicit consent.
 
-GPT-OSS is not yet an interchangeable Chat Completions binding. Cloudflare's
-[GPT-OSS integration announcement](https://developers.cloudflare.com/changelog/post/2025-08-05-openai-open-models/)
-documents that `env.AI.run()` for GPT-OSS accepts/returns the **Responses API**;
-the model-specific schema does not document the current exact Chat
-Completions tool-choice and completion-limit fields. Do not merely add
-GPT-OSS IDs to the active allowlist. A future dedicated adapter must verify
-the documented binding's exact Responses function tool declaration, required
-single function selection, low/medium reasoning, bounded output, no storage
-or external tools, and complete output item normalization into the same
-validated proposal contract. Use synthetic fixture response tests first,
-then adult-approved genuine verification; no additional provider key,
-third-party gateway, web search or code interpreter. See [OpenAI-compatible
-endpoints](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
-and [traditional function calling](https://developers.cloudflare.com/workers-ai/features/function-calling/).
+### GPT-OSS binding verification (December 25, 2026)
+
+Cloudflare's [launch announcement](https://developers.cloudflare.com/changelog/post/2025-08-05-openai-open-models/)
+confirms that the Worker AI binding accepts and returns the Responses format
+for GPT-OSS. A later entry on February 17, 2026 in the
+[Workers AI changelog](https://developers.cloudflare.com/workers-ai/changelog/)
+also confirms Chat Completions support and automatic input-format detection
+for the run endpoint. The [current compatibility page](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
+shows non-streaming Responses support specifically for GPT-OSS.
+
+However, the [120B model-specific parameter reference](https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/)
+lists legacy `max_tokens` and documents general function-calling capability,
+not a complete Responses schema with custom-function declaration, required
+tool selection, `max_output_tokens`, `store:false`, or exact function-call
+output item status. The compatibility example is a plain-text generation,
+not a constrained custom tool call. General OpenAI API documentation or
+other hosted models' schemas cannot establish that this specific Cloudflare
+binding enforces all of those controls. The launch announcement also
+describes optional code execution, which ELKA must not enable.
+
+**Decision: keep both GPT-OSS IDs excluded from the server allowlist.**
+The documentation supports investigating either protocol but does not yet
+establish the exact bounded tool contract ELKA requires. Do not assume
+unsupported parameters are enforced or add an adapter that only passes
+mock tests. Before implementation, require an explicit provider contract
+for one custom `propose_design` function, required selection, reasoning
+and output limits, disabled storage, no built-ins, and completed response
+normalization. Then run synthetic malformed/over-budget/extra-tool fixture
+tests followed by the separately authorized adult benchmark. No live
+inference was attempted during this review; no billing/account changes
+were made. Qwen 3.8, Gemma 4 and GLM 4.7 remain the prepared comparison set.
 
 Follow [DAD-REVIEW-SETUP.md](DAD-REVIEW-SETUP.md) for adult-authorized
 isolated Worker deployment and Free verification. The initial SQLite

@@ -79,3 +79,38 @@
  dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-stage[data-preview-orientation=portrait]{display:flex;flex-direction:column;align-items:stretch;min-height:0;overflow:visible}
  dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-status{flex:0 0 auto}
 }
+
+/* Pixel inspection is local and view-only. Fit keeps the existing presentation
+   proportions; actual-size mode has its own bounded, native-scroll viewport. */
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle{display:flex;gap:4px;padding:3px;border:1px solid #8e7053;background:#39291e}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button{min-height:44px;padding:6px 12px;white-space:normal;font-size:12px;line-height:1.3;color:#f3dfc5;background:transparent;border:1px solid transparent}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button[aria-pressed=true]{background:#dfc29e;color:#38291e;border-color:#dfc29e;font-weight:700}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button:disabled{opacity:.45;cursor:not-allowed}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-help{font-size:11px;line-height:1.4;color:#dac2a7;margin:0;max-width:46ch}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-help[hidden]{display:none}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport{min-height:0;min-width:0;width:100%;overflow:hidden;display:block;direction:ltr;grid-row:1}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual]{overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;max-height:min(56vh,620px);max-height:min(56dvh,620px);cursor:grab;-webkit-overflow-scrolling:touch}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-viewport[data-zoom=actual]:active{cursor:grabbing}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-viewport[data-zoom=actual]:focus-visible{outline:2px solid #e6c59b;outline-offset:-2px}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual] .elka-image-presentation-render:not([hidden]){display:block;width:var(--image-pixel-width);height:var(--image-pixel-height);max-width:none;max-height:none;min-width:0;aspect-ratio:auto;object-fit:contain;margin-inline:auto;user-select:none;-webkit-user-select:none}
+@media(max-width:870px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual]{height:min(52vh,580px);height:min(52dvh,580px);max-height:none}
+}
+@media(max-width:640px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-controls{grid-column:1/-1;gap:4px 8px}
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle{padding:2px}
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button{padding:6px 11px}
+}
+/* A portrait flex stage must not grow to the intrinsic 100% pixel width:
+   the independent scroll viewport contains that width in either language. */
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage{box-sizing:border-box;min-width:0;width:100%;max-width:100%}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport{box-sizing:border-box;max-width:100%}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-presentation-status{grid-row:2;min-width:0}
+/* While inspecting pixels, the dialog scrolls normally around the independently
+   pannable image. Do not let the original flex/grid rows clip the status or
+   overlap camera, close, save and edit actions on shorter screens. */
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual][open]{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;overflow:auto}
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual][open]>*{flex:0 0 auto;min-height:0}
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual] .elka-image-presentation-stage{display:flex;flex-direction:column;align-items:stretch;overflow:visible;min-height:0}
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual] .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual]{height:min(52vh,580px);height:min(52dvh,580px);max-height:none;flex:0 0 auto}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {previewMetadata,createPreviewPresentation,mountPresentation} from './presentation.mjs';
 let active,disposed=0,rendered=[],resets=0,edits=[];
 class Element{
- constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.events={};this.isConnected=true;this.open=false;}
+ constructor(tag){this.tag=tag;this.children=[];if(tag==='img'){this.naturalWidth=1400;this.naturalHeight=900;}this.attrs={};this.events={};this.isConnected=true;this.open=false;}
  append(...nodes){this.children.push(...nodes);}
  setAttribute(k,v){this.attrs[k]=v;}
  removeAttribute(k){delete this.attrs[k];delete this[k];}
@@ -33,14 +33,14 @@ console.log('PASS: bilingual accurate preview metadata, actual model clone, nati
 let lang='en', captures=[], imageEdits=[], pending;
 const ui2=mountPresentation({root,getLanguage:()=>lang,onEdit:(...x)=>imageEdits.push(x),renderPreview:(model, camera)=>{captures.push([model,camera]);return 'data:image/png;base64,abc=';}});
 source.focus();assert.equal(await ui2.show(p,'Actual model',{budget:123}),true);
-const imageDialog=root.body.children[1],imageStage=imageDialog.children[1],img=imageStage.children[0],controls=imageDialog.children[3],edit2=controls.children[2];
+const imageDialog=root.body.children[1],imageStage=imageDialog.children[1],img=imageStage.children[0].children[0],controls=imageDialog.children[3],edit2=controls.children[2];
 assert.equal(img.hidden,false);assert.equal(img.src,'data:image/png;base64,abc=');assert.equal(edit2.disabled,false);assert.equal(captures[0][1].width,1400);assert.notEqual(captures[0][0],p);
 lang='ar';ui2.setLanguage();assert.equal(imageDialog.dir,'rtl');assert.match(img.alt,/معاينة ثلاثية الأبعاد/);
 edit2.click();assert.equal(imageEdits.length,1);assert.equal(imageDialog.open,false);assert.deepEqual(imageEdits[0][0],p);
 const ui3=mountPresentation({root,renderPreview:()=>new Promise(r=>pending=r)});
 const open=ui3.show(p,'Late model');await Promise.resolve();ui3.close();pending('data:image/png;base64,abc=');assert.equal(await open,false);
 const ui4=mountPresentation({root,onEdit:()=>{throw Error('unexpected')},renderPreview:()=> 'https://example.com/image.png'});
-assert.equal(await ui4.show(p),false);const bad=root.body.children[3];assert.equal(bad.children[1].children[0].hidden,true);assert.equal(bad.children[3].children[2].disabled,true);ui4.close();
+assert.equal(await ui4.show(p),false);const bad=root.body.children[3];assert.equal(bad.children[1].children[0].children[0].hidden,true);assert.equal(bad.children[3].children[2].disabled,true);ui4.close();
 console.log('PASS: actual local image capture, localized image alt, disabled edit until image ready, explicit edit, async-close stale result discarded, external URL rejected.');
 
 let captures04=[], failDetailed=true, editHandoff=[];
@@ -77,7 +77,7 @@ ui6.close();console.log('PASS optional presentation styling explicitly disclosed
 const cutaway=mountPresentation({root,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',quality:'enhanced',actualView:'room-cutaway'})});
 assert.equal(await cutaway.show(p,'Small room'),true);
 const cs=root.body.children.at(-1).children[1];
-assert.match(cs.children[0].alt,/Enhanced cutaway/);assert.match(cs.children[1].textContent,/camera is outside the room/);assert.equal(cs.attrs['data-actual-view'],'room-cutaway');cutaway.close();
+assert.match(cs.children[0].children[0].alt,/Enhanced cutaway/);assert.match(cs.children[1].textContent,/camera is outside the room/);assert.equal(cs.attrs['data-actual-view'],'room-cutaway');cutaway.close();
 console.log('PASS enhanced exterior cutaway truthfully identified, not claimed as inside-room view.');
 
 let detailsCalls=[],detailHandoffs=[];
@@ -108,7 +108,7 @@ const saveRoot={body:new Element('body'),get activeElement(){return active},crea
 let saveLang='en';
 const saveModal=mountPresentation({root:saveRoot,getLanguage:()=>saveLang,renderPreview:(_model,opts)=>{saveCaptures.push(opts);return new Promise(resolve=>resolveSave=resolve);}});
 const openingSave=saveModal.show(dp,'Private project title',ds);await Promise.resolve();
-const saveDialog=saveRoot.body.children[0],saveStage=saveDialog.children[1],saveImage=saveStage.children[0],saveAction=saveDialog.children[3].children[3];
+const saveDialog=saveRoot.body.children[0],saveStage=saveDialog.children[1],saveImage=saveStage.children[0].children[0],saveAction=saveDialog.children[3].children[3];
 assert.equal(saveAction.disabled,true);saveAction.click();assert.equal(downloadRequests.length,0);
 resolveSave({dataURL:'data:image/png;base64,abc=',quality:'enhanced',actualView:'detail'});
 assert.equal(await openingSave,true);assert.equal(saveAction.disabled,false);saveAction.click();
@@ -122,3 +122,21 @@ saveModal.close();assert.equal(saveAction.disabled,true);saveAction.click();asse
 const badSaveModal=mountPresentation({root:saveRoot,renderPreview:()=>{throw Error('GPU failed')}});
 assert.equal(await badSaveModal.show(p),false);const badSaveAction=saveRoot.body.children.at(-1).children[3].children[3];assert.equal(badSaveAction.disabled,true);badSaveAction.click();assert.equal(downloadRequests.length,2);badSaveModal.close();
 console.log('PASS exact current local image download, neutral file/type, EN/AR live status, unsupported-browser fallback, no extra render or stale/failed download.');
+
+// Inspect the already-decoded pixels; no new renderer call, state mutation or
+// image source manipulation. Reset on camera change and modal close.
+let zoomCalls=0,zoomLang='en',zoomPending;
+const zoomModal=mountPresentation({root,getLanguage:()=>zoomLang,renderPreview:()=>{zoomCalls++;return new Promise(resolve=>zoomPending=resolve)}});
+const zoomOpen=zoomModal.show(p,'Actual room');await Promise.resolve();
+const zd=root.body.children.at(-1),zv=zd.children[1].children[0],zi=zv.children[0],zt=zd.children[0].children[2].children[0],fit=zt.children[0],actual=zt.children[1];
+assert.equal(fit.disabled,true);assert.equal(actual.disabled,true);actual.click();assert.equal(zv.attrs['data-zoom'],'fit');
+zoomPending({dataURL:'data:image/png;base64,abc=',quality:'enhanced',actualView:'room'});
+assert.equal(await zoomOpen,true);assert.equal(fit.attrs['aria-pressed'],'true');assert.equal(actual.disabled,false);
+zv.scrollWidth=1400;zv.scrollHeight=900;zv.clientWidth=400;zv.clientHeight=250;
+actual.click();assert.equal(zv.attrs['data-zoom'],'actual');assert.equal(actual.attrs['aria-pressed'],'true');assert.equal(zv.tabIndex,0);assert.equal(zv.scrollLeft,500);assert.equal(zv.scrollTop,325);assert.equal(zi.src,'data:image/png;base64,abc=');assert.equal(zoomCalls,1);
+zv.events.keydown({key:'ArrowRight',preventDefault(){}});assert.equal(zv.scrollLeft,548);
+zoomLang='ar';zoomModal.setLanguage();assert.match(actual.textContent,/الحجم الفعلي/);assert.equal(actual.attrs['aria-pressed'],'true');assert.equal(zoomCalls,1);
+fit.click();assert.equal(zv.attrs['data-zoom'],'fit');assert.equal(zv.scrollLeft,0);assert.equal(zv.tabIndex,-1);assert.equal(zi.attrs.style,undefined);
+actual.click();zd.children[3].children[0].children[1].click();await Promise.resolve();assert.equal(zv.attrs['data-zoom'],'fit');assert.equal(actual.disabled,true);assert.equal(zoomCalls,2);
+zoomPending({dataURL:'data:image/png;base64,xyz=',quality:'enhanced',actualView:'perspective'});await new Promise(r=>setTimeout(r,0));assert.equal(actual.disabled,false);assert.equal(fit.attrs['aria-pressed'],'true');actual.click();zoomModal.close();assert.equal(actual.disabled,true);assert.equal(zv.attrs['data-zoom'],'fit');assert.equal(zv.scrollLeft,0);
+console.log('PASS decoded actual-pixel inspection, fit/100%, accessible keyboard pan, no extra render, bilingual labels and camera/close reset.');

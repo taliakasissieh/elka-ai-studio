@@ -18,8 +18,11 @@ export function geometry(project,selected,az,options={}){
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
     const frontEdge=/^(door-|drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
-    const edge=frontEdge&&i===1?[[0,0,w,h],[w,0,w,h],[w,h,w,h],[0,h,w,h]]:frontEdge&&i===0&&material===5?[[0,0,h,w],[h,0,h,w],[h,w,h,w],[0,w,h,w]]:null;
-    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge,grip:i===1?grip:0,theta});});
+    // The exposed front end of an existing canonical carcass panel gets the
+    // same millimetre-scale surface edge cue, never new trims, grips or mesh.
+    const carcassEdge=/^(side-left|side-right|top|bottom|shelf-\d+)$/.test(part||'');
+    const edge=(frontEdge||carcassEdge)&&i===1?[[0,0,w,h],[w,0,w,h],[w,h,w,h],[0,h,w,h]]:frontEdge&&i===0&&material===5?[[0,0,h,w],[h,0,h,w],[h,w,h,w],[0,w,h,w]]:null;
+    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge,grip:i===1&&!carcassEdge?grip:0,theta});});
  };
  // Actual model rail cylinder along local X, clip-free within the supplied diameter and span.
  const rail=(r,col,id,theta,tx,tz,Y)=>{

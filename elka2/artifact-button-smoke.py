@@ -20,7 +20,7 @@ def serve(directory):
     try:yield f'http://127.0.0.1:{server.server_port}'
     finally:server.shutdown();server.server_close()
 
-def scenario(browser,origin,width,height,fallback=False,out=None,organized=False):
+def scenario(browser,origin,width,height,fallback=False,out=None,organized=False,zoom=False):
     touch=width<=900
     context=browser.new_context(viewport={'width':width,'height':height},has_touch=touch,accept_downloads=True)
     context.add_init_script("""(()=>{const old=HTMLCanvasElement.prototype.getContext;window.__qaEnhancedContexts=[];HTMLCanvasElement.prototype.getContext=function(kind,...args){if(kind==='webgl2'&&DISABLE)return null;const c=old.call(this,kind,...args);if(kind==='webgl2'&&c&&!window.__qaEnhancedContexts.includes(c))window.__qaEnhancedContexts.push(c);return c}})()""".replace('DISABLE','true' if fallback else 'false'))
@@ -109,12 +109,36 @@ def scenario(browser,origin,width,height,fallback=False,out=None,organized=False
         quality=dialog.locator('.elka-image-presentation-stage').get_attribute('data-preview-quality')
         assert quality in ('concept','enhanced') and (not fallback or quality=='concept'),quality
         image=img.get_attribute('src');assert image.startswith('data:image/png')
+        if zoom:
+            fit=dialog.locator('[data-preview-zoom=fit]');actual=dialog.locator('[data-preview-zoom=actual]');viewport=dialog.locator('.elka-image-viewport')
+            assert fit.get_attribute('aria-pressed')=='true' and viewport.get_attribute('data-zoom')=='fit'
+            ctx_count=page.evaluate('window.__qaEnhancedContexts.length')
+            tap(actual)
+            assert actual.get_attribute('aria-pressed')=='true' and fit.get_attribute('aria-pressed')=='false' and viewport.get_attribute('data-zoom')=='actual'
+            assert img.get_attribute('src')==image and page.evaluate('window.__qaEnhancedContexts.length')==ctx_count,'Zoom generated another image/render'
+            dimensions=img.evaluate('e=>({w:e.naturalWidth,h:e.naturalHeight,cssW:e.getBoundingClientRect().width,cssH:e.getBoundingClientRect().height})')
+            assert abs(dimensions['w']-dimensions['cssW'])<2 and abs(dimensions['h']-dimensions['cssH'])<2,dimensions
+            bounds=viewport.evaluate('e=>({sw:e.scrollWidth,cw:e.clientWidth,sh:e.scrollHeight,ch:e.clientHeight})')
+            assert bounds['sw']>bounds['cw'] or bounds['sh']>bounds['ch'],bounds
+            viewport.evaluate('e=>{e.scrollLeft=Math.min(100,e.scrollWidth-e.clientWidth);e.scrollTop=Math.min(100,e.scrollHeight-e.clientHeight)}')
+            assert viewport.evaluate('e=>e.scrollLeft>0||e.scrollTop>0'),'Actual-size viewport cannot pan'
+            old_scroll=viewport.evaluate('e=>[e.scrollLeft,e.scrollTop]')
+            viewport.press('ArrowLeft' if old_scroll[0]>0 else 'ArrowUp')
+            new_scroll=viewport.evaluate('e=>[e.scrollLeft,e.scrollTop]')
+            assert new_scroll!=old_scroll,'Keyboard pan did not move actual-pixel viewport'
+            assert img.get_attribute('src')==image
+            if out:dialog.screenshot(path=str(out/f'{label}-zoom.png'))
         if out:
             (out/f'{label}-room-render.png').write_bytes(base64.b64decode(image.split(',')[1]))
             dialog.screenshot(path=str(out/f'{label}-modal.png'))
         with page.expect_download(timeout=20000) as item:tap(dialog.locator('[data-preview-save]'))
         assert item.value.suggested_filename=='ELKA-render.png'
         assert item.value.path().read_bytes()==base64.b64decode(image.split(',')[1])
+        if zoom:
+            tap(fit)
+            assert fit.get_attribute('aria-pressed')=='true' and viewport.get_attribute('data-zoom')=='fit'
+            assert img.get_attribute('src')==image and page.evaluate('window.__qaEnhancedContexts.length')==ctx_count
+            assert viewport.evaluate('e=>e.scrollLeft===0&&e.scrollTop===0'),'Fit did not reset viewport scrolling'
         tap(dialog.get_by_role('button',name='Return to editable studio',exact=True))
         assert page.locator('#plan').is_visible() and page.locator('#viewport').is_hidden()
         assert page.locator('dialog[open]').count()==0 and page.locator('#save').is_enabled()
@@ -143,6 +167,7 @@ def main():
     parser.add_argument('--viewport',choices=['phone','tablet','desktop','both'],default='both')
     parser.add_argument('--fallback',action='store_true')
     parser.add_argument('--organized',action='store_true',help='Assert organized measured comparison with 840×560 touch preview and all real alternative plans.')
+    parser.add_argument('--zoom',action='store_true',help='Assert original-image Fit / Actual-size zoom and exact download without a new renderer.')
     parser.add_argument('--screenshots',type=pathlib.Path)
     args=parser.parse_args();artifact=args.artifact.resolve()
     if not (artifact/'index.html').is_file():parser.error(f'No packaged index.html in {artifact}; build the artifact first.')
@@ -156,6 +181,6 @@ def main():
             else:
                 binary=os.getenv('CHROMIUM_PATH') or ('/tmp/chromium' if pathlib.Path('/tmp/chromium').is_file() else None)
                 browser=pw.chromium.launch(executable_path=binary,args=['--disable-dev-shm-usage'])
-            try:scenario(browser,origin,width,height,args.fallback,args.screenshots,args.organized)
+            try:scenario(browser,origin,width,height,args.fallback,args.screenshots,args.organized,args.zoom)
             finally:browser.close()
 if __name__=='__main__':main()

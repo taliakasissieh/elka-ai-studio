@@ -70,8 +70,12 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   const header=make('header','elka-render-presentation-header'),copy=make('div'),heading=make('h2'),summary=make('p');
   heading.id=id+'-title';summary.id=id+'-summary';copy.append(heading,summary);
   const closeButton=make('button','quiet');closeButton.type='button';closeButton.autofocus=true;header.append(copy,closeButton);
-  const stage=make('div','elka-image-presentation-stage'),image=make('img','elka-image-presentation-render'),status=make('p','elka-image-presentation-status');
-  image.hidden=true;status.id=id+'-save-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');stage.append(image,status);
+  const stage=make('div','elka-image-presentation-stage'),viewport=make('div','elka-image-viewport'),image=make('img','elka-image-presentation-render'),status=make('p','elka-image-presentation-status');
+  viewport.id=id+'-viewport';viewport.dir='ltr';viewport.tabIndex=-1;viewport.setAttribute('role','region');viewport.setAttribute('data-zoom','fit');
+  image.hidden=true;image.draggable=false;status.id=id+'-save-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');viewport.append(image);stage.append(viewport,status);
+  const zoomControls=make('div','elka-image-zoom-controls'),zoomToggle=make('div','elka-image-zoom-toggle'),zoomHelp=make('p','elka-image-zoom-help');
+  zoomToggle.setAttribute('role','group');zoomHelp.id=id+'-zoom-help';zoomHelp.setAttribute('role','status');zoomHelp.hidden=true;zoomControls.append(zoomToggle,zoomHelp);header.append(zoomControls);
+  const zoomButtons=['fit','actual'].map(key=>{const b=make('button','outline');b.type='button';b.disabled=true;b.setAttribute('data-preview-zoom',key);b.setAttribute('aria-controls',viewport.id);b.addEventListener('click',()=>setZoom(key));zoomToggle.append(b);return b;});
   const footer=make('footer','elka-render-presentation-footer'),angles=make('div','elka-image-presentation-angles');angles.setAttribute('role','group');
   const cameras=[{key:'room',en:'Eye-level room',ar:'منظر بمستوى النظر',az:.58,el:.24,perspective:true},{key:'perspective',en:'Full model',ar:'النموذج الكامل',az:.58,el:.47,perspective:true},{key:'front',en:'Front',ar:'أمامي',az:0,el:.2,perspective:false},{key:'overhead',en:'Top',ar:'علوي',az:.58,el:1.47,perspective:false},{key:'detail',en:'Selected piece detail',ar:'تفاصيل القطعة المختارة',az:.58,el:.24,perspective:true}];
   const buttons=cameras.map((camera,i)=>{const b=make('button','outline');b.type='button';b.setAttribute('data-preview-camera',camera.key);if(camera.key==='detail')b.hidden=true;b.addEventListener('click',()=>draw(i));angles.append(b);return b;});
@@ -82,13 +86,44 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   const saveRender=make('button','outline elka-preview-save');saveRender.type='button';saveRender.disabled=true;saveRender.setAttribute('data-preview-save','');
   const styling=make('label','elka-styling-toggle'),styleCheck=make('input');styleCheck.type='checkbox';styleCheck.id=id+'-styled';styleCheck.checked=true;const styleText=make('span');styling.append(styleCheck,styleText);
   footer.append(angles,qualities,edit,saveRender);dialog.append(header,stage,styling,footer);root.body.append(dialog);styleCheck.addEventListener('change',()=>draw(angle,tierIndex));
-  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false,actualStyled=false,captureSize=null,saveState='idle';
+  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false,actualStyled=false,captureSize=null,saveState='idle',zoom='fit',drag=null;
   const language=()=>getLanguage()||'en';
   const selectedPiece=()=>{const id=current?.details?.selectedId;return typeof id==='string'&&current?.project?.pieces?.find(p=>p.id===id)||null};
   const selectedName=()=>{const label=current?.details?.selectedLabel;if(typeof label==='object'&&label)return isAr(language())?(label.ar||label.en):(label.en||label.ar);return typeof label==='string'?label:''};
   const isDetail=()=>cameras[angle]?.key==='detail';
   const tallDetail=()=>{const p=selectedPiece();return isDetail()&&p&&[p.h,p.w,p.d].every(v=>Number.isFinite(v)&&v>0)&&p.h>=1.25*p.w&&p.h>=1.15*p.d;};
   const chosenTitle=()=>typeof current?.label==='object'?(isAr(language())?current.label.ar||current.label.en:current.label.en||current.label.ar):current?.label;
+  function updateZoom(){
+    const lang=language(),ready=state==='ready'&&!image.hidden&&Number.isFinite(image.naturalWidth)&&image.naturalWidth>0&&Number.isFinite(image.naturalHeight)&&image.naturalHeight>0;
+    zoomToggle.setAttribute('aria-label',tr(lang,'Inspect rendered image','فحص صورة العرض'));
+    zoomButtons.forEach((b,i)=>{b.textContent=i?tr(lang,'100% pixels','الحجم الفعلي ١٠٠٪'):tr(lang,'Fit','ملاءمة');b.disabled=!ready;b.setAttribute('aria-pressed',String(zoom===(i?'actual':'fit')));});
+    viewport.setAttribute('aria-label',tr(lang,'Rendered image inspection','فحص الصورة المعروضة'));viewport.setAttribute('data-zoom',zoom);dialog.setAttribute('data-preview-zoom',zoom);
+    viewport.tabIndex=ready&&zoom==='actual'?0:-1;
+    zoomHelp.hidden=zoom!=='actual'||!ready;
+    zoomHelp.textContent=tr(lang,'Actual image pixels. Drag, scroll or use arrow keys within the image. Fit returns to the complete view.','بكسلات الصورة الفعلية. اسحب أو مرّر أو استخدم الأسهم داخل الصورة. تعيد الملاءمة المشهد كاملاً.');
+    if(zoom==='actual'&&ready)viewport.setAttribute('aria-describedby',zoomHelp.id);else viewport.removeAttribute('aria-describedby');
+  }
+  function resetZoom(){
+    zoom='fit';drag=null;viewport.scrollLeft=0;viewport.scrollTop=0;image.removeAttribute('style');updateZoom();
+  }
+  function setZoom(next){
+    if(next==='fit'){resetZoom();return;}
+    if(next!=='actual'||state!=='ready'||image.hidden||!image.naturalWidth||!image.naturalHeight)return;
+    zoom='actual';drag=null;
+    // 100% means one CSS pixel per decoded image pixel. No re-capture,
+    // resampling, browser zoom, or mutation of the downloaded image.
+    image.setAttribute('style','--image-pixel-width:'+image.naturalWidth+'px;--image-pixel-height:'+image.naturalHeight+'px');
+    updateZoom();
+    viewport.scrollLeft=Math.max(0,(viewport.scrollWidth-viewport.clientWidth)/2);
+    viewport.scrollTop=Math.max(0,(viewport.scrollHeight-viewport.clientHeight)/2);
+  }
+  // Touch uses native overflow scrolling (swipe/pan); mouse users can also
+  // drag the enlarged image, and keyboard users scroll the focused region.
+  viewport.addEventListener('pointerdown',e=>{if(zoom!=='actual'||e.pointerType!=='mouse'||e.button!==0)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};viewport.setPointerCapture?.(e.pointerId);e.preventDefault();});
+  viewport.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;viewport.scrollLeft=drag.left+drag.x-e.clientX;viewport.scrollTop=drag.top+drag.y-e.clientY;});
+  const endDrag=e=>{if(drag?.id===e.pointerId)drag=null;};
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(type,endDrag);
+  viewport.addEventListener('keydown',e=>{if(zoom!=='actual')return;const delta={ArrowLeft:[-48,0],ArrowRight:[48,0],ArrowUp:[0,-48],ArrowDown:[0,48]}[e.key];if(!delta)return;e.preventDefault();viewport.scrollLeft+=delta[0];viewport.scrollTop+=delta[1];});
   function labels(){
     if(!current)return;
     const lang=language(),m=previewMetadata(current.project,chosenTitle(),lang);
@@ -114,10 +149,10 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     }
     if(state==='ready'&&current.details?.inspectId&&(!isDetail()||current.details.inspectId===selectedPiece()?.id))status.textContent+=' '+tr(lang,'Inside inspection only; cabinet fronts hidden for viewing.','معاينة داخلية فقط؛ الدرف مخفية للعرض.');
     if(state==='ready'&&saveState!=='idle')status.textContent+=' '+(saveState==='requested'?tr(lang,'Image download requested. If no file appears on iPhone or iPad, touch and hold the preview image and choose Save Image.','تم طلب تنزيل الصورة. إذا لم يظهر الملف على iPhone أو iPad، اضغط مطوّلاً على المعاينة واختر حفظ الصورة.'):tr(lang,'Download unavailable here. Touch and hold the preview image and choose Save Image, if offered by your browser.','التنزيل غير متاح هنا. اضغط مطوّلاً على المعاينة واختر حفظ الصورة إذا أتاح المتصفح ذلك.'));
-    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');stage.setAttribute('data-styled',String(state==='ready'&&actualStyled&&!isDetail()));stage.setAttribute('data-focus-id',state==='ready'&&actualView==='detail'?(selectedPiece()?.id||''):'');stage.setAttribute('data-preview-width',state==='ready'&&captureSize?String(captureSize.width):'');stage.setAttribute('data-preview-height',state==='ready'&&captureSize?String(captureSize.height):'');const orientation=state==='ready'&&captureSize?(captureSize.height>captureSize.width?'portrait':'landscape'):'';stage.setAttribute('data-preview-orientation',orientation);dialog.setAttribute('data-preview-orientation',orientation);edit.disabled=!current.details?.existing&&state!=='ready';
+    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');stage.setAttribute('data-styled',String(state==='ready'&&actualStyled&&!isDetail()));stage.setAttribute('data-focus-id',state==='ready'&&actualView==='detail'?(selectedPiece()?.id||''):'');stage.setAttribute('data-preview-width',state==='ready'&&captureSize?String(captureSize.width):'');stage.setAttribute('data-preview-height',state==='ready'&&captureSize?String(captureSize.height):'');const orientation=state==='ready'&&captureSize?(captureSize.height>captureSize.width?'portrait':'landscape'):'';stage.setAttribute('data-preview-orientation',orientation);dialog.setAttribute('data-preview-orientation',orientation);edit.disabled=!current.details?.existing&&state!=='ready';updateZoom();
   }
   function cleanup(){
-    if(released)return;released=true;epoch++;current=null;opener&&restoreFocus&&opener.isConnected&&opener.focus();opener=null;restoreFocus=true;state='idle';image.hidden=true;image.removeAttribute('src');edit.disabled=true;saveRender.disabled=true;saveState='idle';
+    if(released)return;released=true;epoch++;current=null;opener&&restoreFocus&&opener.isConnected&&opener.focus();opener=null;restoreFocus=true;state='idle';image.hidden=true;image.removeAttribute('src');edit.disabled=true;saveRender.disabled=true;saveState='idle';resetZoom();
   }
   function close(){if(dialog.open)dialog.close();cleanup();}
   dialog.addEventListener('close',()=>{if(!dialog.open)cleanup();});
@@ -141,7 +176,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   });
   async function draw(i,requestedTier=tierIndex){
     if(!current||!dialog.open||disposed||cameras[i]?.key==='detail'&&!selectedPiece())return false;
-    const ticket=++epoch;angle=i;tierIndex=requestedTier;fallback=false;captureSize=null;saveState='idle';state='loading';image.hidden=true;image.removeAttribute('src');labels();
+    const ticket=++epoch;angle=i;tierIndex=requestedTier;fallback=false;captureSize=null;saveState='idle';state='loading';image.hidden=true;image.removeAttribute('src');resetZoom();labels();
     const live=()=>ticket===epoch&&current&&dialog.open&&!disposed;
     await Promise.resolve();
     if(!live())return false;
@@ -174,7 +209,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   async function show(project,label='',details){
     if(disposed||dialog.open||typeof dialog.showModal!=='function'||!previewMetadata(project,label,language()).valid)return false;
     if(details?.initialView==='detail'&&(!details.selectedId||!project.pieces.some(p=>p.id===details.selectedId)))return false;
-    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=details?.initialView==='detail'?cameras.findIndex(c=>c.key==='detail'):0;tierIndex=0;fallback=false;renderQuality='concept';actualView=cameras[angle].key;actualStyled=false;styleCheck.checked=true;saveState='idle';state='idle';labels();
+    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=details?.initialView==='detail'?cameras.findIndex(c=>c.key==='detail'):0;tierIndex=0;fallback=false;renderQuality='concept';actualView=cameras[angle].key;actualStyled=false;styleCheck.checked=true;saveState='idle';state='idle';resetZoom();labels();
     try{dialog.showModal();closeButton.focus();return await draw(angle,0);}catch{close();return false;}
   }
   return {show,close,setLanguage:labels,dispose(){if(disposed)return;disposed=true;close();dialog.remove();}};
