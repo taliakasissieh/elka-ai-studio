@@ -45,7 +45,7 @@ def expected_options(page,kind,room,style='warm',budget=3000):
     base.fill_brief(page,kind,room,style,budget)
     expected=page.evaluate("""async b=>{const m=await import('/planner.mjs');return m.planOptions(b)}""",{'kind':kind,**room,'style':style,'budget':budget})
     assert expected,kind
-    page.wait_for_function("(n)=>document.querySelectorAll('.brief-card').length===n",arg=len(expected))
+    page.wait_for_function("(n)=>document.querySelectorAll('[data-select-option]').length===n",arg=len(expected))
     assert len(set(base.fingerprint(o['project']) for o in expected))==len(expected)
     return expected
 
@@ -100,17 +100,17 @@ def scenario(browser,origin,kind):
         assert len(options)==3,(kind,len(options))
         rendered=[]
         for i,o in enumerate(options):
-            card=page.locator('.brief-card').nth(i)
+            base.select_brief_option(page,o['id'])
+            card=page.locator('.brief-card');assert card.count()==1
             assert card.locator('[data-option]').get_attribute('data-option')==o['id']
             img=card.locator(PREVIEW_SELECTOR)
             stats=image_stats(page,img)
             assert stats['url'].startswith('data:image/png;base64,'),stats['url'][:60]
             assert stats['width']>=240 and stats['height']>=160
             assert stats['opaque']>3000 and stats['colors']>=12,stats
-            actual=preview_hash_for_project(page,o['project'],stats['width'],stats['height'])
+            actual=preview_hash_for_project(page,o['project'],stats['width'],stats['height'],quality='feature')
             assert actual['hash']==stats['hash'],(kind,o['id'],actual['hash'],stats['hash'])
-            assert card.locator('.brief-render').get_attribute('data-preview-quality')==actual['quality']==expected_thumb_quality(page)
-            if expected_thumb_quality(page)=='concept':assert card.locator('.brief-render').get_attribute('data-preview-reason')=='mobile-quick'
+            assert card.locator('.brief-render').get_attribute('data-preview-quality')==actual['quality']==EXPECTED_QUALITY
             rendered.append(stats)
             assert 'illustrative estimate' in card.locator('.brief-price').inner_text().lower()
             assert card.locator('.brief-plan svg.brief-mini').count()==1
@@ -118,10 +118,12 @@ def scenario(browser,origin,kind):
         page.locator('#lang').click()
         assert page.locator('html').get_attribute('dir')=='rtl'
         for i,old in enumerate(rendered):
-            img=page.locator('.brief-card').nth(i).locator(PREVIEW_SELECTOR)
+            base.select_brief_option(page,options[i]['id'])
+            img=page.locator('.brief-card').locator(PREVIEW_SELECTOR)
             assert image_stats(page,img)['hash']==old['hash'],'Language changed rendered model'
         page.locator('#lang').click()
         o=options[1]
+        base.select_brief_option(page,o['id'])
         if kind=='kitchen':
             page.locator(f'[data-preview-option="{o["id"]}"]').click()
             dialog=dialog_preview(page,o['project'],change_angles=True)
@@ -137,13 +139,13 @@ def scenario(browser,origin,kind):
         assert base.fingerprint(selected)==base.fingerprint(o['project'])
         assert base.verify_project(page,selected,room)==o['estimate']['total']
         s=rendered[1]
-        assert preview_hash_for_project(page,selected,s['width'],s['height'])['hash']==s['hash'],'Chosen model not identical to rendered card'
+        assert preview_hash_for_project(page,selected,s['width'],s['height'],quality='feature')['hash']==s['hash'],'Chosen model not identical to rendered card'
         # Real editor change, save/reload and undo/redo from existing regression.
         base.edit_save_reload(page,selected)
         edited_state=base.save(page);edited=edited_state['project']
         assert base.fingerprint(edited)==base.fingerprint(selected)
         assert edited!=selected
-        assert preview_hash_for_project(page,edited,s['width'],s['height'])['hash']!=s['hash'],'Finish edit did not change actual preview'
+        assert preview_hash_for_project(page,edited,s['width'],s['height'],quality='feature')['hash']!=s['hash'],'Finish edit did not change actual preview'
         if kind=='kitchen':
             page.locator('#presentation').click()
             dialog=dialog_preview(page,edited)

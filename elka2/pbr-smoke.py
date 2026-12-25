@@ -91,10 +91,12 @@ def fallback_ui(browser,origin):
     ctx,page,external,errors,console=context_page(browser,origin,True,fixture=False,touch=False)
     try:
         base.fill_brief(page,'kitchen',{'w':5000,'d':4000,'h':2700},'warm',3000)
-        page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=concept]').length===3")
+        page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=concept]').length===1")
         assert page.locator('.brief-render[data-preview-quality=enhanced]').count()==0
-        assert 'simplified 3d fallback' in page.locator('.brief-render').first.inner_text().lower()
-        assert page.locator('.brief-render[data-preview-reason=enhanced-unavailable]').count()==3
+        assert 'enhanced render unavailable' in page.locator('.brief-render').first.inner_text().lower()
+        assert page.locator('.brief-render[data-preview-reason=enhanced-unavailable]').count()==1
+        assert page.locator('[data-select-option]').count()==3
+        base.select_brief_option(page,'island')
         page.locator('[data-preview-option=island]').click()
         dialog=page.locator('dialog.elka-image-presentation[open]')
         img=dialog.locator('.elka-image-presentation-render');img.wait_for(state='visible')
@@ -117,10 +119,14 @@ def fallback_ui(browser,origin):
 def mobile_ui(browser,origin):
     ctx,page,external,errors,console=context_page(browser,origin,False,fixture=False,touch=True)
     try:
+        assert page.evaluate("window.__glContexts.length")==0,'Enhanced GPU work before explicit Compare'
         base.fill_brief(page,'kitchen',{'w':5000,'d':4000,'h':2700},'warm',3000)
-        page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=concept][data-preview-reason=mobile-quick]').length===3")
-        assert 'quick 3d model' in page.locator('.brief-render').first.inner_text().lower()
-        assert page.evaluate("window.__glContexts.length") == 0,'Mobile thumbnails used enhanced GPU contexts before explicit request'
+        page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=enhanced]').length===1")
+        assert page.locator('[data-select-option]').count()==3
+        assert page.evaluate("window.__glContexts.length")==1,'Compare rendered more than one alternative'
+        base.select_brief_option(page,'island')
+        page.wait_for_function("document.querySelectorAll('.brief-render[data-preview-state=ready][data-preview-quality=enhanced]').length===1")
+        assert page.evaluate("window.__glContexts.length")==2,'Explicit alternate did not render exactly once'
         page.locator('[data-preview-option=island]').tap()
         dialog=page.locator('dialog.elka-image-presentation[open]')
         dialog.locator('.elka-image-presentation-render').wait_for(state='visible')
@@ -131,7 +137,7 @@ def mobile_ui(browser,origin):
         assert page.evaluate("window.__glContexts.length")>=1
         dialog.get_by_role('button',name='Open editable design',exact=True).tap()
         saved=base.save(page);assert saved['budget']==3000 and any(x['type']=='island' for x in saved['project']['pieces'])
-        print('PASS actual touch UI: quick local model thumbs, zero enhanced contexts until explicit full enhanced interior, exact model/budget')
+        print('PASS actual touch UI: zero enhanced contexts until Compare, single featured layout and explicit alternate, exact full model/budget')
     finally:
         ctx.close();assert not external,external;assert not errors,errors
 

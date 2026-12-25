@@ -2,6 +2,7 @@
 // geometry, price items, construction instructions or actual site finishes.
 import {bounds} from './model.mjs';
 import {wallSegments} from './room-features.mjs';
+import {materialMapImage} from './pbr-materials.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const horiz=w=>w==='north'||w==='south';
 const span=(r,w)=>horiz(w)?r.w:r.d;
@@ -16,9 +17,31 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  const f=project.pieces.map(p=>({p,b:bounds(p)})),walls=visible.map(w=>({wall:w,segments:wallSegments(r,w)}));
  const palette=kind==='bedroom'?['#bcae99','#e7d9c9','#766354']:kind==='living'?['#b3aca0','#dfd5c9','#796248']:kind==='dining'?['#b9aa96','#e3d6c0','#826349']:kind==='office'?['#c4bca8','#e5dece','#695647']:kind==='kitchen'||kind==='full'?['#c8c2b3','#ede6da','#8b7b65']:['#c1b4a5','#e7ddce','#78634f'];
  const far=visible[0],fav=visible.reduce((best,w)=>f.filter(q=>towards(r,q.b,w)<150).length>f.filter(q=>towards(r,q.b,best)<150).length?w:best,far);
- const art=[];
+ const art=[],backsplash=[],underlights=[];
+ const isKitchen=['kitchen','full'].includes(kind),backs=['north','west','south','east'];
+ if(isKitchen){
+  for(const q of f.filter(q=>['base','drawer','sink','hob-base','dishwasher'].includes(q.p.type))){
+   const wall=backs[(q.p.rotation??0)/90];if(!visible.includes(wall)||towards(r,q.b,wall)>55)continue;
+   const a=along(q.b,wall),lo=baseY(q.p)+q.p.h;
+   const uppers=f.filter(v=>v.p.type==='wall'&&backs[(v.p.rotation??0)/90]===wall&&towards(r,v.b,wall)<55&&overlap(a.start,a.size,along(v.b,wall).start,along(v.b,wall).size));
+   const high=Math.min(r.h-50,lo+620,...uppers.map(v=>baseY(v.p)));if(high-lo<80)continue;
+   for(const cell of wallSegments(r,wall)){
+    const x=Math.max(a.start,cell.offsetMm),x2=Math.min(a.start+a.size,cell.offsetMm+cell.widthMm),y=Math.max(lo,cell.yMm),y2=Math.min(high,cell.yMm+cell.heightMm);
+    if(x2-x>30&&y2-y>30)backsplash.push({wall,x,y,w:x2-x,h:y2-y});
+   }
+  }
+  for(const q of f.filter(q=>q.p.type==='wall')){
+   const wall=backs[(q.p.rotation??0)/90];if(!visible.includes(wall)||towards(r,q.b,wall)>55)continue;
+   const a=along(q.b,wall),y=baseY(q.p)-14;
+   for(const cell of wallSegments(r,wall)){
+    const x=Math.max(a.start+12,cell.offsetMm),x2=Math.min(a.start+a.size-12,cell.offsetMm+cell.widthMm);
+    if(x2-x>50&&y>=cell.yMm&&y+9<=cell.yMm+cell.heightMm&&y>850)underlights.push({wall,x,y,w:x2-x,h:9});
+   }
+  }
+ }
  // A small gallery piece where a genuine blank wall is available.
  for(const wall of [fav,...visible.filter(w=>w!==fav)]){
+  if(isKitchen&&wall===fav)continue;
   const length=span(r,wall),width=Math.min(1400,Math.max(550,Math.round(length*.28))),height=Math.min(850,Math.round(r.h*.31));
   const y=Math.round(r.h*.48);
   if(y+height>r.h-150)continue;
@@ -40,11 +63,12 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   const x=clamp(minX-250,100,r.w-500),z=clamp(minZ-250,100,r.d-500),w=clamp(maxX+250-x,350,r.w-x-100),d=clamp(maxZ+250-z,350,r.d-z-100);
   if(w>=350&&d>=350)rug={x,z,w,d};
  }
- const table=f.find(q=>q.p.type==='dining-table')||f.find(q=>q.p.type==='coffee-table')||f.find(q=>q.p.type==='console')||f.find(q=>q.p.type==='side-table');
+ const table=f.find(q=>q.p.type==='island')||f.find(q=>q.p.type==='dining-table')||f.find(q=>q.p.type==='coffee-table')||f.find(q=>q.p.type==='console')||f.find(q=>q.p.type==='side-table');
  const accessory=table&&table.b.w>=400&&table.b.d>=350?{x:table.b.x+table.b.w/2,z:table.b.z+table.b.d/2,y:baseY(table.p)+table.p.h,size:Math.min(table.b.w,table.b.d)}:null;
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:null;
- return {walls,palette,fav,art,rug,accessory,pendant};
+ const pendants=pendant?(above.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights};
 }
 function canvasTexture(THREE,resources,kind,colors){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -84,6 +108,11 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   // Visual ceiling trim/cove placed against wall, NOT part of cabinet specification.
   const len=limit/1000,y=room.y-.045;plane(wall,len/2,y,len,.065,mat(cream),.003);
  }
+ if(plan.backsplash.length){
+  const image=materialMapImage('quartz');let t=null;if(image){t=new THREE.Texture(image);t.needsUpdate=true;t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1.6,1);resources.push(t);}
+  const marble=mat('#e8dfce',{map:t,roughness:.38});for(const a of plan.backsplash)plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,marble,.004);
+ }
+ if(plan.underlights.length){const luminous=new THREE.MeshBasicMaterial({color:'#ffe4b1'});resources.push(luminous);for(const a of plan.underlights)plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,luminous,.005);}
  if(plan.rug){const q=plan.rug,t=canvasTexture(THREE,resources,'rug',plan.palette),m=mat('#f0e7d9',{map:t,roughness:1});const a=mesh(new THREE.PlaneGeometry(q.w/1000,q.d/1000),m,(q.x+q.w/2)/1000,.003,(q.z+q.d/2)/1000);a.rotation.x=-Math.PI/2;}
  for(const a of plan.art){const t=canvasTexture(THREE,resources,'art',plan.palette);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,a.w/1000,a.h/1000,mat(dark),.010);plane(a.wall,(a.x+a.w/2)/1000,(a.y+a.h/2)/1000,(a.w-45)/1000,(a.h-45)/1000,mat(0xffffff,{map:t,roughness:.9}),.012);}
  // Measured window frames only; do not invent a window. No opaque plane over apertures.
@@ -99,7 +128,7 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   mesh(new THREE.LatheGeometry(profile,22),vase,x,y+.002,z).castShadow=true;
   for(let i=0;i<4;i++){const t=i*1.53,o=mesh(new THREE.SphereGeometry(.047,10,7),leaf,x+Math.cos(t)*.035,y+s+.06+Math.sin(t)*.025,z+Math.sin(t)*.035);o.scale.set(.43,1.1,.30);o.rotation.z=Math.cos(t)*.45;}
  }
- if(plan.pendant){const a=plan.pendant,x=a.x/1000,z=a.z/1000,y=a.bottom/1000,top=a.top/1000,rad=Math.min(.29,a.width/2000);
+ for(const a of plan.pendants){const x=a.x/1000,z=a.z/1000,y=a.bottom/1000,top=a.top/1000,rad=Math.min(.29,a.width/2000);
   if(top-y>.20){const metal=mat('#746049',{metalness:.55,roughness:.32}),shade=mat('#e4d1b4',{roughness:.5,emissive:0xb68c4f,emissiveIntensity:.18});
    mesh(new THREE.CylinderGeometry(.008,.008,top-y-.10,10),metal,x,(top+y+.10)/2,z);
    const p=[new THREE.Vector2(rad*.25,.17),new THREE.Vector2(rad*.54,.13),new THREE.Vector2(rad,0),new THREE.Vector2(rad*.92,-.02),new THREE.Vector2(rad*.22,.12)];

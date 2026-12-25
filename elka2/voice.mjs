@@ -62,10 +62,12 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
-    const fridge=exclusions.filter(x=>x?.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.reason==='OVEN_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven;
+    const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;
     const notes=[];
     if(fridge)notes.push(ar?`توريد الثلاجات غير مشمول: ${n.format(fridge)}`:`Refrigerator supply excluded: ${n.format(fridge)}`);
     if(oven)notes.push(ar?`توريد الأفران غير مشمول (الخزائن فقط): ${n.format(oven)}`:`Oven appliance supply excluded (cabinet only): ${n.format(oven)}`);
+    if(hob)notes.push(ar?`توريد أسطح الطبخ غير مشمول (الخزائن فقط): ${n.format(hob)}`:`Cooktop appliance supply excluded (cabinet only): ${n.format(hob)}`);
+    if(dishwasher)notes.push(ar?`توريد غسالات الصحون غير مشمول (سطح العمل فقط): ${n.format(dishwasher)}`:`Dishwasher appliance supply excluded (worktop only): ${n.format(dishwasher)}`);
     if(other)notes.push(ar?`عناصر أخرى مستثناة: ${n.format(other)}`:`Other excluded items: ${n.format(other)}`);
     text += ' '+notes.join(ar?'، ':'. ')+'.';
   }

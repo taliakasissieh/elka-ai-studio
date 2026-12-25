@@ -11,15 +11,15 @@ const normals=[[0,0,-1],[0,0,1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
 const floor=rgb('#d7c8b6'), wall=rgb('#f0ebe4'), steel=rgb('#a99c84'), dark=rgb('#393430'), top=rgb('#eee9df');
 export function geometry(project,selected,az,options={}){
  const out=[],r=project.room, W=r.w,D=r.d,H=r.h;
- const box=(cx,cy,cz,w,h,d,c,id=null,theta=0,tx=0,tz=0,material=0,part=null)=>{
+ const box=(cx,cy,cz,w,h,d,c,id=null,theta=0,tx=0,tz=0,material=0,part=null,grip=0)=>{
    if(![cx,cy,cz,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0)return;
    const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca];
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
-    const frontEdge=/^(door-|drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-)/.test(part||'');
+    const frontEdge=/^(door-|drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     const edge=frontEdge&&i===1?[[0,0,w,h],[w,0,w,h],[w,h,w,h],[0,h,w,h]]:frontEdge&&i===0&&material===5?[[0,0,h,w],[h,0,h,w],[h,w,h,w],[0,w,h,w]]:null;
-    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge});});
+    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge,grip:i===1?grip:0});});
  };
  // Actual model rail cylinder along local X, clip-free within the supplied diameter and span.
  const rail=(r,col,id,theta,tx,tz,Y)=>{
@@ -57,6 +57,22 @@ export function geometry(project,selected,az,options={}){
   for(let i=0;i<N;i++){const j=i+1;out.push({vs:[pt(-1,i),pt(1,i),pt(1,j),pt(-1,j)],n:n(i+.5),vn:[n(i),n(i),n(j),n(j)],c,id,material,part});
    for(const sign of [-1,1]){const mid=axis==='y'?tr([cx,cy+sign*h*.5,cz]):tr([cx,cy,cz+sign*d*.5]),normal=rn(axis==='y'?[0,sign,0]:[0,0,sign]);out.push({vs:[mid,pt(sign,i),pt(sign,j),pt(sign,j)],n:normal,c,id,material,part});}}
  };
+ // Concept appliance detail inside canonical measured cutouts. These surfaces are not factory
+ // sink/cooktop templates and never extend the editable piece envelope or add a quoted appliance.
+ const basin=(x,y,z,w,d,depth,c,id,theta,tx,tz)=>{
+   const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],center=tr([x,y-depth*.55,z]);
+   const ring=(Y,W,D)=>{const a=W/2,b=D/2,k=Math.min(24,a*.16,b*.16);return [[-a+k,-b],[a-k,-b],[a,-b+k],[a,b-k],[a-k,b],[-a+k,b],[-a,b-k],[-a,-b+k]].map(([u,v])=>tr([x+u,Y,z+v]));};
+   const topRing=ring(y,w,d),bottom=ring(y-depth,w*.78,d*.75),N=topRing.length;
+   const face=(vs,part,n0)=>{const a=vs[1].map((v,i)=>v-vs[0][i]),b=vs[2].map((v,i)=>v-vs[0][i]);let n=n0||norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);
+    if(!n0){const mid=vs[0].map((_,i)=>vs.reduce((sum,v)=>sum+v[i],0)/vs.length);if(dot(n,center.map((v,i)=>v-mid[i]))<0)n=n.map(v=>-v);}
+    out.push({vs,n,c,id,material:6,part});};
+   for(let i=0;i<N;i++){const j=(i+1)%N;face([topRing[i],topRing[j],bottom[j],bottom[i]],'sink-bowl-side-'+i);}
+   for(let i=1;i<N-1;i++)face([bottom[0],bottom[i],bottom[i+1],bottom[i+1]],'sink-bowl-bottom',[0,1,0]);
+ };
+ const ringSurface=(cx,cy,cz,r,th,c,id,theta,tx,tz,part)=>{
+   const ca=Math.cos(theta),sa=Math.sin(theta),tr=(rad,a)=>{const x=cx+rad*Math.cos(a),z=cz+rad*Math.sin(a);return [tx+x*ca+z*sa,cy,tz-x*sa+z*ca];},N=32;
+   for(let i=0;i<N;i++){const a=i*Math.PI*2/N,b=(i+1)*Math.PI*2/N;out.push({vs:[tr(r,a),tr(r,b),tr(r-th,b),tr(r-th,a)],n:[0,1,0],c,id,material:0,part});}
+ };
  box(W/2,-45,D/2,W,85,D,floor,null,0,0,0,3);
  // Slim plank joints: subtle and non-interactive; floor shadows are dimension-derived contact approximations.
  for(let x=280;x<W;x+=280){box(x,-2,D/2,2,1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)box(x-140,-2,z,278,1,2,tint(floor,.92));}
@@ -73,7 +89,7 @@ export function geometry(project,selected,az,options={}){
   const tx=p.x+(sw?d:w)/2,tz=p.z+(sw?w:d)/2,Y=Number.isFinite(p.y)?p.y:(p.type==='wall'||p.type==='glass'||p.type==='hood'?1450:0);
   const wood=finish(p.finish),t=Math.min(18,w*.08,d*.08,h*.06),kind=String(p.type||'base').toLowerCase(),island=kind==='island',draw=kind==='drawer'||kind==='drawers',bed=kind==='bed'||kind==='bedframe',desk=kind==='desk'||kind==='table',upper=['wall','glass','hood'].includes(kind),seat=['chair','stool','sofa','lounge-chair'].includes(kind),table=['dining-table','coffee-table'].includes(kind);
   const soft=(x,y,z,W,H,D,C,e,part=null,mat=4)=>cushion(x,Y+y,z,W,H,D,C,id,theta,tx,tz,e,mat,part);
-  const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part);
+  const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null,grip=0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part,grip);
   const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper);
   const wm=timber?1:0,tagged=(part,x,y,z,W,H,D,C=wood,mat=wm)=>b(x,y,z,W,H,D,C,mat,part);
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
@@ -93,13 +109,13 @@ export function geometry(project,selected,az,options={}){
     if(inspect&&(/^door-/.test(part)||/^drawer-front-/.test(part)))continue;
     const glass=material==='glass',col=glass?rgb('#a5bdb7'):material==='drawer'?tint(finish(pf||p.finish),.88):finish(pf||p.finish);
     const code=glass?5:material==='stone'?2:/walnut|oak|ash/.test(String(pf||p.finish))?1:0;
-    const op=movement?.[part];
+    const op=movement?.[part],grip=material==='glass'?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(Number(part.split('-')[1])%2?2:3):0;
     if(op?.kind==='rotate'&&Math.abs(op.angleRadians)>1e-9){
       const a=op.angleRadians,ca=Math.cos(a),sa=Math.sin(a),dx=x-op.pivotX,dz=z-op.pivotZ;
       const lx=op.pivotX+dx*ca+dz*sa,lz=op.pivotZ-dx*sa+dz*ca,ct=Math.cos(theta),st=Math.sin(theta);
       // Rotate the leaf around the exact local hinge pivot then place it in world coordinates.
       // The canonical part and pick ID do not change, including glazing/edge surface properties.
-      box(0,Y+y,0,pw,ph,pd,col,id,theta+a,tx+lx*ct+lz*st,tz-lx*st+lz*ct,code,part);
+      box(0,Y+y,0,pw,ph,pd,col,id,theta+a,tx+lx*ct+lz*st,tz-lx*st+lz*ct,code,part,grip);
     }else if(op?.kind==='translate'&&Math.abs(op.dz)>1e-9){
       if(material==='drawer'){
         // Visual hollow drawer envelope while extended. This is not a specified drawer cut list
@@ -110,10 +126,44 @@ export function geometry(project,selected,az,options={}){
           box(x+sign*(pw-wall)/2,Y+y+wall/2,z0,wall,ph-wall,pd,col,id,theta,tx,tz,code,part);
           box(x,Y+y+wall/2,z0+sign*(pd-wall)/2,pw-2*wall,ph-wall,wall,col,id,theta,tx,tz,code,part);
         }
-      }else box(x,Y+y,z+op.dz,pw,ph,pd,col,id,theta,tx,tz,code,part);
-    }else box(x,Y+y,z,pw,ph,pd,col,id,theta,tx,tz,code,part);
+      }else box(x,Y+y,z+op.dz,pw,ph,pd,col,id,theta,tx,tz,code,part,grip);
+    }else box(x,Y+y,z,pw,ph,pd,col,id,theta,tx,tz,code,part,grip);
    }
    for(const r of plan.rails||[])rail(r,steel,id,theta,tx,tz,Y);
+  }
+  else if(kind==='dishwasher'){
+   // Supply-excluded appliance space: a distinct neutral stainless concept front/kick
+   // beneath the actual shared worktop. No cabinet-panel template invented.
+   const cap=worktop?.config?.thicknessMm??0,body=h-cap,kick=Math.min(82,body*.11),frontD=Math.min(34,d*.09),fasciaH=Math.min(63,body*.10),frontH=body-kick-fasciaH;
+   tagged('dishwasher-envelope',0,kick+(body-kick)/2,-frontD/2,w-5,body-kick,d-frontD,rgb('#727776'),11);
+   tagged('dishwasher-kick',0,kick/2,-d*.045,w-12,kick,d*.84,dark,0);
+   tagged('dishwasher-front',0,kick+frontH/2,d/2-frontD/2,w-6,frontH-4,frontD,rgb('#abb0ae'),11);
+   tagged('dishwasher-fascia',0,body-fasciaH/2,d/2-frontD/2,w-6,fasciaH-2,frontD,rgb('#585d5d'),11);
+   tagged('dishwasher-recess',0,body-fasciaH*.68,d/2-1,w*.72,Math.min(9,fasciaH*.20),2,rgb('#262928'),0);
+  }
+  else if(kind==='sink'||kind==='hob-base'){
+   // Dedicated concept cabinet beneath its canonical cutout. Avoid a solid top panel under
+   // the basin or cooktop opening; actual hardware/supply and cutout templates need review.
+   const cap=worktop?.config?.thicknessMm??0,body=h-cap,pl=Math.min(70,body*.10),t0=Math.min(18,w*.065,d*.065,body*.055),front=d/2-t0/2,innerW=w-2*t0;
+   tagged(kind+'-plinth',0,pl/2,-d*.035,w-2*t0,pl,d*.86,tint(wood,.42),wm);
+   for(const sign of [-1,1])tagged(kind+'-side-'+sign,sign*(w-t0)/2,pl+(body-pl)/2,0,t0,body-pl,d,wood,wm);
+   tagged(kind+'-back',0,pl+(body-pl)/2,-d/2+t0/2,innerW,body-pl,t0,tint(wood,.80),wm);
+   tagged(kind+'-bottom',0,pl+t0/2,0,innerW,t0,d-t0,wood,wm);
+   const frontH=body-pl,cut=worktop?.cutout;
+   if(kind==='sink'){
+    const n=Math.max(1,Math.ceil(innerW/520)),fw=innerW/n;
+    for(let i=0;i<n;i++)b(-innerW/2+fw*(i+.5),pl+frontH/2,front,fw-4,frontH-4,t0,wood,wm,'sink-door-'+(i+1),i%2?3:2);
+    if(cut){const rim=Math.min(8,cut.w*.05,cut.d*.05),bw=cut.w-2*rim,bd=cut.d-2*rim,depth=Math.min(175,body*.27),rimY=h-1.5,steelC=rgb('#c5caca');
+     for(const sign of [-1,1]){tagged('sink-rim-x-'+sign,cut.x+sign*(cut.w-rim)/2,rimY,cut.z,rim,3,cut.d,steelC,6);tagged('sink-rim-z-'+sign,cut.x,rimY,cut.z+sign*(cut.d-rim)/2,bw,3,rim,steelC,6);}
+     basin(cut.x,Y+h-3,cut.z,bw,bd,depth,steelC,id,theta,tx,tz);
+     e(cut.x,h-3-depth+.8,cut.z,Math.min(48,bw*.22),1.4,Math.min(48,bd*.22),rgb('#454a49'),6,'sink-drain-concept');
+    }
+   }else{
+    for(let i=0;i<3;i++){const f=[.23,.33,.44],bottom=f.slice(0,i).reduce((a,b)=>a+b,0);b(0,pl+frontH*(bottom+f[i]/2),front,innerW-4,frontH*f[i]-4,t0,wood,wm,'hob-front-'+(i+1),1);}
+    if(cut){const surfH=Math.min(11,Math.max(3,cap*.62)),col=rgb('#292b2b');tagged('hob-surface',cut.x,h-surfH/2-.4,cut.z,cut.w-4,surfH,cut.d-4,col,12);
+     let index=0;for(const sx of [-1,1])for(const sz of [-1,1]){const rad=Math.min(cut.w*.16,cut.d*.16)*(index%2?.86:1);ringSurface(cut.x+sx*cut.w*.245,Y+h-.15,cut.z+sz*cut.d*.245,rad,Math.min(2.2,rad*.06),rgb('#888b88'),id,theta,tx,tz,'hob-zone-'+(++index));}
+    }
+   }
   }
   else if(kind==='sectional'){
    // An actual chaise sectional: two intersecting modules, no filled rectangular block.
@@ -293,12 +343,12 @@ export function geometry(project,selected,az,options={}){
  return out;
 }
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,frame=0,projected=[],listeners=[];
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[];
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
-  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; attribute vec4 aEdge; varying vec3 vCol; varying vec4 vMat; varying vec4 vEdge;void main(){gl_Position=vec4(aPos,1.);vCol=aCol;vMat=aMat;vEdge=aEdge;}'));
-  gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 vCol;varying vec4 vMat;varying vec4 vEdge;
+  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,'attribute vec3 aPos; attribute vec3 aCol; attribute vec4 aMat; attribute vec4 aEdge; attribute float aGrip; varying float vGrip; varying vec3 vCol; varying vec4 vMat; varying vec4 vEdge;void main(){gl_Position=vec4(aPos,1.);vCol=aCol;vMat=aMat;vEdge=aEdge;vGrip=aGrip;}'));
+  gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 vCol;varying vec4 vMat;varying vec4 vEdge;varying float vGrip;
    float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*4375.8545);}
    void main(){vec3 q=vMat.xyz;float shade=1.;
    if(vMat.w>.5&&vMat.w<1.5){float g=sin(q.x*37.+q.z*39.+sin(q.y*2.7)*1.8)+.45*sin(q.x*103.+q.z*97.+sin(q.y*11.));shade=.995+g*.023;}
@@ -307,10 +357,11 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
    if(vMat.w>3.5&&vMat.w<4.5){shade=.99+.009*sin(q.x*85.+q.y*55.)*sin(q.z*80.+q.y*45.);}
    float alpha=vMat.w>4.5&&vMat.w<5.5?.30:1.;vec3 base=vCol;
    if(vEdge.z>0.){float border=min(min(vEdge.x,vEdge.y),min(vEdge.z-vEdge.x,vEdge.w-vEdge.y));if(vMat.w>4.5&&vMat.w<5.5){float frame=smoothstep(15.,23.,border);base=mix(vec3(.20,.17,.14),base,frame);alpha=mix(.90,.30,frame);}else shade*=.67+.33*smoothstep(0.,7.,border);}
+   if(vGrip>.5&&vEdge.z>0.){float w=vEdge.z,h=vEdge.w;float dx=vGrip<1.5?abs(vEdge.x-w*.5):abs(vEdge.x-(vGrip<2.5?w-min(34.,w*.12):min(34.,w*.12)));float dy=abs(vEdge.y-(vGrip<1.5?h-min(28.,h*.15):h*.56));float gx=vGrip<1.5?min(85.,w*.27):5.;float gy=vGrip<1.5?4.:min(86.,h*.16);float mask=(1.-smoothstep(gx-1.,gx+1.,dx))*(1.-smoothstep(gy-1.,gy+1.,dy));base=mix(base,base*.30,mask*.82);}
    if(vMat.w>9.5&&vMat.w<10.5){base=mix(base,vec3(.86,.89,.88),.48);shade*=.94+.06*sin(q.y*3.);}
    if(vMat.w>10.5&&vMat.w<11.5){shade*=.97+.03*sin(q.y*105.);}
    gl_FragColor=vec4(clamp(base*shade,0.,1.),alpha);}`));
-  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');edgeAttr=gl.getAttribLocation(prog,'aEdge');buf=gl.createBuffer();
+  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));pos=gl.getAttribLocation(prog,'aPos');col=gl.getAttribLocation(prog,'aCol');matAttr=gl.getAttribLocation(prog,'aMat');edgeAttr=gl.getAttribLocation(prog,'aEdge');gripAttr=gl.getAttribLocation(prog,'aGrip');buf=gl.createBuffer();
  }}catch(e){gl=null;}
  if(!gl)ctx=canvas.getContext('2d');
  canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Interactive 3D design. Arrow keys orbit, plus/minus zoom, Home resets, Enter cycles furniture selection.');canvas.style.touchAction='none';
@@ -360,8 +411,8 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const eye=camera==='eye'?eyeProjection(r,ww,hh,span):null;
   projected=geometry(project,selected,az,viewOptions).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))})).filter(f=>f.p.every(Boolean));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
-   const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]));}
-    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.enableVertexAttribArray(edgeAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,56,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,56,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,56,24);gl.vertexAttribPointer(edgeAttr,4,gl.FLOAT,false,56,40);gl.drawArrays(gl.TRIANGLES,0,verts.length/14);};
+   const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]),f.grip||0);}
+    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.enableVertexAttribArray(edgeAttr);gl.enableVertexAttribArray(gripAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,60,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,60,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,60,24);gl.vertexAttribPointer(edgeAttr,4,gl.FLOAT,false,60,40);gl.vertexAttribPointer(gripAttr,1,gl.FLOAT,false,60,56);gl.drawArrays(gl.TRIANGLES,0,verts.length/15);};
    gl.depthMask(true);gl.disable(gl.BLEND);paint(projected.filter(f=>f.material!==5));
    const transparent=projected.filter(f=>f.material===5).sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));
    if(transparent.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);paint(transparent);gl.depthMask(true);gl.disable(gl.BLEND);}

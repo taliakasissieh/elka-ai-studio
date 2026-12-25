@@ -4,7 +4,7 @@ const NS='http://www.w3.org/2000/svg';
 const descriptions={
  base:['Lower storage with worktop','تخزين سفلي مع سطح عمل'],drawer:['Drawer storage with worktop','تخزين أدراج مع سطح عمل'],sink:['Sink cabinet envelope','حيز خزانة الحوض'],wall:['Elevated wall storage','تخزين علوي'],tall:['Full-height pantry storage','تخزين مونة كامل الارتفاع'],island:['Freestanding kitchen work surface','جزيرة وسطح عمل مستقل'],
  wardrobe:['Configurable hanging and shelves','تعليق ورفوف قابلة للتعديل'],shelving:['Open shelving display','عرض رفوف مفتوحة'],desk:['Workstation with storage','مكتب مع تخزين'],sideboard:['Dining storage and serving surface','تخزين سفرة وسطح تقديم'],tv:['Media storage; screen excluded','تخزين تلفاز؛ الشاشة مستثناة'],bedside:['Compact bedside storage','تخزين جانبي للسرير'],bed:['Bed platform and headboard concept','تصور سرير ولوح رأس'],
- sofa:['Three-seat seating','جلسة ثلاثية'],chair:['Dining or desk seating','مقعد سفرة أو مكتب'],'dining-table':['Table for dining compositions','طاولة ضمن توزيع السفرة'],'coffee-table':['Low lounge surface','طاولة منخفضة للجلوس'],'lounge-chair':['Individual lounge seating','مقعد استرخاء فردي'],sectional:['L-shaped lounge seating','جلسة زاوية'],dresser:['Bedroom drawer storage','أدراج تخزين غرفة النوم'],vanity:['Dressing surface with mirror','تسريحة مع مرآة'],console:['Entrance display surface','سطح عرض للمدخل'],bench:['Upholstered entrance seating','مقعد مدخل مبطن'],display:['Glazed display storage','تخزين عرض زجاجي'],'media-wall':['Tall media wall storage; screen excluded','تخزين حائط تلفاز؛ الشاشة مستثناة'],'side-table':['Small accent surface','طاولة جانبية صغيرة'],fridge:['Appliance allowance only','حيز جهاز فقط'],'oven-tower':['Cabinet envelope; appliance excluded','حيز خزانة؛ الجهاز مستثنى']
+ sofa:['Three-seat seating','جلسة ثلاثية'],chair:['Dining or desk seating','مقعد سفرة أو مكتب'],'dining-table':['Table for dining compositions','طاولة ضمن توزيع السفرة'],'coffee-table':['Low lounge surface','طاولة منخفضة للجلوس'],'lounge-chair':['Individual lounge seating','مقعد استرخاء فردي'],sectional:['L-shaped lounge seating','جلسة زاوية'],dresser:['Bedroom drawer storage','أدراج تخزين غرفة النوم'],vanity:['Dressing surface with mirror','تسريحة مع مرآة'],console:['Entrance display surface','سطح عرض للمدخل'],bench:['Upholstered entrance seating','مقعد مدخل مبطن'],display:['Glazed display storage','تخزين عرض زجاجي'],'media-wall':['Tall media wall storage; screen excluded','تخزين حائط تلفاز؛ الشاشة مستثناة'],'side-table':['Small accent surface','طاولة جانبية صغيرة'],fridge:['Appliance allowance only','حيز جهاز فقط'],'oven-tower':['Cabinet envelope; appliance excluded','حيز خزانة؛ الجهاز مستثنى'],'hob-base':['Cooking-zone cabinet; cooktop supply excluded','خزانة منطقة الطبخ؛ توريد الموقد مستثنى'],'dishwasher':['Dishwasher allowance with worktop; appliance excluded','حيز جلاية مع سطح العمل؛ الجهاز مستثنى']
 };
 export function catalogMatches(c,category='all'){
  if(category==='all'||!category)return true;
@@ -36,6 +36,8 @@ function iconFor(c){
   if(t==='vanity'){rect(43,5,25,19,'#dce0d9',4)}
  }else if(t==='bed'){
   rect(17,12,61,38,'#b5a38d',3);poly('17,35 27,28 79,28 84,54 20,54','#e9e1d4');rect(20,51,64,10,'#92775f');rect(26,33,21,10,'#fcf8ef',2);rect(49,33,22,10,'#fcf8ef',2)
+ }else if(t==='dishwasher'){
+  rect(22,23,52,39,'#c6c7c2',1);rect(19,20,59,5,'#eeeae2');rect(25,27,46,9,'#777973');line(33,32,62,32,'#e3ded7');rect(28,42,40,18,'#b4b2a8');
  }else if(t==='fridge'){
   const cage=shape('rect',{x:27,y:8,width:42,height:55,rx:2,fill:'#d2d0ca',stroke:'#857766','stroke-width':1.5,'stroke-dasharray':'4 3'});s.append(cage);line(28,28,68,28);line(32,34,32,45);line(32,14,32,23)
  }else{
@@ -46,7 +48,7 @@ function iconFor(c){
   else if(t==='oven-tower'){rect(x+8,y+19,w-16,18,'#777973');line(x+11,y+23,x+w-11,y+23)}
   else if(t==='media-wall'){rect(x+4,y+5,w-8,24,'#e3d8c8');line(x,y+35,x+w,y+35)}
   else{line(x+w/2,y,x+w/2,62);line(x+w/2-6,y+10,x+w/2-6,y+18);line(x+w/2+6,y+10,x+w/2+6,y+18)}
-  if(['base','drawer','sink','island'].includes(t)){poly(`${x-3},${y-2} ${x+8},${y-9} ${x+w+11},${y-9} ${x+w+3},${y-2}`,'#ece4d8');line(x-3,y-2,x+w+3,y-2,'#9d9587');if(t==='sink')ellipse(x+w/2,y-5,13,3,'#8a9898')}
+  if(['base','drawer','sink','island','hob-base'].includes(t)){poly(`${x-3},${y-2} ${x+8},${y-9} ${x+w+11},${y-9} ${x+w+3},${y-2}`,'#ece4d8');line(x-3,y-2,x+w+3,y-2,'#9d9587');if(t==='sink')ellipse(x+w/2,y-5,13,3,'#8a9898');if(t==='hob-base'){rect(x+w*.35,y-8,w*.34,7,'#373a38',1);ellipse(x+w*.45,y-4,3,2,'#777973');ellipse(x+w*.59,y-4,3,2,'#777973')}}
  }
  return s;
 }
@@ -58,6 +60,6 @@ export function catalogCardContent(c,lang='en'){
  const dims=document.createElement('small');dims.className='catalog-dims';dims.dir='ltr';dims.textContent=[c.w,c.d,c.h].join(' × ')+' mm';
  const price=document.createElement('span');price.className='catalog-base-price';
  if(c.priceStatus==='excluded'){price.textContent=tr('Supply excluded','توريد الجهاز مستثنى');}
- else if(Number.isFinite(c.rate)){price.textContent=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:0}).format(c.rate)+' · '+(c.priceStatus==='cabinet-only'?tr('Cabinet only','الخزانة فقط'):tr('Indicative','إرشادي'));}
+ else if(Number.isFinite(c.rate)){price.textContent=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:0}).format(c.rate)+' · '+(c.priceStatus==='cabinet-only'?tr('Cabinet only','الخزانة فقط'):c.priceStatus==='worktop-only'?tr('Worktop only','سطح العمل فقط'):tr('Indicative','إرشادي'));}
  meta.append(title,desc,dims,price);wrap.append(thumb,meta);return wrap;
 }

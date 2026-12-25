@@ -77,7 +77,7 @@ function cameraFor(project,aspect,az,el,view){
   const eyeY=Math.min(1.55,room.y*.76),dir=new THREE.Vector3(Math.sin(az),0,Math.cos(az)),edge=.16;
   // Rank clear camera locations by visibility of model surfaces, not only distance from their centre.
   // Front-face and occlusion checks use the current bounding envelopes and rotations.
-  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','vanity','media-wall','tv','fridge','oven-tower','console','sectional','sofa','lounge-chair','chair']);
+  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','vanity','media-wall','tv','fridge','oven-tower','hob-base','dishwasher','sink','console','sectional','sofa','lounge-chair','chair']);
   const blocks=(from,to,o)=>{
    let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+.012,hi=o.hi[axis]-.012;if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return near>.008&&near<.96&&far>.008;
   };
@@ -117,8 +117,14 @@ function cameraFor(project,aspect,az,el,view){
   if(!candidates.some(c=>c.required<=.66))for(const step of [.55,1.05,1.45]){
    for(const pos of [.18,.50,.82]){addCandidate(-step,room.z*pos,step);addCandidate(room.x+step,room.z*pos,step);addCandidate(room.x*pos,-step,step);addCandidate(room.x*pos,room.z+step,step);}
   }
+  // Prioritize an immersive eye-level composition over a distant cutaway; the
+  // separate Full model camera is available when all furniture must be framed.
   candidates.sort((a,b)=>b.score-a.score);
-  let pos=candidates[0]?.pos||new THREE.Vector3(dir.x>=0?room.x+.10:-.10,eyeY,dir.z>=0?room.z+.10:-.10);
+  // In a genuinely roomy kitchen use a physically in-room viewpoint if available.
+  // The Full model camera is the explicit alternative for an uncropped cutaway.
+  const roomyKitchen=project.kind==='kitchen'&&room.x>=3.8&&room.z>=3.6;
+  const best=roomyKitchen?(candidates.find(c=>!c.outside)||candidates[0]):candidates[0];
+  let pos=best?.pos||new THREE.Vector3(dir.x>=0?room.x+.10:-.10,eyeY,dir.z>=0?room.z+.10:-.10);
   const angle=Math.atan2(pos.x-target.x,pos.z-target.z),forward=target.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();
   let required=.42;for(const o of obstacles)for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z]){
    const q=new THREE.Vector3(x,y,z).sub(pos),depth=q.dot(forward);if(depth>.25)required=Math.max(required,Math.abs(q.dot(up))/depth,Math.abs(q.dot(right))/depth/aspect);
@@ -162,17 +168,19 @@ function cameraFor(project,aspect,az,el,view){
 function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations){
  const groups=new Map(),tex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
- const materialFor=(f,kind,edge,mapKey)=>{
-  const map=kind>0&&kind!==5&&kind!==6&&kind!==10?mapFor(kind,mapKey):null;
-  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28})[kind]??.68;
+ const materialFor=(f,kind,edge,mapKey,grip)=>{
+  const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12?mapFor(kind,mapKey):null;
+  const c=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),roughness=({1:.43,2:.27,3:.62,4:.92,5:.15,6:.27,7:.95,8:.24,9:.52,10:.13,11:.28,12:.16})[kind]??.68;
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===10?.91:kind===11?.72:kind===6?.65:0,transparent:kind===5,opacity:kind===5?.31:1,depthWrite:kind!==5,envMapIntensity:kind===10?1.25:kind===11?.85:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness,metalness:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5,opacity:kind===5?.31:1,depthWrite:kind!==5,envMapIntensity:kind===10?1.25:kind===11?.85:kind===12?.82:.55,bumpMap:map,bumpScale:kind===4?.0011:kind===1?.0014:kind===3?.0009:0,vertexColors:true});
   if(edge){
    // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
    m.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPanelEdge; varying vec4 vPanelEdge;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPanelEdge=aPanelEdge;');
     const cue=kind===5?'float pf=smoothstep(15.0,23.0,elkaEdge);diffuseColor.rgb=mix(vec3(.045,.035,.026),diffuseColor.rgb,pf);diffuseColor.a=mix(.92,.30,pf);':'diffuseColor.rgb *= .61+.39*smoothstep(0.0,7.0,elkaEdge);';
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vPanelEdge;').replace('#include <color_fragment>','#include <color_fragment>\nfloat elkaEdge=min(min(vPanelEdge.x,vPanelEdge.y),min(vPanelEdge.z-vPanelEdge.x,vPanelEdge.w-vPanelEdge.y)); '+cue);};
-   m.customProgramCacheKey=()=> kind===5?'elka-glass-frame-v1':'elka-panel-edge-v1';
+    const gripCue=grip===1?'float gx=abs(vPanelEdge.x-vPanelEdge.z*.5), gy=abs(vPanelEdge.y-(vPanelEdge.w-min(28.0,vPanelEdge.w*.15)));float sx=min(85.0,vPanelEdge.z*.27),sy=4.0;':grip===2||grip===3?'float gx=abs(vPanelEdge.x-'+(grip===2?'(vPanelEdge.z-min(34.0,vPanelEdge.z*.12))':'min(34.0,vPanelEdge.z*.12)')+'), gy=abs(vPanelEdge.y-vPanelEdge.w*.56);float sx=5.0,sy=min(86.0,vPanelEdge.w*.16);':'';
+    const gripShade=gripCue?gripCue+' float gp=(1.0-smoothstep(sx-1.0,sx+1.0,gx))*(1.0-smoothstep(sy-1.0,sy+1.0,gy));diffuseColor.rgb*=1.0-.57*gp;':'';
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vPanelEdge;').replace('#include <color_fragment>','#include <color_fragment>\nfloat elkaEdge=min(min(vPanelEdge.x,vPanelEdge.y),min(vPanelEdge.z-vPanelEdge.x,vPanelEdge.w-vPanelEdge.y)); '+cue+gripShade);};
+   m.customProgramCacheKey=()=> kind===5?'elka-glass-frame-v1':'elka-panel-edge-v2-'+(grip||0);
   }
   resources.push(m);return m;
  };
@@ -184,8 +192,8 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
   const wallCast=windowLight&&f.part?.startsWith('room-wall-'),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece);
   const loaded=!!materialMapImage(mapKey);
-  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+(kind===5?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural');
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey)};groups.set(key,g);}
+  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+(kind===5?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0);
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5)||wallCast,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
@@ -234,7 +242,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene();scene.background=new THREE.Color('#eeeae3');
   // Apply the inexpensive environment only when reflective actual furniture is present.
-  if(project.pieces.some(p=>['vanity','fridge','display'].includes(p.type))){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=.48;}
+  if(project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type))){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=.48;}
   const {cam,angle,room,inside}=cameraFor(project,width/height,az,el,view);
   const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations);
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.

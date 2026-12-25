@@ -9,7 +9,7 @@ test('worktop slabs use exact inclusive height, full width/depth and single BOM 
  assert.equal(c.h,piece.h);assert.equal(estimate(q).total,Math.round((estimate(p).total+33*c.w*c.d/1e6)*100)/100);
  const b=bom(q),row=b.panels.find(z=>z.part==='worktop');assert.equal(b.panels.filter(z=>z.part==='worktop').length,1);assert.deepEqual([row.w,row.h,row.thickness,row.material],[c.w,c.d,40,'granite']);
  assert.equal(b.nativeImportVerified,false);assert.equal(b.status,'PRELIMINARY_NOT_FOR_PRODUCTION');
- assert.equal(b.panels.find(z=>z.part==='side-left').h,c.h-40);
+ if(['hob-base','dishwasher'].includes(type)){assert.equal(b.panels.length,1);assert.ok(b.pieces[0].applianceSupplyExcluded);}else assert.equal(b.panels.find(z=>z.part==='side-left').h,c.h-40);
  for(const box of plan.boxes){assert.equal(box.y+box.h/2,c.h);assert.equal(box.y-box.h/2,c.h-40);}
  if(interiorPlan(c))assert.ok(interiorPlan(c).boxes.every(x=>x.y+x.h/2<=c.h-40));
  const area=plan.boxes.reduce((a,z)=>a+z.w*z.d,0),cut=plan.cutout;assert.equal(area,c.w*c.d-(cut?cut.w*cut.d:0));

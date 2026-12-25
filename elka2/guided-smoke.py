@@ -74,16 +74,24 @@ def fill_brief(page,kind,room,style='warm',budget=2000):
     button=page.locator('#brief-generate')
     (button.tap() if page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches") else button.click())
 
+def select_brief_option(page,ident):
+    button=page.locator(f'[data-select-option="{ident}"]')
+    if button.get_attribute('aria-pressed')!='true':
+        (button.tap() if page.evaluate("navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches") else button.click())
+    assert page.locator(f'[data-select-option="{ident}"]').get_attribute('aria-pressed')=='true'
+    assert page.locator('[data-option]').get_attribute('data-option')==ident
+
 def alternatives(page,kind,room,style='warm',budget=2000):
     fill_brief(page,kind,room,style,budget)
-    page.wait_for_function("document.querySelectorAll('.brief-card').length===3")
+    page.wait_for_function("document.querySelectorAll('[data-select-option]').length===3")
     expected=page.evaluate("""async b=>{const m=await import('/planner.mjs');return m.planOptions(b)}""",{'kind':kind,**room,'style':style,'budget':budget})
     assert len(expected)==3,expected
     assert len(set(fingerprint(o['project']) for o in expected))==3
     option_ids=[]
     mini_fingerprints=[]
     for i,o in enumerate(expected):
-        card=page.locator('.brief-card').nth(i)
+        select_brief_option(page,o['id'])
+        card=page.locator('.brief-card');assert card.count()==1
         assert card.locator('[data-option]').get_attribute('data-option')==o['id']
         option_ids.append(o['id'])
         assert card.locator('svg.brief-mini').count()==1
@@ -102,7 +110,7 @@ def alternatives(page,kind,room,style='warm',budget=2000):
     assert 'not ai-generated' in page.locator('#elka-brief').inner_text().lower()
     page.locator('#lang').click()
     assert page.locator('html').get_attribute('dir')=='rtl'
-    assert page.locator('[data-option]').evaluate_all('(els)=>els.map(e=>e.dataset.option)')==option_ids
+    assert page.locator('[data-select-option]').evaluate_all('(els)=>els.map(e=>e.dataset.selectOption)')==option_ids
     assert page.locator('#brief-width').input_value()==str(room['w'])
     page.locator('#lang').click()
     assert page.locator('html').get_attribute('dir')=='ltr'
@@ -113,6 +121,7 @@ def choice(browser,origin,kind,room,index):
     try:
         expected=alternatives(page,kind,room)
         o=expected[index]
+        select_brief_option(page,o['id'])
         page.locator(f'[data-option="{o["id"]}"]').click()
         page.locator('#catalog').wait_for(state='visible')
         saved=save(page)
@@ -151,6 +160,7 @@ def preserve_dirty(browser,origin):
     ctx,page,external,errors=fresh(browser,origin)
     try:
         expected=alternatives(page,'kitchen',{'w':5000,'d':4000,'h':2700})
+        select_brief_option(page,expected[0]['id'])
         page.locator(f'[data-option="{expected[0]["id"]}"]').click()
         baseline=save(page)
         page.locator('#project-name').fill('Unsaved measured concept')
@@ -159,6 +169,7 @@ def preserve_dirty(browser,origin):
         assert page.locator('#continue-project').is_visible()
         denied=[]
         def cancel(dialog):denied.append(dialog.type);dialog.dismiss()
+        select_brief_option(page,expected[1]['id'])
         page.once('dialog',cancel)
         page.locator(f'[data-option="{expected[1]["id"]}"]').click()
         assert denied==['confirm'],denied

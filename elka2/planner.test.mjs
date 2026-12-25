@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {validate,estimate,bounds} from './model.mjs';
 import {planOptions} from './planner.mjs';
-const kitchen={kind:'kitchen',w:5000,d:4000,h:2700,style:'warm',budget:2000};
+const kitchen={kind:'kitchen',w:5000,d:4000,h:2700,style:'warm'};
 const measured=(option,b)=>{
   assert.deepEqual(option.project.room,{w:b.w,d:b.d,h:b.h});
   assert.deepEqual(validate(option.project),[]);
@@ -19,12 +19,12 @@ const measured=(option,b)=>{
 };
 test('three distinct kitchen designs use exact room and actual estimate',()=>{
   const options=planOptions(kitchen);
-  assert.deepEqual(options.map(o=>o.id),['wall','galley','island']);
+  assert.deepEqual(options.map(o=>o.id),['island','u-shape','galley']);
   options.forEach(o=>measured(o,kitchen));
-  assert.ok(options[0].review.withinBudget);assert.ok(options[2].review.aboveBudgetJOD>0);
-  assert.ok(options[1].project.pieces.some(p=>p.z===3400&&p.rotation===180));
-  assert.equal(options[0].project.pieces.some(p=>p.type==='island'),false);
-  const islandPlan=options[2],i=islandPlan.project.pieces.find(p=>p.type==='island'),box=bounds(i);
+  assert.equal(options[0].review.recommended,true);assert.equal(options.filter(o=>o.review.recommended).length,1);
+  assert.ok(options[2].project.pieces.some(p=>p.z===3400&&p.rotation===180));
+  assert.equal(options[1].project.pieces.some(p=>p.type==='island'),false);
+  const islandPlan=options[0],i=islandPlan.project.pieces.find(p=>p.type==='island'),box=bounds(i);
   assert.ok(i);
   // Independently compute nearest actual floor obstacle/wall in each direction.
   const gaps={north:box.z,south:kitchen.d-box.z-box.d,west:box.x,east:kitchen.w-box.x-box.w};

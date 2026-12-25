@@ -7,11 +7,11 @@ import {projectRevision,approveProposal} from './ai.mjs';
 const kitchen={kind:'kitchen',w:5000,d:4000,h:2700,style:'luxury',budget:7000};
 const response=edits=>({message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'A durable work surface supports practical preparation.'}}}]}});
 test('professional kitchen options differ in real wall storage and worktop materials',()=>{
-  const [wall,galley,island]=planOptions(kitchen);
-  assert.ok(galley.project.pieces.length>wall.project.pieces.length);
-  assert.ok(island.project.pieces.filter(p=>p.z===0&&p.type!=='wall').length>wall.project.pieces.filter(p=>p.z===0&&p.type!=='wall').length);
-  assert.deepEqual([wall,galley,island].map(o=>o.review.worktopMaterials),[['laminate'],['quartz'],['granite']]);
-  for(const o of [wall,galley,island]){
+  const [island,u,galley]=planOptions(kitchen);
+  assert.ok(galley.project.pieces.length>island.project.pieces.length);
+  assert.ok(u.project.pieces.some(p=>p.rotation===270));
+  assert.deepEqual([island,u,galley].map(o=>o.review.worktopMaterials),[['granite'],['quartz'],['quartz']]);
+  for(const o of [island,u,galley]){
     assert.deepEqual(validate(o.project),[]);
     assert.deepEqual(o.estimate,estimate(o.project));
     assert.deepEqual(o.review.worktopMaterials,[...new Set(o.project.pieces.map(p=>worktopFor(p)?.material).filter(Boolean))]);

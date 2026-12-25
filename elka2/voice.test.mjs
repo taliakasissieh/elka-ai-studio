@@ -135,3 +135,33 @@ assert.match(applianceEn,/Refrigerator supply excluded: 1/);
 assert.match(applianceAr,/توريد الثلاجات غير مشمول: ١/);
 assert.doesNotMatch(applianceEn,/fridge-test/);
 console.log('PASS: actual entryway furniture catalogue labels, measured opening counts without IDs, real refrigerator estimate exclusion.');
+
+let cooking=newProject('custom');
+for(const [type,x] of [['hob-base',0],['dishwasher',800],['oven-tower',1400],['fridge',2000]]) {
+  cooking=applyEdit(cooking,{op:'add',piece:{type,id:'private-'+type,x,z:0}});
+}
+const cookingQuote=estimate(cooking);
+assert.equal(cookingQuote.excludedItems.length,4);
+assert.equal(cookingQuote.items.find(i=>i.type==='hob-base').priceStatus,'cabinet-only');
+assert.equal(cookingQuote.items.find(i=>i.type==='dishwasher').priceStatus,'worktop-only');
+const cookingEn=designSpeechSummary(cooking,{lang:'en',estimate:cookingQuote});
+const cookingAr=designSpeechSummary(cooking,{lang:'ar',estimate:cookingQuote});
+assert.match(cookingEn,/Cooking cabinet \(cooktop excluded\): 1/);
+assert.match(cookingEn,/Dishwasher space with worktop \(appliance excluded\): 1/);
+assert.match(cookingEn,/Refrigerator supply excluded: 1/);
+assert.match(cookingEn,/Oven appliance supply excluded \(cabinet only\): 1/);
+assert.match(cookingAr,/خزانة طبخ سفلية \(سطح الطبخ غير مشمول\): ١/);
+assert.match(cookingAr,/حيز غسالة صحون مع سطح عمل \(الجهاز غير مشمول\): ١/);
+assert.doesNotMatch(cookingEn,/private-/);
+assert.doesNotMatch(cookingAr,/private-/);
+console.log('PASS: bilingual cooking and dishwasher inventory from canonical catalogue, priced cabinet/worktop exclusions and private IDs omitted.');
+
+assert.match(cookingEn,/Cooktop appliance supply excluded \(cabinet only\): 1/);
+assert.match(cookingEn,/Dishwasher appliance supply excluded \(worktop only\): 1/);
+assert.match(cookingAr,/توريد أسطح الطبخ غير مشمول \(الخزائن فقط\): ١/);
+assert.match(cookingAr,/توريد غسالات الصحون غير مشمول \(سطح العمل فقط\): ١/);
+assert.doesNotMatch(cookingEn,/Other excluded items/);
+const unknown=designSpeechSummary(cooking,{estimate:{...cookingQuote,excludedItems:[...cookingQuote.excludedItems,{type:'future-unknown',reason:'APPLIANCE_SUPPLY_EXCLUDED'}]}});
+assert.match(unknown,/Refrigerator supply excluded: 1/);
+assert.match(unknown,/Other excluded items: 1/);
+console.log('PASS: distinct appliance exclusions, unknown appliance not mislabeled as refrigerator.');

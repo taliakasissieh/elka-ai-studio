@@ -14,8 +14,11 @@ def run(browser,origin):
             page.locator('#brief-'+k).fill(str(v))
         click(page,page.locator('#brief-generate'))
         page.locator('.brief-card').first.wait_for(state='visible')
-        assert page.locator('.brief-card').count()==3
-        for card in page.locator('.brief-card').all():
+        ids=page.locator('[data-select-option]').evaluate_all('(es)=>es.map(x=>x.dataset.selectOption)')
+        assert len(ids)==3 and page.locator('.brief-card').count()==1
+        for ident in ids:
+            base.select_brief_option(page,ident)
+            card=page.locator('.brief-card')
             assert '0 drawers' in card.inner_text() and 'Actual cabinet fittings' in card.inner_text()
         click(page,page.locator('[data-option]').first)
         page.locator('#catalog').wait_for(state='visible')

@@ -43,11 +43,11 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
   const availabilityRow=el('div','designer-availability-row');availabilityRow.append(availability,quota,refresh);
   const conversation=el('div','designer-conversation');conversation.setAttribute('role','log');conversation.setAttribute('aria-live','polite');conversation.setAttribute('aria-relevant','additions text');
   const form=el('form','designer-form'),label=el('label','designer-label'),prompt=el('textarea','designer-prompt');prompt.id=id+'-prompt';prompt.rows=4;prompt.maxLength=800;prompt.required=true;label.htmlFor=prompt.id;
-  const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';prompt.setAttribute('aria-describedby',privacy.id);
+  const briefHint=el('p','designer-privacy');briefHint.id=id+'-brief-hint';const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id);
   const scope=el('fieldset','designer-scope'),scopeLegend=el('legend');scope.append(scopeLegend);
   const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text};};
   const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange');
-  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,prompt,privacy,scope,actions);
+  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,prompt,briefHint,privacy,scope,actions);
   const statusLine=el('p','designer-status');statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
   const reviewPanel=el('section','designer-review');reviewPanel.hidden=true;reviewPanel.setAttribute('aria-labelledby',id+'-review-title');
   const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
@@ -101,6 +101,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
     updateQuota();conversation.setAttribute('aria-label',t('Design conversation','محادثة التصميم'));
     for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
     label.textContent=t('Design request','طلب التصميم');prompt.placeholder=t('Describe the design or change you want','صف التصميم أو التعديل المطلوب');
+    briefHint.textContent=t('Include room dimensions, measured doors and windows, proposed cooking and appliance locations, storage and layout priorities, finishes and target budget. Verify actual utility connections with the site team.','اذكر قياسات الغرفة والأبواب والنوافذ المقاسة، ومواقع الطبخ والأجهزة المقترحة، وأولويات التخزين والتوزيع، والتشطيبات والميزانية المستهدفة. تحقّق من مواقع الخدمات الفعلية مع فريق الموقع.');
     privacy.textContent=t('Demonstration designs only. Do not enter names, contact information, addresses or confidential customer details.','للتصاميم التجريبية فقط. لا تُدخل أسماء أو بيانات اتصال أو عناوين أو تفاصيل عملاء سرية.');
     scopeLegend.textContent=t('Proposal scope — approval is still required','نطاق المقترح — لا يزال التطبيق بحاجة إلى موافقة');
     remove.text.textContent=t('Allow proposed removals','السماح باقتراح إزالة قطع');room.text.textContent=t('Allow proposed room dimensions','السماح باقتراح تعديل قياسات الغرفة');

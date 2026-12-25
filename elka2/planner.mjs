@@ -65,57 +65,115 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
 const pass=(gapMm,min=1000)=>({side:'working-passage',gapMm,planningMinimumMm:min,meetsPlanningMinimum:gapMm>=min});
 function kitchen(b){
   if(b.w<2300||b.d<1700)return [];
-  // Group actual appliance envelopes at the end of the run, then allocate
-  // preparation/storage around them. Appliance supply is not in the estimate.
-  const runFor=(extended,omitTall=false)=>{
-    const r=[item('drawer',0,0),item('sink',800,0),item('base',1700,0)];
-    let x=2300,limit=Math.min(b.w,6500),n=0;
-    const fridge=types.has('fridge')&&b.w>=3200&&b.h>=1900;
-    const oven=types.has('oven-tower')&&b.w>=3800&&b.h>=2150;
-    const tall=!omitTall&&b.h>=2150&&limit>=2900+(fridge?900:0)+(oven?600:0);
-    const reserve=(fridge?900:0)+(oven?600:0)+(tall?600:0);
-    while(extended&&x+600+reserve<=limit){
-      const type=n++%2?'base':'drawer',c=item(type,x,0,{w:600,accent:type==='base'});
-      r.push(cabinet(c,type==='drawer'?{drawers:3,shelves:0}:{shelves:2})||c);x+=600;
-    }
-    if(tall){const c=item('tall',x,0,{accent:true});r.push(cabinet(c,{shelves:5})||c);x+=600;}
-    if(oven){r.push(item('oven-tower',x,0,{accent:true}));x+=600;}
-    if(fridge){r.push(item('fridge',x,0));x+=900;}
-    if(b.h>=2170)for(const c of r.filter(c=>['base','drawer','sink'].includes(c.type))){
-      const w=Math.min(c.w,900),cab=item('wall',c.x,0,{w,accent:b.style==='luxury'});
-      if(c.type==='sink'&&!extended)continue;
-      r.push(cabinet(cab,{front:b.style==='luxury'?'glass':'hinged',shelves:2})||cab);
-    }
-    return r;
-  };
-  const run=runFor(false),extended=runFor(true),depthOf=r=>Math.max(...r.filter(c=>c.type!=='wall').map(c=>c.d));
   const option=(...args)=>build(b,...args);
-  const wallOption=componentList=>option('wall','Compact working wall','جدار عمل متكامل','A working run groups preparation, washing and available appliance envelopes while leaving an open central floor.','خط عمل يضم التحضير والغسيل والأجهزة المتاحة مع مساحة وسطية مفتوحة.',componentList,
-    p=>({clearances:[pass(p.room.d-depthOf(componentList),1100)],topology:'single-wall',storageCount:p.pieces.filter(c=>c.type!=='sink').length}));
-  let economy=wallOption(run);
-  if(b.budget&&economy?.estimate.total>b.budget&&run.some(c=>c.type==='tall')){
-    const alternate=wallOption(runFor(false,true));
-    if(alternate&&alternate.estimate.total<economy.estimate.total)economy=alternate;
-  }
-  const out=[economy];
-  if(b.d>=depthOf(extended)+1700){
-    const opposite=[item('base',0,b.d-600,{rotation:180,accent:true}),item('drawer',600,b.d-600,{rotation:180})];
-    if(b.w>=2300&&b.h>=2150)opposite.push(item('tall',1400,b.d-600,{rotation:180,accent:true}));
-    out.push(option('galley','Double-run galley','مطبخ بخطين متوازيين','Opposing storage and working runs share a central aisle.','خطا عمل وتخزين متقابلان مع ممر وسطي.',[...extended,...opposite],
-      p=>({clearances:[pass(p.room.d-depthOf(extended)-600,1100)],topology:'galley',storageCount:p.pieces.filter(c=>c.type!=='sink').length})));
-  }
+  const usableH=b.h>=2170, applianceH=b.h>=2150;
+  // Place actual floor components and matched upper cabinets on a measured
+  // straight run. Returns reserve the corner approach before starting.
+  const run=(start,end,wall='north',appliances=false,upper=true,pantry=true,cooking=false,extraOven=false)=>{
+    const list=[];let cursor=start;
+    const place=(type,w,accent=false)=>{
+      const c=types.get(type), opts={w,accent};
+      const loc=wall==='north'?[cursor,0,0]:wall==='south'?[cursor,b.d-c.d,180]:wall==='west'?[0,cursor,90]:[b.w-c.d,cursor,270];
+      const piece=item(type,loc[0],loc[1],{rotation:loc[2],...opts});
+      list.push(piece);
+      if(upper&&usableH&&['base','drawer','sink'].includes(type)){
+        const up=item('wall',wall==='east'?b.w-350:loc[0],wall==='south'?b.d-350:loc[1],{w,rotation:loc[2],accent:b.style==='luxury'});
+        list.push(cabinet(up,{front:b.style==='luxury'?'glass':'hinged',shelves:2})||up);
+      }
+      cursor+=w;
+    };
+    const length=end-start;
+    const fridge=appliances&&types.has('fridge')&&b.h>=1900&&length>=3250;
+    const oven=types.has('oven-tower')&&applianceH&&((appliances&&length>=3850)||(!appliances&&extraOven&&length>=1800));
+    const tall=pantry&&applianceH&&length>=(appliances?2900:2600)+(fridge?1000:0)+(oven?600:0);
+    const reserve=(fridge?1000:0)+(oven?600:0)+(tall?600:0);
+    // Sink and drawer prep on primary wall; the other runs add distinct
+    // storage/counter space, not duplicate washing fixtures/appliances.
+    const prep=end-reserve;
+    if(appliances){
+      if(prep-start<2300)return [];
+      place('drawer',800);place('sink',900);
+      if(types.has('dishwasher')&&prep-cursor>=1000)place('dishwasher',600);
+      place('base',Math.min(600,prep-cursor));
+    }
+    // Actual cooking envelope with a 600 mm landing surface on each side;
+    // omit it rather than invent a hob if the measured straight run is short.
+    if(cooking&&types.has('hob-base')&&prep-cursor>=2000){
+      place('base',600);place('hob-base',800);place('base',600);
+    }
+    let n=0;
+    while(prep-cursor>=450){
+      const remain=prep-cursor, w=remain<=1000?remain:600;
+      place(n++%2?'base':'drawer',w,n%2===0);
+    }
+    if(tall)place('tall',600,true);
+    if(oven)place('oven-tower',600,true);
+    if(fridge){cursor+=50;place('fridge',900);cursor+=50;}
+    return list;
+  };
+  const north=(west=false,east=false,pantry=true)=>run(west?650:0,Math.min(b.w-(east?650:0),(west?650:0)+6500),'north',true,true,pantry);
+  const side=(wall,end=b.d,cooking=true,extraOven=false)=>run(1200,Math.min(end,7200),wall,false,true,true,cooking,extraOven);
+  const floorDepth=list=>Math.max(600,...list.filter(c=>c.type!=='wall').map(c=>c.d));
+  const layout=(id,label,ar,desc,descAr,list,check)=>option(id,label,ar,desc,descAr,list,p=>{
+    const clearances=check(p);
+    if(!clearances||clearances.some(c=>!c.meetsPlanningMinimum))return null;
+    return {topology:id==='wall'?'single-wall':id==='corner'?'L-shape':id==='u-shape'?'U-shape':id,clearances};
+  });
+  // In larger rooms recommend a complete composition first: a usable
+  // 1800–2400 mm island with real storage plus a perpendicular return.
+  const candidates=[];
   if(b.w>=3800&&b.d>=3600){
-    const fridge=extended.find(c=>c.type==='fridge'),ix=Math.floor((b.w-1800)/2),overlap=fridge&&ix<fridge.x+fridge.w&&fridge.x<ix+1800;
-    const island=item('island',ix,overlap?1800:1700,{accent:true});
-    out.push(option('island','Island-focused layout','توزيع مع جزيرة وسطية','An independent island adds an editable preparation/storage component with walking floor around it.','جزيرة مستقلة تضيف وحدة عمل وتخزين قابلة للتعديل مع ممرات حولها.',[...extended,island],p=>{
-      const i=p.pieces.find(c=>c.type==='island'),aisles=clearances(p,i,1000);
-      if(aisles.some(c=>!c.meetsPlanningMinimum)||aisles.find(c=>c.side==='north').gapMm<1100)return null;
-      // North side fronts the 600 mm work run.
-      const north=aisles.find(c=>c.side==='north');north.planningMinimumMm=1100;
-      return {clearances:aisles,topology:'island',storageCount:p.pieces.filter(c=>c.type!=='sink').length};
-    }));
+    const canReturn=b.w>=4400&&b.d>=3700;
+    const bank=north(canReturn), returns=canReturn?side('west',b.d-200):[];
+    const ixMin=canReturn?1700:1000,iw=Math.min(2400,b.w-ixMin-1000);
+    if(iw>=1800){
+      const ix=Math.floor((ixMin+b.w-1000-iw)/2), iz=floorDepth(bank)+1100;
+      const island=item('island',ix,iz,{w:iw,accent:true});
+      candidates.push(layout('island',canReturn?'Signature L-kitchen with island':'Signature island kitchen','مطبخ بتوزيع فاخر وجزيرة',
+        'An extended working wall, coordinated storage and a substantial independent island; appliance and service specifications remain subject to site review.',
+        'جدار عمل ممتد وتخزين متناسق وجزيرة مستقلة واسعة؛ مواصفات الأجهزة والخدمات تحتاج مراجعة الموقع.',
+        [...bank,...returns,island],p=>{
+          const i=p.pieces.find(c=>c.type==='island'),aisles=clearances(p,i,1000);
+          const work=aisles.find(c=>c.side==='north');work.planningMinimumMm=1100;work.meetsPlanningMinimum=work.gapMm>=1100;
+          return aisles;
+        }));
+    }
   }
-  return out.filter(Boolean);
+  if(b.w>=4600&&b.d>=3000){
+    const bank=north(true,true),west=side('west'),east=side('east',b.d,false,!bank.some(c=>c.type==='oven-tower'));
+    // Full U: keep both inside corners open, rather than interpenetrating
+    // placeholder corner modules. North bank includes appliances only where
+    // they actually fit; if the oven cannot fit a complete U, prefer L/galley.
+    if(bank.some(c=>c.type==='sink')&&([...bank,...east].some(c=>c.type==='oven-tower')||!applianceH)){
+      candidates.push(layout('u-shape','Three-wall culinary studio','مطبخ متكامل على ثلاثة جدران',
+        'Three working and storage walls retain a wide central floor; open corner approaches remain accessible.','ثلاثة جدران للعمل والتخزين مع مساحة وسطية واسعة وزوايا مفتوحة.',
+        [...bank,...west,...east],()=>[pass(b.w-1200,1100),pass(b.d-floorDepth(bank),1100)]));
+    }
+  }
+  const extended=north();
+  if(b.d>=floorDepth(extended)+1700){
+    const opposite=run(0,Math.min(b.w,6500),'south',false,true,true,true);
+    candidates.push(layout('galley','Full double-run kitchen','مطبخ متكامل بخطين',
+      'Two substantial opposing cabinet runs offer separate preparation and storage zones with a broad central passage.','خطان متقابلان من الخزائن يوفران منطقتين للتحضير والتخزين مع ممر واسع.',
+      [...extended,...opposite],()=>[pass(b.d-floorDepth(extended)-600,1100)]));
+  }
+  if(b.w>=3100&&b.d>=2600){
+    const bank=north(true),west=side('west');
+    if(bank.some(c=>c.type==='sink'))candidates.push(layout('corner','Extended L-kitchen','مطبخ زاوية ممتد',
+      'Two perpendicular working/storage runs leave the centre open for circulation.','خطا عمل وتخزين متعامدان يتركان الوسط مفتوحاً للحركة.',
+      [...bank,...west],()=>[pass(b.w-600,1100),pass(b.d-floorDepth(bank),1100)]));
+  }
+  const compact=run(0,Math.min(b.w,6500),'north',true,true,false,true);
+  const economical=layout('wall','Single working wall','جدار عمل واحد','A continuous working and storage wall for narrower plans or restricted budgets.','جدار عمل وتخزين متصل للمساحات الضيقة أو الميزانيات المحدودة.',
+    compact,()=>[pass(b.d-floorDepth(compact),1100)]);
+  const valid=candidates.filter(Boolean);
+  // Only promote the economical fallback if it actually fits a stated
+  // component budget and our complete candidates do not. Quotes remain
+  // provisional and appliance supply remains excluded.
+  if(economical&&b.budget&&economical.estimate.total<=b.budget&&!valid.some(o=>o.estimate.total<=b.budget))return [economical,...valid].slice(0,3);
+  if(economical&&b.budget&&valid.length>=3&&!valid.some(o=>o.estimate.total<=b.budget)&&economical.estimate.total<Math.min(...valid.map(o=>o.estimate.total)))return [...valid.slice(0,2),economical];
+  if(valid.length<3&&economical)valid.push(economical);
+  return valid.slice(0,3);
 }
 function wardrobe(b){
   if(b.w<1200||b.d<1600||b.h<1900)return [];
@@ -268,5 +326,5 @@ export function planOptions(brief){
   validateBrief(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
   const candidates=planners[brief.kind](brief);
-  return candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3);
+  return candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
 }

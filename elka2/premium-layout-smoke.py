@@ -20,16 +20,17 @@ def run(browser,origin,kind,room,wanted):
   page.locator('.brief-card').first.wait_for(state='visible')
   cards=page.locator('.brief-card')
   expected=page.evaluate("""async v=>{const m=await import('/planner.mjs');return m.planOptions(v)}""",{'kind':kind,**room,'style':'luxury','budget':10000})
-  assert len(expected)==3 and cards.count()==3,[(x['id'],[p['type'] for p in x['project']['pieces']]) for x in expected]
+  assert len(expected)==3 and cards.count()==1 and page.locator('[data-select-option]').count()==3,[(x['id'],[p['type'] for p in x['project']['pieces']]) for x in expected]
   assert len(set(base.fingerprint(o['project']) for o in expected))==3
   found=next((o for o in expected if any(p['type']==wanted for p in o['project']['pieces'])),None)
   assert found is not None,(kind,wanted)
   # Each card is derived from actual project, distinct plan and exact estimate.
   for o in expected:
-   assert page.locator(f'[data-option="{o["id"]}"]').count()==1
+   assert page.locator(f'[data-select-option="{o["id"]}"]').count()==1
    r=page.evaluate("""async p=>{const m=await import('/model.mjs');return {errors:m.validate(p),estimate:m.estimate(p),bom:m.bom(p)}}""",o['project'])
    assert not r['errors'] and r['estimate']==o['estimate']
    assert r['bom']['status']=='PRELIMINARY_NOT_FOR_PRODUCTION'
+  base.select_brief_option(page,found['id'])
   click(page,page.locator(f'[data-preview-option="{found["id"]}"]'))
   dialog=page.locator('dialog.elka-image-presentation[open]')
   img=dialog.locator('.elka-image-presentation-render');img.wait_for(state='visible',timeout=60000)

@@ -15,3 +15,14 @@ test('optional context never mutates canonical furniture or pricing; measured wa
  const p=architecturalContext(withOpening,.58,true);
  for(const a of p.art)assert.ok(wallSegments(withOpening.room,a.wall).some(s=>a.x>=s.offsetMm&&a.x+a.w<=s.offsetMm+s.widthMm&&a.y>=s.yMm&&a.y+a.h<=s.yMm+s.heightMm));
 });
+
+test('styled kitchen work zones follow measured walls without covering openings or altering furniture',()=>{
+ let p=newProject('kitchen');
+ const win={id:'test-kitchen-window',type:'window',wall:'south',offsetMm:600,widthMm:1500,sillMm:1000,heightMm:1000};
+ p=applyEdit(p,{op:'room',patch:{features:[win]}});
+ const before=JSON.stringify(p),price=estimate(p),parts=bom(p);
+ const context=architecturalContext(p,.58,true);
+ assert.ok(context.backsplash.length>0);assert.ok(context.underlights.length>0);
+ for(const a of [...context.backsplash,...context.underlights])assert.ok(wallSegments(p.room,a.wall).some(s=>a.x>=s.offsetMm&&a.x+a.w<=s.offsetMm+s.widthMm&&a.y>=s.yMm&&a.y+a.h<=s.yMm+s.heightMm));
+ assert.equal(JSON.stringify(p),before);assert.deepEqual(estimate(p),price);assert.deepEqual(bom(p),parts);
+});

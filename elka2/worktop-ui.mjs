@@ -1,5 +1,6 @@
 // ELKA 2.0 local worktop controls: exact material/thickness transaction only.
-const TYPES=new Set(['base','drawer','sink','island']);
+import {WORKTOP_TYPES} from './model.mjs';
+const TYPES=new Set(WORKTOP_TYPES);
 const MATERIALS=[['quartz','Quartz','كوارتز'],['laminate','Laminate','لامينيت'],['granite','Granite','جرانيت']];
 const THICKNESSES=[20,30,40];
 let nextId=0;
