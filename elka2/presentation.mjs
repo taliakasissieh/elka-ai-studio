@@ -73,37 +73,45 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   const stage=make('div','elka-image-presentation-stage'),image=make('img','elka-image-presentation-render'),status=make('p','elka-image-presentation-status');
   image.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');stage.append(image,status);
   const footer=make('footer','elka-render-presentation-footer'),angles=make('div','elka-image-presentation-angles');angles.setAttribute('role','group');
-  const cameras=[{key:'room',en:'Eye-level room',ar:'منظر بمستوى النظر',az:.58,el:.24,perspective:true},{key:'perspective',en:'Full model',ar:'النموذج الكامل',az:.58,el:.47,perspective:true},{key:'front',en:'Front',ar:'أمامي',az:0,el:.2,perspective:false},{key:'overhead',en:'Top',ar:'علوي',az:.58,el:1.47,perspective:false}];
-  const buttons=cameras.map((camera,i)=>{const b=make('button','outline');b.type='button';b.setAttribute('data-preview-camera',camera.key);b.addEventListener('click',()=>draw(i));angles.append(b);return b;});
+  const cameras=[{key:'room',en:'Eye-level room',ar:'منظر بمستوى النظر',az:.58,el:.24,perspective:true},{key:'perspective',en:'Full model',ar:'النموذج الكامل',az:.58,el:.47,perspective:true},{key:'front',en:'Front',ar:'أمامي',az:0,el:.2,perspective:false},{key:'overhead',en:'Top',ar:'علوي',az:.58,el:1.47,perspective:false},{key:'detail',en:'Selected piece detail',ar:'تفاصيل القطعة المختارة',az:.58,el:.24,perspective:true}];
+  const buttons=cameras.map((camera,i)=>{const b=make('button','outline');b.type='button';b.setAttribute('data-preview-camera',camera.key);if(camera.key==='detail')b.hidden=true;b.addEventListener('click',()=>draw(i));angles.append(b);return b;});
   const qualities=make('div','elka-image-presentation-angles');qualities.setAttribute('role','group');
   const tiers=[{key:'detailed',en:'Detailed',ar:'تفاصيل أكثر',width:1400,height:900},{key:'quick',en:'Quick',ar:'معاينة سريعة',width:880,height:560}];
   const qualityButtons=tiers.map((tier,i)=>{const b=make('button','outline');b.type='button';b.addEventListener('click',()=>draw(angle,i));qualities.append(b);return b;});
   const edit=make('button','primary');edit.type='button';edit.hidden=typeof onEdit!=='function';edit.disabled=true;
   const styling=make('label','elka-styling-toggle'),styleCheck=make('input');styleCheck.type='checkbox';styleCheck.id=id+'-styled';styleCheck.checked=true;const styleText=make('span');styling.append(styleCheck,styleText);
   footer.append(angles,qualities,edit);dialog.append(header,stage,styling,footer);root.body.append(dialog);styleCheck.addEventListener('change',()=>draw(angle,tierIndex));
-  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false,actualStyled=false;
+  let current=null,opener=null,restoreFocus=true,disposed=false,epoch=0,released=false,angle=0,tierIndex=0,state='idle',renderQuality='concept',actualView='room',fallback=false,actualStyled=false,captureSize=null;
   const language=()=>getLanguage()||'en';
+  const selectedPiece=()=>{const id=current?.details?.selectedId;return typeof id==='string'&&current?.project?.pieces?.find(p=>p.id===id)||null};
+  const selectedName=()=>{const label=current?.details?.selectedLabel;if(typeof label==='object'&&label)return isAr(language())?(label.ar||label.en):(label.en||label.ar);return typeof label==='string'?label:''};
+  const isDetail=()=>cameras[angle]?.key==='detail';
+  const tallDetail=()=>{const p=selectedPiece();return isDetail()&&p&&[p.h,p.w,p.d].every(v=>Number.isFinite(v)&&v>0)&&p.h>=1.25*p.w&&p.h>=1.15*p.d;};
   const chosenTitle=()=>typeof current?.label==='object'?(isAr(language())?current.label.ar||current.label.en:current.label.en||current.label.ar):current?.label;
   function labels(){
     if(!current)return;
     const lang=language(),m=previewMetadata(current.project,chosenTitle(),lang);
-    dialog.dir=isAr(lang)?'rtl':'ltr';dialog.lang=isAr(lang)?'ar':'en';heading.textContent=m.name;summary.textContent=m.summary;
-    closeButton.textContent=tr(lang,'Close preview','إغلاق المعاينة');angles.setAttribute('aria-label',tr(lang,'Preview camera angle','زاوية معاينة التصميم'));
-    buttons.forEach((b,i)=>{b.textContent=tr(lang,cameras[i].en,cameras[i].ar);b.setAttribute('aria-pressed',String(i===angle));b.disabled=state==='loading';});
+    dialog.dir=isAr(lang)?'rtl':'ltr';dialog.lang=isAr(lang)?'ar':'en';heading.textContent=isDetail()&&selectedPiece()?(selectedName()||tr(lang,'Selected furniture detail','تفاصيل القطعة المختارة')):m.name;summary.textContent=isDetail()&&selectedPiece()?m.name+' · '+tr(lang,'Selected furniture only · isolated model','القطعة المختارة فقط · نموذج معزول'):m.summary;
+    closeButton.textContent=current.details?.existing?tr(lang,'Close to studio','أغلق للعودة إلى الاستوديو'):tr(lang,'Close preview','إغلاق المعاينة');angles.setAttribute('aria-label',tr(lang,'Preview camera angle','زاوية معاينة التصميم'));
+    buttons.forEach((b,i)=>{b.textContent=tr(lang,cameras[i].en,cameras[i].ar);b.hidden=cameras[i].key==='detail'&&!selectedPiece();b.setAttribute('aria-pressed',String(i===angle));b.disabled=state==='loading'||b.hidden;});angles.setAttribute('data-has-detail',String(!!selectedPiece()));
     qualities.setAttribute('aria-label',tr(lang,'Preview resolution','دقة المعاينة'));
     qualityButtons.forEach((b,i)=>{b.textContent=tr(lang,tiers[i].en,tiers[i].ar);b.setAttribute('aria-pressed',String(i===tierIndex));b.disabled=state==='loading';});
-    edit.textContent=current.details?.aiDraft?tr(lang,'Return to proposal review','العودة إلى مراجعة الاقتراح'):tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
+    edit.textContent=current.details?.aiDraft?tr(lang,'Return to proposal review','العودة إلى مراجعة الاقتراح'):current.details?.existing?tr(lang,'Return to editable studio','العودة إلى الاستوديو القابل للتعديل'):tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
     styleText.textContent=tr(lang,'Show optional presentation styling (not included in the furniture estimate)','عرض تنسيق المشهد الاختياري (غير مشمول في تقدير الأثاث)');
     styling.hidden=cameras[angle].key!=='room'||!!current.details?.inspectId;
     styleCheck.disabled=state==='loading'||styling.hidden;
-    const viewLabel=actualView==='room-cutaway'?tr(lang,'Enhanced cutaway room view','منظور مقطعي محسّن للغرفة'):actualView==='perspective'&&cameras[angle].key==='room'?tr(lang,'Full model fallback','بديل عرض النموذج الكامل'):tr(lang,cameras[angle].en,cameras[angle].ar);image.alt=m.alt+' '+viewLabel+'.';
+    const viewLabel=cameras[angle].key==='detail'?(actualView==='detail'?tr(lang,'Isolated selected furniture detail','تفاصيل القطعة المختارة المعزولة'):tr(lang,'Selected detail unavailable; model view fallback','تفاصيل القطعة غير متاحة؛ عرض بديل للنموذج')):actualView==='room-cutaway'?tr(lang,'Enhanced cutaway room view','منظور مقطعي محسّن للغرفة'):actualView==='perspective'&&cameras[angle].key==='room'?tr(lang,'Full model fallback','بديل عرض النموذج الكامل'):tr(lang,cameras[angle].en,cameras[angle].ar);image.alt=m.alt+' '+viewLabel+'.';
     status.textContent=state==='loading'?tr(lang,'Rendering the editable model…','يجري عرض النموذج القابل للتعديل…'):state==='error'?tr(lang,'Preview unavailable. Try another view or Quick.','المعاينة غير متاحة. جرّب منظراً آخر أو المعاينة السريعة.'):state==='ready'?
-      (fallback?tr(lang,'Detailed preview unavailable; showing Quick. ','تعذّرت المعاينة المفصّلة؛ يُعرض النموذج السريع. '):'')+(renderQuality==='enhanced'?tr(lang,'Enhanced materials and lighting · actual editable model, not a photograph.','خامات وإضاءة محسنة · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'):tr(lang,'Simplified 3D fallback · actual editable model, not a photograph.','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'))+(actualView==='room-cutaway'?tr(lang,' The camera is outside the room; showing a cutaway to retain more furniture.',' الكاميرا خارج الغرفة؛ يُعرض منظور مقطعي لإظهار المزيد من الأثاث.'):renderQuality==='concept'&&actualView!==cameras[angle].key?tr(lang,' Room view unavailable; showing full model.',' منظر الغرفة غير متاح؛ يعرض النموذج الكامل.'):''):'';
-    if(state==='ready'&&actualStyled)status.textContent+=' '+tr(lang,'Rugs, art, decorative lighting and architectural finishes are staging only, not editable furniture or included in the estimate. Turn styling off for the pure model.','السجاد والفن والإضاءة الزخرفية والتشطيبات المعمارية تنسيق للعرض فقط، وليست أثاثاً قابلاً للتعديل ولا مشمولة في التقدير. أوقف التنسيق لعرض النموذج فقط.');
-    if(state==='ready'&&current.project.room?.features?.length)status.textContent+=' '+tr(lang,'Measured site openings; illustrated frames/glazing are not priced furniture or a supplier specification.','فتحات موقع مقاسة؛ الإطارات والزجاج التوضيحيان ليسا أثاثاً مسعّراً أو مواصفات مورّد.');
-    if(state==='ready'&&current.details?.operations&&Object.values(current.details.operations).some(o=>o.door||o.drawer))status.textContent+=' '+tr(lang,'Opened doors and drawers are visual operation only; the design and estimate are unchanged.','فتح الدرف والأدراج للمعاينة فقط؛ التصميم والتقدير لم يتغيرا.');
-    if(state==='ready'&&current.details?.inspectId)status.textContent+=' '+tr(lang,'Inside inspection only; cabinet fronts hidden for viewing.','معاينة داخلية فقط؛ الدرف مخفية للعرض.');
-    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');stage.setAttribute('data-styled',String(state==='ready'&&actualStyled));edit.disabled=state!=='ready';
+      (fallback?tr(lang,'Detailed preview unavailable; showing Quick. ','تعذّرت المعاينة المفصّلة؛ يُعرض النموذج السريع. '):'')+(renderQuality==='enhanced'?tr(lang,'Enhanced materials and lighting · actual editable model, not a photograph.','خامات وإضاءة محسنة · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'):tr(lang,'Simplified 3D fallback · actual editable model, not a photograph.','عرض ثلاثي الأبعاد مبسط · النموذج الفعلي القابل للتعديل، وليس صورة حقيقية.'))+(cameras[angle].key==='detail'&&actualView==='detail'?tr(lang,' Selected furniture only; the room and optional styling are not shown.',' القطعة المختارة فقط؛ الغرفة والتنسيق الاختياري غير معروضين.'):cameras[angle].key==='detail'&&actualView!=='detail'?tr(lang,' Selected detail unavailable; showing the model view instead.',' تفاصيل القطعة غير متاحة؛ يعرض النموذج بدلاً منها.'):actualView==='room-cutaway'?tr(lang,' The camera is outside the room; showing a cutaway to retain more furniture.',' الكاميرا خارج الغرفة؛ يُعرض منظور مقطعي لإظهار المزيد من الأثاث.'):renderQuality==='concept'&&actualView!==cameras[angle].key?tr(lang,' Room view unavailable; showing full model.',' منظر الغرفة غير متاح؛ يعرض النموذج الكامل.'):''):'';
+    if(state==='ready'&&actualStyled&&!isDetail())status.textContent+=' '+tr(lang,'Rugs, art, decorative lighting and architectural finishes are staging only, not editable furniture or included in the estimate. Turn styling off for the pure model.','السجاد والفن والإضاءة الزخرفية والتشطيبات المعمارية تنسيق للعرض فقط، وليست أثاثاً قابلاً للتعديل ولا مشمولة في التقدير. أوقف التنسيق لعرض النموذج فقط.');
+    if(state==='ready'&&!isDetail()&&current.project.room?.features?.length)status.textContent+=' '+tr(lang,'Measured site openings; illustrated frames/glazing are not priced furniture or a supplier specification.','فتحات موقع مقاسة؛ الإطارات والزجاج التوضيحيان ليسا أثاثاً مسعّراً أو مواصفات مورّد.');
+    if(state==='ready'&&current.details?.operations){
+      const operation=isDetail()?current.details.operations[selectedPiece()?.id]:null;
+      const hasMovement=isDetail()?!!(operation?.door||operation?.drawer):Object.values(current.details.operations).some(o=>o.door||o.drawer);
+      if(hasMovement)status.textContent+=' '+tr(lang,'Opened doors and drawers are visual operation only; the design and estimate are unchanged.','فتح الدرف والأدراج للمعاينة فقط؛ التصميم والتقدير لم يتغيرا.');
+    }
+    if(state==='ready'&&current.details?.inspectId&&(!isDetail()||current.details.inspectId===selectedPiece()?.id))status.textContent+=' '+tr(lang,'Inside inspection only; cabinet fronts hidden for viewing.','معاينة داخلية فقط؛ الدرف مخفية للعرض.');
+    stage.setAttribute('aria-busy',String(state==='loading'));stage.setAttribute('data-preview-quality',state==='ready'?renderQuality:'');stage.setAttribute('data-actual-view',state==='ready'?actualView:'');stage.setAttribute('data-styled',String(state==='ready'&&actualStyled&&!isDetail()));stage.setAttribute('data-focus-id',state==='ready'&&actualView==='detail'?(selectedPiece()?.id||''):'');stage.setAttribute('data-preview-width',state==='ready'&&captureSize?String(captureSize.width):'');stage.setAttribute('data-preview-height',state==='ready'&&captureSize?String(captureSize.height):'');const orientation=state==='ready'&&captureSize?(captureSize.height>captureSize.width?'portrait':'landscape'):'';stage.setAttribute('data-preview-orientation',orientation);dialog.setAttribute('data-preview-orientation',orientation);edit.disabled=!current.details?.existing&&state!=='ready';
   }
   function cleanup(){
     if(released)return;released=true;epoch++;current=null;opener&&restoreFocus&&opener.isConnected&&opener.focus();opener=null;restoreFocus=true;state='idle';image.hidden=true;image.removeAttribute('src');edit.disabled=true;
@@ -111,23 +119,25 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   function close(){if(dialog.open)dialog.close();cleanup();}
   dialog.addEventListener('close',()=>{if(!dialog.open)cleanup();});
   closeButton.addEventListener('click',close);
-  edit.addEventListener('click',()=>{if(!current||state!=='ready'||typeof onEdit!=='function')return;const p=clone(current.project),details=current.details===undefined?undefined:clone(current.details);restoreFocus=false;close();onEdit(p,details);});
+  edit.addEventListener('click',()=>{if(!current||(!current.details?.existing&&state!=='ready')||typeof onEdit!=='function')return;const p=clone(current.project),details=current.details===undefined?undefined:clone(current.details);restoreFocus=false;close();onEdit(p,details);});
   async function draw(i,requestedTier=tierIndex){
-    if(!current||!dialog.open||disposed)return false;
-    const ticket=++epoch;angle=i;tierIndex=requestedTier;fallback=false;state='loading';image.hidden=true;image.removeAttribute('src');labels();
+    if(!current||!dialog.open||disposed||cameras[i]?.key==='detail'&&!selectedPiece())return false;
+    const ticket=++epoch;angle=i;tierIndex=requestedTier;fallback=false;captureSize=null;state='loading';image.hidden=true;image.removeAttribute('src');labels();
     const live=()=>ticket===epoch&&current&&dialog.open&&!disposed;
     await Promise.resolve();
     if(!live())return false;
     const camera=cameras[i];
     async function capture(index){
-      const {width,height}=tiers[index];
-      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,styled:styleCheck.checked&&!current.details?.inspectId,inspectId:current.details?.inspectId||undefined,operations:current.details?.operations||undefined});
+      // A tall isolated item deserves a portrait frame. Technical and whole-room
+      // captures remain landscape; the renderer fits all actual moving geometry.
+      const {width,height}=tallDetail()?(index===0?{width:880,height:1120}:{width:560,height:720}):tiers[index];
+      const result=await renderPreview(clone(current.project),{width,height,view:camera.key,az:camera.az,el:camera.el,perspective:camera.perspective,styled:camera.key==='room'&&styleCheck.checked&&!current.details?.inspectId,inspectId:current.details?.inspectId||undefined,operations:current.details?.operations||undefined,...(camera.key==='detail'?{focusId:selectedPiece().id,quality:'full'}:{})});
       if(!live())return false;
       const url=typeof result==='string'?result:result?.dataURL;
       if(typeof url!=='string'||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(url))throw new Error('No trusted local preview image');
       image.src=url;if(typeof image.decode==='function')await image.decode();
       if(!live())return false;
-      renderQuality=result?.quality==='enhanced'?'enhanced':'concept';actualView=result?.actualView||camera.key;actualStyled=result?.styled===true&&renderQuality==='enhanced';
+      renderQuality=result?.quality==='enhanced'?'enhanced':'concept';actualView=result?.actualView||camera.key;actualStyled=result?.styled===true&&renderQuality==='enhanced';captureSize={width,height};
       return true;
     }
     try{
@@ -144,8 +154,9 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
   }
   async function show(project,label='',details){
     if(disposed||dialog.open||typeof dialog.showModal!=='function'||!previewMetadata(project,label,language()).valid)return false;
-    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=0;tierIndex=0;fallback=false;renderQuality='concept';actualStyled=false;styleCheck.checked=true;state='idle';labels();
-    try{dialog.showModal();closeButton.focus();return await draw(0,0);}catch{close();return false;}
+    if(details?.initialView==='detail'&&(!details.selectedId||!project.pieces.some(p=>p.id===details.selectedId)))return false;
+    released=false;opener=root.activeElement;restoreFocus=true;current={project:clone(project),label:clone(label),details:details===undefined?undefined:clone(details)};angle=details?.initialView==='detail'?cameras.findIndex(c=>c.key==='detail'):0;tierIndex=0;fallback=false;renderQuality='concept';actualView=cameras[angle].key;actualStyled=false;styleCheck.checked=true;state='idle';labels();
+    try{dialog.showModal();closeButton.focus();return await draw(angle,0);}catch{close();return false;}
   }
   return {show,close,setLanguage:labels,dispose(){if(disposed)return;disposed=true;close();dialog.remove();}};
 }

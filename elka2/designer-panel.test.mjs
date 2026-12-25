@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {projectRevision,validateProposal,approveProposal} from './ai.mjs';
@@ -217,3 +217,74 @@ await unavailable.refreshStatus();byClass(unavailable,'designer-prompt').value='
 assert.match(byClass(unavailable,'designer-status').textContent,/design validation service is temporarily unavailable/);
 assert.equal(byClass(unavailable,'designer-request').disabled,true);
 console.log('PASS: planner outage reports no mutation, forces allowance refresh.');
+
+
+let quoteProject=newProject('kitchen'),selectedId=quoteProject.pieces[0].id,budgetJOD=1,quoteLang='en',observedContext,quoteApplies=0;
+const getDesignContext=()=>({budgetJOD,selectedId});
+assert.deepEqual(snapshotDesignContext(quoteProject,getDesignContext),{budgetJOD:1,selectedComponentIndex:0});
+assert.deepEqual(snapshotDesignContext(quoteProject,()=>({budgetJOD:Infinity,selectedId:'unknown'})),{});
+assert.deepEqual(snapshotDesignContext(quoteProject,()=>({budgetJOD:'100',selectedId:'unknown'})),{});
+assert.deepEqual(snapshotDesignContext(quoteProject,()=>({budgetJOD:1000001,selectedId:quoteProject.pieces[1].id})),{selectedComponentIndex:1});
+const quotePanel=mountDesignerPanel({root:doc,getProject:()=>quoteProject,getLanguage:()=>quoteLang,getDesignContext,testOnly:true,service:{
+ status:async()=>status('fixture',5),proposal:async payload=>{observedContext=payload.designContext;return response(quoteProject,4);}
+},onPreview:async()=>true,onApply:()=>{quoteApplies++;return true;}});
+assert.match(byClass(quotePanel,'designer-context').textContent,/Selected furniture: Base cabinet/);
+assert.match(byClass(quotePanel,'designer-context').textContent,/Target budget/);
+assert.doesNotMatch(byClass(quotePanel,'designer-context').textContent,new RegExp(quoteProject.pieces[0].id));
+await quotePanel.refreshStatus();byClass(quotePanel,'designer-prompt').value='Make this oak';await byClass(quotePanel,'designer-form').submit();
+assert.deepEqual(observedContext,{budgetJOD:1,selectedComponentIndex:0});
+assert.match(byClass(quotePanel,'designer-budget-note').textContent,/Priced scope over target/);
+await byClass(quotePanel,'designer-preview').click();assert.equal(byClass(quotePanel,'designer-apply').disabled,false);
+selectedId=quoteProject.pieces[1].id;quotePanel.refresh();assert.equal(byClass(quotePanel,'designer-review').hidden,true);
+assert.match(byClass(quotePanel,'designer-status').textContent,/selected furniture or target budget changed/);
+assert.equal(quoteApplies,0);
+quoteLang='ar';quotePanel.setLanguage();
+assert.match(byClass(quotePanel,'designer-context').textContent,/القطعة المحددة/);
+assert.match(byClass(quotePanel,'designer-context').textContent,/الميزانية المستهدفة/);
+let budgetResolve,budgetSignal;
+const budgetPanel=mountDesignerPanel({root:doc,getProject:()=>quoteProject,getDesignContext,testOnly:true,service:{
+ status:async()=>status(),proposal:(payload,{signal})=>{budgetSignal=signal;return new Promise(resolve=>budgetResolve=resolve);}
+}});
+await budgetPanel.refreshStatus();byClass(budgetPanel,'designer-prompt').value='Revise estimate';const budgetWait=byClass(budgetPanel,'designer-form').submit();await Promise.resolve();
+budgetJOD=500;budgetPanel.refresh();assert.equal(budgetSignal.aborted,true);
+budgetResolve(response(quoteProject));await budgetWait;
+assert.equal(byClass(budgetPanel,'designer-review').hidden,true);
+assert.equal(byClass(budgetPanel,'designer-request').disabled,true);
+assert.equal(byClass(budgetPanel,'designer-quota').textContent,'');
+console.log('PASS: bounded active budget and alias index, localized labels and actual quoted gap, selection invalidates draft and budget change aborts pending request.');
+
+
+let questionProject=newProject('wardrobe'),questionBudget=900,questionSelection=questionProject.pieces[0].id,questionLang='en',questionCalls=[],questionApplies=0,questionMode='question';
+const questionInitial=projectRevision(questionProject);
+const questionPanel=mountDesignerPanel({root:doc,getProject:()=>questionProject,getLanguage:()=>questionLang,getDesignContext:()=>({budgetJOD:questionBudget,selectedId:questionSelection}),testOnly:true,service:{
+ status:async()=>status('fixture',9),proposal:async request=>{
+   questionCalls.push(request);
+   if(questionMode==='question')return {source:'fixture',model:'test-model',remaining:9-questionCalls.length,clarification:{question:'Do you prefer hanging space or drawers?'}};
+   if(questionMode==='mixed')return {...response(questionProject,9-questionCalls.length),clarification:{question:'Do you prefer hanging space or drawers?'}};
+   return response(questionProject,9-questionCalls.length);
+ }
+},onApply:()=>{questionApplies++;return true;}});
+await questionPanel.refreshStatus();
+const ask=async text=>{byClass(questionPanel,'designer-prompt').value=text;return byClass(questionPanel,'designer-form').submit();};
+assert.equal(await ask('Design more storage'),true);
+assert.equal(byClass(questionPanel,'designer-review').hidden,true);
+assert.equal(byClass(questionPanel,'designer-request').textContent,'Send answer');
+assert.match(byClass(questionPanel,'designer-status').textContent,/No design changed/);
+assert.ok(all(questionPanel).some(n=>n.textContent==='Test question — not live AI'));
+assert.ok(all(questionPanel).some(n=>n.textContent==='Do you prefer hanging space or drawers?'));
+assert.equal(projectRevision(questionProject),questionInitial);assert.equal(questionApplies,0);
+questionLang='ar';questionPanel.setLanguage();assert.equal(byClass(questionPanel,'designer-request').textContent,'أرسل الإجابة');
+questionMode='proposal';await ask('Hanging space');
+assert.deepEqual(questionCalls[1].clarificationContext,{request:'Design more storage',question:'Do you prefer hanging space or drawers?'});
+assert.deepEqual(questionCalls[1].priorRequests,[]);
+assert.equal(byClass(questionPanel,'designer-review').hidden,false);
+await byClass(questionPanel,'designer-discard').click();
+questionMode='question';await ask('New request');assert.equal(questionCalls[2].clarificationContext,undefined);
+questionPanel.cancel();assert.equal(byClass(questionPanel,'designer-stop').hidden,true);
+await ask('Another request');assert.equal(questionCalls[3].clarificationContext,undefined);
+questionSelection=questionProject.pieces[1].id;questionPanel.refresh();
+await ask('After selection change');assert.equal(questionCalls[4].clarificationContext,undefined);
+questionMode='mixed';await ask('Mixed response');
+assert.equal(byClass(questionPanel,'designer-review').hidden,true);
+assert.equal(questionApplies,0);assert.equal(projectRevision(questionProject),questionInitial);
+console.log('PASS: structured test clarification, no edits or approval, one bounded follow-up context separate from applied-only history, cancel and selection clear it, mixed proposal refused.');

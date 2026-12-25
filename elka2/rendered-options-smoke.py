@@ -149,7 +149,7 @@ def scenario(browser,origin,kind):
         if kind=='kitchen':
             page.locator('#presentation').click()
             dialog=dialog_preview(page,edited)
-            dialog.get_by_role('button',name='Open editable design',exact=True).click()
+            dialog.get_by_role('button',name='Return to editable studio',exact=True).click()
             assert base.save(page)==edited_state,'Studio presentation reset design history/budget'
             print('PASS full rendered presentation: four actual camera views and Quick/Detailed, edit handoff, no lost history')
         print(f'PASS {kind}: three real nonblank distinct PNG cards, exact rendered-model handoff, editable/saved result')

@@ -62,6 +62,30 @@ function designSummary(kind,pieces,room,clearances=[]){
 }
 const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserved items, requested room use, finish and storage requirements; geometry and safety checks override aesthetics. Compare actual candidate programme zones, component counts, storage and reported gaps; choose the best brief match, not blindly the first or largest. Floor envelope is a rectangular reserved footprint, not a verified circulation route. Missing optional zones are not defects unless requested. Do not invent windows, unknown site dimensions, appliance supply, unsupported hardware, lighting or claims of compliance. Use coordinated actual finishes and deliberate focal/secondary zones, not arbitrary clutter or duplicate furniture. A priced subtotal excludes listed supply and unverified site/hardware; alternate palettes and refinements must be repriced by the engine. Preserve the layout on ordinary finish/budget/storage follow-ups and make only necessary exact refinements; never silently remove required functionality to reduce cost. Explanation describes real intended edits in the latest user language, with no quote, guarantees, measurements or claims of completion.';
 
+// The exact project revision binds the positional selection. No raw client
+// component ID, name, arbitrary preferences or metadata enter model context.
+export function validateDesignContext(project,input){
+  if(input===undefined)return null;
+  shape(input,[],['budgetJOD','selectedComponentIndex']);
+  if(!Object.keys(input).length)fail('empty design context');
+  if(own(input,'budgetJOD')&&(typeof input.budgetJOD!=='number'||!Number.isFinite(input.budgetJOD)||input.budgetJOD<=0||input.budgetJOD>1000000))fail('invalid active budget');
+  if(own(input,'selectedComponentIndex')&&(!Number.isSafeInteger(input.selectedComponentIndex)||input.selectedComponentIndex<0||
+     !Array.isArray(project?.pieces)||input.selectedComponentIndex>=project.pieces.length))fail('invalid selected component');
+  return {...input};
+}
+const gap=(price,target)=>Math.max(0,Math.round((price-target)*100)/100);
+
+// Questions are deliberately bounded, plain single questions, not executable
+// operations, links, a substitute quote, or claims of completed work.
+export function validateClarification(question){
+  if(typeof question!=='string'||question.trim().length<8||question.length>300||
+     /[\x00-\x1f\x7f<>]|https?:|www\.|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|(?:\d[\d\s().+-]{7,}\d)/iu.test(question)||
+     !/[?؟]$/u.test(question.trim())||(question.match(/[?؟]/gu)||[]).length!==1||
+     /\b(?:phone|email|home address|full name|contact details|password|credentials?|api key|national id)\b|رقم الهاتف|رقم الجوال|البريد الإلكتروني|عنوان المنزل|الاسم الكامل|كلمة المرور|رقم الهوية/iu.test(question)||
+     /\p{Sc}|(?:\d\s*(?:JOD|USD|EUR|دينار|دنانير|دولار|يورو)|(?:JOD|USD|EUR)\s*\d)/iu.test(question)||
+     /\b(?:guarantee[d]?|approved|successfully|manufacturing-ready|installed|applied)\b|معتمد|تم التنفيذ|جاهز للتصنيع/iu.test(question))fail('invalid clarification question');
+  return question.trim();
+}
 /**
  * Build one server-owned tool schema and a minimal design context.
  * Project names, project IDs, customer data, price overrides and supplier
@@ -69,9 +93,9 @@ const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserv
  * identifiers are opaque positional aliases, not user-controlled record IDs.
  * The trusted relay, not the model, binds a validated output to its snapshot.
  */
-export function proposalContract(project,{allowRoomChange=false,allowRemove=false}={}){
+export function proposalContract(project,{allowRoomChange=false,allowRemove=false}={},designContext){
   if(typeof allowRoomChange!=='boolean'||typeof allowRemove!=='boolean'||validate(project).length)fail('invalid trusted scope or project');
-  const snapshot=structuredClone(project),revision=projectRevision(snapshot);
+  const snapshot=structuredClone(project),revision=projectRevision(snapshot),focus=validateDesignContext(snapshot,designContext);
   // Keep context comfortably below the old relay's byte cap. Larger scenes
   // need a deliberately scoped selection, not silent truncation of geometry.
   if(snapshot.pieces.length>80)fail('select a smaller design before requesting AI');
@@ -86,12 +110,19 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     ['type','w','d','h','x','z','rotation','finish']);
   const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
-    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries; compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. Do not select a layout for an ordinary follow-up edit. Explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
-    parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Do not attach an interior to other furniture. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries; compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},clarification:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
   const currentEstimate=estimate(snapshot);
   const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm}))},pieces:snapshot.pieces.map((p,i)=>({
     id:ids[i],type:p.type,...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
   })),catalogue:CATALOG.map(({type,w,d,h,category,rate,priceStatus})=>({type,category,w,d,h,baselineDemoRateJOD:rate,...(priceStatus?{priceStatus}:{}),supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type)})),finishes:Object.keys(FINISHES),finishPriceMultipliers:FINISHES,
+    ...(focus?{designContext:{
+      ...(own(focus,'budgetJOD')?{targetBudgetJOD:focus.budgetJOD,currentPricedScopeGapJOD:gap(currentEstimate.total,focus.budgetJOD),
+        currentPricedScopeWithinTarget:currentEstimate.total<=focus.budgetJOD,
+        budgetInstruction:'Active budget is a priced-scope target, not permission to remove functionality or a full appliance/installation quotation. Compare actual component estimates and keep the layout unless explicitly authorized.'}:{}),
+      ...(own(focus,'selectedComponentIndex')?{selectedComponent:'component-'+(focus.selectedComponentIndex+1),
+        selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
+    }}:{}),
     currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
       pricedSubtotalJOD:currentEstimate.total,applianceSupplyExcluded:currentEstimate.excludedItems?.map(x=>x.type)||[],
       componentAmountsJOD:currentEstimate.items.map((x,i)=>[ids[i],x.amount])},
@@ -99,6 +130,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     allowRoomChange,allowRemove,...(candidates.length?{
       layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,...(c.storageIntent?{storageIntent:c.storageIntent}:{}),
         geometry:c.geometryKey,palette:c.palette,...(c.style==='warm'?{pricedSubtotalJOD:c.baseEstimate.total}:{warmPaletteReferenceSubtotalJOD:c.baseEstimate.total}),
+        ...(focus&&own(focus,'budgetJOD')?{warmPaletteReferenceGapJOD:gap(c.baseEstimate.total,focus.budgetJOD)}:{}),
         applianceSupplyExcluded:c.baseEstimate.excludedItems?.map(x=>x.type)||[]})),
       layoutGeometries:candidates.filter(c=>c.style==='warm').map(c=>({id:c.geometryKey,program:designSummary(snapshot.kind,c.componentAliases.map(a=>a.piece),snapshot.room,c.clearances),clearances:c.clearances.map(a=>[a.side,a.gapMm,a.planningMinimumMm]),
         components:c.componentAliases.map(({alias,piece:p})=>[alias,p.type,p.x,p.z,p.w,p.d,p.h,p.rotation,p.finish,p.y??0,
@@ -118,7 +150,11 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
       if(args.length>24000)fail('proposal too large');
       try{args=JSON.parse(args);}catch{fail('invalid arguments JSON');}
     }
-    shape(args,['edits','explanation'],['layoutCandidate']);
+    shape(args,['edits','explanation'],['layoutCandidate','clarification']);
+    if(own(args,'clarification')){
+      if(!Array.isArray(args.edits)||args.edits.length!==0||args.explanation!==''||own(args,'layoutCandidate'))fail('clarification cannot contain design operations');
+      return {clarification:{question:validateClarification(args.clarification)}};
+    }
     const selected=own(args,'layoutCandidate')?prepared?.select(args.layoutCandidate):null;
     if(own(args,'layoutCandidate')&&!selected)fail('layout replacement not authorized or unknown candidate');
     if(!Array.isArray(args.edits)||args.edits.length<(selected?0:1)||args.edits.length>12)fail('invalid edit count');

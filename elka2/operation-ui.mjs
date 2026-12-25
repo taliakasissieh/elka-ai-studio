@@ -1,4 +1,5 @@
 // Ephemeral viewing/inspection controls. Never edit, price or persist the model.
+import {CATALOG} from './model.mjs';
 let nextId=0;
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const clamp=v=>Math.min(1,Math.max(0,Number.isFinite(v)?v:0));
@@ -48,30 +49,43 @@ export function mountOperationControls({project,piece,lang='en',state={},onOpera
  const supported=countsFrom(raw),hasDoor=typeof raw?.door==='boolean'?raw.door:supported.door>0,hasDrawer=typeof raw?.drawer==='boolean'?raw.drawer:supported.drawer>0;
  if(!hasDoor&&!hasDrawer){root.append(el('p','operation-note',tr('This selected component has no movable fronts in the model.','القطعة المحددة لا تحتوي على درف متحركة في النموذج.')));return root}
  if(pieceLabel)root.append(el('p','operation-piece',pieceLabel));
- const normalize=s=>({door:hasDoor?clamp(s?.door):0,drawer:hasDrawer?clamp(s?.drawer):0});
- let active=normalize(state),busy=false,providedWarnings=null;
- const fields=el('div','operation-fields'),advisory=el('p','operation-advisory'),status=el('p','operation-status');
+ const partIds={door:Array.isArray(raw?.doors)?raw.doors.map(p=>p?.part).filter(x=>typeof x==='string'):[],drawer:Array.isArray(raw?.drawers)?raw.drawers.map(p=>p?.part).filter(x=>typeof x==='string'):[]};
+ const normalize=s=>{const out={door:hasDoor?clamp(s?.door):0,drawer:hasDrawer?clamp(s?.drawer):0};for(const key of ['door','drawer']){const list=partIds[key],k=key+'Parts';if(list.length&&Array.isArray(s?.[k])){const parts=list.filter(id=>s[k].includes(id));if(parts.length!==list.length)out[k]=parts;if(!parts.length)out[key]=0;}}return out;};
+ const chosenParts=(key,s=active)=>s[key+'Parts']??partIds[key];
+ let active=normalize(state),busy=false,providedWarnings=null,providedIssues=null;
+ const fields=el('div','operation-fields'),advisory=el('p','operation-advisory'),issueList=el('ul','operation-warning-details'),status=el('p','operation-status');issueList.hidden=true;
  advisory.id=uid+'-advisory';advisory.setAttribute('role','status');advisory.setAttribute('aria-live','polite');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const controls=[];
  const number=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{maximumFractionDigits:0,style:'percent'});
  function check(){
-  let count=providedWarnings;if(count===null&&(active.door>0||active.drawer>0)){
-   if(typeof operationClearance==='function')try{count=warningCount(operationClearance(project,piece.id,{...active}));}catch{}
+  let count=providedWarnings,issues=providedIssues;if(count===null&&(active.door>0||active.drawer>0)){
+   if(typeof operationClearance==='function')try{const result=operationClearance(project,piece.id,{...active});count=warningCount(result);issues=result?.warnings??null;}catch{}
   }
+  issueList.replaceChildren();
+  issueList.hidden=!Array.isArray(issues)||!issues.length;
+  if(!issueList.hidden){for(const warning of issues.slice(0,5)){
+   if(!warning||typeof warning!=='object')continue;
+   const part=/^(door|drawer)-(\d+)$/.exec(warning.part||''),partName=part?(part[1]==='door'?tr('Door ','درفة '):tr('Drawer ','درج '))+part[2]:tr('Moving front','درفة متحركة');
+   const target=project?.pieces?.find(p=>p.id===warning.targetId),catalog=target&&CATALOG.find(c=>c.type===target.type);
+   const obstacle=warning.code==='POSSIBLE_ROOM_SWEEP'?tr('room boundary','حدود الغرفة'):warning.code==='POSSIBLE_OPENING_SWEEP'?(warning.targetType==='window'?tr('measured window clearance','خلوص النافذة المقاسة'):tr('measured doorway clearance','خلوص الباب المقاس')):catalog?(ar?catalog.labelAr:catalog.label):tr('nearby furniture','أثاث مجاور');
+   issueList.append(el('li','',partName+' · '+tr('may meet ','قد تصطدم بـ ')+obstacle));
+  }if(issues.length>5)issueList.append(el('li','',tr('Additional possible obstructions: ','عوائق محتملة أخرى: ')+(issues.length-5)));}
   advisory.dataset.warning=String(count!=null&&count>0);advisory.dataset.warningCount=String(count??0);
   advisory.textContent=count!=null&&count>0?tr('Possible modeled obstruction detected. Check clearance before use. This is a visual preview, not a physical safety approval.','تم رصد عائق محتمل في النموذج. تحقّق من مسافة الحركة قبل الاستخدام. هذه معاينة بصرية وليست موافقة على السلامة الفعلية.'):tr('Visual movement only. Physical swing, drawer clearance, installation and hardware must be checked on site. No design, estimate or history changes.','حركة بصرية فقط. يلزم التحقق في الموقع من مجال فتح الدرف والأدراج والتركيب والإكسسوارات. لا تغييرات في التصميم أو التقدير أو السجل.');
  }
  function refresh(){
-  for(const c of controls){c.range.value=String(Math.round(active[c.key]*100));c.output.textContent=number.format(active[c.key]);c.range.setAttribute('aria-valuetext',number.format(active[c.key]));c.range.disabled=busy;c.open.disabled=busy||active[c.key]===1;c.close.disabled=busy||active[c.key]===0;}
+  for(const c of controls){const list=chosenParts(c.key),empty=c.parts.length>0&&!list.length;c.range.value=String(Math.round(active[c.key]*100));c.output.textContent=number.format(active[c.key]);c.range.setAttribute('aria-valuetext',number.format(active[c.key]));c.range.disabled=busy||empty;c.open.disabled=busy||empty||active[c.key]===1;c.close.disabled=busy||active[c.key]===0;for(const item of c.parts){item.box.checked=list.includes(item.id);item.box.disabled=busy;}if(c.partSummary)c.partSummary.textContent=tr(list.length+' of '+c.parts.length+' selected to move',list.length+' من '+c.parts.length+' محددة للحركة');}
   check();
  }
- async function change(key,value){
-  if(busy)return;const next={...active,[key]:clamp(value)};if(next[key]===active[key])return;
+ async function apply(next){
+  if(busy)return;next=normalize(next);if(JSON.stringify(next)===JSON.stringify(active))return;
   busy=true;status.textContent='';status.dataset.error='false';refresh();
-  try{const result=await onOperation(piece.id,{...next});if(result===false||result?.ok===false)throw Error('Operation unavailable');active=normalize(result?.state??next);providedWarnings=warningCount(result);}
+  try{const result=await onOperation(piece.id,{...next});if(result===false||result?.ok===false)throw Error('Operation unavailable');active=normalize(result?.state??next);providedWarnings=warningCount(result);providedIssues=Array.isArray(result?.warnings)?result.warnings:null;}
   catch{status.dataset.error='true';status.textContent=tr('Movement unavailable. The design is unchanged.','الحركة غير متاحة. لم يتغيّر التصميم.');}
   finally{busy=false;refresh()}
  }
+ function change(key,value){return apply({...active,[key]:clamp(value)});}
+ function selectParts(key,parts){if(busy)return;const next=normalize({...active,[key+'Parts']:parts});if(active[key]===0){active=next;refresh();}else void apply(next);}
  function add(key,en,arabic){
   const plural=key==='door'?'doors':'drawers',row=el('div','operation-row'),label=el('label','operation-label',tr(en,arabic)),output=el('output','operation-percent');
   const range=el('input','operation-range');Object.assign(range,{type:'range',min:'0',max:'100',step:'5',id:'operation-'+plural,value:String(Math.round(active[key]*100))});label.htmlFor=range.id;range.setAttribute('aria-describedby',advisory.id);
@@ -83,9 +97,16 @@ export function mountOperationControls({project,piece,lang='en',state={},onOpera
   // touch sample. This avoids costly redraws on older iPads.
   range.addEventListener('input',()=>{const v=Number(range.value)/100;output.textContent=number.format(v);range.setAttribute('aria-valuetext',number.format(v))});
   range.addEventListener('change',()=>change(key,Number(range.value)/100));
-  buttons.append(open,close);row.append(top,range,buttons);fields.append(row);controls.push({key,range,output,open,close});
+  buttons.append(open,close);row.append(top,range,buttons);
+  const parts=[];let partSummary=null;
+  if(partIds[key].length>1){
+   const set=el('fieldset','operation-part-select'),legend=el('legend','',key==='door'?tr('Choose door leaves','اختر الدرف'):tr('Choose drawers','اختر الأدراج')),grid=el('div','operation-part-grid');set.append(legend);
+   for(const [i,id] of partIds[key].entries()){const label=el('label','operation-part-option'),box=el('input','');box.type='checkbox';box.dataset.operationPart=id;box.checked=chosenParts(key).includes(id);label.append(box,el('span','',(key==='door'?tr('Door ','درفة '):tr('Drawer ','درج '))+(i+1)));grid.append(label);parts.push({id,box});box.addEventListener('change',()=>selectParts(key,parts.filter(p=>p.box.checked).map(p=>p.id)));}
+   partSummary=el('p','operation-part-summary');partSummary.setAttribute('aria-live','polite');set.append(grid,partSummary);row.append(set);
+  }
+  fields.append(row);controls.push({key,range,output,open,close,parts,partSummary});
  }
  if(hasDoor)add('door','Door opening','فتح الدرف');if(hasDrawer)add('drawer','Drawer opening','فتح الأدراج');
- root.setState=(next,warnings)=>{active=normalize(next);providedWarnings=warningCount(warnings);refresh()};const limitNote=el('p','operation-limit-note',ar?(raw?.noteAr||''):(raw?.note||''));limitNote.hidden=!limitNote.textContent;root.append(fields,limitNote,advisory,status);refresh();return root;
+ root.setState=(next,warnings)=>{active=normalize(next);providedWarnings=warningCount(warnings);providedIssues=Array.isArray(warnings)?warnings:Array.isArray(warnings?.warnings)?warnings.warnings:null;refresh()};const limitNote=el('p','operation-limit-note',ar?(raw?.noteAr||''):(raw?.note||''));limitNote.hidden=!limitNote.textContent;root.append(fields,limitNote,advisory,issueList,status);refresh();return root;
 }
 export function mountOperationUI(options={}){const wrap=el('div','operation-view-ui');const views=mountViewControls(options),operations=mountOperationControls(options);if(views)wrap.append(views);if(operations)wrap.append(operations);return wrap}

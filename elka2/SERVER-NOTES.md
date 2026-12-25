@@ -64,7 +64,7 @@ or signing secret rotation invalidates all cookies. No browser storage of creden
   prompt and geometry go to Cloudflare Workers AI; no customer projects, private
   names, official prices or identifying details. Only Dad consents personally.
 - `POST /api/elka2/proposal` body:
-  `{project,baseRevision:projectRevision(project),prompt,priorRequests?:string[],scope:{allowRoomChange:false,allowRemove:false},demoOnly:true}`.
+  `{project,baseRevision:projectRevision(project),prompt,priorRequests?:string[],scope:{allowRoomChange:false,allowRemove:false},demoOnly:true,designContext?:{budgetJOD?:number,selectedComponentIndex?:integer},clarificationContext?:{request:string,question:string}}`.
   Only scope explicitly authorized by the adult reviewer UI may set true. All proposals
   still require separate approve action in the editor. Prior requests are at most four,
   user-provided untrusted design context, not replayable actions or authoritative tool
@@ -90,9 +90,7 @@ preconditions and reservation. Only a complete structured proposal can be return
 Known free provider quota/capacity/timeout/refusal/malformed errors are sanitized;
 provider body, exception text, prompt and key are never returned or logged.
 Test injection always labels source `fixture`; the default handler has no fixture.
-A user asking a non-editing conversational question currently receives an honest
-invalid/unsupported proposal rather than scripted advice. A future deliberate
-read-only answer/clarification schema can improve that safely.
+A model may return one bounded clarification question instead of an edit when essential ambiguity prevents a safe proposal. It is not a general read-only conversational answer service; unsupported non-editing requests must not produce scripted advice or invented designs.
 
 A valid result is `{source,model,proposal,review,requestId,remaining,resetAt}`.
 The signed-in UI must render only actual validated editable candidate geometry and
@@ -181,3 +179,39 @@ runtime export while preserving test imports.
 ### 0.11 local Worker runtime verification (no provider or account access)
 
 Wrangler 4.177.0 dry-run bundled the corrected entry point and both SQLite Durable Object bindings with all activation flags false. The earlier actual workerd launch failed because its module namespace included the exported `CONSENT` protocol constant; the runtime entry now exposes only valid handlers/classes. `worker-runtime-smoke.mjs` starts the exact dry-run bundle in local Miniflare 5.20261217.1/workerd, verifies the disabled API returns 503, invokes the internal Planner with a synthetic tool result, revalidates/approves the actual 8-component bedroom, checks stale/direct invalid routes, then exercises the actual SQLite daily quota and revocation ledger. No remote deployment, provider request, real credential, customer data or paid resource is used.
+
+## Active target, visual focus, and genuine clarification (v0.12)
+
+The optional `designContext` object has exactly one or both of
+`budgetJOD` (finite positive number up to 1,000,000 JOD) and
+`selectedComponentIndex` (zero-based whole index in the exact revision).
+The private service never accepts extra component identity or arbitrary
+metadata as focus. The server derives the opaque `component-N` alias
+and exact provisional priced-scope budget gap from the canonical model;
+candidate gaps use the labeled warm-palette reference subtotal. The
+selection is contextual focus, not edit authority or an implicit lock.
+The approved result is still calculated from the actual proposed model,
+and appliance/site exclusions are not part of the priced-scope target.
+
+The sole structured model tool can return
+`{edits:[],explanation:"",clarification:"One question?"}` instead of a
+proposal when a necessary requirement is missing. The question is a single
+plain bounded English/Arabic question (8–300 characters), no links, contact
+details, currency quote, completion or approval claims. It cannot coexist
+with operations, layout replacement, or an explanation. Success response
+is `{source,model,clarification:{question},requestId,remaining,resetAt}`
+with no proposal or review and makes no project change. A clarification
+consumes one ordinary provider attempt; invalid mixed output fails closed
+as an invalid response, not a scripted fallback.
+
+The next request can carry `clarificationContext:{request,question}`
+(one unresolved exchange only; request up to 800 chars, question up to 300).
+It is validated/redacted and given to the model as untrusted context separate
+from the applied-request history. The latest answer is interpreted in this
+context, but old text cannot grant new scope, apply an edit or override the
+current snapshot. The browser clears pending clarification on design/focus
+change or successful proposal. No conversation/project data is stored
+server-side.
+
+All new contract/endpoint tests use local synthetic fixture output. Adult
+authorization, genuine provider quality and latency remain unverified.

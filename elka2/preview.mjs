@@ -2,10 +2,10 @@
 import { renderPreview as renderConceptPreview } from './render.mjs';
 import { validate } from './model.mjs';
 let modulePromise, renderQueue=Promise.resolve();
-const cameras={room:{az:.58,el:.47,perspective:true},perspective:{az:.58,el:.47,perspective:true},front:{az:0,el:.2,perspective:false},overhead:{az:.58,el:1.47,perspective:false}};
+const cameras={detail:{perspective:false},room:{az:.58,el:.47,perspective:true},perspective:{az:.58,el:.47,perspective:true},front:{az:0,el:.2,perspective:false},overhead:{az:.58,el:1.47,perspective:false}};
 const good=v=>typeof v==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(v);
 export function renderDesignPreview(project,options={}){
- const snapshot=structuredClone(project),settings={...options};
+ const snapshot=structuredClone(project),settings=structuredClone(options);
  const job=renderQueue.catch(()=>{}).then(()=>new Promise(resolve=>setTimeout(resolve,0))).then(()=>renderNow(snapshot,settings));
  renderQueue=job.catch(()=>{});return job;
 }
@@ -13,6 +13,7 @@ async function renderNow(project,options={}){
  if(validate(project).length)throw Error('Valid editable project required');
  const view=Object.hasOwn(cameras,options.view)?options.view:'room';
  const opts={...cameras[view],...options,view};
+ if(view==='detail'&&!project.pieces.some(p=>p.id===opts.focusId))throw Error('Selected furniture required for detail preview');
  const mobileQuick=options.quality==='thumbnail'&&(Number(globalThis.navigator?.maxTouchPoints)>0||globalThis.matchMedia?.('(pointer: coarse)')?.matches||globalThis.matchMedia?.('(any-pointer: coarse)')?.matches||(Number(globalThis.innerWidth)>0&&Number(globalThis.innerWidth)<=900)||(Number(globalThis.navigator?.deviceMemory)>0&&Number(globalThis.navigator?.deviceMemory)<4));
  if(mobileQuick){const dataURL=renderConceptPreview(project,opts);if(!good(dataURL))throw Error('Model preview unavailable');return {dataURL,quality:'concept',reason:'mobile-quick',view,actualView:view==='room'?'perspective':view};}
  try{

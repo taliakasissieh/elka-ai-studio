@@ -1,5 +1,6 @@
 import { bounds, validate, estimate } from './model.mjs';
 import {featureZone} from './room-features.mjs';
+import {cabinetOperationClearance} from './cabinet-operation.mjs';
 export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400});
 const overlap1=(a,n,b,m)=>a<b+m&&b<a+n;
 const overlapXZ=(a,b)=>overlap1(a.x,a.w,b.x,b.w)&&overlap1(a.z,a.d,b.z,b.d);
@@ -22,7 +23,7 @@ export function reviewProject(project,budget,site={}){
  if(room.features?.length){
   const n=room.features.length;
   add('info','MEASURED_OPENINGS',n+' measured opening(s) checked against current furniture; door access zone reserved, swing, frame/glazing and structural details require site review. Opening supply is not quoted.',n+' فتحة مقاسة تم التحقق من عدم تعارضها مع الأثاث؛ تم حجز مساحة الدخول، وتحتاج حركة الباب والإطارات والزجاج والتفاصيل الإنشائية إلى مراجعة ميدانية. توريد الفتحات غير مسعّر.');
-  for(const f of room.features.filter(f=>f.type==='door'))zones.push({...featureZone(room,f,Math.min(f.widthMm,900)),id:f.id,y:0,h:f.heightMm});
+  for(const f of room.features.filter(f=>f.type==='door'))zones.push({...featureZone(room,f,Math.min(f.widthMm,900)),id:f.id,y:0,h:f.heightMm,reservedDoor:true});
  }
  for(const p of pieces){const b=bounds(p),y=elevation(p);
  for(const o of zones)if(overlapXZ(b,o)&&overlap1(y,p.h,o.y,o.h))add('error','SITE_ZONE_COLLISION',p.id+' overlaps measured reserved zone '+o.id+'.',p.id+' يتداخل مع منطقة العائق المقاسة '+o.id+'.',{pieceId:p.id,nearestId:o.id});
@@ -54,7 +55,20 @@ export function reviewProject(project,budget,site={}){
    check(direction,whole[direction],REVIEW_THRESHOLDS.seatingAccessMm,'SEATING_FRONT_ACCESS','front access','الخلوص أمام المقعد');
   }
  }
- if(p.type==='island'){const others=pieces.filter(q=>q.id!==p.id&&overlap1(y,p.h,elevation(q),q.h)).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>overlap1(y,p.h,q.y,q.h)));const d=distances(b,room,others);for(const [direction,{mm,nearestId}] of Object.entries(d)){clearances.push({pieceId:p.id,direction,mm,nearestId});const short=mm<REVIEW_THRESHOLDS.islandAisleMm,comfort=mm<REVIEW_THRESHOLDS.islandComfortMm;add(short?'warning':'info','ISLAND_CLEARANCE',p.id+' '+directions[direction][0]+': '+mm+' mm to nearest wall/component'+(short?' — below 900 mm concept aisle target.':comfort?' — check comfort for multiple users.':' — meets 1000 mm concept target; swings not checked.'),p.id+' '+directions[direction][1]+': '+mm+' ملم إلى أقرب جدار أو وحدة'+(short?' — أقل من هدف الممر التصوري 900 ملم.':comfort?' — تحقق من راحة الاستخدام المتعدد.':' — يحقق الهدف التصوري 1000 ملم؛ حركة الدرف غير مفحوصة.'),{pieceId:p.id,direction,valueMm:mm,thresholdMm:REVIEW_THRESHOLDS.islandAisleMm,nearestId});}}
+ // Check the same full illustrative opening state as the cabinet viewer.
+ // Group multiple leaves on the same obstruction so the review stays readable.
+ const operation=cabinetOperationClearance(project,p.id,{door:1,drawer:1});
+ const grouped=new Map();
+ for(const w of operation.warnings){const key=w.code+'|'+w.targetId;if(!grouped.has(key))grouped.set(key,{warning:w,parts:[]});grouped.get(key).parts.push(w.part);}
+ for(const {warning:w,parts} of grouped.values())add('warning',w.code,p.id+' — '+w.detail,p.id+' — '+w.detailAr,{pieceId:p.id,nearestId:w.targetId,parts:[...new Set(parts)],targetType:w.targetType,approximate:true});
+ if(p.type==='island'){const others=pieces.filter(q=>q.id!==p.id&&overlap1(y,p.h,elevation(q),q.h)).map(q=>({...bounds(q),id:q.id})).concat(zones.filter(q=>q.physical===true&&overlap1(y,p.h,q.y,q.h)));const d=distances(b,room,others);for(const [direction,{mm,nearestId}] of Object.entries(d)){clearances.push({pieceId:p.id,direction,mm,nearestId});const short=mm<REVIEW_THRESHOLDS.islandAisleMm,comfort=mm<REVIEW_THRESHOLDS.islandComfortMm;add(short?'warning':'info','ISLAND_CLEARANCE',p.id+' '+directions[direction][0]+': '+mm+' mm to nearest wall/component'+(short?' — below 900 mm concept aisle target.':comfort?' — check comfort for multiple users.':' — meets 1000 mm closed-furniture concept target; operation checked separately.'),p.id+' '+directions[direction][1]+': '+mm+' ملم إلى أقرب جدار أو وحدة'+(short?' — أقل من هدف الممر التصوري 900 ملم.':comfort?' — تحقق من راحة الاستخدام المتعدد.':' — يحقق هدف الخلوص التصوري 1000 ملم والأثاث مغلق؛ الحركة مفحوصة بصورة منفصلة.'),{pieceId:p.id,direction,valueMm:mm,thresholdMm:REVIEW_THRESHOLDS.islandAisleMm,nearestId});}
+  // A valid doorway reserve is unobstructed floor, not an extra wall. Report
+  // its residual buffer separately rather than subtracting it twice from the aisle.
+  const reserved=zones.filter(q=>q.reservedDoor&&overlap1(y,p.h,q.y,q.h));
+  if(reserved.length)for(const [direction,{mm,nearestId}] of Object.entries(distances(b,room,reserved)))if(reserved.some(q=>q.id===nearestId)){
+   add('info','DOOR_RESERVE_BUFFER',p.id+' '+direction+': '+mm+' mm to edge of reserved doorway zone '+nearestId+' (not aisle width; doorway reserve is already clear).',p.id+' '+directions[direction][1]+': '+mm+' ملم حتى حافة منطقة المدخل المحجوزة '+nearestId+' (ليس عرض الممر؛ منطقة الدخول خالية بالفعل).',{pieceId:p.id,direction,valueMm:mm,nearestId});
+  }
+ }
  }
  const q=estimate(project);if(q.excludedItems?.length)add('warning','EXCLUDED_APPLIANCES','Appliance supply is not included; the estimate and any budget comparison cover priced furniture only.','توريد الأجهزة غير مشمول؛ التقدير ومقارنة الميزانية يشملان الأثاث المسعّر فقط.');if(Number.isFinite(budget)&&budget>0){const delta=Math.round((q.total-budget)*100)/100;add(delta>0?'warning':'info',delta>0?'BUDGET_OVER':'BUDGET_WITHIN','Demonstration estimate '+q.total+' JOD; target '+budget+' JOD'+(delta>0?' — '+delta+' JOD above target.':' — within target.'),'التقدير التجريبي '+q.total+' د.أ؛ الميزانية '+budget+' د.أ'+(delta>0?' — أعلى من الهدف بـ '+delta+' د.أ.':' — ضمن الهدف.'),{estimateJOD:q.total,targetJOD:budget,gapJOD:Math.max(0,delta)});}
  add('info','UNVERIFIED_SITE','Concept review only: confirm site openings, door swings, services, measurements and local requirements before installation.','مراجعة تصورية فقط: تحقق ميدانياً من الفتحات وحركة الأبواب والخدمات والقياسات والمتطلبات المحلية قبل التركيب.');

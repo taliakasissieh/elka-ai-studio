@@ -19,7 +19,7 @@ export function geometry(project,selected,az,options={}){
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
     const frontEdge=/^(door-|drawer-front-|dresser-|vanity-drawer-|console-drawer-|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     const edge=frontEdge&&i===1?[[0,0,w,h],[w,0,w,h],[w,h,w,h],[0,h,w,h]]:frontEdge&&i===0&&material===5?[[0,0,h,w],[h,0,h,w],[h,w,h,w],[0,w,h,w]]:null;
-    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge,grip:i===1?grip:0});});
+    out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge,grip:i===1?grip:0,theta});});
  };
  // Actual model rail cylinder along local X, clip-free within the supplied diameter and span.
  const rail=(r,col,id,theta,tx,tz,Y)=>{
@@ -149,6 +149,7 @@ export function geometry(project,selected,az,options={}){
  }
 
  for(const p of project.pieces||[]){
+  if(options.focusId!=null&&p.id!==options.focusId)continue;
   const {id}=p,w=+p.w,h=+p.h,d=+p.d,theta=(+p.rotation||0)*Math.PI/180,sw=Math.abs(Math.sin(theta))>.5;
   if(![w,d,h,p.x,p.z].every(Number.isFinite)||Math.min(w,d,h)<=0)continue;
   const tx=p.x+(sw?d:w)/2,tz=p.z+(sw?w:d)/2,Y=Number.isFinite(p.y)?p.y:(p.type==='wall'||p.type==='glass'||p.type==='hood'?1450:0);
@@ -418,10 +419,20 @@ export function geometry(project,selected,az,options={}){
   // A small amber selection marker stays at the exact footprint edge, not in production geometry.
   if(id===selected){const amber=rgb('#c58a41');for(const s of [-1,1]){box(tx+s*(sw?d:w)/2,6,tz,8,10,sw?w:d,amber);box(tx,6,tz+s*(sw?w:d)/2,sw?d:w,10,8,amber);}}
  }
- return out;
+ return options.focusId!=null?out.filter(f=>f.id===options.focusId):out;
+}
+// Fit the actual selected component including its current swept door and drawer positions.
+// Isolated component presentation intentionally excludes other pieces and room architecture.
+export function detailGeometry(project,{focusId,operations,inspectId}={}){
+ const p=project.pieces.find(p=>p.id===focusId);if(!p)throw Error('Selected furniture required for detail preview');
+ const op=operations?.[focusId],az=(p.rotation||0)*Math.PI/180+(op?.door>.01?.38:.34),el=op?.drawer>.01?.31:.19;
+ const faces=geometry(project,null,az,{focusId,operations,inspectId,styledFurniture:false}),vertices=faces.flatMap(f=>f.vs);
+ if(!vertices.length)throw Error('Selected furniture has no renderable geometry');
+ const min=[0,1,2].map(i=>Math.min(...vertices.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...vertices.map(v=>v[i])));
+ return {faces,min,max,az,el};
 }
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[];
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[];
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
@@ -477,17 +488,19 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   if(!project||disposed)return;
   const rect=canvas.getBoundingClientRect(),ratio=Math.min(options.pixelRatio??(devicePixelRatio||1),2,Math.sqrt(3200000/Math.max(1,rect.width*rect.height))),ww=Math.max(1,Math.round(rect.width*ratio)),hh=Math.max(1,Math.round(rect.height*ratio));
   if(canvas.width!==ww||canvas.height!==hh){canvas.width=ww;canvas.height=hh;}
-  const r=project.room,center=[r.w/2,r.h*.39,r.d/2],cam=[Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)],right=[Math.cos(az),0,-Math.sin(az)],up=[-Math.sin(az)*Math.sin(el),Math.cos(el),-Math.cos(az)*Math.sin(el)],span=Math.hypot(r.w,r.d,r.h);
-  const corners=[];for(const x of [0,r.w])for(const y of [0,r.h])for(const z of [0,r.d])corners.push([x,y,z].map((v,i)=>v-center[i]));
+  const r=project.room,detail=viewOptions.focusId!=null?detailGeometry(project,viewOptions):null;
+  if(detail){az=detail.az;el=detail.el;}
+  const center=detail?detail.min.map((v,i)=>(v+detail.max[i])/2):[r.w/2,r.h*.39,r.d/2],cam=[Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)],right=[Math.cos(az),0,-Math.sin(az)],up=[-Math.sin(az)*Math.sin(el),Math.cos(el),-Math.cos(az)*Math.sin(el)],span=Math.hypot(r.w,r.d,r.h);
+  const corners=[];for(const x of detail?[detail.min[0],detail.max[0]]:[0,r.w])for(const y of detail?[detail.min[1],detail.max[1]]:[0,r.h])for(const z of detail?[detail.min[2],detail.max[2]]:[0,r.d])corners.push([x,y,z].map((v,i)=>v-center[i]));
   // Actual perspective projection for rendered previews, bounded to keep the full measured room in view.
   // Editor remains orthographic for reliable pick/measure interactions.
-  const cameraDistance=span*1.45,perspective=!!options.perspective&&camera==='orbit', factor=a=>perspective?cameraDistance/Math.max(span*.35,cameraDistance-dot(a,cam)):1;
+  const cameraDistance=span*1.45,perspective=!detail&&!!options.perspective&&camera==='orbit', factor=a=>perspective?cameraDistance/Math.max(span*.35,cameraDistance-dot(a,cam)):1;
   const component=(a,v)=>dot(a,v)*factor(a);
   const extent=v=>Math.max(...corners.map(p=>component(p,v)))-Math.min(...corners.map(p=>component(p,v))),mid=v=>(Math.max(...corners.map(p=>component(p,v)))+Math.min(...corners.map(p=>component(p,v))))/2;
   const scale=Math.min(ww*.89/extent(right),hh*.89/extent(up))*zoom,rx=mid(right),uy=mid(up);
   const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
   const eye=camera==='eye'?eyeProjection(r,ww,hh,span):null;
-  projected=geometry(project,selected,az,viewOptions).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))})).filter(f=>f.p.every(Boolean));
+  projected=(detail?detail.faces:geometry(project,selected,az,viewOptions)).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))})).filter(f=>f.p.every(Boolean));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
    const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]),f.grip||0);}
     gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.enableVertexAttribArray(edgeAttr);gl.enableVertexAttribArray(gripAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,60,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,60,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,60,24);gl.vertexAttribPointer(edgeAttr,4,gl.FLOAT,false,60,40);gl.vertexAttribPointer(gripAttr,1,gl.FLOAT,false,60,56);gl.drawArrays(gl.TRIANGLES,0,verts.length/15);};
@@ -511,20 +524,22 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
  applyView(options.camera||'orbit',true);
- return {render(p,s,opts={}){project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations};if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+ return {render(p,s,opts={}){project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
 }
 
 // The proposed-design preview draws the identical editable object, not an AI-generated image.
 // Synchronous PNG capture is await-compatible. A fresh canvas and bounded context are released every time.
-export function renderPreview(project,{width=640,height=420,az=.58,el=.47,perspective=true,inspectId,operations,camera}={}){
+export function renderPreview(project,{width=640,height=420,az=.58,el=.47,perspective=true,inspectId,operations,camera,focusId,view}={}){
+ if(view==='detail'&&!project?.pieces?.some(p=>p.id===focusId))throw Error('Selected furniture required for detail preview');
+ focusId=view==='detail'?focusId:undefined;
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces))throw new TypeError('Valid editable project required');
  let canvas,renderer;
  const make=()=>{const el=document.createElement('canvas');el.width=width;el.height=height;Object.assign(el.style,{position:'fixed',left:'-20000px',top:'0',width:width+'px',height:height+'px',maxWidth:'none',maxHeight:'none',display:'block',visibility:'hidden',pointerEvents:'none'});el.setAttribute('aria-hidden','true');(document.body||document.documentElement).appendChild(el);return el;};
  try{
-  canvas=make();renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective,inspectId,operations,camera});
-  if(renderer.backend==='unavailable'){renderer.dispose();canvas.remove();canvas=make();const original=canvas.getContext.bind(canvas);canvas.getContext=(kind,...args)=>kind==='webgl'?null:original(kind,...args);renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective,inspectId,operations,camera});}
+  canvas=make();renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective,inspectId,operations,camera,focusId});
+  if(renderer.backend==='unavailable'){renderer.dispose();canvas.remove();canvas=make();const original=canvas.getContext.bind(canvas);canvas.getContext=(kind,...args)=>kind==='webgl'?null:original(kind,...args);renderer=createRenderer(canvas,()=>{},{preview:true,pixelRatio:1,az,el,perspective,inspectId,operations,camera,focusId});}
   if(renderer.backend==='unavailable')throw new Error('Design preview unavailable');
-  renderer.render(project,null,{inspectId,operations,camera});const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('Design preview capture unavailable');return data;
+  renderer.render(project,null,{inspectId,operations,camera,focusId});const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('Design preview capture unavailable');return data;
  }finally{renderer?.dispose();canvas?.remove();}
 }

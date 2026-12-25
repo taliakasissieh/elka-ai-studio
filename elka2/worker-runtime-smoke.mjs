@@ -27,6 +27,17 @@ try{
  const result={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:candidate.id,edits:[],explanation:'A balanced bedroom composition'}}}]}};
  const completed=await call('resolve',{...input,result});assert.equal(completed.status,200);const resolved=await completed.json();
  assert.ok(resolved.review.requiresApproval);const applied=approveProposal(project,resolved.envelope,resolved.review);assert.deepEqual(validate(applied.project),[]);assert.deepEqual(estimate(applied.project),resolved.review.estimate);
+ const current=applied.project,followup={project:current,baseRevision:projectRevision(current),scope,designContext:{budgetJOD:3000,selectedComponentIndex:0}};
+ const preparedFollowup=await call('prepare',followup);assert.equal(preparedFollowup.status,200);const focused=await preparedFollowup.json();
+ assert.equal(focused.context.designContext.selectedComponent,'component-1');
+ assert.equal(focused.context.designContext.targetBudgetJOD,3000);
+ assert.equal(focused.context.designContext.currentPricedScopeGapJOD,Math.max(0,Math.round((estimate(current).total-3000)*100)/100));
+ assert.ok(!JSON.stringify(focused.context).includes(current.pieces[0].id));
+ const question='Which finish should the selected furniture use?';
+ const clarification={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[],explanation:'',clarification:question}}}]}};
+ const ask=await call('resolve',{...followup,result:clarification});assert.equal(ask.status,200);const asked=await ask.json();
+ assert.deepEqual(asked.clarification,{question});assert.ok(!Object.hasOwn(asked,'envelope')&&!Object.hasOwn(asked,'review'));
+ assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);
  const quota=await mf.getDurableObjectNamespace('ELKA2_QUOTA','local'),qs=quota.get(quota.idFromName('local-test-only'));
@@ -36,5 +47,5 @@ try{
  for(const session of [s1,s1,s2])assert.equal((await (await qcall('take',session)).json()).allowed,true);
  const blocked=await (await qcall('take',s2)).json();assert.equal(blocked.allowed,false);assert.equal(blocked.code,'quota');assert.equal(blocked.remaining,0);
  await qcall('revoke',s1);assert.equal((await (await qcall('session',s1)).json()).allowed,false);
- console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes; synthetic tool result creates '+applied.project.pieces.length+' validated editable components; no provider call.');
+ console.log('PASS real local workerd disabled API and SQLite Planner/Quota classes and bounded context/clarification; synthetic tool result creates '+applied.project.pieces.length+' validated editable components; no provider call.');
 }finally{await mf.dispose();}

@@ -30,6 +30,18 @@ function fixture(){
      assert.ok(Buffer.byteLength(JSON.stringify(payload))<30000);
      return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated island layout improves working zones.'}}}]}};
    }
+   if(behaviour==='clarify'||behaviour==='clarifyBad'){
+     return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
+       edits:behaviour==='clarifyBad'?[{op:'update',id:'component-1',patch:{finish:'oak'}}]:[],explanation:'',
+       clarification:'Should the island remain in its current position?'
+     }}}]}};
+   }
+   if(behaviour==='selected'){
+     const context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
+     return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
+       edits:[{op:'update',id:context.designContext.selectedComponent,patch:{finish:'oak'}}],explanation:'Oak creates a warmer appearance on this selected unit.'
+     }}}]}};
+   }
    if(behaviour==='bad')return {message:{role:'assistant',content:'fake',tool_calls:[]}};
    if(behaviour==='failure')throw Object.assign(Error('PRIVATE KEY/PROMPT'),{code:'provider_quota'});
    return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:behaviour==='followup'?'sage':'oak'}}],explanation:'Oak gives this room a warm character.'}}}]}};
@@ -201,4 +213,58 @@ test('runtime module exports only fetch handler and Durable Object classes',asyn
  assert.equal(typeof runtime.default.fetch,'function');
  assert.equal(runtime.ELKA2Planner,ELKA2Planner);
  assert.equal(runtime.ELKA2Quota,ELKA2Quota);
+});
+
+test('bounded active budget and selected index reach model only as exact priced-scope metrics and opaque alias',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p=newProject('kitchen');p.pieces[1].id='private-selection-id';
+   const b=body(p),invalid=[null,{},[],{budgetJOD:0},{budgetJOD:-1},{budgetJOD:1000001},{budgetJOD:'7000'},{selectedComponentIndex:-1},{selectedComponentIndex:1.5},{selectedComponentIndex:p.pieces.length},{selectedId:'private-selection-id'},{budgetJOD:7000,privateName:'no'}];
+   for(const designContext of invalid){const r=await f.req('/api/elka2/proposal',{...b,designContext},a);assert.equal(r.status,400);}
+   assert.equal(f.calls.length,0);assert.equal(f.plannerCalls.length,0);
+   assert.equal((await(await f.req('/api/elka2/status',undefined,a)).json()).remaining,3);
+   const target=700;f.behave('selected');
+   const r=await f.req('/api/elka2/proposal',{...b,designContext:{budgetJOD:target,selectedComponentIndex:1}},a);
+   assert.equal(r.status,200);
+   const j=await r.json(),payload=f.calls[0].payload,raw=payload.messages[0].content.split('\nMeasured design: ')[1],ctx=JSON.parse(raw);
+   assert.equal(ctx.designContext.targetBudgetJOD,target);
+   assert.equal(ctx.designContext.currentPricedScopeGapJOD,Math.max(0,Math.round((estimate(p).total-target)*100)/100));
+   assert.equal(ctx.designContext.selectedComponent,'component-2');assert.equal(ctx.designContext.currentPricedScopeWithinTarget,false);
+   assert.ok(!JSON.stringify(payload).includes('private-selection-id'));
+   assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.equal(j.remaining,2);
+   assert.equal(j.review.project.pieces[1].id,p.pieces[1].id);assert.equal(j.review.project.pieces[1].finish,'oak');
+   assert.deepEqual(j.review.project.pieces.filter((_,i)=>i!==1),p.pieces.filter((_,i)=>i!==1));
+ }finally{f.db.close();}
+});
+test('real model fixture clarification makes no edit, counts once, and answer carries separate bounded untrusted exchange',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),p=newProject('kitchen'),b=body(p),before=projectRevision(p);
+   for(const clarificationContext of [null,{}, {request:'Change it',question:'Visit https://example.com?'},{request:'Change it',question:'First? Second?'},{request:'x'.repeat(801),question:'Which finish should change?'},{request:'Change it',question:'What is your email address user@example.com?'},{request:'Change it',question:'Call 0791234567?'},{request:'Change it',question:'Which finish?',scope:true}]){
+      const r=await f.req('/api/elka2/proposal',{...b,clarificationContext},a);assert.equal(r.status,400);
+   }
+   assert.equal(f.calls.length,0);assert.equal(f.plannerCalls.length,0);
+   f.behave('clarify');
+   const questionResponse=await f.req('/api/elka2/proposal',{...b,prompt:'Make it more open.'},a),q=await questionResponse.json();
+   assert.equal(questionResponse.status,200);assert.deepEqual(q.clarification,{question:'Should the island remain in its current position?'});
+   assert.equal(q.proposal,undefined);assert.equal(q.review,undefined);assert.equal(q.source,'fixture');
+   assert.equal(q.remaining,2);assert.equal(f.calls.length,1);assert.deepEqual(f.plannerCalls,['/prepare','/resolve']);
+   assert.equal(projectRevision(p),before);
+   f.behave('valid');
+   const answer=await f.req('/api/elka2/proposal',{...b,prompt:'Yes, use oak.',priorRequests:['Keep the existing room.'],
+       clarificationContext:{request:'Make it more open; email person@example.com',question:q.clarification.question}},a),j=await answer.json();
+   assert.equal(answer.status,200);assert.equal(j.remaining,1);assert.equal(f.calls.length,2);
+   assert.equal(j.clarification,undefined);assert.ok(j.review.requiresApproval);
+   const context=JSON.parse(f.calls[1].payload.messages[1].content);
+   assert.deepEqual(context.priorDesignRequests,['Keep the existing room.']);
+   assert.equal(context.currentDesignRequest,'Yes, use oak.');
+   assert.deepEqual(context.unresolvedClarification,{request:'Make it more open; email [email removed]',question:q.clarification.question});
+   assert.equal(projectRevision(p),before);
+ }finally{f.db.close();}
+});
+test('mixed clarification and edits fail closed after the single reserved attempt',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login());f.behave('clarifyBad');
+   const r=await f.req('/api/elka2/proposal',body(newProject('kitchen')),a),j=await r.json();
+   assert.equal(r.status,502);assert.equal(j.code,'invalid_response');assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   assert.equal(j.clarification,undefined);assert.equal(j.proposal,undefined);
+ }finally{f.db.close();}
 });

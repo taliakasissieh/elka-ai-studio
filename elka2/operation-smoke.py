@@ -65,14 +65,14 @@ def run(browser,origin):
         select_piece(page,ident)
         assert page.locator('#operation-doors').input_value()=='100' and page.locator('#operation-drawers').input_value()=='100'
         # Explicit full presentation must render exactly the same moved model.
-        click(page,page.locator('#presentation'))
+        click(page,page.locator('#render-current-room'))
         dialog=page.locator('dialog.elka-image-presentation[open]');img=dialog.locator('.elka-image-presentation-render')
         img.wait_for(state='visible',timeout=60000)
         expected=page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v.project,{width:1400,height:900,view:'room',az:.58,el:.24,perspective:true,styled:true,operations:{[v.id]:{door:1,drawer:1}}})).dataURL}""",{'project':edited['project'],'id':ident})
         assert img.get_attribute('src')==expected,'Full render lost actual operation state'
         assert 'visual operation only' in dialog.inner_text().lower()
         (OUT/'full-open-render.png').write_bytes(__import__('base64').b64decode(expected.split(',')[1]))
-        click(page,dialog.get_by_role('button',name='Open editable design',exact=True))
+        click(page,dialog.get_by_role('button',name='Return to editable studio',exact=True))
         assert base.save(page)==edited
         assert page.locator('#operation-doors').input_value()=='100' and page.locator('#operation-drawers').input_value()=='100'
         # Actual editor viewport changes for each preset, never opens static presentation substitute.

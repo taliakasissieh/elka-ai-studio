@@ -127,7 +127,7 @@ def scenario(browser,origin):
         img=dialog.locator('.elka-image-presentation-render');img.wait_for(state='visible')
         expected=page.evaluate("""async v=>{const {renderDesignPreview}=await import('/preview.mjs');return (await renderDesignPreview(v.project,{width:1400,height:900,view:'room',az:.58,el:.24,perspective:true,inspectId:v.id})).dataURL}""",{'project':glazed['project'],'id':ident})
         assert img.get_attribute('src')==expected,'Presentation omitted active inside inspection'
-        click(page,dialog.get_by_role('button',name='Open editable design',exact=True))
+        click(page,dialog.get_by_role('button',name='Return to editable studio',exact=True))
         assert base.save(page)==glazed,'Presentation changed saved history/model'
         assert page.locator('#interior-inspect').get_attribute('aria-pressed')=='true'
         click(page,page.locator('#interior-inspect'))

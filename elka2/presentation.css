@@ -53,3 +53,29 @@
  .elka-image-presentation .elka-render-presentation-header h2{font-size:22px;line-height:1.2}
  .elka-image-presentation .elka-render-presentation-header p{font-size:11px}
 }
+
+/* Tall furniture detail is photographed by the actual renderer in a portrait
+   frame. Respect that natural ratio; never crop doors or extended drawers. */
+.elka-image-presentation .elka-image-presentation-stage[data-preview-orientation=portrait] .elka-image-presentation-render{object-fit:contain}
+@media(max-width:870px) and (orientation:portrait){
+ .elka-image-presentation .elka-image-presentation-stage[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){width:100%;height:auto;aspect-ratio:auto;max-height:min(60vh,660px);object-fit:contain}
+}
+@media(max-width:640px) and (orientation:portrait){
+ .elka-image-presentation .elka-image-presentation-stage[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){width:100%;height:auto;aspect-ratio:auto;max-height:54vh;object-fit:contain}
+}
+/* Portrait inspection may be taller than the phone viewport; let the modal
+   scroll instead of compressing the stage grid and clipping its image. */
+@media(max-width:870px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait][open]{grid-template-rows:auto auto auto auto;align-content:start;overflow:auto}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-stage[data-preview-orientation=portrait]{grid-template-rows:auto auto;align-self:start;min-height:max-content;overflow:visible}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){display:block;width:100%;height:auto;max-height:min(60vh,660px);aspect-ratio:auto;object-fit:contain}
+}
+@media(max-width:640px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){max-height:54vh}
+}
+@media(max-width:870px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait][open]{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait][open]>*{flex:0 0 auto;min-height:0}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-stage[data-preview-orientation=portrait]{display:flex;flex-direction:column;align-items:stretch;min-height:0;overflow:visible}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-status{flex:0 0 auto}
+}

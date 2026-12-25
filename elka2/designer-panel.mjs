@@ -1,6 +1,8 @@
 // ELKA 2.0 designer panel: an explicit, authorized server proposal workflow.
 // No fetch, provider configuration, credentials, login, or microphone lives here.
 // The owner/minor preview mounts without a service and performs zero requests.
+import { validateClarification } from './ai-contract.mjs';
+import { CATALOG } from './model.mjs';
 import { projectRevision, validateProposal, approveProposal } from './ai.mjs';
 const ar=lang=>/^ar(?:[-_]|$)/i.test(String(lang||''));
 const tr=(lang,en,a)=>ar(lang)?a:en;
@@ -25,6 +27,7 @@ const errors={
   provider_unavailable:['The approved model is unavailable. No design was changed.','النموذج المعتمد غير متاح. لم يتغيّر التصميم.'],
   invalid_request:['The request was rejected. Check the design and request.','رُفض الطلب. تحقق من التصميم والطلب.'],
   stale_revision:['The design changed; request a new proposal.','تغيّر التصميم؛ اطلب مقترحاً جديداً.'],
+  stale_context:['The selected furniture or target budget changed. Request a new proposal.','تغيّرت القطعة المحددة أو الميزانية المستهدفة. اطلب مقترحاً جديداً.'],
   invalid_response:['The model did not return a valid editable proposal. Nothing was applied.','لم يرجع النموذج مقترحاً صالحاً قابلاً للتعديل. لم يُطبّق أي تغيير.'],
   timeout:['The request timed out. Nothing was applied.','انتهت مهلة الطلب. لم يُطبّق أي تغيير.'],
   blocked:['The request was blocked. No design was changed.','حُجب الطلب. لم يتغيّر التصميم.'],
@@ -33,6 +36,14 @@ const errors={
 function errorCode(error){return Object.hasOwn(errors,error?.code)?error.code:'provider_unavailable';}
 function revisionOf(project){try{return project?projectRevision(project):null;}catch{return null;}}
 function projectOf(fn){try{return fn?.()||null;}catch{return null;}}
+export function snapshotDesignContext(project,getDesignContext){
+  let raw;try{raw=getDesignContext?.()||{};}catch{raw={};}
+  const context={};
+  if(Number.isFinite(raw.budgetJOD)&&raw.budgetJOD>0&&raw.budgetJOD<=1000000)context.budgetJOD=raw.budgetJOD;
+  const index=typeof raw.selectedId==='string'&&Array.isArray(project?.pieces)?project.pieces.findIndex(p=>p.id===raw.selectedId):-1;
+  if(index>=0)context.selectedComponentIndex=index;
+  return context;
+}
 // Only exact local history phrases; a redesign or combined request is not history.
 export function localHistoryIntent(text){
   const value=String(text||'').normalize('NFKC').toLowerCase().trim().replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/[.!?؟،]+$/u,'').trim().replace(/\s+/g,' ');
@@ -41,7 +52,7 @@ export function localHistoryIntent(text){
   return null;
 }
 
-export function mountDesignerPanel({root=globalThis.document,getProject,getLanguage=()=> 'en',onPrepare,onApply,onHistory,renderPreview,onPreview,service=null,testOnly=false}={}){
+export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,renderPreview,onPreview,service=null,testOnly=false}={}){
   if(!root?.createElement||typeof getProject!=='function')throw new TypeError('Designer panel requires document and current project callback');
   const id='elka-designer-'+(++seq),configured=!!service&&typeof service.status==='function'&&typeof service.proposal==='function';
   const el=(tag,cls,text)=>{const e=root.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
@@ -50,22 +61,23 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
   const availability=el('p','designer-availability'),quota=el('p','designer-quota'),refresh=el('button','outline designer-refresh');refresh.type='button';refresh.hidden=!configured;
   const availabilityRow=el('div','designer-availability-row');availabilityRow.append(availability,quota,refresh);
   const conversation=el('div','designer-conversation');conversation.setAttribute('role','log');conversation.setAttribute('aria-live','polite');conversation.setAttribute('aria-relevant','additions text');
+  const contextNote=el('p','designer-context');contextNote.id=id+'-context';
   const form=el('form','designer-form'),label=el('label','designer-label'),prompt=el('textarea','designer-prompt');prompt.id=id+'-prompt';prompt.rows=4;prompt.maxLength=800;prompt.required=true;label.htmlFor=prompt.id;
   const briefHint=el('p','designer-privacy');briefHint.id=id+'-brief-hint';const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id);
   const scope=el('fieldset','designer-scope'),scopeLegend=el('legend');scope.append(scopeLegend);
   const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text};};
   const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange');
-  const commandHint=el('p','designer-privacy');commandHint.id=id+'-commands';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id+' '+commandHint.id);
+  const commandHint=el('p','designer-privacy');commandHint.id=id+'-commands';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id+' '+commandHint.id+' '+contextNote.id);
   const scopeHint=el('p','designer-scope-hint');scopeHint.id=id+'-scope-hint';scope.append(scopeHint);remove.box.setAttribute('aria-describedby',scopeHint.id);
-  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,prompt,briefHint,privacy,commandHint,scope,actions);
+  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,contextNote,prompt,briefHint,privacy,commandHint,scope,actions);
   const statusLine=el('p','designer-status');statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
   const reviewPanel=el('section','designer-review');reviewPanel.hidden=true;reviewPanel.setAttribute('aria-labelledby',id+'-review-title');
-  const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
+  const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const draftContext=el('p','designer-context'),budgetNote=el('p','designer-budget-note');const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
   previewImage.hidden=true;
-  const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,explanation,price,editCount,reviewNote,previewImage,reviewActions);
+  const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,draftContext,explanation,price,budgetNote,editCount,reviewNote,previewImage,reviewActions);
   rootEl.append(head,availabilityRow,conversation,form,statusLine,reviewPanel);
 
-  let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,history=[],messages=[],notice='initial';
+  let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,history=[],messages=[],notice='initial';
   const lang=()=>getLanguage()||'en';const t=(en,a)=>tr(lang(),en,a);
   const isTest=()=>serverStatus?.source===SOURCE_TEST;
   const authorized=()=>configured&&authorizedDesignerStatus(serverStatus,{testOnly});
@@ -73,6 +85,8 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
   const canType=()=>authorized()&&!!revisionOf(projectOf(getProject))&&!busy()&&!pending;
   const requestable=()=>canType()&&serverStatus.remaining>0;
   const historyIntent=()=>localHistoryIntent(prompt.value);
+  const contextKey=(p=projectOf(getProject))=>JSON.stringify(snapshotDesignContext(p,getDesignContext));
+  const currentContextMatches=context=>JSON.stringify(context)===contextKey();
   function updateQuota(){
     quota.textContent=authorized()?t('Remaining requests: ','الطلبات المتبقية: ')+new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO').format(serverStatus.remaining):'';
     if(authorized()&&serverStatus.resetAt!=null){const d=new Date(serverStatus.resetAt);if(!Number.isNaN(d.getTime()))quota.textContent+=t(' · resets ',' · تتجدّد الحصة ')+new Intl.DateTimeFormat(ar(lang())?'ar-JO':'en-JO',{dateStyle:'medium',timeStyle:'short'}).format(d);}
@@ -96,16 +110,26 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
       no_project:['Open an editable project first.','افتح مشروعاً قابلاً للتعديل أولاً.'],
       undone:['Last design edit undone locally. No AI request used.','تم التراجع عن آخر تعديل محلياً دون استخدام طلب ذكاء اصطناعي.'],
       redone:['Last design edit redone locally. No AI request used.','تمت إعادة آخر تعديل محلياً دون استخدام طلب ذكاء اصطناعي.'],
+      clarification:['One detail is needed before a proposal can be prepared. Answer the question or start a new request. No design changed; this used one request.','يلزم توضيح قبل إعداد المقترح. أجب عن السؤال أو ابدأ طلباً جديداً. لم يتغيّر التصميم؛ تم استخدام طلب واحد.'],
+      clarification_cancelled:['Clarification discarded. No design changed.','تم تجاهل طلب التوضيح. لم يتغيّر التصميم.'],
       history_unavailable:['No matching design revision could be restored. No AI request used.','تعذّرت استعادة مراجعة التصميم المطلوبة. لم يُستخدم أي طلب ذكاء اصطناعي.'],
     };
     return t(...(map[notice]||map.initial));
   }
   const money=n=>new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:3}).format(n);
+  function contextText(project,context){
+    const bits=[];
+    const p=project?.pieces?.[context.selectedComponentIndex];
+    const item=CATALOG.find(item=>item.type===p?.type);
+    if(item){const n=new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});bits.push(t('Selected furniture: ','القطعة المحددة: ')+(ar(lang())?item.labelAr:item.label)+t(' · width/depth/height ',' · العرض/العمق/الارتفاع ')+[p.w,p.d,p.h].map(x=>n.format(x)).join(' × ')+t(' mm',' مم'));}
+    if(context.budgetJOD!=null)bits.push(t('Target budget: ','الميزانية المستهدفة: ')+money(context.budgetJOD));
+    return bits.join(' · ');
+  }
   function addMessage(role,text,source='local'){
     const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);conversation.append(row);messages.push({row,who,role,source});
     if(messages.length>12){messages.shift().row.remove();}
   }
-  function clearConversation(){messages=[];conversation.replaceChildren();history=[];}
+  function clearConversation(){messages=[];conversation.replaceChildren();history=[];clarification=null;}
   function paint(){
     if(disposed)return;
     eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('AI DESIGNER · PRIVATE REVIEW','المصمّم الذكي · مراجعة خاصة');
@@ -114,8 +138,9 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
     availability.textContent=!configured?t('Not connected in this preview. A separately authorized adult review service is required. No request is sent.','غير متصل في هذه المعاينة. يلزم خادم مراجعة منفصل ومصرّح للبالغين. لا يُرسل أي طلب.'):authorized()?isTest()?t('Test fixture only. No genuine model request.','اختبار محاكاة فقط. لا يوجد طلب لنموذج حقيقي.'):t('Authorized designer service: ','خدمة المصمّم المصرّح بها: ')+serverStatus.model:t('Server authorization and adult consent are not verified.','صلاحية الخادم وموافقة البالغ غير مثبتتين.');
     refresh.textContent=t('Check server access','تحقق من صلاحية الخادم');refresh.disabled=busy()||!!pending;
     updateQuota();conversation.setAttribute('aria-label',t('Design conversation','محادثة التصميم'));
-    for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
-    label.textContent=t('Design request','طلب التصميم');prompt.placeholder=t('Describe the design or change you want','صف التصميم أو التعديل المطلوب');
+    for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.role==='question'?(m.source===SOURCE_TEST?t('Test question — not live AI','سؤال اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('Model clarification question','سؤال توضيحي من النموذج')):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
+    label.textContent=t('Design request','طلب التصميم');
+    const contextProject=projectOf(getProject),context=snapshotDesignContext(contextProject,getDesignContext);contextNote.textContent=contextText(contextProject,context)||t('No furniture selected or target budget recorded.','لا توجد قطعة محددة أو ميزانية مستهدفة مسجّلة.');prompt.placeholder=clarification?t('Answer the clarification question','أجب عن سؤال التوضيح'):t('Describe the design or change you want','صف التصميم أو التعديل المطلوب');
     briefHint.textContent=t('Include room dimensions, measured doors and windows, proposed cooking and appliance locations, storage and layout priorities, finishes and target budget. Verify actual utility connections with the site team.','اذكر قياسات الغرفة والأبواب والنوافذ المقاسة، ومواقع الطبخ والأجهزة المقترحة، وأولويات التخزين والتوزيع، والتشطيبات والميزانية المستهدفة. تحقّق من مواقع الخدمات الفعلية مع فريق الموقع.');
     commandHint.hidden=typeof onHistory!=='function';commandHint.textContent=!authorized()?t('Undo and Redo are available directly in the editor without an AI request.','يمكن استخدام التراجع والإعادة مباشرة في المحرر دون طلب ذكاء اصطناعي.'):t('Type exactly Undo or Redo to restore a prior design revision locally; no model request is used. For a new design, write a full request.','اكتب تراجع أو إعادة آخر تعديل لاستعادة مراجعة تصميم محلياً دون إرسال طلب للنموذج. لتصميم جديد، اكتب طلباً كاملاً.');
     privacy.textContent=t('Demonstration designs only. Do not enter names, contact information, addresses or confidential customer details.','للتصاميم التجريبية فقط. لا تُدخل أسماء أو بيانات اتصال أو عناوين أو تفاصيل عملاء سرية.');
@@ -123,22 +148,25 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
     remove.text.textContent=t('Allow proposed removals, including replacement of the existing layout','السماح باقتراح إزالة قطع، بما في ذلك استبدال التوزيع الحالي');
     const hasPieces=(projectOf(getProject)?.pieces?.length||0)>0;scopeHint.textContent=hasPieces?t('For this request, a complete new layout may replace the existing furniture only if you enable this option. Measured room openings are preserved, and every proposal requires your approval.','لهذا الطلب فقط، لا يمكن اقتراح توزيع جديد كامل يحل محل الأثاث الحالي إلا عند تفعيل هذا الخيار. تُحفظ فتحات الغرفة المقاسة، ويتطلب كل مقترح موافقتك.'):t('This empty project may receive a complete measured layout without enabling removals. Every proposal requires your approval.','يمكن اقتراح توزيع كامل وفق القياسات لهذا المشروع الفارغ دون تفعيل إزالة القطع. يتطلب كل مقترح موافقتك.');
     room.text.textContent=t('Allow proposed room dimensions','السماح باقتراح تعديل قياسات الغرفة');
-    const localCommand=historyIntent();send.textContent=localCommand==='undo'?t('Undo locally','تراجع محلياً'):localCommand==='redo'?t('Redo locally','أعد التعديل محلياً'):t('Request design proposal','اطلب مقترح تصميم');cancel.textContent=t('Stop waiting','إيقاف الانتظار');
-    prompt.disabled=!(canType()&&(serverStatus.remaining>0||typeof onHistory==='function'));remove.box.disabled=room.box.disabled=!requestable();send.disabled=!(requestable()||canType()&&!!localCommand);cancel.hidden=mode!=='requesting';cancel.disabled=mode!=='requesting';
+    const localCommand=historyIntent();send.textContent=localCommand==='undo'?t('Undo locally','تراجع محلياً'):localCommand==='redo'?t('Redo locally','أعد التعديل محلياً'):(clarification?t('Send answer','أرسل الإجابة'):t('Request design proposal','اطلب مقترح تصميم'));cancel.textContent=mode==='requesting'?t('Stop waiting','إيقاف الانتظار'):t('Discard clarification','تجاهل التوضيح');
+    prompt.disabled=!(canType()&&(serverStatus.remaining>0||typeof onHistory==='function'));remove.box.disabled=room.box.disabled=!requestable();send.disabled=!(requestable()||canType()&&!!localCommand);cancel.hidden=mode!=='requesting'&&!clarification;cancel.disabled=mode!=='requesting'&&(busy()||!clarification);
     statusLine.textContent=statusText();
     reviewPanel.hidden=!pending;
     if(pending){
       reviewTitle.textContent=t('Validated proposal — not applied','مقترح صالح — لم يُطبّق');
       layoutNote.hidden=!pending.envelope.layout;
       if(pending.envelope.layout)layoutNote.textContent=pending.source===SOURCE_TEST?t('Test-selected measured layout — not live AI. The room planner constructed the exact editable furniture model.','توزيع مقاس اختاره الاختبار — ليس ذكاءً اصطناعياً مباشراً. أنشأ مخطط الغرفة نموذج الأثاث الفعلي القابل للتعديل.'):t('Model-selected measured layout. The room planner constructed the exact editable furniture model; review all proposed replacements.','توزيع مقاس اختاره النموذج. أنشأ مخطط الغرفة نموذج الأثاث الفعلي القابل للتعديل؛ راجع جميع الاستبدالات المقترحة.');
+      draftContext.textContent=contextText(pending.requestProject,pending.context);draftContext.hidden=!draftContext.textContent;
       explanation.textContent=pending.review.explanation;
       price.textContent=t('Illustrative estimate calculated from proposed editable model: ','تقدير إرشادي محسوب من النموذج المقترح القابل للتعديل: ')+money(pending.review.estimate.total);
       editCount.textContent=t('Validated operations: ','عدد العمليات التي تم التحقق منها: ')+new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO').format(pending.review.editCount);
       const excluded=pending.review.estimate.excludedItems?.length||0;
+      const target=pending.context.budgetJOD;budgetNote.hidden=target==null;
+      if(target!=null){const difference=pending.review.estimate.total-target;budgetNote.textContent=(difference>0?t('Priced scope over target by ','تتجاوز العناصر المسعّرة الميزانية بمقدار ')+money(difference):t('Priced scope is within the target.','العناصر المسعّرة ضمن الميزانية المستهدفة.'))+(excluded?t(' Appliance or other supply exclusions still require a quote.',' لا تزال الأجهزة أو العناصر المستثناة بحاجة إلى تسعير.'):t(' This is not an ELKA quotation.',' هذا ليس عرض سعر معتمداً من إلكا.'));}
       reviewNote.textContent=t('Not a final quotation or factory approval. Nothing changes until you apply.','ليس عرض سعر نهائياً أو اعتماداً مصنعياً. لن يتغيّر شيء حتى التطبيق.')+(excluded?t(' Unpriced/excluded items: ',' عناصر غير مسعّرة أو مستثناة: ')+excluded+'.':'');
       previewImage.alt=t('Actual proposed editable 3D model preview, not a photograph','معاينة ثلاثية الأبعاد للنموذج المقترح القابل للتعديل، وليست صورة حقيقية');
       preview.textContent=t('Preview proposed design','عاين التصميم المقترح');preview.hidden=typeof onPreview!=='function';preview.disabled=busy();
-      apply.textContent=t('Apply reviewed changes','طبّق التعديلات بعد المراجعة');apply.disabled=busy()||!ready||typeof onApply!=='function'||revisionOf(projectOf(getProject))!==pending.review.baseRevision;
+      apply.textContent=t('Apply reviewed changes','طبّق التعديلات بعد المراجعة');apply.disabled=busy()||!ready||typeof onApply!=='function'||revisionOf(projectOf(getProject))!==pending.review.baseRevision||!currentContextMatches(pending.context);
       discard.textContent=t('Discard proposal','تجاهل المقترح');discard.disabled=mode==='applying';
     }
   }
@@ -148,19 +176,26 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
     const p=projectOf(getProject),rev=revisionOf(p),wasRequesting=mode==='requesting';
     if(p?.id!==projectId){const first=projectId===null;projectId=p?.id||null;clearConversation();prompt.value='';remove.box.checked=false;room.box.checked=false;if(!first&&mode!=='applying'){invalidate();clearProposal();mode='idle';notice=wasRequesting?'stale_revision':'initial';if(wasRequesting)serverStatus=null;}}
     if(knownRevision!==null&&rev!==knownRevision&&mode!=='applying'){
-      history=[];
+      history=[];const hadClarification=!!clarification;clarification=null;
       const activeRequest=mode==='requesting';
-      if(activeRequest||pending||mode==='rendering'){invalidate();clearProposal();mode='idle';notice='stale_revision';if(activeRequest)serverStatus=null;}
+      if(activeRequest||pending||mode==='rendering'||hadClarification){invalidate();clearProposal();mode='idle';notice='stale_revision';if(activeRequest)serverStatus=null;}
     }
-    knownRevision=rev;paint();
+    const key=contextKey(p);
+    if(knownContext!==null&&key!==knownContext&&mode!=='applying'){
+      const hadClarification=!!clarification;clarification=null;
+      if(mode==='requesting'||pending||mode==='rendering'||hadClarification){
+        const activeRequest=mode==='requesting';invalidate();clearProposal();mode='idle';notice='stale_context';if(activeRequest)serverStatus=null;
+      }
+    }
+    knownRevision=rev;knownContext=key;paint();
   }
   async function refreshStatus(){
     if(!configured||disposed||busy()||pending)return false;
     const n=++ticket;controller=new AbortController();mode='checking';notice='checking';serverStatus=null;paint();
     try{
       const result=await service.status({signal:controller.signal});if(disposed||n!==ticket)return false;
-      if(!authorizedDesignerStatus(result,{testOnly})){notice=result?.adultAuthenticated===true&&!result?.consented?'consent_required':result?.adultAuthenticated===true&&result?.enabled!==true?'not_configured':'auth_required';mode='idle';paint();return false;}
-      serverStatus={...result};mode='idle';notice=serverStatus.remaining>0?'ready':'quota';paint();return true;
+      if(!authorizedDesignerStatus(result,{testOnly})){clarification=null;notice=result?.adultAuthenticated===true&&!result?.consented?'consent_required':result?.adultAuthenticated===true&&result?.enabled!==true?'not_configured':'auth_required';mode='idle';paint();return false;}
+      serverStatus={...result};mode='idle';notice=serverStatus.remaining>0?(clarification?'clarification':'ready'):'quota';paint();return true;
     }catch(error){if(disposed||n!==ticket)return false;mode='idle';notice=errorCode(error);paint();return false;}
     finally{if(n===ticket)controller=null;}
   }
@@ -183,19 +218,28 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
       const beforeProject=projectOf(getProject),prior=revisionOf(beforeProject);let changed=false;
       try{changed=onHistory?.(command)===true&&projectOf(getProject)?.id===beforeProject?.id&&revisionOf(projectOf(getProject))!==prior;}catch{}
       prompt.value='';remove.box.checked=false;room.box.checked=false;
-      if(changed)history=[];notice=changed?(command==='undo'?'undone':'redone'):'history_unavailable';knownRevision=revisionOf(projectOf(getProject));paint();return changed;
+      if(changed){history=[];clarification=null;}notice=changed?(command==='undo'?'undone':'redone'):'history_unavailable';knownRevision=revisionOf(projectOf(getProject));paint();return changed;
     }
     if(!requestable())return false;
     const text=String(prompt.value||'').trim();if(!text||text.length>800){notice='invalid_request';paint();return false;}
     const p=projectOf(getProject),rev=revisionOf(p);if(!rev){notice='no_project';paint();return false;}
+    const context=snapshotDesignContext(p,getDesignContext),previousClarification=clarification?copy(clarification):null;
     const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';addMessage('user',text);prompt.value='';paint();
     try{
-      const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true},{signal:controller.signal});
+      const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true,...(Object.keys(context).length?{designContext:context}:{}),...(previousClarification?{clarificationContext:previousClarification}:{})},{signal:controller.signal});
       if(disposed||n!==ticket)return false;
       if(!result||result.source!==expectedSource||result.model!==serverStatus.model||!validQuota(result.remaining)||result.remaining>serverStatus.remaining){serverStatus=null;throw Object.assign(Error(),{code:'invalid_response'});}
       serverStatus={...serverStatus,remaining:result.remaining,resetAt:result.resetAt??serverStatus.resetAt};quotaKnown=true;
       const current=projectOf(getProject);
       if(revisionOf(current)!==rev)throw Object.assign(Error(),{code:'stale_revision'});
+      if(!currentContextMatches(context))throw Object.assign(Error(),{code:'stale_context'});
+      if(Object.hasOwn(result,'clarification')){
+        const question=result.clarification?.question;
+        if(!result.clarification||typeof result.clarification!=='object'||Array.isArray(result.clarification)||Object.keys(result.clarification).length!==1||Object.hasOwn(result,'proposal')||Object.hasOwn(result,'review')||
+          validateClarification(question)!==question)throw Object.assign(Error(),{code:'invalid_response'});
+        clarification={request:text,question};addMessage('question',question,result.source);
+        mode='idle';notice='clarification';paint();return true;
+      }
       // Never trust a remote calculated review. The authoritative local model checks every edit.
       if(result.proposal?.layout&&current.pieces.length>0&&!scopeRequest.allowRemove)throw Object.assign(Error(),{code:'invalid_response'});
       if(!Array.isArray(result.proposal?.edits)||result.proposal.edits.some(edit=>edit?.op==='room'&&!scopeRequest.allowRoomChange||edit?.op==='remove'&&!scopeRequest.allowRemove))throw Object.assign(Error(),{code:'invalid_response'});
@@ -205,37 +249,39 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getLangu
         if(disposed||n!==ticket)return false;
         if(!prepared||revisionOf(prepared.project)!==revisionOf(review.project)||prepared.baseRevision!==review.baseRevision)throw Object.assign(Error(),{code:'invalid_response'});
         if(revisionOf(projectOf(getProject))!==rev)throw Object.assign(Error(),{code:'stale_revision'});
+        if(!currentContextMatches(context))throw Object.assign(Error(),{code:'stale_context'});
       }
       if(result.review?.project&&revisionOf(result.review.project)!==revisionOf(review.project))throw Object.assign(Error(),{code:'invalid_response'});
-      pending={envelope:copy(result.proposal),review,source:result.source,request:text};
+      clarification=null;pending={envelope:copy(result.proposal),review,source:result.source,requests:previousClarification?[previousClarification.request,text]:[text],context,requestProject:copy(p)};
       addMessage('assistant',review.explanation,result.source);mode='idle';notice='reviewed';paint();
       return await prepareImage(n);
-    }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(!quotaKnown||!['invalid_request','stale_revision','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
+    }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(['stale_revision','stale_context','auth_required','consent_required'].includes(notice))clarification=null;if(!quotaKnown||!['invalid_request','stale_revision','stale_context','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
     finally{if(n===ticket)controller=null;}
   }
-  function stopWaiting(){if(mode!=='requesting')return false;invalidate();serverStatus=null;clearProposal();mode='idle';notice='stopped';paint();return true;}
+  function stopWaiting(){if(mode!=='requesting')return false;invalidate();serverStatus=null;clarification=null;clearProposal();mode='idle';notice='stopped';paint();return true;}
   async function openPreview(){
-    if(!pending||busy()||typeof onPreview!=='function')return false;const n=ticket,snapshot=pending;
+    syncProject();if(!pending||busy()||typeof onPreview!=='function')return false;const n=ticket,snapshot=pending;
     mode='rendering';notice='rendering';paint();
     try{const ok=await onPreview(copy(snapshot.review.project),snapshot.source===SOURCE_TEST?(snapshot.envelope.layout?t('Test-selected layout • not applied','توزيع اختباري • لم يُطبّق'):t('Test proposal • not applied','مقترح اختبار • لم يُطبّق')):(snapshot.envelope.layout?t('Model-selected measured layout • not applied','توزيع مقاس اختاره النموذج • لم يُطبّق'):t('AI proposal • not applied','مقترح ذكاء اصطناعي • لم يُطبّق')),{aiDraft:true,source:snapshot.source});if(disposed||n!==ticket||pending!==snapshot)return false;if(ok===true){ready=true;mode='idle';notice='preview_ready';paint();return true;}}catch{}
     if(!disposed&&n===ticket){mode='idle';notice='preview_failed';paint();}return false;
   }
   async function applyReview(){
-    if(!pending||!ready||busy()||typeof onApply!=='function')return false;const snapshot=pending;
+    syncProject();if(!pending||!ready||busy()||typeof onApply!=='function')return false;const snapshot=pending;
     let next;try{next=approveProposal(projectOf(getProject),snapshot.envelope,snapshot.review);}catch{clearProposal();notice='stale_revision';paint();return false;}
     mode='applying';notice='applying';paint();
     try{
       const outcome=await onApply(copy(snapshot.envelope),copy(snapshot.review));
       if(disposed)return false;
       const changed=outcome!==false&&revisionOf(projectOf(getProject))===revisionOf(next.project);
-      mode='idle';clearProposal();knownRevision=revisionOf(projectOf(getProject));if(changed){history.push(snapshot.request);if(history.length>4)history.shift();}else history=[];notice=changed?'applied':'apply_failed';
+      mode='idle';clearProposal();knownRevision=revisionOf(projectOf(getProject));if(changed){history.push(...snapshot.requests);history=history.slice(-4);}else history=[];notice=changed?'applied':'apply_failed';
       paint();return changed;
     }catch{if(disposed)return false;mode='idle';clearProposal();notice='apply_failed';paint();return false;}
   }
   function discardReview(){if(!pending||mode==='applying')return false;invalidate();clearProposal();mode='idle';notice='cancelled';paint();return true;}
   function cancelPendingRequest(){if(mode==='requesting')return stopWaiting();if(mode==='checking'){invalidate();serverStatus=null;mode='idle';notice='initial';paint();return true;}return false;}
-  function cancelPanel(){return cancelPendingRequest()||discardReview();}
-  refresh.addEventListener('click',refreshStatus);prompt.addEventListener('input',paint);form.addEventListener('submit',submit);cancel.addEventListener('click',stopWaiting);preview.addEventListener('click',openPreview);apply.addEventListener('click',applyReview);discard.addEventListener('click',discardReview);
+  function discardClarification(){if(!clarification||busy())return false;clarification=null;notice='clarification_cancelled';paint();return true;}
+  function cancelPanel(){const cancelled=cancelPendingRequest()||discardReview();if(cancelled){clarification=null;paint();return true;}return discardClarification();}
+  refresh.addEventListener('click',refreshStatus);prompt.addEventListener('input',paint);form.addEventListener('submit',submit);cancel.addEventListener('click',()=>mode==='requesting'?stopWaiting():discardClarification());preview.addEventListener('click',openPreview);apply.addEventListener('click',applyReview);discard.addEventListener('click',discardReview);
   rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=cancelPanel;
   rootEl.dispose=()=>{if(disposed)return;disposed=true;invalidate();clearProposal();clearConversation();};
   syncProject();return rootEl;
