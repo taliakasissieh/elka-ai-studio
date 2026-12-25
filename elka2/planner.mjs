@@ -43,6 +43,7 @@ function clearances(p,component,min=1000){
   }
   return Object.entries(g).map(([side,gapMm])=>({component:component.id,side,gapMm,planningMinimumMm:min,meetsPlanningMinimum:gapMm>=min}));
 }
+const clearancesForFront=(p,c,side,min)=>clearances(p,c,min).find(g=>g.side===side);
 const quoteBudgetFit=(q,budget)=>budget===null?null:q.total>budget?false:q.unquotedFronts?.length?null:true;
 function build(brief,id,label,labelAr,description,descriptionAr,components,reviewFn){
   try{
@@ -58,6 +59,7 @@ function build(brief,id,label,labelAr,description,descriptionAr,components,revie
       // upholstery. No visual-only accessories or unpriced material IDs.
       if(brief.style==='luxury'){
        if(brief.kind==='kitchen')finish=c.type==='island'?'charcoal':c.type==='wall'?(c.interior?.front==='glass'?'walnut':'white'):'walnut';
+       else if(brief.kind==='dressing'&&brief.w>=3300&&brief.h>=2200)finish=['chair','bench'].includes(c.type)?'sand':c.type==='vanity'?'oak':c.type==='shelving'?'charcoal':'walnut';
        else if(['living','bedroom'].includes(brief.kind))finish=['sofa','sectional','chair','lounge-chair','bench','bed'].includes(c.type)?'sand':['media-wall','tv'].includes(c.type)?'charcoal':['coffee-table','side-table','bedside','vanity'].includes(c.type)?'oak':'walnut';
       }
       const material=surface&&brief.style==='luxury'&&c.type==='island'?'granite':surface;
@@ -205,7 +207,8 @@ function kitchen(b,all=false){
 }
 function wardrobe(b){
   if(b.w<1200||b.d<1600||b.h<1900)return [];
-  const h=Math.min(2400,b.h-50),intent=b.storageIntent||'balanced';
+  const premium=b.kind==='dressing'&&b.style==='luxury'&&b.w>=3300&&b.h>=2200;
+  const h=premium?Math.min(2600,b.h-80):Math.min(2400,b.h-50),intent=b.storageIntent||'balanced';
   const tower=(x,z,hanging,opts={})=>{
     const c=item('wardrobe',x,z,{h,...opts}),base=interiorFor(c);
     const drawers=b.frontPreference?0:intent==='drawer-rich'?(hanging==='short'?3:1):intent==='hanging-shelves'?0:base.drawers;
@@ -215,30 +218,46 @@ function wardrobe(b){
     // hanging type and requested drawer preference; do not fake capacity.
     return selected||cabinet(c,{front:b.frontPreference??(intent==='hanging-shelves'?'open':'hinged'),hanging,drawers,shelves:0});
   };
-  const bank=[tower(0,0,'long')];
-  if(b.w>=2100)bank.push(cabinet(item('shelving',1200,0,{h:Math.min(2200,b.h-50),accent:true}),{front:'open',drawers:0,shelves:5}));
-  if(b.w>=3300)bank.push(tower(2100,0,'short'));
-  if(b.w>=4500)bank.push(tower(3300,0,'long',{accent:true}));
+  let bank;
+  if(premium){
+    const towers=b.w>=4500?3:2,shelfW=b.w<3400||(towers===3&&b.w<4600)?800:900;
+    const bayW=Math.max(1200,Math.min(1700,Math.floor((b.w-100-shelfW)/towers/50)*50));
+    const x=Math.floor((b.w-(towers*bayW+shelfW))/2);
+    bank=[tower(x,0,'long',{w:bayW}),cabinet(item('shelving',x+bayW,0,{w:shelfW,d:450,h,accent:true}),{front:'open',drawers:0,shelves:6}),tower(x+bayW+shelfW,0,'short',{w:bayW})];
+    if(towers===3)bank.push(tower(x+2*bayW+shelfW,0,'long',{w:bayW,accent:true}));
+  }else{
+    bank=[tower(0,0,'long')];
+    if(b.w>=2100)bank.push(cabinet(item('shelving',1200,0,{h:Math.min(2200,b.h-50),accent:true}),{front:'open',drawers:0,shelves:5}));
+    if(b.w>=3300)bank.push(tower(2100,0,'short'));
+    if(b.w>=4500)bank.push(tower(3300,0,'long',{accent:true}));
+  }
   if(bank.some(c=>!c))return [];
   const accept=(p,topology,clearances)=>{
     const m=storageMetrics(p);
     if(intent==='hanging-shelves'&&(m.drawers!==0||!m.longHanging||!m.shelves))return null;
     if(intent==='drawer-rich'&&!m.drawers)return null;
     if(b.frontPreference&&p.pieces.some(c=>c.type==='wardrobe'&&interiorFor(c)?.front!==b.frontPreference))return null;
+    if(premium){
+      const frontSide={0:'south',90:'east',180:'north',270:'west'};
+      const access=p.pieces.filter(c=>['wardrobe','shelving'].includes(c.type)).map(c=>clearancesForFront(p,c,frontSide[c.rotation],c.type==='wardrobe'?900:800));
+      if(access.some(c=>!c?.meetsPlanningMinimum))return null;
+      clearances=[...clearances,...access];
+    }
     return {clearances,topology,storageCount:p.pieces.length,storageIntent:intent,...(b.frontPreference?{frontPreference:b.frontPreference}:{})};
   };
   const dressing=b.kind==='dressing'&&intent!=='hanging-shelves'&&types.has('vanity')&&b.w>=3400&&b.d>=2800;
-  const vanity=dressing?item('vanity',b.w-500,900,{rotation:270,accent:true}):null;
-  const vanityChair=vanity?item('chair',b.w-1050,1250,{rotation:90}):null;
+  const vanityZ=premium?Math.min(1700,b.d-1200):900;
+  const vanity=dressing?item('vanity',b.w-500,vanityZ,{rotation:270,accent:true}):null;
+  const vanityChair=vanity?item('chair',b.w-1050,vanityZ+350,{rotation:90}):null;
   const linearBench=dressing&&b.w>=3400&&b.d>=3000?item('bench',Math.floor((b.w-1200)/2),b.d-450,{rotation:180,accent:true}):null;
   const centralBench=dressing&&b.w>=4000&&b.d>=3450?item('bench',Math.floor((b.w-1200)/2),Math.floor((b.d-450)/2),{accent:true}):null;
   const oppositeVanity=dressing&&b.w>=3000?item('vanity',b.w-1200,b.d-500,{rotation:180,accent:true}):null;
   const oppositeChair=oppositeVanity?item('chair',b.w-850,b.d-1050):null;
   const out=[build(b,'linear','Single-wall storage','تخزين على جدار واحد','A dedicated hanging bay and open shelving, with a separate seated dressing station and bench where space permits.','قسم تعليق مخصص ورفوف مفتوحة مع تسريحة ومقعد منفصلين حيث تسمح المساحة.',[...bank,...(vanity?[vanity,vanityChair]:[]),...(linearBench?[linearBench]:[])],p=>accept(p,'single-wall',[pass(p.room.d-(linearBench?1050:600)),...(vanity?[pass(p.room.w-1050)]:[])]))];
   if(b.w>=1800&&b.d>=2800){
-    const side=tower(0,600,'short',{rotation:90,accent:true});
+    const side=tower(0,premium?1500:600,'short',{rotation:90,accent:true});
     if(side)out.push(build(b,'corner','Corner dressing layout','توزيع خزانة زاوية','Perpendicular banks separate long clothing and short hanging or shelves.','خطا خزائن متعامدان يفصلان الملابس الطويلة والتعليق القصير أو الرفوف.',[...bank,side,...(vanity&&b.w>=3600?[vanity,vanityChair]:[]),...(linearBench&&b.d>=3300?[linearBench]:[])],
-      p=>accept(p,'L-shape',[pass(p.room.w-(vanity&&b.w>=3600?1650:600)),pass(p.room.d-1800-(linearBench&&b.d>=3300?450:0))])));
+      p=>accept(p,'L-shape',[pass(p.room.w-(vanity&&b.w>=3600?1650:600)),...(premium?[]:[pass(p.room.d-1800-(linearBench&&b.d>=3300?450:0))])])));
   }
   if(b.d>=2200){
     const opposite=tower(0,b.d-600,'short',{rotation:180,accent:true});
@@ -246,6 +265,7 @@ function wardrobe(b){
       p=>accept(p,'opposing-banks',centralBench?[pass(Math.floor((p.room.d-1650)/2),900),pass(p.room.d-1650-Math.floor((p.room.d-1650)/2),900)]:[pass(p.room.d-(oppositeChair?1650:1200),900)])));
   }
   const options=out.filter(Boolean);
+  if(premium)for(const o of options){o.description+=' Aligned tall storage, measured wardrobe widths and recessed display shelving use actual editable cabinetry'+(o.project.pieces.some(c=>c.type==='vanity')?', with a coordinated dressing station.':'.');o.descriptionAr+=' خزائن متراصة بارتفاع موحد وعروض مقاسة ورفوف عرض غائرة قابلة للتعديل'+(o.project.pieces.some(c=>c.type==='vanity')?' مع تسريحة متناسقة.':'.');}
   if(b.frontPreference){for(const o of options){const mirror=b.frontPreference==='sliding-mirror';o.label+=mirror?' · Mirrored sliding fronts':' · Sliding timber fronts';o.labelAr+=mirror?' · درف سحّابة مرايا':' · درف خشبية سحّابة';o.project.name=o.label.slice(0,100);o.description+=' Two overlapping tracks with no exposed wardrobe drawers. Track, mechanism and front finish surcharge are unquoted; the baseline is not the full price.';o.descriptionAr+=' مساران متداخلان دون أدراج خارجية بالخزانة. تكلفة المسار والآلية وتشطيب الدرف غير مسعّرة؛ السعر المرجعي ليس الإجمالي.';}}
   return options;
 }

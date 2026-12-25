@@ -50,8 +50,8 @@ function materialSurface(kind,key){
  const cv=document.createElement('canvas');cv.width=source.naturalWidth||source.width;cv.height=source.naturalHeight||source.height;const c=cv.getContext('2d');c.drawImage(source,0,0);
  const w=cv.width,h=cv.height,input=c.getImageData(0,0,w,h),out=c.createImageData(w,h);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,u=x/w,v=y/h,warp=kind===1?Math.round(6*Math.sin(TAU*v)+4*Math.sin(TAU*(v*2+u*2))+2*Math.sin(TAU*(v*3-u))):0,ix=((x+warp)%w+w)%w,src=(y*w+ix)*4,q=input.data[src];
-  const variation=kind===1?2.5*Math.sin(TAU*(u*2+Math.sin(TAU*v)*.1)):((Math.floor(u*6)%3)-1)*2;
-  const luminance=clamp(Math.round(244+(q-235)*(kind===1?.72:.58)+variation),0,255);
+  const variation=kind===1?3.4*Math.sin(TAU*(u*2+Math.sin(TAU*v)*.13))+1.6*Math.sin(TAU*(u*5-v*.3)):((Math.floor(u*6)%3)-1)*3.8;
+  const luminance=clamp(Math.round((kind===1?244:240)+(q-235)*(kind===1?.76:.65)+variation),0,255);
   out.data[i]=out.data[i+1]=out.data[i+2]=luminance;out.data[i+3]=255;
  }c.putImageData(out,0,0);textureImages.set(id,cv);return cv;
 }
@@ -247,6 +247,60 @@ export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47
  if(view!=='room')return {actualView:view,inside:null};
  const {inside}=cameraFor(project,width/height,az,el,view);return {actualView:inside?'room':'room-cutaway',inside:!!inside};
 }
+// A bounded diffuse irradiance approximation. The real directional shadow
+// still uses measured wall apertures. These wide sources supply soft sky or
+// reflected studio light, not placed fixtures, a new window, or measured lux.
+export function roomIrradianceSources(project,room,camera){
+ const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm).slice(0,2);
+ const sources=[];
+ const add=(position,normal,area,strength,tint,kind,id=null)=>sources.push({position,normal:normal.normalize(),area:Math.max(.05,area),strength,tint:new THREE.Color(tint),kind,id});
+ for(const f of windows){
+  const along=(f.offsetMm+f.widthMm/2)/1000,y=(f.sillMm+f.heightMm/2)/1000,area=f.widthMm*f.heightMm/1000000;
+  const direction=f.wall==='north'?new THREE.Vector3(0,0,1):f.wall==='south'?new THREE.Vector3(0,0,-1):f.wall==='west'?new THREE.Vector3(1,0,0):new THREE.Vector3(-1,0,0);
+  const position=f.wall==='north'?new THREE.Vector3(along,y,0):f.wall==='south'?new THREE.Vector3(along,y,room.z):f.wall==='west'?new THREE.Vector3(0,y,along):new THREE.Vector3(room.x,y,along);
+  // Keep the sampling center just outside the aperture so it cannot illuminate
+  // its own wall plane. The normal is always directed into the measured room.
+  position.addScaledVector(direction,-.025);add(position,direction,area,1.5,0xe8f3ff,'measured-window',f.id);
+ }
+ // The ceiling contributes a broad warm reflected-light field in every room.
+ // This is not a virtual opening and doesn't add a priced lamp or any geometry.
+ add(new THREE.Vector3(room.x*.52,room.y-.015,room.z*.48),new THREE.Vector3(0,-1,0),room.x*room.z*.60,windows.length?.34:.63,0xfff1df,'ceiling-bounce');
+ if(!windows.length){
+  // For an unmeasured room the concept is lit like a studio, with gentle
+  // wall bounce from the viewing side. No false daylight direction asserted.
+  const px=camera.position.x,pz=camera.position.z,distances=[px,room.x-px,pz,room.z-pz],side=distances.indexOf(Math.min(...distances));
+  const normal=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)][side],position=[new THREE.Vector3(.02,room.y*.58,room.z*.50),new THREE.Vector3(room.x-.02,room.y*.58,room.z*.50),new THREE.Vector3(room.x*.50,room.y*.58,.02),new THREE.Vector3(room.x*.50,room.y*.58,room.z-.02)][side];
+  add(position,normal,room.y*(side<2?room.z:room.x)*.55,.40,0xf3f1eb,'wall-bounce');
+ }
+ return sources;
+}
+function installRoomIrradiance(scene,sources){
+ const ps=[],ns=[],colors=[];for(let i=0;i<3;i++){const a=sources[i];ps.push(a?new THREE.Vector4(a.position.x,a.position.y,a.position.z,a.area):new THREE.Vector4(0,0,0,1));ns.push(a?new THREE.Vector4(a.normal.x,a.normal.y,a.normal.z,a.strength):new THREE.Vector4(0,1,0,0));colors.push(a?a.tint:new THREE.Color(0));}
+ const materials=new Set(),restore=[];scene.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])if(m?.isMeshStandardMaterial)materials.add(m);});
+ for(const m of materials){
+  const previous=m.onBeforeCompile,previousKey=m.customProgramCacheKey,key=previousKey.call(m);restore.push(()=>{m.onBeforeCompile=previous;m.customProgramCacheKey=previousKey;m.needsUpdate=true;});
+  m.onBeforeCompile=(shader,renderer)=>{
+   previous.call(m,shader,renderer);
+   shader.uniforms.elkaBouncePosition={value:ps};shader.uniforms.elkaBounceDirection={value:ns};shader.uniforms.elkaBounceColor={value:colors};
+   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vElkaRoomPosition;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvElkaRoomPosition=(modelMatrix*vec4(transformed,1.0)).xyz;');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec3 vElkaRoomPosition;uniform vec4 elkaBouncePosition[3],elkaBounceDirection[3];uniform vec3 elkaBounceColor[3];
+    vec3 elkaDiffuseRoomLight(vec3 p,vec3 n){
+     vec3 result=vec3(0.);for(int i=0;i<3;i++){
+      vec3 delta=elkaBouncePosition[i].xyz-p;float d2=max(dot(delta,delta),.035);vec3 l=delta*inversesqrt(d2);float area=elkaBouncePosition[i].w;
+      float sourceFacing=max(0.,dot(-l,elkaBounceDirection[i].xyz));
+      // Area/distance falloff and softened Lambert response approximate
+      // irradiance integrated over a broad emitter, not a sharp point source.
+      float receiver=max(0.,(dot(n,l)+.16)/1.16);
+      float power=min(1.35,elkaBounceDirection[i].w*receiver*sourceFacing*area/(d2+area*.31831));
+      result+=elkaBounceColor[i]*power;
+     }return result;
+    }`).replace('#include <lights_fragment_end>','irradiance+=elkaDiffuseRoomLight(vElkaRoomPosition,inverseTransformDirection(geometryNormal,viewMatrix));\n#include <lights_fragment_end>');
+  };
+  m.customProgramCacheKey=()=>key+'|elka-room-irradiance-v1';m.needsUpdate=true;
+ }
+ return ()=>restore.forEach(fn=>fn());
+}
 function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap){
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
@@ -391,7 +445,7 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
   lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples,detailResolve:'supersampled-area'};return true;
  }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -409,6 +463,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const softInterior=['bedroom','living','dressing','wardrobe'].includes(project.kind),roomView=view==='room';
   if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=roomView?.49:softInterior?.36:.48;}
   const {cam,angle,room,inside,detail,target:detailTarget,span:detailSpan}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId});
+  const useRoomField=roomIllumination!==false&&roomView&&inside,measuredDaylight=useRoomField&&(project.room.features||[]).some(f=>f.type==='window');
   const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
   const hasMirror=project.pieces.some(p=>p.interior?.front==='sliding-mirror'&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
@@ -423,21 +478,39 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
 
   }
-  scene.add(new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,roomView?(softInterior?.92:1.08):softInterior?1.28:1.54));
-  const sun=new THREE.DirectionalLight(0xfff1df,roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
+  const hemisphere=new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,useRoomField?(measuredDaylight?.72:softInterior?.74:.80):roomView?(softInterior?.92:1.08):softInterior?1.28:1.54);scene.add(hemisphere);
+  const sun=new THREE.DirectionalLight(0xfff1df,useRoomField&&!measuredDaylight?(softInterior?1.62:1.78):roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
   const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm),window=windows[0];
   if(window&&!detail){
    const along=(window.offsetMm+window.widthMm/2)/1000,y=(window.sillMm+window.heightMm*.62)*.001;
-   const pos=window.wall==='north'?new THREE.Vector3(along,y+span*.17,-span):window.wall==='south'?new THREE.Vector3(along,y+span*.17,room.z+span):window.wall==='west'?new THREE.Vector3(-span,y+span*.17,along):new THREE.Vector3(room.x+span,y+span*.17,along);
-   sun.position.copy(pos);
+   const aperture=window.wall==='north'?new THREE.Vector3(along,y,0):window.wall==='south'?new THREE.Vector3(along,y,room.z):window.wall==='west'?new THREE.Vector3(0,y,along):new THREE.Vector3(room.x,y,along);
+   // Aim the illustrative daylight beam through the actual measured opening,
+   // rather than letting a distant directional source miss it through solid wall.
+   // This is not a time/date-specific solar study.
+   const daylightDirection=target.clone().sub(aperture).normalize();sun.position.copy(aperture).addScaledVector(daylightDirection,-span);
   }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+(roomView?.90:.55))*span,span*(roomView?1.0:1.35),Math.cos(angle+(roomView?.90:.55))*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=detail?.003:.007;shadow.radius=roomView?7:3;
-  const fill=new THREE.DirectionalLight(0xe9f1ff,roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  const fill=new THREE.DirectionalLight(0xe9f1ff,useRoomField?(measuredDaylight?.42:.50):roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0))addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true},resources);
+  const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam)):null;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
-  if(!useAO||!renderWithGeometryAO(renderer,scene,cam,width,height,!!detail))renderer.render(scene,cam);
+  const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?'measured-window-bounce':'studio-bounce'):'standard';
+  if(restoreRoomField)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
+  try{
+   const enhanced=useAO&&renderWithGeometryAO(renderer,scene,cam,width,height,!!detail);
+   if(fieldFailed)throw Error('Room diffuse shader unavailable');
+   if(!enhanced)renderer.render(scene,cam);
+  }catch(e){
+   if(!restoreRoomField)throw e;
+   // A failed optional lighting shader must not erase the existing enhanced
+   // concept render. Restore original materials and conventional light levels.
+   restoreRoomField();renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
+   hemisphere.intensity=softInterior?.92:1.08;sun.intensity=softInterior?1.82:2.02;fill.intensity=.58;
+   lightingMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
+  }finally{renderer.debug.onShaderError=shaderDebug;}
+  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

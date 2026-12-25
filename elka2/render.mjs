@@ -86,9 +86,9 @@ export function geometry(project,selected,az,options={}){
  };
  // Smooth elliptical or tapered column/disk. A vertical disk (axis='z') models the vanity mirror
  // within its integral envelope; no physical specification or separate accessory is inferred.
- const ellipse=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,material,part,axis='y',taper=1)=>{
+ const ellipse=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,material,part,axis='y',taper=1,segments=32)=>{
   if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
-  const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>[x*ca+z*sa,y,-x*sa+z*ca],N=32;
+  const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>[x*ca+z*sa,y,-x*sa+z*ca],N=segments;
   const pt=(sign,i)=>{const a=i*Math.PI*2/N,k=sign<0?taper:1;return axis==='y'?tr([cx+w*.5*k*Math.cos(a),cy+sign*h*.5,cz+d*.5*k*Math.sin(a)]):tr([cx+w*.5*k*Math.cos(a),cy+h*.5*k*Math.sin(a),cz+sign*d*.5]);};
   const n=(i)=>{const a=i*Math.PI*2/N;return rn(norm(axis==='y'?[Math.cos(a)/w,0,Math.sin(a)/d]:[Math.cos(a)/w,Math.sin(a)/h,0]));};
   for(let i=0;i<N;i++){const j=i+1;out.push({vs:[pt(-1,i),pt(1,i),pt(1,j),pt(-1,j)],n:n(i+.5),vn:[n(i),n(i),n(j),n(j)],c,id,material,part});
@@ -160,7 +160,7 @@ export function geometry(project,selected,az,options={}){
   const soft=(x,y,z,W,H,D,C,e,part=null,mat=4)=>cushion(x,Y+y,z,W,H,D,C,id,theta,tx,tz,e,mat,part);
   const plush=(x,y,z,W,H,D,C,part,axis='y')=>pillow(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part,axis);
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null,grip=0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part,grip);
-  const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper);
+  const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1,segments=32)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper,segments);
   const wm=timber?1:0,tagged=(part,x,y,z,W,H,D,C=wood,mat=wm)=>b(x,y,z,W,H,D,C,mat,part);
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
@@ -349,10 +349,18 @@ export function geometry(project,selected,az,options={}){
   else if(desk){const ct=Math.min(32,h*.08),cw=Math.min(w*.29,450),ih=h-ct; b(0,h-ct/2,0,w,ct,d,wood);b(w/2-t,ih/2,0,t*2,ih,d,wood);
     b(-w/2+cw/2,ih/2,0,cw,ih,d,wood);for(let j=0;j<3;j++){const fh=ih/3;b(-w/2+cw/2,fh*(j+.5),d/2-10,cw-4,fh-4,20,tint(wood,.88));} }
   else if(table){
+    // Existing table envelope and four leg silhouettes, with a gently softened
+    // top and taper. The editable furniture finish drives every surface: a
+    // coffee table does not silently acquire an unquoted quartz countertop.
+    // These are illustrative furniture surfaces, not joinery specifications.
     const ct=Math.min(kind==='coffee-table'?36:42,h*.12),legW=Math.min(kind==='coffee-table'?76:64,w*.09,d*.09);
-    b(0,h-ct/2,0,w,ct,d,kind==='coffee-table'?top:wood,kind==='coffee-table'?2:1);
-    const lh=h-ct;for(const x of [-1,1])for(const z of [-1,1])b(x*(w/2-legW*1.35),lh/2,z*(d/2-legW*1.35),legW,lh,legW,wood);
-    if(kind==='dining-table')for(const z of [-1,1])b(0,lh-38,z*(d/2-legW*1.35),w-legW*2.7,76,legW*.55,wood);
+    soft(0,h-ct/2,0,w,ct,d,wood,Math.min(12,ct*.30),kind+'-top',wm);
+    const lh=h-ct;
+    for(const x of [-1,1])for(const z of [-1,1])e(x*(w/2-legW*1.35),lh/2,z*(d/2-legW*1.35),legW,lh,legW,wood,wm,kind+'-leg-'+x+'-'+z,'y',.64,16);
+    if(kind==='dining-table'){
+      const apronH=Math.min(76,lh*.55);
+      for(const z of [-1,1])tagged(kind+'-apron-'+z,0,lh-apronH/2,z*(d/2-legW*1.35),w-legW*2.7,apronH,legW*.55,wood,wm);
+    }
   }
   else if(kind==='chair'||kind==='stool'){
    // Connected chair assembly: tapered legs reach the seat apron; rear posts continue
