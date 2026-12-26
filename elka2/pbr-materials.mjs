@@ -1,6 +1,7 @@
 // Optional same-origin visual material maps adapted from existing ELKA V15 texture assets.
 // The editable finish color, geometry, estimate and BOM remain the source of truth.
 // See assets/finishes/PROVENANCE.md for original paths, hashes and normalization.
+import {upholsteryProfilePlan} from './model.mjs';
 const files=Object.freeze({
  walnut:'walnut.jpg',oak:'oak.jpg',floor:'floor.jpg',plaster:'plaster.jpg',
  linen:'linen.jpg',boucle:'boucle.jpg',quartz:'quartz.jpg',granite:'granite.jpg'
@@ -27,11 +28,13 @@ export function preloadMaterialMaps(){
  return pending;
 }
 export const loadedMaterialMaps=()=>[...images.keys()].sort();
-export function materialMapKey(kind,piece){
+export function materialMapKey(kind,piece,part){
  if(kind===1){const f=String(piece?.finish||'').toLowerCase();return f.includes('walnut')?'walnut':f.includes('oak')?'oak':null;}
  if(kind===2)return 'quartz';
  if(kind===3)return 'floor';
- if(kind===4)return ['lounge-chair','sectional','bench'].includes(piece?.type)?'boucle':'linen';
+ // Actual editable textile profile affects fabric surfaces only. Presentation-only
+ // sofa pillows keep their original linen/color, regardless of selected fabric.
+ if(kind===4){const profile=upholsteryProfilePlan(piece);if(profile?.texture&&!String(part||'').startsWith('sofa-styling-pillow-'))return profile.texture;return ['lounge-chair','sectional','bench'].includes(piece?.type)?'boucle':'linen';}
  if(kind===7)return 'plaster';
  if(kind===8)return 'granite';
  return null;

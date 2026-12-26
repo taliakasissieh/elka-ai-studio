@@ -286,3 +286,21 @@ assert.doesNotMatch(profileStage.children[1].textContent,/Right-chaise sectional
 assert.equal(await profileModal.show(rightSectional,'Sectional detail',{existing:true,selectedId:'sectional',initialView:'detail'}),true);
 assert.match(profileStage.children[1].textContent,/Right-chaise sectional configuration/);profileModal.close();
 console.log('PASS actual right sectional unquoted disclosure, EN/AR, pure and simplified views and selected detail scope.');
+
+// Independent upholstery is actual model appearance, not optional decor;
+// it remains unquoted in pure/simplified renders and combines with handedness.
+const customFabric=profileEdit(rightSectional,{op:'update',id:'sectional',patch:{upholsteryProfile:'boucle-taupe'}});
+lang='en';profileResult={quality:'enhanced',actualView:'room',styled:false};assert.equal(await profileModal.show(customFabric,'Custom upholstery'),true);
+assert.match(profileStage.children[1].textContent,/Selected upholstery colours and textures are illustrative, not verified supplier swatches.*unquoted/);
+assert.match(profileStage.children[1].textContent,/Right-chaise sectional configuration/);
+lang='ar';profileModal.setLanguage();assert.match(profileStage.children[1].textContent,/ألوان وخامات التنجيد المحددة توضيحية.*غير مسعّرين/);profileModal.close();
+lang='en';profileResult={quality:'concept',actualView:'perspective',styled:false};assert.equal(await profileModal.show(customFabric,'Simplified custom upholstery'),true);
+assert.match(profileStage.children[1].textContent,/Selected upholstery colours and textures are illustrative/);profileModal.close();
+assert.equal(await profileModal.show(rightSectional,'Standard upholstery'),true);
+assert.doesNotMatch(profileStage.children[1].textContent,/Selected upholstery colours and textures/);assert.match(profileStage.children[1].textContent,/Right-chaise sectional configuration/);profileModal.close();
+profileResult={quality:'enhanced',actualView:'room',styled:false};
+assert.equal(await profileModal.show(customFabric,'Chair detail',{existing:true,selectedId:'chair',initialView:'detail'}),true);
+assert.doesNotMatch(profileStage.children[1].textContent,/Selected upholstery colours and textures/);profileModal.close();
+assert.equal(await profileModal.show(customFabric,'Sectional detail',{existing:true,selectedId:'sectional',initialView:'detail'}),true);
+assert.match(profileStage.children[1].textContent,/Selected upholstery colours and textures/);profileModal.close();
+console.log('PASS actual upholstery unquoted disclosure, EN/AR, handedness combination, pure and simplified views and selected detail scope.');

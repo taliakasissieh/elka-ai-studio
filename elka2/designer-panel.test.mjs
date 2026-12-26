@@ -432,3 +432,22 @@ sectionalPanelLang='ar';sectionalPanel.setLanguage();
 assert.match(byClass(sectionalPanel,'designer-review-note').textContent,/الامتداد إلى اليمين عند مواجهة الكنبة/);
 assert.match(byClass(sectionalPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
 console.log('PASS: right-hand sectional quote stays incomplete across actual synthetic edit and bilingual panel.');
+
+
+// Custom upholstered sofa alone proves the missing quote is the fabric itself,
+// not a screen, appliance or decorative furnishing. No live AI connection.
+let upholsteryPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'sofa',w:2100,d:900,h:850,x:500,z:500,rotation:0,finish:'walnut',upholsteryProfile:'linen-ivory'}}),upholsteryPanelLang='en';
+const upholsteryPanel=mountDesignerPanel({root:doc,getProject:()=>upholsteryPanelProject,getLanguage:()=>upholsteryPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:upholsteryPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(upholsteryPanelProject,2)}});
+assert.match(byClass(upholsteryPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(upholsteryPanel,'designer-current-warning').textContent,/Visual upholstery choices/);
+await upholsteryPanel.refreshStatus();byClass(upholsteryPanel,'designer-prompt').value='Change selected finish';await byClass(upholsteryPanel,'designer-form').submit();
+assert.equal(byClass(upholsteryPanel,'designer-review').hidden,false);
+assert.match(byClass(upholsteryPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(upholsteryPanel,'designer-review-note').textContent,/Selected fabric, upholstery and finishing costs are unquoted/);
+assert.match(byClass(upholsteryPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+upholsteryPanelLang='ar';upholsteryPanel.setLanguage();
+assert.match(byClass(upholsteryPanel,'designer-review-note').textContent,/تكلفة الأقمشة المختارة والتنجيد والتشطيب غير مسعّرة/);
+assert.match(byClass(upholsteryPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: selected upholstery quote stays incomplete across actual synthetic edit and bilingual panel.');

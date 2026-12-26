@@ -228,6 +228,22 @@ try{
  assert.equal(sha.project.pieces[0].sectionalHand,'right');assert.equal(sha.project.pieces[0].finish,'oak');
  assert.deepEqual(shv.review.estimate,estimate(sha.project));assert.equal(shv.review.estimate.unquotedSectionalHands[0].reason,'SECTIONAL_HAND_CONFIGURATION_UNQUOTED');
  console.log('PASS actual local SQLite protected manual right-hand sectional, unchanged baseline total, synthetic finish approved, reset/removal rejected.');
+ // Manual fabric is a protected, unquoted concept profile; it coexists with right-hand return.
+ const fabricSectional=applyEdit(rightSectional,{op:'update',id:'manual-right-sectional',patch:{upholsteryProfile:'boucle-taupe'}});
+ const fabricInput={...shInput,project:fabricSectional,baseRevision:projectRevision(fabricSectional)};
+ const fabricPrep=await call('prepare',fabricInput);assert.equal(fabricPrep.status,200);const fabricContext=(await fabricPrep.json()).context;
+ assert.equal(fabricContext.pieces[0].upholsteryProfile,'boucle-taupe');assert.equal(fabricContext.pieces[0].sectionalHand,'right');
+ assert.equal(fabricContext.currentDesign.quoteIncomplete,true);assert.equal(fabricContext.layoutCandidates,undefined);
+ assert.deepEqual(fabricContext.currentDesign.unquotedUpholsteryProfiles,[{component:'component-1',upholsteryProfile:'boucle-taupe',reason:'UPHOLSTERY_PROFILE_CONFIGURATION_UNQUOTED'}]);
+ assert.equal(fabricContext.designContext.currentPricedScopeWithinTarget,null);assert.equal(estimate(fabricSectional).total,estimate(rightSectional).total);
+ for(const edit of [{op:'update',id:'component-1',patch:{upholsteryProfile:'standard'}},{op:'remove',id:'component-1'}])
+  assert.equal((await call('resolve',{...fabricInput,result:rtTool([edit])})).status,400);
+ const fabApproved=await call('resolve',{...fabricInput,result:rtTool([{op:'update',id:'component-1',patch:{finish:'oak'}}])});
+ assert.equal(fabApproved.status,200);const fabv=await fabApproved.json(),faba=approveProposal(fabricSectional,fabv.envelope,fabv.review);
+ assert.equal(faba.project.pieces[0].upholsteryProfile,'boucle-taupe');assert.equal(faba.project.pieces[0].sectionalHand,'right');
+ assert.deepEqual(fabv.review.estimate,estimate(faba.project));assert.equal(fabv.review.estimate.unquotedUpholsteryProfiles[0].reason,'UPHOLSTERY_PROFILE_CONFIGURATION_UNQUOTED');
+ assert.equal(fabv.review.estimate.unquotedSectionalHands[0].reason,'SECTIONAL_HAND_CONFIGURATION_UNQUOTED');
+ console.log('PASS actual local SQLite protected manual upholstery plus right-hand sectional, unchanged baseline, synthetic frame finish approved, profile reset/removal rejected.');
  assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);

@@ -36,6 +36,15 @@ const WARDROBE_FRONTS=Object.freeze({
   sliding:['Sliding-door wardrobe','خزانة ملابس بأبواب سحّابة'],
   'sliding-mirror':['Mirrored sliding-door wardrobe','خزانة ملابس بأبواب سحّابة مرايا']
 });
+const UPHOLSTERY_LABELS=Object.freeze({
+  'linen-ivory':['Ivory linen-look upholstery','تنجيد عاجي بنمط الكتان'],
+  'boucle-taupe':['Taupe bouclé-look upholstery','تنجيد بوكليه رمادي مائل للبني'],
+  'linen-charcoal':['Charcoal linen-look upholstery','تنجيد فحمي بنمط الكتان']
+});
+function upholsteryDisplayLabel(piece,lang='en'){
+  if(!['sofa','sectional','lounge-chair'].includes(piece?.type)||!Object.hasOwn(UPHOLSTERY_LABELS,piece.upholsteryProfile))return '';
+  return UPHOLSTERY_LABELS[piece.upholsteryProfile][localeFor(lang)==='ar-JO'?1:0];
+}
 export function pieceDisplayLabel(piece,lang='en'){
   const ar=localeFor(lang)==='ar-JO', item=CATALOG.find(x=>x.type===piece?.type);
   if(!item)return '';
@@ -60,8 +69,9 @@ export function pieceDisplayLabel(piece,lang='en'){
     if(Object.hasOwn(labels,front))return labels[front][ar?1:0];
     return piece.type==='display'?(ar?'خزانة عرض':'Display cabinet'):(ar?'رفوف':'Shelving');
   }
-  if(piece.type==='sectional'&&piece.sectionalHand==='right')return ar?'كنبة زاوية (الامتداد يميناً عند مواجهة الكنبة)':'L-shaped sectional sofa (right-hand return when facing the sofa)';
-  return ar?item.labelAr:item.label;
+  const label=piece.type==='sectional'&&piece.sectionalHand==='right'?(ar?'كنبة زاوية (الامتداد يميناً عند مواجهة الكنبة)':'L-shaped sectional sofa (right-hand return when facing the sofa)'):(ar?item.labelAr:item.label);
+  const upholstery=upholsteryDisplayLabel(piece,lang);
+  return upholstery?label+' · '+upholstery:label;
 }
 export function slidingFrontCounts(project){
   const counts={sliding:0,mirror:0};
@@ -108,6 +118,15 @@ export function unquotedSectionalHandNote(project,lang='en'){
   const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
   return ar?`عدد كنب الزاوية ذات الامتداد إلى اليمين عند مواجهة الكنبة: ${n.format(count)}. التقدير يعتمد على السعر الأساسي للامتداد الافتراضي إلى اليسار؛ تكلفة تكوين الامتداد الأيمن وتجميعه غير مسعّرة وتحتاج إلى تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Sectional sofas with a right-hand return as viewed facing the sofa: ${n.format(count)}. The estimate uses the default left-hand configuration baseline. The right-hand configuration and assembly require separate supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
+// Visual upholstery choices are not verified fabric specifications or
+// supplier prices. Report real chosen profiles separately from frame finish.
+export function unquotedUpholsteryProfileNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO',counts=new Map();
+  for(const piece of pieces){const label=upholsteryDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
+  if(!counts.size)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[...counts].map(([label,count])=>label+': '+n.format(count)).join(ar?'، ':', ');
+  return (ar?'خيارات التنجيد البصرية: ':'Visual upholstery choices: ')+names+'. '+(ar?'التقدير يعتمد على سعر التنجيد القياسي الأساسي. تكلفة الأقمشة المختارة والتنجيد والتشطيب غير مسعّرة وتحتاج إلى مراجعة عينات ومواصفات المورد وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'The estimate uses the standard upholstery baseline. Selected fabric, upholstery and finishing costs are unquoted and require supplier sample/specification review and separate supplier and factory pricing. Full budget fit cannot be confirmed.');
 }
 // Bed linens are illustrative staging and media screens are excluded by the
 // catalogue. Neither should silently be described as a priced room package.
@@ -220,7 +239,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -233,6 +252,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(furnishingNote)text += ' '+furnishingNote;
   if(tableNote)text += ' '+tableNote;
   if(sectionalNote)text += ' '+sectionalNote;
+  if(upholsteryNote)text += ' '+upholsteryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

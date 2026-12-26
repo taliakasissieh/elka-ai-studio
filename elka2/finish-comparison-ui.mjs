@@ -31,6 +31,7 @@ export function createFinishComparison({root=globalThis.document,compare=finishC
   if(ex.unquotedLighting)omitted.push(tr('LED, driver, wiring and installation unquoted','إضاءة LED والمشغّل والأسلاك والتركيب غير مسعّرة'));
   if(ex.unquotedTableProfiles)omitted.push(tr('Rounded tabletop shaping, edge finish and assembly unquoted','تشكيل زوايا سطح الطاولة المستديرة وتشطيب الحواف والتجميع غير مسعّرة'));
   if(ex.unquotedSectionalHands)omitted.push(tr('Right-hand sectional configuration and assembly unquoted','تكوين الكنبة ذات الامتداد الأيمن وتجميعها غير مسعّران'));
+  if(ex.unquotedUpholsteryProfiles)omitted.push(tr('Custom upholstery configuration and supplier assembly unquoted','تكوين التنجيد المخصص وتجميعه لدى المورد غير مسعّران'));
   if(ex.unquotedFurnishing)omitted.push(tr('Some furnished-room contents unquoted','بعض محتويات الغرفة غير مسعّرة'));
   if(omitted.length)result.append(el('p','finish-comparison-exclusions',omitted.join(tr(' · ',' · '))));
   const list=el('div','finish-comparison-list');for(const o of data.options){

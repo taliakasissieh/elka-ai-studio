@@ -655,7 +655,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
   const kind=!fixture&&f.material===0?7:f.material;
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
-  const wallCast=windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||''),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece);
+  const wallCast=windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||''),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece,f.part);
   const loaded=!!materialMapImage(mapKey),ledSources=lit.has(f.id)&&interiorLedFace(f,piece)?lit.get(f.id):null;
   const mirrorTheta=f.theta??(piece?.rotation||0)*Math.PI/180,mirrorNormal=new THREE.Vector3(Math.sin(mirrorTheta),0,Math.cos(mirrorTheta)),mirrorFront=!!mirrorPlanes&&(kind===10||kind===15)&&new THREE.Vector3(...f.n).dot(mirrorNormal)>.999;
   const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0)+(ledSources?'|led:'+f.id:'')+(mirrorFront?'|mirror-plane:'+f.id+'|'+f.part:'');

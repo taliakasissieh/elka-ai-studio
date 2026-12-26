@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -483,7 +483,7 @@ export function geometry(project,selected,az,options={}){
    // An actual chaise sectional: two intersecting modules, no filled rectangular block.
    const sectionalStart=out.length;
    const sh=h*.49,leg=Math.min(105,sh*.25),seatH=sh*.29,frameH=sh-leg-seatH,frameTop=leg+frameH,mainD=d*.55,chaiseW=w*.38,armW=Math.min(w*.085,170),backD=mainD*.24;
-   const mainZ=-d/2+mainD/2,chaiseX=-w/2+chaiseW/2,mainX=chaiseW/2,cloth=wood.map(v=>clamp(v*.48+.43,0,1)),base=tint(cloth,.85),cush=tint(cloth,1.07),edge=Math.min(65,h*.07);
+   const upholstery=upholsteryProfilePlan(p),mainZ=-d/2+mainD/2,chaiseX=-w/2+chaiseW/2,mainX=chaiseW/2,cloth=upholstery?.color?rgb(upholstery.color):wood.map(v=>clamp(v*.48+.43,0,1)),base=tint(cloth,.85),cush=tint(cloth,1.07),edge=Math.min(65,h*.07);
    soft(chaiseX,leg+frameH/2,0,chaiseW-3,frameH,d,base,edge,'sectional-base-chaise');
    soft(mainX,leg+frameH/2,mainZ,w-chaiseW-3,frameH,mainD,base,edge,'sectional-base-sofa');
    // Separate legs on the real occupied portions (conservative rectangular layout bounds unchanged).
@@ -649,7 +649,7 @@ export function geometry(project,selected,az,options={}){
    if(kind==='chair'){const bh=h-sh,cy=sh+bh*.455;chairBack(0,Y+cy,backZ+backD*.06,w*.94,bh*1.075,backD*1.04,cloth,id,theta,tx,tz,'chair-back');}
   }
   else if(seat){
-    const roomy=kind==='sofa'||kind==='lounge-chair',sh=h*(roomy?.49:.52),leg=Math.min(roomy?125:205,sh*.55),sw=roomy?Math.min(w*.13,170):Math.min(w*.08,38),sd=roomy?Math.min(d*.24,220):Math.min(d*.16,75),seatD=d-sd,cloth=wood.map(v=>clamp(v*.57+.35,0,1)),base=tint(cloth,.82),cush=tint(cloth,1.06),n=kind==='sofa'?Math.max(2,Math.min(4,Math.round(w/730))):1;
+    const upholstery=upholsteryProfilePlan(p),roomy=kind==='sofa'||kind==='lounge-chair',sh=h*(roomy?.49:.52),leg=Math.min(roomy?125:205,sh*.55),sw=roomy?Math.min(w*.13,170):Math.min(w*.08,38),sd=roomy?Math.min(d*.24,220):Math.min(d*.16,75),seatD=d-sd,cloth=upholstery?.color?rgb(upholstery.color):wood.map(v=>clamp(v*.57+.35,0,1)),base=tint(cloth,.82),cush=tint(cloth,1.06),n=kind==='sofa'?Math.max(2,Math.min(4,Math.round(w/730))):1;
     const frameH=sh-leg,seatH=Math.min(roomy?135:75,frameH*.40),frameTop=sh-seatH;
     if(roomy)soft(0,leg+(frameTop-leg)/2,0,w,frameTop-leg,d,base,32);
     else b(0,frameTop-20,0,w-sw,40,d,wood);

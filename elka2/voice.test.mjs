@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -483,3 +483,53 @@ assert.equal(unquotedSectionalHandNote(sectionalRoom),'');
 assert.equal(estimate(sectionalRoom).unquotedSectionalHands?.length||0,0);
 assert.match(designSpeechSummary(sectionalRoom,{estimate:estimate(sectionalRoom)}),/L-shaped sectional sofa: 2/);
 console.log('PASS: actual right-hand sectional relative to sofa front even when rotated, exact baseline and bilingual unquoted configuration/cost, reset left restores default summary.');
+
+
+// Upholstery is a separate visual profile, not a certified fabric spec or a
+// change to the wood finish. Combined right-hand sectional terminology survives.
+let upholsteryRoom=newProject('custom');
+for(const [type,x,z,id] of [['sofa',0,0,'private-sofa'],['sectional',0,1200,'private-sectional'],['lounge-chair',3800,0,'private-lounge']]){
+ upholsteryRoom=applyEdit(upholsteryRoom,{op:'add',piece:{type,id,x,z,finish:'oak'}});
+}
+const standardSummary=designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)});
+assert.equal(unquotedUpholsteryProfileNote(upholsteryRoom),'');
+assert.match(standardSummary,/Three-seat sofa: 1/);
+assert.match(standardSummary,/L-shaped sectional sofa: 1/);
+assert.match(standardSummary,/Lounge chair: 1/);
+upholsteryRoom=applyEdit(upholsteryRoom,{op:'update',id:'private-sectional',patch:{sectionalHand:'right'}});
+const upholsteryBase=estimate(upholsteryRoom);
+for(const [id,profile] of [['private-sofa','linen-ivory'],['private-sectional','boucle-taupe'],['private-lounge','linen-charcoal']]){
+ upholsteryRoom=applyEdit(upholsteryRoom,{op:'update',id,patch:{upholsteryProfile:profile}});
+}
+const upholsteryQuote=estimate(upholsteryRoom);
+assert.equal(upholsteryQuote.total,upholsteryBase.total);
+assert.equal(upholsteryQuote.unquotedUpholsteryProfiles.length,3);
+assert.ok(upholsteryQuote.unquotedUpholsteryProfiles.every(x=>x.reason==='UPHOLSTERY_PROFILE_CONFIGURATION_UNQUOTED'));
+assert.ok(upholsteryQuote.items.every(i=>i.upholsteryProfilePriceStatus==='unquoted-upholstery-profile'));
+assert.ok(upholsteryRoom.pieces.every(p=>p.finish==='oak'));
+assert.equal(upholsteryQuote.unquotedSectionalHands.length,1);
+const upholsteryEn=designSpeechSummary(upholsteryRoom,{estimate:upholsteryQuote}),upholsteryAr=designSpeechSummary(upholsteryRoom,{lang:'ar-JO',estimate:upholsteryQuote});
+assert.match(upholsteryEn,/Three-seat sofa · Ivory linen-look upholstery: 1/);
+assert.match(upholsteryEn,/L-shaped sectional sofa \(right-hand return when facing the sofa\) · Taupe bouclé-look upholstery: 1/);
+assert.match(upholsteryEn,/Lounge chair · Charcoal linen-look upholstery: 1/);
+assert.match(upholsteryEn,/standard upholstery baseline/);
+assert.match(upholsteryEn,/Selected fabric, upholstery and finishing costs are unquoted/);
+assert.match(upholsteryEn,/supplier sample\/specification review/);
+assert.match(upholsteryEn,/Full budget fit cannot be confirmed/);
+assert.match(upholsteryEn,/right-hand configuration and assembly require separate supplier and factory pricing/i);
+assert.match(upholsteryEn,/Illustrative priced subtotal/);
+assert.match(upholsteryAr,/تنجيد عاجي بنمط الكتان: ١/);
+assert.match(upholsteryAr,/الامتداد يميناً عند مواجهة الكنبة/);
+assert.match(upholsteryAr,/تنجيد بوكليه رمادي مائل للبني: ١/);
+assert.match(upholsteryAr,/تنجيد فحمي بنمط الكتان: ١/);
+assert.match(upholsteryAr,/السعر|سعر التنجيد القياسي الأساسي/);
+assert.match(upholsteryAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(upholsteryEn,/private-sofa|private-sectional|private-lounge/);
+assert.match(designSpeechSummary(upholsteryRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+for(const piece of upholsteryRoom.pieces)upholsteryRoom=applyEdit(upholsteryRoom,{op:'update',id:piece.id,patch:{upholsteryProfile:'standard'}});
+assert.equal(unquotedUpholsteryProfileNote(upholsteryRoom),'');
+assert.equal(estimate(upholsteryRoom).unquotedUpholsteryProfiles?.length||0,0);
+assert.equal(estimate(upholsteryRoom).unquotedSectionalHands.length,1);
+assert.match(designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)}),/L-shaped sectional sofa \(right-hand return when facing the sofa\): 1/);
+assert.doesNotMatch(designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)}),/Visual upholstery choices/);
+console.log('PASS: actual three upholstery profiles, independent wood finish and right-hand sectional, unchanged standard baseline, bilingual exact quote limitations, standard restores existing labels.');

@@ -137,6 +137,29 @@ export function validateManualSectionalHandPreservation(original,result){
      result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'sectionalHand')!==own(p,'sectionalHand')||before.sectionalHand!==p.sectionalHand:own(p,'sectionalHand');}))
     fail('manual sectional hand must be preserved; reset right-hand configuration manually first');
 }
+// Non-standard manual upholstery is a concept material configuration, not
+// a provider tool field or supplier-approved price.
+const manualUpholstery=p=>typeof p.upholsteryProfile==='string'&&p.upholsteryProfile!=='standard';
+export function validateUpholsteryProfileQuote(project,quote){
+  const expected=project.pieces.filter(manualUpholstery),details=quote.unquotedUpholsteryProfiles??[];
+  if(!Array.isArray(details)||details.length!==expected.length||!Array.isArray(quote.items))fail('invalid upholstery profile quote scope');
+  const records=new Map(details.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==details.length||lines.size!==quote.items.length)fail('duplicate upholstery profile quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted upholstery profile');
+    shape(detail,['id','type','upholsteryProfile','reason']);
+    if(detail.type!==p.type||detail.upholsteryProfile!==p.upholsteryProfile||detail.reason!=='UPHOLSTERY_PROFILE_CONFIGURATION_UNQUOTED'||line.type!==p.type||
+       line.upholsteryProfile!==p.upholsteryProfile||line.upholsteryProfilePriceStatus!=='unquoted-upholstery-profile')fail('invalid upholstery profile quote scope');
+  }
+  if(quote.items.some(x=>(own(x,'upholsteryProfilePriceStatus')||own(x,'upholsteryProfile'))&&!ids.has(x.id)))fail('invalid upholstery profile quote scope');
+}
+export function validateManualUpholsteryProfilePreservation(original,result){
+  const prior=new Map(original.pieces.map(p=>[p.id,p])),after=new Map(result.pieces.map(p=>[p.id,p]));
+  if(original.pieces.some(p=>manualUpholstery(p)&&after.get(p.id)?.upholsteryProfile!==p.upholsteryProfile)||
+     result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'upholsteryProfile')!==own(p,'upholsteryProfile')||before.upholsteryProfile!==p.upholsteryProfile:own(p,'upholsteryProfile');}))
+    fail('manual upholstery profile must be preserved; reset non-standard upholstery manually first');
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -195,7 +218,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -539,6 +562,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&lit(p)))fail('manual lighting must be preserved; remove it manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&roundedTable(p)))fail('manual table profile must be preserved; reset rounded profile manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&rightSectional(p)))fail('manual sectional hand must be preserved; reset right-hand configuration manually first');
+    if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualUpholstery(p)))fail('manual upholstery profile must be preserved; reset non-standard upholstery manually first');
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
     if(edit.op==='add'||edit.op==='update'){
@@ -573,6 +597,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateManualLightingPreservation(project,candidate);
   validateManualTableProfilePreservation(project,candidate);
   validateManualSectionalHandPreservation(project,candidate);
+  validateManualUpholsteryProfilePreservation(project,candidate);
   validateConceptDrawerOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);
@@ -585,11 +610,12 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateLightingQuote(candidate,calculated);
   validateTableProfileQuote(candidate,calculated);
   validateSectionalHandQuote(candidate,calculated);
+  validateUpholsteryProfileQuote(candidate,calculated);
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }
