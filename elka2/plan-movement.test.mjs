@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {bounds,applyEdit,validate,estimate,bom} from './model.mjs';
-import {proposePlanMove} from './plan-movement.mjs';
+import {proposePlanMove,proposeGroupMove} from './plan-movement.mjs';
 const piece=(id,x,z,patch={})=>({id,type:'base',x,z,w:600,d:600,h:820,rotation:0,finish:'walnut',...patch});
 const project=(pieces,features)=>({id:'move-test',name:'Plan move',kind:'kitchen',room:{w:4000,d:3000,h:2700,...(features?{features}: {})},pieces});
 const off={gridMm:0,snapEdges:false};
@@ -48,3 +48,51 @@ assert.equal(proposePlanMove(one,'moving',Infinity,10).valid,false);
 assert.equal(proposePlanMove(one,'moving',10,10,{gridMm:-1}).valid,false);
 assert.equal(proposePlanMove(null,'moving',10,10).valid,false);
 console.log('PASS',cases,'validated movement previews incl cardinal footprints, exact mm/grid, wall/neighbor snap, optional blocked snap fallback, measured door/window, separate elevations, collision and unchanged inputs');
+
+
+let groups=0;
+function group(p,ids,dx,dz,valid,{reason,targets}={}){
+ const before=JSON.stringify(p),canonical=validate(p).length===0,baseline=canonical?JSON.stringify([estimate(p),bom(p)]):null,r=proposeGroupMove(p,ids,dx,dz);
+ assert.equal(JSON.stringify(p),before);if(canonical)assert.equal(JSON.stringify([estimate(p),bom(p)]),baseline);assert.equal(r.valid,valid);assert.equal(r.dx,dx);assert.equal(r.dz,dz);
+ if(valid){
+  assert.equal(r.reason,null);assert.equal(r.changed,dx!==0||dz!==0);assert.ok(r.nextProject&&r.nextProject!==p);assert.deepEqual(validate(r.nextProject),[]);
+  assert.deepEqual(r.moves,ids.map(id=>{const old=p.pieces.find(q=>q.id===id);return{id,oldX:old.x,oldZ:old.z,x:old.x+dx,z:old.z+dz};}));
+  if(targets)assert.deepEqual(r.moves.map(m=>[m.x,m.z]),targets);
+  const moved=new Set(ids),expected={...p,pieces:p.pieces.map(q=>moved.has(q.id)?{...q,x:q.x+dx,z:q.z+dz}:q)};
+  assert.deepEqual(r.nextProject,expected);assert.deepEqual(estimate(r.nextProject),estimate(p));
+  const oldBom=bom(p);assert.deepEqual(bom(r.nextProject),{...oldBom,pieces:oldBom.pieces.map(row=>moved.has(row.id)?{...row,position:{...row.position,x:row.position.x+dx,z:row.position.z+dz}}:row)});
+ }else{assert.equal(r.changed,false);assert.equal(r.nextProject,null);assert.ok(r.reason);if(reason)assert.match(r.reason,reason);if(targets)assert.deepEqual(r.moves.map(m=>[m.x,m.z]),targets);}
+ groups++;return r;
+}
+// Each selected old position can be occupied by another selected member in
+// the final state, including exact adjacency; sequential applyEdit rejects it.
+const rigid=project([piece('a',200,500),piece('b',800,500),piece('stay',3000,2000)]);
+assert.throws(()=>applyEdit(rigid,{op:'update',id:'a',patch:{x:800}}),/overlaps/);
+group(rigid,['a','b'],600,0,true,{targets:[[800,500],[1400,500]]});
+group(rigid,['b','a'],600,0,true,{targets:[[1400,500],[800,500]]});
+group(rigid,['a','b'],0,0,true);
+group(rigid,['a','b'],-200,-500,true,{targets:[[0,0],[600,0]]});
+group(rigid,['a','b'],-201,-500,false,{reason:/room boundaries/,targets:[[-1,0],[599,0]]});
+group(rigid,['a','b'],2200,1500,false,{reason:/overlaps/,targets:[[2400,2000],[3000,2000]]});
+// Both actual rotated footprints translate identically and preserve elevation,
+// worktops, interior and all other canonical fields.
+for(const rotA of [0,90,180,270])for(const rotB of [0,90,180,270]){
+ const p=project([piece('low',200,300,{rotation:rotA,w:800,d:350,worktop:{material:'quartz',thicknessMm:30},interior:{front:'hinged',shelves:1,drawers:0,hanging:'none',panelMm:18}}),piece('high',200,300,{type:'wall',rotation:rotB,w:900,d:300,h:720,y:1450}),piece('stay',3200,2000)]);
+ group(p,['low','high'],137,219,true);
+ group(p,['high','low'],-100,-200,true);
+}
+const doorGroup=project([piece('a',1200,1000),piece('b',2000,1000)],[door]);
+group(doorGroup,['a','b'],0,-1000,false,{reason:/blocks measured door/,targets:[[1200,0],[2000,0]]});
+group(doorGroup,['a','b'],0,-100,true,{targets:[[1200,900],[2000,900]]});
+const windowGroup=project([piece('a',1200,1000,{type:'wall',w:600,d:350,h:720,y:1450}),piece('b',2000,1000,{type:'wall',w:600,d:350,h:720,y:1450})],[window]);
+group(windowGroup,['a','b'],0,-1000,false,{reason:/blocks measured window/});
+const belowWindow=project([piece('a',1200,1000),piece('b',2000,1000)],[window]);
+group(belowWindow,['a','b'],0,-1000,true);
+// Maximum allowed group; out-of-room maximum delta fails canonical validation.
+const many={...project(Array.from({length:20},(_,i)=>piece('p-'+i,100+i*650,500))),room:{w:15000,d:3000,h:2700}};
+group(many,many.pieces.map(p=>p.id),650,1,true);group(many,many.pieces.map(p=>p.id),20000,0,false,{reason:/room boundaries/});
+for(const ids of [[],['a'],['a','a'],['a','missing'],Array(2),['a',null],null,'a,b',Array.from({length:21},(_,i)=>'p-'+i)])group(rigid,ids,0,0,false);
+for(const delta of [-20001,20001,Infinity,NaN,1.5,'10',null]){group(rigid,['a','b'],delta,0,false);group(rigid,['a','b'],0,delta,false);}
+const invalid=project([piece('a',-10,100),piece('b',800,100)]);group(invalid,['a','b'],100,0,false,{reason:/room boundaries/});
+assert.equal(proposeGroupMove(null,['a','b'],0,0).valid,false);
+console.log('PASS',groups,'simultaneous group translations: peer old spot, 2–20 group, rotations/elevation/details preserved, measured openings and canonical collision/room guards, input immutability and quote/BOM invariants');

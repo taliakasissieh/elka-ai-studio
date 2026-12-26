@@ -1,7 +1,7 @@
 // Pure plan movement preview. Coordinates are the canonical lower-left
 // rotated footprint in whole millimetres. No edits, history, provider calls,
-// or guessed geometry: every accepted candidate is validated by applyEdit.
-import {bounds,applyEdit} from './model.mjs';
+// or guessed geometry: single moves use applyEdit; groups validate one final model.
+import {bounds,applyEdit,validate} from './model.mjs';
 
 const finite=Number.isFinite,integer=Number.isInteger,cmp=(a,b)=>a<b?-1:a>b?1:0;
 const level=p=>p.y??(p.type==='wall'?1450:0);
@@ -132,4 +132,30 @@ export function proposePieceAlignment(project,movingId,referenceId,relation,gapM
   case 'south':z=r.z+r.d+gapMm;break;
  }
  return {...proposePlanMove(project,movingId,x,z,{gridMm:1,snapEdges:false}),...context};
+}
+
+/**
+ * Translate 2–20 selected components as one rigid group in whole world mm.
+ * The original project and a single simultaneous final clone are validated;
+ * sequential updates would wrongly reject moves into a peer's old position.
+ * No rounding, clamping, snapping or alternative search is permitted.
+ */
+export function proposeGroupMove(project,ids,dx,dz){
+ const fail=(reason,moves=[])=>({valid:false,changed:false,reason,moves,nextProject:null,dx,dz});
+ if(!integer(dx)||!integer(dz)||Math.abs(dx)>20000||Math.abs(dz)>20000)return fail('Invalid group movement (−20000–20000 mm, whole millimetres)');
+ if(!Array.isArray(ids)||ids.length<2||ids.length>20)return fail('Select 2–20 distinct components');
+ const requested=Array.from(ids);
+ if(requested.some(id=>typeof id!=='string')||new Set(requested).size!==requested.length)return fail('Select 2–20 distinct components');
+ try{
+  const originalIssues=validate(project);
+  if(originalIssues.length)return fail(originalIssues.join('; '));
+  const index=new Map(project.pieces.map(p=>[p.id,p]));
+  if(requested.some(id=>!index.has(id)))return fail('Unknown component ID in group');
+  const moves=requested.map(id=>{const p=index.get(id);return {id,oldX:p.x,oldZ:p.z,x:p.x+dx,z:p.z+dz};});
+  const nextProject=structuredClone(project),relocated=new Map(moves.map(m=>[m.id,m]));
+  for(const p of nextProject.pieces){const move=relocated.get(p.id);if(move){p.x=move.x;p.z=move.z;}}
+  const issues=validate(nextProject);
+  if(issues.length)return fail(issues.join('; '),moves);
+  return {valid:true,changed:dx!==0||dz!==0,reason:null,moves,nextProject,dx,dz};
+ }catch(error){return fail(error instanceof Error?error.message:String(error));}
 }
