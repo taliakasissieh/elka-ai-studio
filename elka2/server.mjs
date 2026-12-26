@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification} from './ai-contract.mjs';
-import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation} from './ai.mjs';
+import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -126,10 +126,14 @@ async function plannerCall(env,operation,input){
       validateManualLightingPreservation(input.project,r.project);
       validateTableProfileQuote(r.project,r.estimate);
       validateManualTableProfilePreservation(input.project,r.project);
+      validateSectionalHandQuote(r.project,r.estimate);
+      validateManualSectionalHandPreservation(input.project,r.project);
       if(e.edits.some(x=>x.op==='add'&&own(x.piece??{},'lighting')||x.op==='update'&&own(x.patch??{},'lighting'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.lighting==='vertical-led')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'tableProfile')||x.op==='update'&&own(x.patch??{},'tableProfile'))||
-         own(e,'layout')&&input.project.pieces.some(p=>p.tableProfile==='rounded'))throw safeError('planner_unavailable');
+         own(e,'layout')&&input.project.pieces.some(p=>p.tableProfile==='rounded')||
+         e.edits.some(x=>x.op==='add'&&own(x.piece??{},'sectionalHand')||x.op==='update'&&own(x.patch??{},'sectionalHand'))||
+         own(e,'layout')&&input.project.pieces.some(p=>p.sectionalHand==='right'))throw safeError('planner_unavailable');
     }
     return value;
   }catch(e){

@@ -212,6 +212,22 @@ try{
  assert.deepEqual(rtv.review.estimate,estimate(rta.project));assert.ok(rtv.review.estimate.unquotedTableProfiles.length);
  assert.ok(bom(rta.project).issues.some(x=>x.code==='ROUNDED_TABLE_MACHINING_TEMPLATE_REQUIRED'));
  console.log('PASS actual local SQLite rounded manual profile preserved, baseline unquoted scope, synthetic finish approved, profile/reset/removal fail closed.');
+ // Actual right-hand sectional remains manual-only with unquoted supplier configuration.
+ const leftSectional=applyEdit(newProject('custom'),{op:'add',piece:{id:'manual-right-sectional',type:'sectional',x:500,z:500,w:2800,d:1600,h:850,rotation:0,finish:'walnut'}});
+ const rightSectional=applyEdit(leftSectional,{op:'update',id:'manual-right-sectional',patch:{sectionalHand:'right'}});
+ const shInput={project:rightSectional,baseRevision:projectRevision(rightSectional),scope:{allowRoomChange:false,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+ const shPrep=await call('prepare',shInput);assert.equal(shPrep.status,200);const shc=(await shPrep.json()).context;
+ assert.equal(shc.pieces[0].sectionalHand,'right');assert.equal(shc.currentDesign.quoteIncomplete,true);assert.ok(!shc.layoutCandidates?.length);
+ assert.deepEqual(shc.currentDesign.unquotedSectionalHands,[{component:'component-1',sectionalHand:'right',reason:'SECTIONAL_HAND_CONFIGURATION_UNQUOTED'}]);
+ assert.equal(shc.designContext.currentPricedScopeWithinTarget,null);assert.equal(shc.designContext.quoteIncomplete,true);
+ assert.equal(estimate(rightSectional).total,estimate(leftSectional).total);
+ for(const edit of [{op:'update',id:'component-1',patch:{sectionalHand:'left'}},{op:'remove',id:'component-1'}])
+  assert.equal((await call('resolve',{...shInput,result:rtTool([edit])})).status,400);
+ const shApproved=await call('resolve',{...shInput,result:rtTool([{op:'update',id:'component-1',patch:{finish:'oak'}}])});
+ assert.equal(shApproved.status,200);const shv=await shApproved.json(),sha=approveProposal(rightSectional,shv.envelope,shv.review);
+ assert.equal(sha.project.pieces[0].sectionalHand,'right');assert.equal(sha.project.pieces[0].finish,'oak');
+ assert.deepEqual(shv.review.estimate,estimate(sha.project));assert.equal(shv.review.estimate.unquotedSectionalHands[0].reason,'SECTIONAL_HAND_CONFIGURATION_UNQUOTED');
+ console.log('PASS actual local SQLite protected manual right-hand sectional, unchanged baseline total, synthetic finish approved, reset/removal rejected.');
  assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);

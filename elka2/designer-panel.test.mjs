@@ -413,3 +413,22 @@ assert.match(byClass(bedScopePanel,'designer-budget-note').textContent,/full bud
 bedScopeLang='ar';bedScopePanel.setLanguage();
 assert.match(byClass(bedScopePanel,'designer-review-note').textContent,/أغطية السرير المعروضة للتوضيح/);
 console.log('PASS: bedroom furnishing-scope note remains accurate across synthetic proposal and Arabic localization.');
+
+
+// Custom right-hand sofa alone proves the missing quote is the hand itself,
+// not a screen, appliance or decorative furnishing. No live AI connection.
+let sectionalPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'sectional',w:2800,d:1600,h:850,x:500,z:500,rotation:0,finish:'walnut',sectionalHand:'right'}}),sectionalPanelLang='en';
+const sectionalPanel=mountDesignerPanel({root:doc,getProject:()=>sectionalPanelProject,getLanguage:()=>sectionalPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:sectionalPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(sectionalPanelProject,2)}});
+assert.match(byClass(sectionalPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(sectionalPanel,'designer-current-warning').textContent,/right-hand return as viewed facing the sofa/);
+await sectionalPanel.refreshStatus();byClass(sectionalPanel,'designer-prompt').value='Change selected finish';await byClass(sectionalPanel,'designer-form').submit();
+assert.equal(byClass(sectionalPanel,'designer-review').hidden,false);
+assert.match(byClass(sectionalPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(sectionalPanel,'designer-review-note').textContent,/configuration and assembly require separate supplier and factory pricing/);
+assert.match(byClass(sectionalPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+sectionalPanelLang='ar';sectionalPanel.setLanguage();
+assert.match(byClass(sectionalPanel,'designer-review-note').textContent,/الامتداد إلى اليمين عند مواجهة الكنبة/);
+assert.match(byClass(sectionalPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: right-hand sectional quote stays incomplete across actual synthetic edit and bilingual panel.');

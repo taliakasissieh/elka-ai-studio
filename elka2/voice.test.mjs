@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -449,3 +449,37 @@ assert.equal(unquotedTableProfileNote(tableRoom),'');
 assert.equal(estimate(tableRoom).unquotedTableProfiles?.length||0,0);
 assert.doesNotMatch(designSpeechSummary(tableRoom,{estimate:estimate(tableRoom)}),/rounded tabletop corners/);
 console.log('PASS: actual rounded dining/coffee tables, unchanged baseline, bilingual unquoted shaping and full budget uncertainty, exact fils, reset rectangular removes warning.');
+
+
+// The hand is relative to the sofa front, not a room cardinal direction or
+// Arabic RTL. A right-hand configuration retains the default baseline price.
+let sectionalRoom=newProject('custom');
+sectionalRoom=applyEdit(sectionalRoom,{op:'add',piece:{type:'sectional',id:'private-left-sofa',x:0,z:0}});
+sectionalRoom=applyEdit(sectionalRoom,{op:'add',piece:{type:'sectional',id:'private-right-sofa',x:0,z:2100,rotation:180}});
+const sectionalBaseline=estimate(sectionalRoom);
+assert.equal(unquotedSectionalHandNote(sectionalRoom),'');
+assert.match(designSpeechSummary(sectionalRoom,{estimate:sectionalBaseline}),/L-shaped sectional sofa: 2/);
+sectionalRoom=applyEdit(sectionalRoom,{op:'update',id:'private-right-sofa',patch:{sectionalHand:'right'}});
+const sectionalQuote=estimate(sectionalRoom);
+assert.equal(sectionalQuote.total,sectionalBaseline.total);
+assert.equal(sectionalQuote.unquotedSectionalHands.length,1);
+assert.equal(sectionalQuote.unquotedSectionalHands[0].reason,'SECTIONAL_HAND_CONFIGURATION_UNQUOTED');
+assert.equal(sectionalQuote.items.find(i=>i.id==='private-right-sofa').sectionalHandPriceStatus,'unquoted-sectional-hand');
+const sectionalEn=designSpeechSummary(sectionalRoom,{estimate:sectionalQuote}),sectionalAr=designSpeechSummary(sectionalRoom,{lang:'ar-JO',estimate:sectionalQuote});
+assert.match(sectionalEn,/L-shaped sectional sofa: 1/);
+assert.match(sectionalEn,/right-hand return when facing the sofa/);
+assert.match(sectionalEn,/right-hand return as viewed facing the sofa: 1/);
+assert.match(sectionalEn,/default left-hand configuration baseline/);
+assert.match(sectionalEn,/require separate supplier and factory pricing/);
+assert.match(sectionalEn,/Illustrative priced subtotal/);
+assert.match(sectionalEn,/Full budget fit cannot be confirmed/);
+assert.match(sectionalAr,/الامتداد إلى اليمين عند مواجهة الكنبة: ١/);
+assert.match(sectionalAr,/للامتداد الافتراضي إلى اليسار/);
+assert.match(sectionalAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(sectionalEn,/private-left-sofa|private-right-sofa/);
+assert.match(designSpeechSummary(sectionalRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+sectionalRoom=applyEdit(sectionalRoom,{op:'update',id:'private-right-sofa',patch:{sectionalHand:'left'}});
+assert.equal(unquotedSectionalHandNote(sectionalRoom),'');
+assert.equal(estimate(sectionalRoom).unquotedSectionalHands?.length||0,0);
+assert.match(designSpeechSummary(sectionalRoom,{estimate:estimate(sectionalRoom)}),/L-shaped sectional sofa: 2/);
+console.log('PASS: actual right-hand sectional relative to sofa front even when rotated, exact baseline and bilingual unquoted configuration/cost, reset left restores default summary.');

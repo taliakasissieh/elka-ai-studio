@@ -1,6 +1,6 @@
 // Accessible rendered design preview. Local model only, no AI or microphone.
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
-import {interiorFor,tableProfileFor} from './model.mjs';
+import {interiorFor,tableProfileFor,sectionalHandFor} from './model.mjs';
 const isAr=lang=>/^ar(?:[-_]|$)/i.test(String(lang||''));
 const tr=(lang,en,ar)=>isAr(lang)?ar:en;
 const clone=value=>structuredClone(value);
@@ -153,6 +153,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
       if(pieces.some(p=>['tv','media-wall'].includes(p.type)))status.textContent+=' '+tr(lang,'Television screen supply is excluded from the furniture estimate. Any screen in optional styling is illustrative, not editable or included in manufacturing data.','توريد الشاشة غير مشمول بتقدير الأثاث. أي شاشة في التنسيق الاختياري توضيحية وليست قابلة للتعديل أو مشمولة في بيانات التصنيع.');
       if(pieces.some(p=>p.lighting==='vertical-led'))status.textContent+=' '+tr(lang,'Requested cabinet lighting is illustrative; LED hardware, wiring and installation are unquoted.','إضاءة الخزانة المطلوبة توضيحية؛ إضاءة LED والأسلاك والتركيب غير مسعّرة.');
       if(pieces.some(p=>tableProfileFor(p)==='rounded'))status.textContent+=' '+tr(lang,'Rounded tabletop corners and support placement are conceptual. Custom machining, edge finish and assembly are unquoted; the rectangular clearance remains reserved.','زوايا سطح الطاولة المستديرة ومواضع الدعامات توضيحية. تشكيل السطح وتشطيب الحواف والتجميع غير مسعّرة؛ يبقى حيز الخلوص المستطيل محجوزاً.');
+      if(pieces.some(p=>sectionalHandFor(p)==='right'))status.textContent+=' '+tr(lang,'Right-chaise sectional configuration and assembly are unquoted and require supplier review. The full rectangular clearance remains reserved.','تكوين كنبة الزاوية بامتداد يمين والتجميع غير مسعّرين ويحتاجان مراجعة المورد. يبقى حيز الخلوص المستطيل كاملاً محجوزاً.');
       if(pieces.some(p=>p.type==='vanity'||['glass','sliding-mirror'].includes(interiorFor(p)?.front)||p.type==='glass')) {
         status.textContent+=' '+(actualOptics==='scene-reflection'&&renderQuality==='enhanced'
           ?tr(lang,'Some visible mirrors reflect the actual model; other reflections and glazing are illustrative. Not verified optical or supplier specifications.','تعكس بعض المرايا الظاهرة النموذج الفعلي؛ أما الانعكاسات الأخرى والزجاج فهي توضيحية وليست مواصفات بصرية أو مواصفات مورّد معتمدة.')

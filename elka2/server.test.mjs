@@ -23,6 +23,9 @@ function fixture(){
       if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
       }
+      if(plannerBehaviour==='strip-sectional-hand-quote'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.estimate.unquotedSectionalHands;return Response.json(data);
+      }
       if(plannerBehaviour==='strip-table-profile-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedTableProfiles;return Response.json(data);
       }
@@ -540,6 +543,30 @@ test('manual rounded table context is read-only and quote tampering fails after 
    assert.equal(j.review.estimate.unquotedTableProfiles[0].id,p.pieces[i].id);
    assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
    f.plannerBehave('strip-table-profile-quote');
+   const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
+   assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
+ }finally{f.db.close();}
+});
+
+
+test('manual right-hand sectional context is read-only and missing quote is rejected after synthetic reserved attempt',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),starter=newProject('custom');
+   const p=applyEdit(starter,{op:'add',piece:{id:'private-right-sectional',type:'sectional',w:2800,d:1600,h:850,x:500,z:500,rotation:0,finish:'walnut',sectionalHand:'right'}});
+   const b={...body(p),scope:{allowRoomChange:false,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+   f.behave('selected');
+   const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.layoutCandidates,undefined);assert.equal(context.pieces[0].sectionalHand,'right');
+   assert.equal(context.designContext.currentPricedScopeWithinTarget,null);assert.equal(context.designContext.quoteIncomplete,true);
+   assert.equal(context.currentDesign.unquotedSectionalHands[0].component,'component-1');
+   assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-right-sectional'));
+   assert.equal(j.review.project.pieces[0].sectionalHand,'right');assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.equal(j.review.estimate.items[0].sectionalHandPriceStatus,'unquoted-sectional-hand');
+   assert.equal(j.review.estimate.unquotedSectionalHands[0].id,p.pieces[0].id);
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+   f.plannerBehave('strip-sectional-hand-quote');
    const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
    assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
  }finally{f.db.close();}

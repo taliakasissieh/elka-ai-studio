@@ -60,6 +60,7 @@ export function pieceDisplayLabel(piece,lang='en'){
     if(Object.hasOwn(labels,front))return labels[front][ar?1:0];
     return piece.type==='display'?(ar?'خزانة عرض':'Display cabinet'):(ar?'رفوف':'Shelving');
   }
+  if(piece.type==='sectional'&&piece.sectionalHand==='right')return ar?'كنبة زاوية (الامتداد يميناً عند مواجهة الكنبة)':'L-shaped sectional sofa (right-hand return when facing the sofa)';
   return ar?item.labelAr:item.label;
 }
 export function slidingFrontCounts(project){
@@ -97,6 +98,16 @@ export function unquotedTableProfileNote(project,lang='en'){
   const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
   return ar?`عدد الطاولات ذات الزوايا المستديرة: ${n.format(count)}. التقدير يعتمد على السعر الأساسي للطاولات المستطيلة؛ تشكيل الزوايا وتشطيبها وتجميعها الخاص غير مسعّر ويحتاج إلى تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Tables with rounded tabletop corners: ${n.format(count)}. The estimate uses the rectangular tabletop baseline. Custom shaping, finish and assembly are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
+// The right-hand return is a real model choice, not a room-cardinal
+// direction or an RTL mirror. The price remains a default-left baseline.
+export function unquotedSectionalHandNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const count=pieces.filter(p=>p?.type==='sectional'&&p.sectionalHand==='right').length;
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد كنب الزاوية ذات الامتداد إلى اليمين عند مواجهة الكنبة: ${n.format(count)}. التقدير يعتمد على السعر الأساسي للامتداد الافتراضي إلى اليسار؛ تكلفة تكوين الامتداد الأيمن وتجميعه غير مسعّرة وتحتاج إلى تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Sectional sofas with a right-hand return as viewed facing the sofa: ${n.format(count)}. The estimate uses the default left-hand configuration baseline. The right-hand configuration and assembly require separate supplier and factory pricing. Full budget fit cannot be confirmed.`;
 }
 // Bed linens are illustrative staging and media screens are excluded by the
 // catalogue. Neither should silently be described as a priced room package.
@@ -209,7 +220,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -221,6 +232,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(lightingNote)text += ' '+lightingNote;
   if(furnishingNote)text += ' '+furnishingNote;
   if(tableNote)text += ' '+tableNote;
+  if(sectionalNote)text += ' '+sectionalNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

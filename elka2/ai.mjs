@@ -114,6 +114,29 @@ export function validateManualTableProfilePreservation(original,result){
      result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'tableProfile')!==own(p,'tableProfile')||before.tableProfile!==p.tableProfile:own(p,'tableProfile');}))
     fail('manual table profile must be preserved; reset rounded profile manually first');
 }
+// The manual right-hand sectional is a concept configuration. It is not a
+// provider tool field or approved supplier configuration price.
+const rightSectional=p=>p.sectionalHand==='right';
+export function validateSectionalHandQuote(project,quote){
+  const expected=project.pieces.filter(rightSectional),details=quote.unquotedSectionalHands??[];
+  if(!Array.isArray(details)||details.length!==expected.length||!Array.isArray(quote.items))fail('invalid sectional hand quote scope');
+  const records=new Map(details.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==details.length||lines.size!==quote.items.length)fail('duplicate sectional hand quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted sectional hand');
+    shape(detail,['id','type','sectionalHand','reason']);
+    if(detail.type!==p.type||detail.sectionalHand!==p.sectionalHand||detail.reason!=='SECTIONAL_HAND_CONFIGURATION_UNQUOTED'||line.type!==p.type||
+       line.sectionalHand!==p.sectionalHand||line.sectionalHandPriceStatus!=='unquoted-sectional-hand')fail('invalid sectional hand quote scope');
+  }
+  if(quote.items.some(x=>(own(x,'sectionalHandPriceStatus')||own(x,'sectionalHand'))&&!ids.has(x.id)))fail('invalid sectional hand quote scope');
+}
+export function validateManualSectionalHandPreservation(original,result){
+  const prior=new Map(original.pieces.map(p=>[p.id,p])),after=new Map(result.pieces.map(p=>[p.id,p]));
+  if(original.pieces.some(p=>rightSectional(p)&&after.get(p.id)?.sectionalHand!==p.sectionalHand)||
+     result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'sectionalHand')!==own(p,'sectionalHand')||before.sectionalHand!==p.sectionalHand:own(p,'sectionalHand');}))
+    fail('manual sectional hand must be preserved; reset right-hand configuration manually first');
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -172,7 +195,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -515,6 +538,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(edit.op==='update'&&own(edit.patch,'worktop')&&!WORKTOP_TYPES.includes(candidate.pieces.find(p=>p.id===edit.id)?.type))fail('worktop unsupported for this component');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&lit(p)))fail('manual lighting must be preserved; remove it manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&roundedTable(p)))fail('manual table profile must be preserved; reset rounded profile manually first');
+    if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&rightSectional(p)))fail('manual sectional hand must be preserved; reset right-hand configuration manually first');
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
     if(edit.op==='add'||edit.op==='update'){
@@ -548,6 +572,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   }
   validateManualLightingPreservation(project,candidate);
   validateManualTableProfilePreservation(project,candidate);
+  validateManualSectionalHandPreservation(project,candidate);
   validateConceptDrawerOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);
@@ -559,11 +584,12 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateSlidingQuote(candidate,calculated);
   validateLightingQuote(candidate,calculated);
   validateTableProfileQuote(candidate,calculated);
+  validateSectionalHandQuote(candidate,calculated);
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

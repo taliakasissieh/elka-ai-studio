@@ -267,3 +267,22 @@ assert.doesNotMatch(profileStage.children[1].textContent,/Rounded tabletop corne
 assert.equal(await profileModal.show(roundedProject,'Table detail',{existing:true,selectedId:profileTable.id,initialView:'detail'}),true);
 assert.match(profileStage.children[1].textContent,/Rounded tabletop corners/);profileModal.close();
 console.log('PASS actual rounded profile unquoted disclosure, EN/AR, pure and simplified views and selected detail scope.');
+
+// Sectional handedness is actual geometry, not optional picture styling;
+// the right configuration needs a supplier quote even in simplified views.
+let leftSectional=profileEdit(profileProject('custom'),{op:'add',piece:{id:'sectional',type:'sectional',x:500,z:500,w:2900,d:1750,h:850,rotation:0,finish:'sand'}});
+leftSectional=profileEdit(leftSectional,{op:'add',piece:{id:'chair',type:'chair',x:4000,z:3000,w:500,d:550,h:840,rotation:0,finish:'sand'}});
+const rightSectional=profileEdit(leftSectional,{op:'update',id:'sectional',patch:{sectionalHand:'right'}});
+lang='en';profileResult={quality:'enhanced',actualView:'room',styled:false};assert.equal(await profileModal.show(rightSectional,'Right sectional'),true);
+assert.match(profileStage.children[1].textContent,/Right-chaise sectional configuration and assembly are unquoted.*rectangular clearance/);
+lang='ar';profileModal.setLanguage();assert.match(profileStage.children[1].textContent,/تكوين كنبة الزاوية بامتداد يمين.*غير مسعّرين/);profileModal.close();
+lang='en';profileResult={quality:'concept',actualView:'perspective',styled:false};assert.equal(await profileModal.show(rightSectional,'Simplified right sectional'),true);
+assert.match(profileStage.children[1].textContent,/Right-chaise sectional configuration and assembly are unquoted/);profileModal.close();
+assert.equal(await profileModal.show(leftSectional,'Legacy left sectional'),true);
+assert.doesNotMatch(profileStage.children[1].textContent,/Right-chaise sectional configuration/);profileModal.close();
+profileResult={quality:'enhanced',actualView:'room',styled:false};
+assert.equal(await profileModal.show(rightSectional,'Chair detail',{existing:true,selectedId:'chair',initialView:'detail'}),true);
+assert.doesNotMatch(profileStage.children[1].textContent,/Right-chaise sectional configuration/);profileModal.close();
+assert.equal(await profileModal.show(rightSectional,'Sectional detail',{existing:true,selectedId:'sectional',initialView:'detail'}),true);
+assert.match(profileStage.children[1].textContent,/Right-chaise sectional configuration/);profileModal.close();
+console.log('PASS actual right sectional unquoted disclosure, EN/AR, pure and simplified views and selected detail scope.');

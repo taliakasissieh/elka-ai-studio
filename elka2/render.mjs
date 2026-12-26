@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -481,6 +481,7 @@ export function geometry(project,selected,az,options={}){
   }
   else if(kind==='sectional'){
    // An actual chaise sectional: two intersecting modules, no filled rectangular block.
+   const sectionalStart=out.length;
    const sh=h*.49,leg=Math.min(105,sh*.25),seatH=sh*.29,frameH=sh-leg-seatH,frameTop=leg+frameH,mainD=d*.55,chaiseW=w*.38,armW=Math.min(w*.085,170),backD=mainD*.24;
    const mainZ=-d/2+mainD/2,chaiseX=-w/2+chaiseW/2,mainX=chaiseW/2,cloth=wood.map(v=>clamp(v*.48+.43,0,1)),base=tint(cloth,.85),cush=tint(cloth,1.07),edge=Math.min(65,h*.07);
    soft(chaiseX,leg+frameH/2,0,chaiseW-3,frameH,d,base,edge,'sectional-base-chaise');
@@ -494,6 +495,20 @@ export function geometry(project,selected,az,options={}){
    const backH=h-sh;soft(0,(frameTop+h)/2,-d/2+backD*.48,w,h-frameTop,backD*.96,base,edge,'sectional-back-frame');
    const backW=(w-2*armW)/3;for(let i=0;i<3;i++)plush(-w/2+armW+backW*(i+.5),sh+backH*.48,-d/2+backD*.80,backW-13,backH*.94,backD*.58,cloth,'sectional-back-'+i,'z');
    const ah=backH*.58;for(const sign of [-1,1])arm(sign*(w-armW)/2,(frameTop+sh+ah)/2,-d/2+backD+(mainD-backD)/2,armW,sh+ah-frameTop,mainD-backD-8,cloth,'sectional-arm-'+sign);
+   // The default hand keeps the original geometry exactly. A right chaise
+   // mirrors the whole assembled mesh in furniture-local X, not just a box
+   // or material. Reflect normals and reverse winding with their vertices;
+   // preserve triangle encoding (duplicated final vertex), face IDs/material.
+   if(sectionalPlan(p)?.mirrorX===-1){
+    const ca=Math.cos(theta),sa=Math.sin(theta),reflect=([x,y,z])=>{const localX=x*ca-z*sa;return[x-2*localX*ca,y,z+2*localX*sa];};
+    const position=([x,y,z])=>{const q=reflect([x-tx,y,z-tz]);return[q[0]+tx,q[1],q[2]+tz];};
+    for(let i=sectionalStart;i<out.length;i++){
+     const f=out[i],triangle=f.vs.length===4&&f.vs[2].every((v,k)=>v===f.vs[3][k]),order=triangle?[0,2,1,1]:[0,3,2,1];
+     f.vs=order.map(j=>position(f.vs[j]));f.n=reflect(f.n);
+     if(f.vn)f.vn=order.map(j=>reflect(f.vn[j]));
+     if(f.edge)f.edge=order.map(j=>f.edge[j]);
+    }
+   }
   }
   else if(kind==='console'){
    const tone=String(p.finish).toLowerCase()==='charcoal'?tint(wood,1.14):wood;
