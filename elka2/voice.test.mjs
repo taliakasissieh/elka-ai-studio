@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, measuredColumnNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -682,3 +682,34 @@ assert.equal(unquotedShelfPositionNote(customShelves),'');
 assert.deepEqual(customShelves,shelfOriginal);
 assert.equal(designSpeechSummary(customShelves,{estimate:estimate(customShelves)}),designSpeechSummary(shelfOriginal,{estimate:shelfBaseline}));
 console.log('PASS: exact validated custom wardrobe shelf heights per unit, bilingual quote exclusions and combined sliding/LED cautions, reset preserves legacy transcript and JOD/fils.');
+
+
+// Laundry room: canonical appliance allowances are separate from cabinetry
+// and do not represent appliance purchases or installation/service quotes.
+const laundryProject=newProject('laundry'),laundryQuote=estimate(laundryProject);
+assert.equal(designKindLabel('laundry'),'Laundry room');
+assert.equal(designKindLabel('laundry','ar-JO'),'غرفة الغسيل');
+assert.deepEqual(laundryQuote.excludedItems.map(x=>[x.type,x.reason]),[['washer-space','WASHER_SUPPLY_EXCLUDED'],['dryer-space','DRYER_SUPPLY_EXCLUDED']]);
+assert.ok(laundryQuote.items.filter(x=>['washer-space','dryer-space'].includes(x.type)).every(x=>x.amount===0));
+const laundryEn=designSpeechSummary(laundryProject,{estimate:laundryQuote}),laundryAr=designSpeechSummary(laundryProject,{lang:'ar-JO',estimate:laundryQuote});
+assert.match(laundryEn,/Laundry room. Width 3500 millimetres/);
+assert.match(laundryEn,/Washing machine allowance \(supply excluded\): 1/);
+assert.match(laundryEn,/Tumble dryer allowance \(supply excluded\): 1/);
+assert.match(laundryEn,/Washing machine space allowances: 1. Tumble dryer space allowances: 1/);
+assert.match(laundryEn,/Illustrative priced subtotal/);
+assert.match(laundryEn,/Appliance purchase, installation and water, drainage, electrical and ventilation services are excluded/);
+assert.match(laundryEn,/Full budget fit cannot be confirmed/);
+assert.doesNotMatch(laundryEn,/Other excluded items/);
+assert.match(laundryAr,/غرفة الغسيل/);
+assert.match(laundryAr,/عدد المساحات المخصصة لغسالات الملابس: ١؛ عدد المساحات المخصصة لنشافات الملابس: ١/);
+assert.match(laundryAr,/لا يشمل التقدير شراء الأجهزة أو تركيبها أو تمديدات المياه والصرف والكهرباء والتهوية اللازمة/);
+assert.match(laundryAr,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+assert.match(laundryAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.match(designSpeechSummary(laundryProject,{estimate:1250.25}),/Illustrative priced subtotal: 1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(laundryProject,{lang:'ar-JO',estimate:1250.25}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.equal(laundryApplianceNote(newProject('kitchen')),'');
+const allowanceOnly=applyEdit(newProject('custom'),{op:'add',piece:{type:'dryer-space',x:0,z:0,id:'private-laundry-space'}});
+const allowanceText=designSpeechSummary(allowanceOnly,{estimate:estimate(allowanceOnly)});
+assert.match(allowanceText,/Tumble dryer space allowances: 1/);
+assert.doesNotMatch(allowanceText,/Washing machine space allowances|private-laundry-space|Other excluded items/);
+console.log('PASS: actual laundry model allowances, zero appliance supply prices, separate bilingual installation/services and incomplete budget caveats, precise numeric-only JOD/fils and custom-room privacy.');

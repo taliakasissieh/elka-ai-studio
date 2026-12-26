@@ -5,11 +5,12 @@ import {CATALOG,newProject,applyEdit,estimate,bom,hasUnquotedOptions} from './mo
 const DEFAULT_FINISH='oak';
 const categories=Object.freeze({
  kitchen:['Kitchen','مطبخ'],wardrobe:['Wardrobe','خزانة ملابس'],
- furniture:['Storage furniture','أثاث تخزين'],office:['Office','مكتب'],
+ furniture:['Storage furniture','أثاث تخزين'],office:['Office','مكتب'],laundry:['Laundry','غرفة غسيل'],
  dining:['Dining','سفرة'],living:['Living','معيشة'],
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'washer-space':['Washer allowance only; appliance supply and installation excluded.','حيز الغسالة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],'dryer-space':['Dryer allowance only; appliance supply and installation excluded.','حيز النشافة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],
  fridge:['Appliance supply excluded; allowance only.','توريد الثلاجة غير مشمول؛ الحيز فقط.'],
  'oven-tower':['Cabinet reference only; oven supply excluded.','مرجع الخزانة فقط؛ توريد الفرن غير مشمول.'],
  'hob-base':['Cabinet reference only; cooktop supply excluded.','مرجع الخزانة فقط؛ توريد سطح الطبخ غير مشمول.'],
@@ -62,6 +63,7 @@ export function filterCollectionCatalogue({category='all',query=''}={}){
  const term=query.trim().toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');
  return COLLECTION_CATALOGUE.filter(e=>{
   const matchCategory=category==='all'||!category||e.category===category||
+   category==='laundry'&&['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(e.type)||
    category==='storage'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall'].includes(e.type));
   if(!matchCategory)return false;
   const words=[e.label,e.labelAr,e.type,e.category,e.categoryLabel,e.categoryLabelAr].join(' ').toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {CATALOG,newProject,applyEdit,validate,estimate,bom,bounds} from './model.mjs';
 import {COLLECTION_CATALOGUE,collectionConcept,filterCollectionCatalogue} from './collection-catalogue.mjs';
 
-test('all 30 actual canonical catalogue types have exact editable detached default concept, price and preliminary BOM',()=>{
+test('all 32 actual canonical catalogue types have exact editable detached default concept, price and preliminary BOM',()=>{
  assert.equal(COLLECTION_CATALOGUE.length,CATALOG.length);
- assert.equal(CATALOG.length,30);
+ assert.equal(CATALOG.length,32);
  assert.deepEqual(COLLECTION_CATALOGUE.map(e=>e.id),CATALOG.map(c=>c.type));
  const projectIds=new Set();
  for(const c of CATALOG){
@@ -46,7 +46,7 @@ test('references disclose actual scope; excluded fridge is not a 0 JOD sale and 
  assert.equal(e('wardrobe').amount,987);assert.equal(e('sofa').amount,1363);
 });
 test('bilingual category and search, exact type IDs, shared storage category and immutable records',()=>{
- assert.equal(filterCollectionCatalogue().length,30);
+ assert.equal(filterCollectionCatalogue().length,32);
  assert.deepEqual(filterCollectionCatalogue({query:'  DISHWASHER  '}).map(e=>e.id),['dishwasher']);
  assert.deepEqual(filterCollectionCatalogue({query:'كُونسول'}).map(e=>e.id),['console']);
  assert.deepEqual(filterCollectionCatalogue({query:'كونسول'}).map(e=>e.id),['console']);

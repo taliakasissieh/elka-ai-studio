@@ -25,7 +25,7 @@ export function localSpeechAvailable(lang = 'en') {
 
 // Shared names for the editable model categories; never turn a marketing scene
 // or an unrecognized external kind into a claim about the current geometry.
-const DESIGN_KINDS=Object.freeze({kitchen:['Kitchen','مطبخ'],full:['Kitchen and furniture','مطبخ وأثاث'],wardrobe:['Wardrobe','خزانة ملابس'],dressing:['Dressing room','غرفة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة طعام'],office:['Home office','مكتب منزلي'],entryway:['Entryway','مدخل المنزل'],custom:['Custom room','غرفة مخصصة']});
+const DESIGN_KINDS=Object.freeze({kitchen:['Kitchen','مطبخ'],full:['Kitchen and furniture','مطبخ وأثاث'],wardrobe:['Wardrobe','خزانة ملابس'],dressing:['Dressing room','غرفة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة طعام'],office:['Home office','مكتب منزلي'],entryway:['Entryway','مدخل المنزل'],laundry:['Laundry room','غرفة الغسيل'],custom:['Custom room','غرفة مخصصة']});
 export function designKindLabel(kind,lang='en'){
   const ar=localeFor(lang)==='ar-JO';
   return Object.hasOwn(DESIGN_KINDS,kind)?DESIGN_KINDS[kind][ar?1:0]:(ar?'تصميم':'Design');
@@ -166,6 +166,18 @@ export function unquotedShelfPositionNote(project,lang='en'){
   return ar?`ارتفاعات الرفوف المخصصة من قاعدة الخزانة إلى أسفل كل رف: ${list}. التقدير يعتمد على العدد الأساسي للألواح. أعمال التخريم والتثبيت ودعامات الرفوف المخصصة غير مسعّرة، ويلزم التحقق والتسعير من المصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Custom shelf elevations from the cabinet base to each shelf underside: ${list}. The estimate uses the baseline panel count. Custom drilling, attachments and shelf supports are unquoted and require factory verification and pricing. Full budget fit cannot be confirmed.`;
 }
+// Laundry machines are editable space envelopes, not priced appliance
+// purchases or installation/services. Count the actual model, even when a
+// caller supplies only the numeric subtotal rather than full quote metadata.
+export function laundryApplianceNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const washers=pieces.filter(p=>p?.type==='washer-space').length,dryers=pieces.filter(p=>p?.type==='dryer-space').length;
+  if(!washers&&!dryers)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[];
+  if(washers)names.push(ar?`عدد المساحات المخصصة لغسالات الملابس: ${n.format(washers)}`:`Washing machine space allowances: ${n.format(washers)}`);
+  if(dryers)names.push(ar?`عدد المساحات المخصصة لنشافات الملابس: ${n.format(dryers)}`:`Tumble dryer space allowances: ${n.format(dryers)}`);
+  return names.join(ar?'؛ ':'. ')+'. '+(ar?'هذه مساحات مخصصة للأجهزة غير مسعّرة؛ لا يشمل التقدير شراء الأجهزة أو تركيبها أو تمديدات المياه والصرف والكهرباء والتهوية اللازمة. يلزم التحقق من أبعاد الأجهزة ومتطلبات الخدمات في الموقع وتسعيرها بشكل منفصل. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'These are unpriced appliance space allowances only. Appliance purchase, installation and water, drainage, electrical and ventilation services are excluded. Actual appliance dimensions and service requirements need separate supplier/site verification and pricing. Full budget fit cannot be confirmed.');
+}
 // Bed linens are illustrative staging and media screens are excluded by the
 // catalogue. Neither should silently be described as a priced room package.
 export function unquotedFurnishingNote(project,lang='en'){
@@ -287,7 +299,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -303,9 +315,10 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(upholsteryNote)text += ' '+upholsteryNote;
   if(glazingNote)text += ' '+glazingNote;
   if(shelfPositionNote)text += ' '+shelfPositionNote;
+  if(laundryNote)text += ' '+laundryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
-    const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;
+    const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,laundry=exclusions.filter(x=>(x?.type==='washer-space'&&x.reason==='WASHER_SUPPLY_EXCLUDED')||(x?.type==='dryer-space'&&x.reason==='DRYER_SUPPLY_EXCLUDED')).length,other=exclusions.length-fridge-oven-hob-dishwasher-(laundryNote?laundry:0);
     const notes=[];
     if(fridge)notes.push(ar?`توريد الثلاجات غير مشمول: ${n.format(fridge)}`:`Refrigerator supply excluded: ${n.format(fridge)}`);
     if(oven)notes.push(ar?`توريد الأفران غير مشمول (الخزائن فقط): ${n.format(oven)}`:`Oven appliance supply excluded (cabinet only): ${n.format(oven)}`);

@@ -20,8 +20,8 @@ function unzipLocal(bytes){
  assert.equal(v.getUint16(bytes.length-12,true),files.length);assert.equal(v.getUint32(bytes.length-6,true),at);
  return files;
 }
-test('all 30 actual defaults and 10 canonical starters export exact detached estimate, BOM, neutral schedules and stored ZIP',()=>{
- const projects=[...COLLECTION_CATALOGUE.map(c=>collectionConcept(c.type).project),...['kitchen','wardrobe','living','bedroom','dining','entryway','office','dressing','custom','full'].map(newProject)];
+test('all 32 actual defaults and 11 canonical starters export exact detached estimate, BOM, neutral schedules and stored ZIP',()=>{
+ const projects=[...COLLECTION_CATALOGUE.map(c=>collectionConcept(c.type).project),...['kitchen','wardrobe','living','bedroom','dining','entryway','office','dressing','laundry','custom','full'].map(newProject)];
  for(const p of projects){
   const before=JSON.stringify(p),pkg=buildTechnicalPackage(p,7000),files=new Map(pkg.files.map(f=>[f.name,f.text]));
   assert.deepEqual(unzipLocal(pkg.bytes),pkg.files);assert.equal(pkg.files.length,6);assert.match(pkg.filename,/\.zip$/);

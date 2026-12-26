@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification} from './ai-contract.mjs';
-import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote} from './ai.mjs';
+import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -135,6 +135,7 @@ async function plannerCall(env,operation,input){
       validateManualGlazingProfilePreservation(input.project,r.project);
       validateManualShelfHeightsPreservation(input.project,r.project);
       validateShelfPositionQuote(r.project,r.estimate);
+      validateLaundryQuote(r.project,r.estimate);
       if(e.edits.some(x=>x.op==='add'&&own(x.piece??{},'lighting')||x.op==='update'&&own(x.patch??{},'lighting'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.lighting==='vertical-led')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'tableProfile')||x.op==='update'&&own(x.patch??{},'tableProfile'))||

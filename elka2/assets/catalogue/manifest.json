@@ -311,6 +311,30 @@
       "sha256": "99b00fcd945d64e175d9a6c252c1c98b2e49c45699501dea6cded05c52e30b6a",
       "width": 320
     },
+    "dryer-space": {
+      "actualView": "detail",
+      "bytes": 3326,
+      "faceCount": 452,
+      "geometrySha256": "544bad07315140f5323fe879da53fb015139fbba98fe264ec9dcfd5796043202",
+      "height": 320,
+      "path": "assets/catalogue/dryer-space.webp",
+      "piece": {
+        "d": 650,
+        "finish": "oak",
+        "h": 850,
+        "id": "collection-dryer-space",
+        "rotation": 0,
+        "type": "dryer-space",
+        "w": 600,
+        "x": 2200,
+        "z": 1675
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "d8b57d37537671de4c423700125706cfea89ba4f21b42c17844dcbb6691c2d7c",
+      "sha256": "daddb13342314bc81acc7fc625be25724fbc62c342aefac92c2fa7e734841b34",
+      "width": 320
+    },
     "fridge": {
       "actualView": "detail",
       "bytes": 2446,
@@ -713,6 +737,30 @@
       "priceJOD": 987,
       "quality": "enhanced",
       "sha256": "43e5eec2f87e7c3207c63e94338c402964e7b149a380bfb28f9b9ba5ca9e601e",
+      "width": 320
+    },
+    "washer-space": {
+      "actualView": "detail",
+      "bytes": 3144,
+      "faceCount": 458,
+      "geometrySha256": "36c892d4b01a60bb1fc83171c45e7feff2d0ae92acefcda5e1995b3c199f80f8",
+      "height": 320,
+      "path": "assets/catalogue/washer-space.webp",
+      "piece": {
+        "d": 650,
+        "finish": "oak",
+        "h": 850,
+        "id": "collection-washer-space",
+        "rotation": 0,
+        "type": "washer-space",
+        "w": 600,
+        "x": 2200,
+        "z": 1675
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "d8b57d37537671de4c423700125706cfea89ba4f21b42c17844dcbb6691c2d7c",
+      "sha256": "15f65cb72c4ca10eb23f9d758b6c4857a9027ed5d7902ef3b6bf23818338e6dc",
       "width": 320
     }
   },

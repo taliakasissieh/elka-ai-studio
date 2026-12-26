@@ -205,6 +205,19 @@ export function validateManualShelfHeightsPreservation(original,result){
      result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'shelfHeightsMm')!==own(p,'shelfHeightsMm')||canonical(before.shelfHeightsMm??[])!==canonical(p.shelfHeightsMm??[]):own(p,'shelfHeightsMm');}))
     fail('manual shelf elevations must be preserved; reset elevations manually first');
 }
+// Appliance envelopes are never priced appliances. The internal planner
+// review must retain the exact zero-priced supply exclusions.
+export function validateLaundryQuote(project,quote){
+  const types=['washer-space','dryer-space'],expected=project.pieces.filter(p=>types.includes(p.type));
+  if(!expected.length)return;
+  if(!Array.isArray(quote.excludedItems)||!Array.isArray(quote.items))fail('missing laundry appliance supply exclusions');
+  const lines=new Map(quote.items.map(x=>[x.id,x]));
+  for(const p of expected){
+    const matches=quote.excludedItems.filter(x=>x.id===p.id),line=lines.get(p.id);
+    if(matches.length!==1||matches[0].type!==p.type||matches[0].reason!==(p.type==='washer-space'?'WASHER_SUPPLY_EXCLUDED':'DRYER_SUPPLY_EXCLUDED')||
+       !line||line.type!==p.type||line.amount!==0||line.priceStatus!=='excluded')fail('invalid laundry appliance supply exclusions');
+  }
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -263,7 +276,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||(project.room.columns??[]).length>0)return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||(project.room.columns??[]).length>0)return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -522,6 +535,16 @@ function validateEntrywayAccess(original,candidate,selected){
   for(const [key,amount] of access(candidate))
     if(amount>(baseline.get(key)??0))fail('entryway concept access would be obstructed or worsened; preserve measured arrival, storage and operation');
 }
+// Compare actual laundry concept access independently of the supplier
+// envelope caveat. Existing shortfalls may remain or improve on ordinary edits.
+function validateLaundryAccess(original,candidate,selected){
+  if(candidate.kind!=='laundry')return;
+  const geometry=p=>canonical({room:p.room,pieces:p.pieces.map(({finish,...piece})=>piece)});
+  if(!selected&&geometry(original)===geometry(candidate))return;
+  const issues=p=>new Map(reviewProject(p).clearances.filter(c=>c.code==='LAUNDRY_FRONT_ACCESS'&&c.mm<900).map(c=>[canonical([c.pieceId,c.direction]),900-c.mm]));
+  const baseline=selected?new Map():issues(original);
+  for(const [key,amount] of issues(candidate))if(amount>(baseline.get(key)??0))fail('laundry concept front access would be obstructed or worsened; preserve measured working clearance');
+}
 // Every project kind can contain an editable desk, console or vanity. Review the exact
 // canonical concept drawer translation against walls, measured openings
 // and actual other furniture, independently of the room-specific AI guard.
@@ -655,6 +678,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateLivingAccess(project,candidate,selected);
   validateOfficeAccess(project,candidate,selected);
   validateEntrywayAccess(project,candidate,selected);
+  validateLaundryAccess(project,candidate,selected);
   if(projectRevision(candidate)===baseRevision)fail('proposal contains no design change');
   const calculated=estimate(candidate);
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');
@@ -665,11 +689,12 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateUpholsteryProfileQuote(candidate,calculated);
   validateGlazingProfileQuote(candidate,calculated);
   validateShelfPositionQuote(candidate,calculated);
+  validateLaundryQuote(candidate,calculated);
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

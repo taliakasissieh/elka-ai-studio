@@ -565,6 +565,26 @@ export function geometry(project,selected,az,options={}){
    const faceW=panelW/3;for(let i=0;i<3;i++)tagged('media-base-'+i,-w/2+faceW*(i+.5),foot+baseTop/2,frontZ-d*.055,faceW*.985,baseTop*.96,d*.10,wood,wm);
    tagged('media-base-top',midX,baseH-shelfT/2,0,panelW,shelfT,d,wood,wm);
   }
+  else if(kind==='washer-space'||kind==='dryer-space'){
+   // Appliance accommodation only: abstract front-load envelope, no
+   // manufacturer, specific appliance, purchased hardware or door motion.
+   const foot=h*.035,frontD=Math.min(28,d*.06),trim=Math.min(10,w*.025,h*.025),washer=kind==='washer-space',bodyC=rgb(washer?'#a9acab':'#969c9c'),faceC=rgb(washer?'#e9e7df':'#cbc9c2');
+   const front=d/2,recess=Math.min(15,frontD*.52),slabD=frontD-recess,slabFront=front-recess;
+   soft(0,foot+(h-foot)/2,-frontD/2,w,h-foot,d-frontD,bodyC,trim,'laundry-envelope',11);
+   tagged('laundry-kick',0,foot/2,0,w*.91,foot,d*.89,dark,0);
+   // Actual front slab is recessed behind the separate disc surfaces. The
+   // former common d/2 face caused visually destructive coplanar overlap.
+   soft(0,foot+(h-foot)/2,slabFront-slabD/2,w,h-foot,slabD,faceC,Math.min(trim,slabD*.25),'laundry-face',11);
+   const dia=Math.min(w*(washer?.72:.76),h*.52),cy=h*.47,ringD=recess*.66;
+   const ringStart=slabFront-.5,ringFront=ringStart+ringD,centerStart=ringFront-.5,centerD=front-centerStart;
+   e(0,cy,ringStart+ringD/2,dia,dia,ringD,rgb(washer?'#7e8787':'#555d5a'),11,'laundry-door-illustration','z',1,48);
+   // Opaque central cover rather than a fake transparent drum interior.
+   e(0,cy,centerStart+centerD/2,dia*(washer?.78:.84),dia*(washer?.78:.84),centerD,rgb(washer?'#485b62':'#77736b'),0,'laundry-drum-illustration','z',1,48);
+   const controlD=recess*.38;
+   tagged('laundry-control-illustration',0,h*.87,slabFront+controlD/2,w*.70,h*.08,controlD,rgb(washer?'#6c7372':'#464b4b'),11);
+   if(washer)tagged('laundry-detergent-panel-illustration',-w*.26,h*.76,slabFront+controlD*.38,w*.36,h*.052,controlD*.76,rgb('#c4c8c5'),0);
+
+  }
   else if(kind==='fridge'){
    // Appliance envelope only: split stainless front visual, supply not included.
    const trim=Math.min(14,w*.04,d*.04,h*.04),frontD=Math.min(45,d*.18),foot=h*.035,bodyH=h-foot,steelC=rgb('#a9b0b1'),bodyC=rgb('#737b7b');

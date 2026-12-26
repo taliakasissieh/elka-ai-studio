@@ -1,0 +1,47 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {critiqueDesign,compareDesigns} from './design-critique.mjs';
+import {planOptions} from './planner.mjs';
+import {estimate,newProject,applyEdit,validate,bom} from './model.mjs';
+import {projectRevision} from './ai.mjs';
+const plans=(kind,w,d)=>planOptions({kind,w,d,h:2700,style:'luxury'});
+test('actual kitchen layout alternatives report full measurable programme and priced scope, without trusting candidate metadata',()=>{
+ const options=plans('kitchen',5000,4000);assert.equal(options.length,3);
+ const revisions=options.map(o=>projectRevision(o.project)),quotes=options.map(o=>estimate(o.project)),boms=options.map(o=>bom(o.project));
+ const r=compareDesigns(options,{budgetJOD:4500,requirements:[{metric:'washingZones',min:1},{metric:'cookingZones',min:1},{metric:'refrigeratorAllowances',min:1},{metric:'prepRunMm',min:600}]});
+ assert.equal(r.pairs.length,3);assert.equal(r.allDistinctSpatialPlans,true);
+ assert.ok(r.options.some(o=>o.critique.mandatorySatisfied));
+ for(const [i,o] of r.options.entries()){
+  const c=o.critique;assert.equal(c.hardValid,true);assert.equal(c.pricing.pricedSubtotalJOD,quotes[i].total);assert.equal(c.pricing.fullBudgetFitKnown,false);assert.equal(c.aesthetics.score,null);
+  assert.equal(c.pricing.overTargetJOD,Math.max(0,Math.round((quotes[i].total-4500)*100)/100));
+  assert.equal(c.access.verifiedConnectedRoute,false);assert.equal(projectRevision(options[i].project),revisions[i]);assert.deepEqual(bom(options[i].project),boms[i]);
+ }
+});
+test('actual formal dining options distinguish function, six seat requirement and rear clearance; reversed valid chair is not a seat',()=>{
+ const options=plans('dining',4500,4500),r=compareDesigns(options,{requirements:[{metric:'tableFacingSeats',min:6}]});
+ assert.deepEqual(r.options.map(o=>o.critique.programme.metrics.tableFacingSeats),[4,6,6]);assert.deepEqual(r.options.map(o=>o.critique.mandatorySatisfied),[false,true,true]);
+ assert.ok(r.options.every(o=>o.critique.access.dining.tables[0].rearBelowTargetCount===0));
+ const changed=structuredClone(options[2].project);changed.pieces[1].rotation=180;assert.deepEqual(validate(changed),[]);
+ const c=critiqueDesign(changed,{requirements:[{metric:'tableFacingSeats',min:6}]});
+ assert.equal(c.hardValid,true);assert.equal(c.mandatorySatisfied,false);assert.equal(c.programme.metrics.tableFacingSeats,5);
+});
+test('recolour and ID changes are not distinct spatial proposals; invalid or different site alternatives not comparable',()=>{
+ const start=plans('living',5000,4200)[0],p=start.project;
+ const recolour=structuredClone(p);recolour.id='other-id';recolour.pieces.forEach((c,i)=>{c.id='changed-'+i;c.finish='white'});
+ assert.deepEqual(validate(recolour),[]);const duplicate={id:'colour',project:recolour};
+ const r=compareDesigns([start,duplicate]);assert.equal(r.allDistinctSpatialPlans,false);assert.equal(r.pairs[0].distinction,'same-spatial-layout');
+ const bad=structuredClone(p);bad.pieces[0].x=-10;const invalid=critiqueDesign(bad,{requirements:[{metric:'coffeeTables',min:1}]});
+ assert.equal(invalid.hardValid,false);assert.equal(invalid.requirements[0].notEvaluated,true);
+ const bigger=structuredClone(p);bigger.room.w+=100;assert.equal(compareDesigns([start,{id:'bigger',project:bigger}]).pairs[0].distinction,'not-comparable');
+});
+test('wardrobe no-drawers and long hanging constraints are exact; custom position supplier quote remains unknown',()=>{
+ const p=applyEdit({...newProject('wardrobe'),pieces:[]},{op:'add',piece:{type:'wardrobe',id:'custom-wardrobe',w:1200,d:600,h:2400,x:0,z:0,rotation:0,finish:'walnut',interior:{front:'open',shelves:2,drawers:0,hanging:'long',panelMm:18},shelfHeightsMm:[1700,2000]}});
+ const r=critiqueDesign(p,{budgetJOD:5000,requirements:[{metric:'drawers',max:0},{metric:'longHangingBays',min:1},{metric:'shelves',min:2}]});
+ assert.equal(r.hardValid,true);assert.equal(r.mandatorySatisfied,true);assert.equal(r.pricing.pricedSubtotalWithinTarget,true);assert.equal(r.pricing.fullBudgetFitKnown,false);
+ assert.ok(r.pricing.unquoted.some(x=>x.code==='unquotedShelfPositions'));assert.equal(r.programme.metrics.shelves,2);assert.throws(()=>critiqueDesign(p,{requirements:[{metric:'fakeBeauty',min:10}]}));
+});
+test('actual office arrangement counts paired workstations and concept drawers',()=>{
+ const options=plans('office',4000,3500),r=compareDesigns(options,{requirements:[{metric:'pairedWorkstations',min:2}]});
+ assert.deepEqual(r.options.map(o=>o.critique.programme.metrics.pairedWorkstations),[1,1,2]);
+ assert.deepEqual(r.options.map(o=>o.critique.mandatorySatisfied),[false,false,true]);
+ assert.ok(r.options.every(o=>o.critique.programme.metrics.drawers>=3));
+});

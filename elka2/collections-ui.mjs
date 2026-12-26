@@ -7,7 +7,7 @@ const FAV='elka2.collection-favorites.v1',entries=new Map(COLLECTION_CATALOGUE.m
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const button=(cls,text,action)=>{const b=el('button',cls,text);b.type='button';b.addEventListener('click',action);return b};
 const money=(n,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
-const categories=[['all','All furniture','جميع الأثاث'],['living','Living','غرف المعيشة'],['bedroom','Bedroom','غرف النوم'],['dining','Dining','غرف السفرة'],['kitchen','Kitchen','المطابخ'],['storage','Wardrobes & storage','الخزائن والتخزين'],['office','Home office','المكاتب المنزلية'],['entryway','Entryway','المداخل']];
+const categories=[['all','All furniture','جميع الأثاث'],['living','Living','غرف المعيشة'],['bedroom','Bedroom','غرف النوم'],['dining','Dining','غرف السفرة'],['kitchen','Kitchen','المطابخ'],['storage','Wardrobes & storage','الخزائن والتخزين'],['office','Home office','المكاتب المنزلية'],['entryway','Entryway','المداخل'],['laundry','Laundry & utility','الغسيل والخدمات']];
 export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage}={}){
  if(typeof onAdd!=='function')throw TypeError('Catalogue requires explicit placement callback');
  let locale=lang==='ar'?'ar':'en',favorites=new Set(),compared=[],favOnly=false,selected=null,renderToken=0,detailState=null;
@@ -61,7 +61,7 @@ export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage
  function refresh(){
   let visible=filterCollectionCatalogue({category:category.value||'all',query:search.value});if(favOnly)visible=visible.filter(e=>favorites.has(e.type));
   if(sort.value==='featured'&&category.value==='all'&&!search.value.trim()){
-   const order=['sofa','bed','dining-table','wardrobe','island','desk','console','sectional','media-wall','vanity','chair','display','sideboard','coffee-table','lounge-chair','dresser','bench','shelving','base','drawer','sink','wall','tall','bedside','tv','side-table','hob-base','oven-tower','dishwasher','fridge'],rank=new Map(order.map((id,i)=>[id,i]));visible=[...visible].sort((a,b)=>(rank.get(a.type)??100)-(rank.get(b.type)??100));
+   const order=['sofa','bed','dining-table','wardrobe','island','desk','console','sectional','media-wall','vanity','chair','display','sideboard','coffee-table','lounge-chair','dresser','bench','shelving','base','drawer','sink','wall','tall','bedside','tv','side-table','hob-base','oven-tower','dishwasher','washer-space','dryer-space','fridge'],rank=new Map(order.map((id,i)=>[id,i]));visible=[...visible].sort((a,b)=>(rank.get(a.type)??100)-(rank.get(b.type)??100));
   }
   if(sort.value==='name')visible=[...visible].sort((a,b)=>name(a).localeCompare(name(b),locale));
   if(sort.value==='price-asc'||sort.value==='price-desc'){const direction=sort.value==='price-asc'?1:-1;visible=[...visible].sort((a,b)=>a.priceStatus==='excluded'?b.priceStatus==='excluded'?0:1:b.priceStatus==='excluded'?-1:direction*(a.amount-b.amount));}

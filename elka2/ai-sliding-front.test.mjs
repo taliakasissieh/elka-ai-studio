@@ -134,7 +134,9 @@ test('explicit front-preference macro offers bounded actual mirrored and timber 
    assert.equal(interiorFor(future.review.project.pieces[index]).front,'hinged');
    assert.equal(future.review.estimate.unquotedFronts?.length,r.review.estimate.unquotedFronts.length-1);
   }
-  // Actual compact representative geometry remains well below the relay cap.
-  assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<36000);
+  // Two new editable laundry catalogue types are visible across room kinds.
+  // Representative dressing payload is 36,359 bytes; retain a 37k regression
+  // ceiling and the independent 48k actual server cap.
+  assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<37000);
  }
 });

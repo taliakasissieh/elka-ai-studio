@@ -6,8 +6,8 @@ import {pieceDisplayLabel} from './voice.mjs';
 import {buildProjectsQuote} from './projects-quote.mjs';
 import {collectionConcept,COLLECTION_CATALOGUE} from './collection-catalogue.mjs';
 
-test('exact printable data across all 10 canonical starter kinds and all 30 individual collection defaults',()=>{
- const projects=['kitchen','wardrobe','dressing','bedroom','living','office','dining','entryway','custom','full'].map(newProject);
+test('exact printable data across all 11 canonical starter kinds and all 32 individual collection defaults',()=>{
+ const projects=['kitchen','wardrobe','dressing','bedroom','living','office','dining','entryway','laundry','custom','full'].map(newProject);
  projects.push(...COLLECTION_CATALOGUE.map(c=>collectionConcept(c.type).project));
  for(const p of projects){
   const prior=JSON.stringify(p),native=estimate(p),q=buildProjectsQuote(p,7000);
