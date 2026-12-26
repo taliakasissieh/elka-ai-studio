@@ -1,7 +1,7 @@
 // Concept view-only cabinet operation. Derived from the canonical interior or shared conceptual assembly plan.
 // Hinge axes and drawer travel are illustrative; no manufacturing/hardware safety certification.
 import {interiorPlan,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bounds,SLIDING_FRONTS} from './model.mjs';
-import {featureZone} from './room-features.mjs';
+import {featureZone,roomColumnZones} from './room-features.mjs';
 const fraction=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
 const selected=(parts,part)=>parts===undefined||Array.isArray(parts)&&parts.includes(part);
 const note='Illustrative 90° hinge motion and up to 75% of actual drawer depth; verify real hinges, runners, front clearances and hardware with factory staff.';
@@ -96,7 +96,7 @@ export function cabinetOperationClearance(project,pieceId,state={}){
  const piece=project?.pieces?.find(p=>p.id===pieceId),plan=cabinetOperationPlan(piece,state),warnings=[];
  if(!piece||!plan.supported)return {...plan,warnings,approximate:true};
  const ip=interiorPlan(piece)??deskConceptPlan(piece)??consoleConceptPlan(piece)??vanityConceptPlan(piece),Y=piece.y??(piece.type==='wall'?1450:0),seen=new Map(),f=frame(piece);
- const openings=(project.room.features??[]).map(o=>({...featureZone(project.room,o,o.type==='door'?Math.min(o.widthMm,900):100),id:o.id,type:o.type,y:o.sillMm,h:o.heightMm}));
+ const columns=roomColumnZones(project.room),openings=(project.room.features??[]).map(o=>({...featureZone(project.room,o,o.type==='door'?Math.min(o.widthMm,900):100),id:o.id,type:o.type,y:o.sillMm,h:o.heightMm}));
  // Axis-aligned conceptual assembly translations can report how much requested movement
  // remains after first contact; this permits exact worsening comparisons.
  function obstructedTravel(box,t,target=null){
@@ -119,6 +119,7 @@ export function cabinetOperationClearance(project,pieceId,state={}){
    if(other.id===pieceId)continue;const y=other.y??(other.type==='wall'?1450:0);
    if(lo<y+other.h&&y<hi&&overlap(a,bounds(other))&&sweepMayOverlap(f,box,t,bounds(other)))warning('POSSIBLE_NEIGHBOR_SWEEP',part,other.id,null,obstructedTravel(box,t,bounds(other)));
   }
+  for(const o of columns)if(lo<o.y+o.h&&o.y<hi&&overlap(a,o)&&sweepMayOverlap(f,box,t,o))warning('POSSIBLE_NEIGHBOR_SWEEP',part,o.id,'column',obstructedTravel(box,t,o));
   for(const o of openings)if(lo<o.y+o.h&&o.y<hi&&overlap(a,o)&&sweepMayOverlap(f,box,t,o))warning('POSSIBLE_OPENING_SWEEP',part,o.id,o.type,obstructedTravel(box,t,o));
  }
  return {...plan,warnings,approximate:true};

@@ -1,6 +1,6 @@
 import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
-import {wallSegments} from './room-features.mjs';
+import {wallSegments,roomColumnZones} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 const colors={walnut:'#795037',oak:'#bf9568','light oak':'#d5bb93',white:'#e6e2db',black:'#333433',charcoal:'#333433',sand:'#d6bd9b',cream:'#e3d5bd',sage:'#9ba696',grey:'#96999a',gray:'#96999a',ash:'#b3a894',marble:'#e7e6e1',quartz:'#e5e0d6',granite:'#79756c',laminate:'#b8a98c'};
@@ -322,6 +322,10 @@ export function geometry(project,selected,az,options={}){
      S('head',w/2,h-t/2,w-2*t,t,depth,trim,14);
    }
  }
+
+ // Fixed measured full-height architectural columns: never a furniture ID,
+ // priced component, wall cutaway substitute or detail-isolation object.
+ if(options.focusId==null)for(const c of roomColumnZones(r))box(c.x+c.w/2,c.h/2,c.z+c.d/2,c.w,c.h,c.d,wall,null,0,0,0,7,'site-column-'+c.id);
 
  for(const p of project.pieces||[]){
   if(options.focusId!=null&&p.id!==options.focusId)continue;
@@ -725,7 +729,7 @@ export function detailGeometry(project,{focusId,operations,inspectId}={}){
  return {faces,min,max,az,el};
 }
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[];
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[],lastEye=null;
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
@@ -762,6 +766,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  }
  function eyeProjection(r,ww,hh,span){
   const items=project.pieces||[],bs=items.map(p=>{const sw=p.rotation%180!==0,Y=p.y??(p.type==='wall'?1450:0);return {x:p.x,z:p.z,w:sw?p.d:p.w,d:sw?p.w:p.d,y:Y,h:p.h};});
+  const columns=roomColumnZones(r);
   const tx=bs.length?(Math.min(...bs.map(b=>b.x))+Math.max(...bs.map(b=>b.x+b.w)))/2:r.w/2,tz=bs.length?(Math.min(...bs.map(b=>b.z))+Math.max(...bs.map(b=>b.z+b.d)))/2:r.d/2;
   const eyeY=Math.min(1550,r.h*.76),ty=clamp((bs.length?Math.max(...bs.map(b=>b.y+b.h))*.46:r.h*.45)+Math.tan(el)*850,500,r.h*.87);
   const dx=Math.sin(az),dz=Math.cos(az),margin=180,limits=[];
@@ -772,10 +777,18 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
    for(const b of bs)for(const x of [b.x,b.x+b.w])for(const y of [b.y,b.y+b.h])for(const z of [b.z,b.z+b.d]){const v=[x-eye[0],y-eye[1],z-eye[2]],depth=dot(v,forward);required=Math.max(required,depth<80?3:Math.abs(dot(v,up))/depth,depth<80?3:Math.abs(dot(v,right))/depth*hh/ww);}
   };
   setup();
-  const blocked=()=>bs.some(b=>eye[0]>b.x-180&&eye[0]<b.x+b.w+180&&eye[2]>b.z-180&&eye[2]<b.z+b.d+180&&eyeY>b.y-120&&eyeY<b.y+b.h+120);
+  const blocked=()=>[...bs,...columns].some(b=>eye[0]>b.x-180&&eye[0]<b.x+b.w+180&&eye[2]>b.z-180&&eye[2]<b.z+b.d+180&&eyeY>b.y-120&&eyeY<b.y+b.h+120);
   // Preserve actual eye height; when the room is too tight use a short cutaway retreat rather than
   // a fake zoom-through wall or an eye position inside furniture.
   for(let i=0;i<6&&(blocked()||required>.78);i++){dist+=Math.min(350,span*.075);eye=[tx+dx*dist,eyeY,tz+dz*dist];setup();}
+  // A solid measured column cannot become a camera position even when the
+  // bounded ordinary retreat is exhausted. Continue outside the closest
+  // room boundary along this ray (cutaway), never through the obstruction.
+  if(columns.length&&blocked()){
+   const exit=[];if(dx>.00001)exit.push((r.w+220-tx)/dx);else if(dx<-.00001)exit.push((-220-tx)/dx);
+   if(dz>.00001)exit.push((r.d+220-tz)/dz);else if(dz<-.00001)exit.push((-220-tz)/dz);
+   const distance=exit.filter(v=>Number.isFinite(v)&&v>0);if(distance.length){dist=Math.max(dist,Math.min(...distance));eye=[tx+dx*dist,eyeY,tz+dz*dist];setup();}
+  }
   const focal=hh/(2*clamp(required*1.10,.50,.90))*zoom,near=45,px=ww/Math.max(1,canvas.getBoundingClientRect().width),py=hh/Math.max(1,canvas.getBoundingClientRect().height);
   return {eye,forward,projectPoint(v){const q=v.map((x,i)=>x-eye[i]),depth=dot(q,forward);if(depth<=near)return null;return [ww/2+focal*dot(q,right)/depth+pan[0]*px,hh/2-focal*dot(q,up)/depth+pan[1]*py,span*(2*near/depth-1)];}};
  }
@@ -794,7 +807,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const extent=v=>Math.max(...corners.map(p=>component(p,v)))-Math.min(...corners.map(p=>component(p,v))),mid=v=>(Math.max(...corners.map(p=>component(p,v)))+Math.min(...corners.map(p=>component(p,v))))/2;
   const scale=Math.min(ww*.89/extent(right),hh*.89/extent(up))*zoom,rx=mid(right),uy=mid(up);
   const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
-  const eye=camera==='eye'?eyeProjection(r,ww,hh,span):null;
+  const eye=camera==='eye'?eyeProjection(r,ww,hh,span):null;lastEye=eye?{position:eye.eye.slice(),inside:eye.eye[0]>=0&&eye.eye[0]<=r.w&&eye.eye[2]>=0&&eye.eye[2]<=r.d}:null;
   projected=(detail?detail.faces:geometry(project,selected,az,viewOptions)).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))})).filter(f=>f.p.every(Boolean));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
    const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]),f.material===5&&f.glazing?-f.glazing.opacity:f.grip||0);}
@@ -819,7 +832,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
  applyView(options.camera||'orbit',true);
- return {render(p,s,opts={}){project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+ return {render(p,s,opts={}){project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
 }
 
 // The proposed-design preview draws the identical editable object, not an AI-generated image.

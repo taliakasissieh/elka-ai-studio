@@ -119,6 +119,7 @@ async function plannerCall(env,operation,input){
         !shape(r,['project','projectId','baseRevision','explanation','editCount','requiresApproval','estimate'],['layout'])||
         r.projectId!==e.projectId||!shape(r.project,['id','name','kind','room','pieces'])||r.project.id!==e.projectId||r.project.name!==input.project.name||r.project.kind!==input.project.kind||r.baseRevision!==e.baseRevision||r.requiresApproval!==true||
         (!input.scope.allowRoomChange&&['w','d','h'].some(k=>r.project.room?.[k]!==input.project.room?.[k]))||JSON.stringify(r.project.room?.features??[])!==JSON.stringify(input.project.room?.features??[])||
+        own(r.project.room??{},'columns')!==own(input.project.room??{},'columns')||JSON.stringify(r.project.room?.columns??[])!==JSON.stringify(input.project.room?.columns??[])||
         JSON.stringify(r.layout??null)!==JSON.stringify(e.layout??null)||
         r.editCount!==e.edits.length||r.explanation!==e.explanation||r.estimate?.provisional!==true||!Number.isFinite(r.estimate.total))throw safeError('planner_unavailable');
       validateSlidingQuote(r.project,r.estimate);
@@ -141,7 +142,9 @@ async function plannerCall(env,operation,input){
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'upholsteryProfile')||x.op==='update'&&own(x.patch??{},'upholsteryProfile'))||
          own(e,'layout')&&input.project.pieces.some(p=>typeof p.upholsteryProfile==='string'&&p.upholsteryProfile!=='standard')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'glazingProfile')||x.op==='update'&&own(x.patch??{},'glazingProfile'))||
-         own(e,'layout')&&input.project.pieces.some(p=>typeof p.glazingProfile==='string'&&p.glazingProfile!=='standard'))throw safeError('planner_unavailable');
+         own(e,'layout')&&input.project.pieces.some(p=>typeof p.glazingProfile==='string'&&p.glazingProfile!=='standard')||
+         e.edits.some(x=>x.op==='room'&&own(x.patch??{},'columns'))||
+         own(e,'layout')&&(input.project.room?.columns??[]).length>0)throw safeError('planner_unavailable');
     }
     return value;
   }catch(e){

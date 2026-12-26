@@ -23,6 +23,15 @@ function fixture(){
       if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
       }
+      if(plannerBehaviour==='strip-columns'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.project.room.columns;return Response.json(data);
+      }
+      if(plannerBehaviour==='alter-columns'&&path==='/resolve'&&response.ok){
+        const data=await response.json();data.review.project.room.columns[0].x+=10;return Response.json(data);
+      }
+      if(plannerBehaviour==='forge-column-edit'&&path==='/resolve'&&response.ok){
+        const data=await response.json();data.envelope.edits[0]={op:'room',patch:{columns:[]}};return Response.json(data);
+      }
       if(plannerBehaviour==='strip-glazing-profile-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedGlazingProfiles;return Response.json(data);
       }
@@ -624,4 +633,23 @@ test('manual glazing profile context is read-only and missing quote is rejected 
    const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
    assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
  }finally{f.db.close();}
+});
+
+
+test('measured columns are opaque and immutable across synthetic authenticated Planner response; tampering fails closed',async()=>{
+ for(const behaviour of ['strip-columns','alter-columns','forge-column-edit']){
+  const f=fixture();try{
+   const a=await f.consent(await f.login()),p=applyEdit(newProject('kitchen'),{op:'room',patch:{columns:[{id:'private-column-server',x:3800,z:1900,w:400,d:400}]}});
+   const b={...body(p),scope:{allowRoomChange:true,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+   f.behave('selected');const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.layoutCandidates,undefined);assert.deepEqual(context.room.columns,[{id:'column-1',x:3800,z:1900,w:400,d:400}]);
+   assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-column-server'));
+   assert.deepEqual(j.review.project.room.columns,p.room.columns);assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+   f.plannerBehave(behaviour);const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
+   assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
+  }finally{f.db.close();}
+ }
 });

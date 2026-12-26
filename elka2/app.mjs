@@ -9,7 +9,7 @@ import { reviewProject } from './review.mjs';
 import {mountInteriorControls} from './interior-ui.mjs';
 import {cabinetInteriorSummary} from './interior-accessibility.mjs';
 import {applyLocalizedAccessibility} from './accessibility.mjs';
-import {mountRoomFeatures,drawRoomFeatures} from './room-ui.mjs';
+import {mountRoomFeatures,drawRoomFeatures,mountRoomColumns,drawRoomColumns} from './room-ui.mjs';
 import {mountWorktopControls} from './worktop-ui.mjs';
 import {mountTableProfileControls} from './table-profile-ui.mjs';
 import {mountSectionalHandControls} from './sectional-hand-ui.mjs';
@@ -115,6 +115,7 @@ function drawPlan(){
  const size=Math.max(38,Math.min(110,b.w*.15,b.d*.20));const txt=svg('text',{x:b.x+b.w/2,y:b.z+b.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:upholstery?.profile==='linen-charcoal'?'#fbfaf7':'#222a22','pointer-events':'none'});txt.textContent=titleFor(piece);g.append(txt);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(piece.id)}});plan.append(g)}
  const dims=[{x:p.room.w/2,y:-100,v:p.room.w+' mm'},{x:-110,y:p.room.d/2,v:p.room.d+' mm'}];for(const [i,d]of dims.entries()){const t=svg('text',{x:d.x,y:d.y,'text-anchor':'middle','font-size':75,fill:'#67716a',...(i?{transform:'rotate(-90 '+d.x+' '+d.y+')'}:{})});t.textContent=d.v;plan.append(t)}
  drawRoomFeatures(plan,p.room,svg,lang);
+ drawRoomColumns(plan,p.room,svg,lang);
  const cp=current();if(cp){const b=bounds(cp),size=Math.max(48,Math.min(76,Math.min(b.w,b.d)*.14)),g=svg('g',{'data-selected-plan-measurements':cp.id,'pointer-events':'none','aria-label':tr('Selected plan footprint: ','مساحة القطعة في المخطط: ')+b.w+' × '+b.d+' mm'});
  const y=b.z+b.d-Math.min(42,b.d*.13),x=b.x+Math.min(42,b.w*.13),c='#173c36';
  const dim=(x1,y1,x2,y2)=>g.append(svg('line',{x1,y1,x2,y2,stroke:c,'stroke-width':8,'stroke-linecap':'round'}));
@@ -531,7 +532,24 @@ function renderViews(){syncPlanMove();syncPlanCameraControls();syncAlignment();s
  const renderActions=$('#workspace-render-actions');renderActions?.setAttribute('aria-label',tr('Render current design','عرض التصميم الحالي'));
  const inspectButton=$('#inspect-selected');inspectButton.hidden=!current()||!interiorFor(current());inspectButton.setAttribute('aria-pressed',String(!!inspectId&&inspectId===selected));if(current())inspectButton.setAttribute('aria-label',tr('Inspect inside: ','عاين الداخل: ')+titleFor(current()));$('#quick-place').hidden=!pendingAdd||mode!=='plan';$('#plan').toggleAttribute('hidden',mode==='3d');$('#viewport').toggleAttribute('hidden',mode!=='3d');$('#viewport').dataset.cameraMode=cameraMode;$('#viewport').dataset.operatedPieces=String(Object.keys(operations).length);$('#view-plan').setAttribute('aria-pressed',String(mode==='plan'));$('#view-3d').setAttribute('aria-pressed',String(mode==='3d'));if(mode==='3d')requestAnimationFrame(()=>{if(project&&mode==='3d')renderer?.render(project,selected,viewOptions())})}
 function renderReview(){const e=$('#project-review');if(!e||!project)return;const r=reviewProject(project,activeBudget);e.replaceChildren();const h=make('h3',{},tr('Design review','مراجعة التصميم'));e.append(h);const entryAccess=entrywayClearanceNote(project,lang);if(entryAccess)e.append(make('p',{class:'review-check','data-entry-access':'true','data-severity':'info'},entryAccess));const order={error:0,warning:1,info:2};for(const c of [...(r.checks||[])].sort((a,b)=>order[a.severity]-order[b.severity])){const p=make('p',{class:'review-check','data-severity':c.severity},lang==='ar'?(c.detailAr||c.detail):c.detail);e.append(p)}if(!r.checks?.length)e.append(make('p',{},tr('No checked geometry conflicts found.','لا توجد تعارضات هندسية ضمن الفحوص المتاحة.')));}
-function renderRoomOpenings(){const mount=$('#room-features-mount');if(!mount)return;const wasOpen=mount.querySelector('details')?.open??false;const controls=mountRoomFeatures({room:project.room,lang,createId:uid,onApply:feature=>{const features=(project.room.features??[]).filter(f=>f.id!==feature.id).concat(feature);return edit({op:'room',patch:{features}});},onRemove:id=>edit({op:'room',patch:{features:(project.room.features??[]).filter(f=>f.id!==id)}})});controls.open=wasOpen;mount.replaceChildren(controls);}
+function applyMeasuredColumns(columns,candidateId,removed=false){
+ try{
+  const next=applyEdit(project,{op:'room',patch:{columns}});
+  if(JSON.stringify(project)===JSON.stringify(next)){status('No column changes to apply.','لا توجد تغييرات على العمود لتطبيقها.');return true;}
+  commit(next);status(removed?'Measured column removed. Furniture and priced subtotal are unchanged.':'Measured column saved. Furniture and priced subtotal are unchanged.',removed?'تم حذف العمود المقاس. لم يتغيّر الأثاث أو المجموع الجزئي المسعّر.':'تم حفظ العمود المقاس. لم يتغيّر الأثاث أو المجموع الجزئي المسعّر.');return true;
+ }catch(error){
+  const message=String(error.message||''),errors=message.split('; '),columnConflict=errors.some(e=>e.startsWith(candidateId+' overlaps measured column ')||e.includes(' overlaps measured column '+candidateId)&&!project.pieces.some(p=>e.startsWith(p.id+' ')));
+  const reasons=message.includes('column dimensions')?['Check column dimensions and room bounds.','تحقّق من قياسات العمود وحدود الغرفة.']:message.includes('measured door reserve')?['Column blocks the measured door access reserve.','يتداخل العمود مع مساحة دخول الباب المقاسة.']:message.includes('measured window reserve')?['Column blocks the measured window reserve.','يتداخل العمود مع المساحة المحجوزة للنافذة المقاسة.']:columnConflict?['Column overlaps another measured column.','يتداخل العمود مع عمود مقاس آخر.']:message.includes('overlaps measured column')?['Column overlaps existing furniture.','يتداخل العمود مع الأثاث الحالي.']:['Check the measured column and site dimensions.','تحقّق من العمود المقاس وقياسات الموقع.'];
+  status('Column change not applied. '+reasons[0]+' Design unchanged.','لم يُطبّق تعديل العمود. '+reasons[1]+' لم يتغيّر التصميم.',true);return false;
+ }
+}
+function renderRoomOpenings(){
+ const mount=$('#room-features-mount');if(!mount)return;
+ const wasOpen=mount.querySelector('#room-features')?.open??false,columnOpen=mount.querySelector('#room-columns')?.open??false;
+ const controls=mountRoomFeatures({room:project.room,lang,createId:uid,onApply:feature=>{const features=(project.room.features??[]).filter(f=>f.id!==feature.id).concat(feature);return edit({op:'room',patch:{features}});},onRemove:id=>edit({op:'room',patch:{features:(project.room.features??[]).filter(f=>f.id!==id)}})});controls.open=wasOpen;
+ const columnControls=mountRoomColumns({room:project.room,lang,createId:uid,onApply:column=>{const columns=[...(project.room.columns??[])],i=columns.findIndex(c=>c.id===column.id);if(i<0)columns.push(column);else columns[i]=column;return applyMeasuredColumns(columns,column.id);},onRemove:id=>applyMeasuredColumns((project.room.columns??[]).filter(c=>c.id!==id),id,true)});
+ columnControls.open=columnOpen;mount.replaceChildren(controls,columnControls);
+}
 function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();renderViews();designerView?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});}
 const renderer=createRenderer($('#viewport'),id=>choose(id),{onViewChange:view=>{if(cameras.has(view)){cameraMode=view;$('#viewport').dataset.cameraMode=view;$('#workspace-view-controls')?.setCamera?.(view);}}});
 for(const b of $$('[data-start]'))b.addEventListener('click',()=>boot(b.dataset.start));

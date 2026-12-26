@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, measuredColumnNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -581,3 +581,34 @@ assert.equal(estimate(glassRoom).unquotedFronts.length,1);assert.equal(estimate(
 assert.match(designSpeechSummary(glassRoom,{estimate:estimate(glassRoom)}),/Glass display cabinet: 1/);
 assert.doesNotMatch(designSpeechSummary(glassRoom,{estimate:estimate(glassRoom)}),/Visual glazing choices/);
 console.log('PASS: actual smoked/frosted glazing profiles on effective glass only, baseline price unchanged, bilingual supplier quote and combined sliding/LED flags, standard restores labels.');
+
+
+// Measured existing columns are site obstructions, not countable furniture
+// or supplied construction components; the full-height representation is
+// a site-verification assumption, not a structural certification.
+const columnBase=structuredClone(glassRoom),columnBaseQuote=estimate(columnBase),columnBaseBom=bom(columnBase);
+assert.equal(measuredColumnNote(columnBase.room),'');
+const columns=[{id:'private-column-one',x:300,z:2000,w:400,d:500},{id:'private-column-two',x:3500,z:2400,w:300,d:300}];
+let columnRoom=applyEdit(columnBase,{op:'room',patch:{columns}});
+assert.deepEqual(estimate(columnRoom),columnBaseQuote);
+assert.deepEqual(bom(columnRoom).panels,columnBaseBom.panels);
+assert.equal(columnRoom.pieces.length,columnBase.pieces.length);
+const columnEn=designSpeechSummary(columnRoom,{estimate:estimate(columnRoom)}),columnAr=designSpeechSummary(columnRoom,{lang:'ar-JO',estimate:estimate(columnRoom)});
+assert.match(columnEn,/Recorded existing room columns: 2/);
+assert.match(columnEn,/modeled as full-height; verify dimensions and actual structure on site/);
+assert.match(columnEn,/not furniture and are excluded from the furniture estimate and construction quantities/);
+assert.match(columnEn,/Editable pieces: 3/);
+assert.match(columnEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(columnEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(columnAr,/الأعمدة القائمة المسجّلة في الغرفة: ٢/);
+assert.match(columnAr,/ممثّلة بارتفاع الغرفة كاملاً/);
+assert.match(columnAr,/ليست أثاثاً ولا يشملها تقدير الأثاث أو كميات الإنشاء/);
+assert.doesNotMatch(columnEn+columnAr,/private-column-one|private-column-two/);
+assert.match(designSpeechSummary(columnRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(columnRoom,{lang:'ar-JO',estimate:{total:1250.25}}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.equal(measuredColumnNote({...columnRoom.room,columns:[{...columns[0],w:-1}]}),'');
+assert.equal(measuredColumnNote({...columnRoom.room,columns:[columns[0],columns[0]]}),'');
+columnRoom=applyEdit(columnRoom,{op:'room',patch:{columns:[]}});
+assert.equal(measuredColumnNote(columnRoom.room),'');
+assert.equal(designSpeechSummary(columnRoom,{estimate:estimate(columnRoom)}),designSpeechSummary(columnBase,{estimate:columnBaseQuote}));
+console.log('PASS: actual measured full-height columns excluded from furniture/BOM/quote, exact bilingual counts and JOD/fils, existing exclusions, invalid column records and absent legacy unchanged.');

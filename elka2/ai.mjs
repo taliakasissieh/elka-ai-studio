@@ -241,7 +241,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||(project.room.columns??[]).length>0)return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -603,6 +603,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(worktop!==undefined&&canonical(worktopFor(candidate.pieces.find(p=>p.id===(edit.op==='add'?edit.piece.id:edit.id))))!==canonical(worktop))
       fail('the resulting worktop differs from the exact proposal');
     if(canonical(candidate.room.features??[])!==canonical(project.room.features??[]))fail('measured room openings changed');
+    if(own(candidate.room,'columns')!==own(project.room,'columns')||canonical(candidate.room.columns??[])!==canonical(project.room.columns??[]))fail('measured room columns changed');
   }
   // A selected fitting-specific macro is a real design choice, not merely
   // a marketing label. Refinements cannot silently violate its advertised
@@ -619,6 +620,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(!wardrobes.length||wardrobes.some(p=>interiorFor(p)?.front!==selected.frontPreference))
       fail('refinement violates selected sliding-front programme');
   }
+  if(own(candidate.room,'columns')!==own(project.room,'columns')||canonical(candidate.room.columns??[])!==canonical(project.room.columns??[]))fail('measured room columns changed');
   validateManualLightingPreservation(project,candidate);
   validateManualTableProfilePreservation(project,candidate);
   validateManualSectionalHandPreservation(project,candidate);

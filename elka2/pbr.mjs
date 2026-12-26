@@ -4,6 +4,7 @@ import * as THREE from './vendor/three.module.min.js';
 import {geometry,detailGeometry} from './render.mjs';
 import {lightingPlan,interiorPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
+import {roomColumnZones} from './room-features.mjs';
 import {addArchitecturalStyling} from './architectural-scene.mjs';
 import {materialMapKey,materialMapImage} from './pbr-materials.mjs';
 export {preloadMaterialMaps,loadedMaterialMaps} from './pbr-materials.mjs';
@@ -114,6 +115,10 @@ function cameraFor(project,aspect,az,el,view,options={}){
   for(const p of project.pieces){const swap=p.rotation===90||p.rotation===270,y=(p.y??(p.type==='wall'?1450:0))/1000;
    const lo=new THREE.Vector3(p.x/1000,y,p.z/1000),hi=new THREE.Vector3((p.x+(swap?p.d:p.w))/1000,y+p.h/1000,(p.z+(swap?p.w:p.d))/1000);bb.expandByPoint(lo);bb.expandByPoint(hi);obstacles.push({lo,hi,p});
   }
+  const furniture=obstacles.slice();
+  // Full-height columns obstruct the camera and sight rays, but are never
+  // targets, furniture context, seating, or priced pieces.
+  for(const c of roomColumnZones(r))obstacles.push({site:true,p:{type:'site-column',id:c.id,w:c.w,d:c.d,h:c.h},lo:new THREE.Vector3(c.x/1000,0,c.z/1000),hi:new THREE.Vector3((c.x+c.w)/1000,c.h/1000,(c.z+c.d)/1000)});
   const target=bb.isEmpty()?new THREE.Vector3(room.x*.5,1.2,room.z*.5):bb.getCenter(new THREE.Vector3());
   target.y=clamp(target.y,.8,Math.min(1.45,room.y*.60));
   if(project.kind==='kitchen'&&room.x>=3.8&&room.z>=3.6)target.y=Math.max(.95,target.y-.12);
@@ -128,7 +133,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   // Front-face and occlusion checks use the current bounding envelopes and rotations.
   const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','vanity','media-wall','tv','fridge','oven-tower','hob-base','dishwasher','sink','console','bed','sectional','sofa','lounge-chair','chair']);
   const blocks=(from,to,o)=>{
-   let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+.012,hi=o.hi[axis]-.012;if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return near>.008&&near<.96&&far>.008;
+   let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+(o.site?0:.012),hi=o.hi[axis]-(o.site?0:.012);if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return o.site?near>0&&near<.99999&&far>0:near>.008&&near<.96&&far>.008;
   };
   // Bedroom photography gives priority to the actual bed and its headboard,
   // not to the bounding box of storage behind the photographer. Keep all
@@ -158,7 +163,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
     let context=0,foreground=0;
     const heroDepth=q(c)[2];
     for(const o of obstacles){if(o===hero)continue;const a=boxCorners(o).map(q),mid=q(centerOf(o));
-      if(mid[2]>0&&Math.abs(mid[0])<half*aspect&&Math.abs(mid[1])<half&&!obstacles.some(other=>other!==o&&blocks(pos,centerOf(o),other)))context+=companion.includes(o)?.35:.14;
+      if(!o.site&&mid[2]>0&&Math.abs(mid[0])<half*aspect&&Math.abs(mid[1])<half&&!obstacles.some(other=>other!==o&&blocks(pos,centerOf(o),other)))context+=companion.includes(o)?.35:.14;
       if(a.every(v=>v[2]<.08))continue;
       // Large near silhouettes at the edge make a cramped image. Penalize
       // their projected occupied area, especially tall wardrobes and walls.
@@ -269,7 +274,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
      if(seatVisible<2)continue;
      const seatFit=seatProjected.filter(fits).length/8;
      let foreground=0,visibleContext=0;
-     for(const o of obstacles){if(o===hero||o===media||o===table)continue;const mid=q(centerOf(o)),a=corners(o).map(q);if(fits(mid)&&seen(pos,centerOf(o),o))visibleContext+=o.p.type==='display'?.28:.12;
+     for(const o of obstacles){if(o===hero||o===media||o===table)continue;const mid=q(centerOf(o)),a=corners(o).map(q);if(!o.site&&fits(mid)&&seen(pos,centerOf(o),o))visibleContext+=o.p.type==='display'?.28:.12;
       if(a.every(v=>v[2]<.08)||Math.min(...a.map(v=>v[2]))>Math.min(md,sd)*.65||o.hi.y<=.8)continue;
       const xmin=clamp(Math.min(...a.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...a.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...a.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...a.map(v=>v[1]))/half,-1,1);
       foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.55);
@@ -321,7 +326,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
       const half=clamp(Math.max(req*1.15,Math.min(contextReq*1.03,req*1.72),.49),.49,.84),fits=v=>v[2]>.2&&Math.abs(v[0])<half*aspect&&Math.abs(v[1])<half,zd=q(c)[2];
       let context=0,foreground=0;
       for(const o of obstacles){if(o===desk||o===chair)continue;const a=corners(o).map(q),mid=q(centerOf(o));
-       if(fits(mid)&&seen(pos,centerOf(o),o))context+=a.filter(fits).length/8*(storage.includes(o)?1:.6);
+       if(!o.site&&fits(mid)&&seen(pos,centerOf(o),o))context+=a.filter(fits).length/8*(storage.includes(o)?1:.6);
        if(a.every(v=>v[2]<.08)||Math.min(...a.map(v=>v[2]))>zd*.67||o.hi.y<=.8)continue;
        const xmin=clamp(Math.min(...a.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...a.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...a.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...a.map(v=>v[1]))/half,-1,1);
        foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.55);
@@ -366,7 +371,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
       const benchReq=benchPiece&&benchPiece!==principal?corners(benchPiece).map(q).reduce((r,v)=>v[2]>.20?Math.max(r,Math.abs(v[0])/aspect,Math.abs(v[1])):r,req):req;
       const half=clamp(Math.max(req*1.17,Math.min(adjReq*1.035,req*1.72),focal===seating?Math.min(benchReq*1.03,.84):0,.52),.52,.84),fits=v=>v[2]>.2&&Math.abs(v[0])<half*aspect&&Math.abs(v[1])<half,depth=q(c)[2];let context=0,foreground=0,benchFit=0;
       for(const o of obstacles){if(o===principal)continue;const aa=corners(o).map(q),mid=q(centerOf(o)),fit=aa.filter(fits).length/8;
-       if(o===benchPiece)benchFit=fit;if(fits(mid)&&seen(pos,centerOf(o),o))context+=fit*(adjacent.includes(o)?1.1:o===benchPiece?.9:.55);
+       if(o===benchPiece)benchFit=fit;if(!o.site&&fits(mid)&&seen(pos,centerOf(o),o))context+=fit*(adjacent.includes(o)?1.1:o===benchPiece?.9:.55);
        if(o===benchPiece||aa.every(v=>v[2]<.08)||Math.min(...aa.map(v=>v[2]))>depth*.65||o.hi.y<=.8)continue;
        const xmin=clamp(Math.min(...aa.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...aa.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...aa.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...aa.map(v=>v[1]))/half,-1,1);foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.55);
       }
@@ -435,7 +440,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   }
   const qualityAt=pos=>{
    let visible=0,frontScore=0,total=0,nearby=0;
-   for(const o of obstacles){const {p,lo,hi}=o,center=lo.clone().add(hi).multiplyScalar(.5),rad=(p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),depth=p.d/2000;
+   for(const o of furniture){const {p,lo,hi}=o,center=lo.clone().add(hi).multiplyScalar(.5),rad=(p.rotation||0)*Math.PI/180,n=new THREE.Vector3(Math.sin(rad),0,Math.cos(rad)),depth=p.d/2000;
     const surface=center.clone().addScaledVector(n,depth-.005),front=frontTypes.has(p.type),weight=clamp(Math.sqrt((hi.x-lo.x)*(hi.z-lo.z))+(hi.y-lo.y)*.22,.4,2.1)*(['bed','sectional','sofa','media-wall','wardrobe','vanity'].includes(p.type)?1.22:1);
     const targetPoint=front?surface:center.clone();targetPoint.y=lo.y+(hi.y-lo.y)*.63;
     const topPoint=center.clone();topPoint.y=hi.y-.015;
@@ -456,7 +461,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
    if(media){const b=view(media);return 3.2*Math.max(0,a.facing)+.35*Math.max(0,b.facing)+(a.seen?2.3:0)+(b.seen?.30:0)-Math.max(0,1.65-a.length)*3-Math.max(0,a.length-3.0)*1.4;}
    return 2.2*Math.max(0,a.facing)+(a.seen?1:0);
   };
-  const framed=project.kind==='living'&&hero?obstacles.filter(o=>['sofa','sectional','lounge-chair','coffee-table','side-table','chair'].includes(o.p.type)):obstacles;
+  const framed=project.kind==='living'&&hero?furniture.filter(o=>['sofa','sectional','lounge-chair','coffee-table','side-table','chair'].includes(o.p.type)):furniture;
   const framingAt=pos=>{
    const forward=target.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),up=new THREE.Vector3().crossVectors(right,forward).normalize();let required=.38;
    for(const o of framed)for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z]){
@@ -715,7 +720,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
   const kind=!fixture&&f.material===0?7:f.material;
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
-  const wallCast=windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||''),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece,f.part);
+  const wallCast=/^site-column-/.test(f.part||'')||(windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||'')),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece,f.part);
   const loaded=!!materialMapImage(mapKey),ledSources=lit.has(f.id)&&interiorLedFace(f,piece)?lit.get(f.id):null;
   const mirrorTheta=f.theta??(piece?.rotation||0)*Math.PI/180,mirrorNormal=new THREE.Vector3(Math.sin(mirrorTheta),0,Math.cos(mirrorTheta)),mirrorFront=!!mirrorPlanes&&(kind===10||kind===15)&&new THREE.Vector3(...f.n).dot(mirrorNormal)>.999;
   const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0)+(ledSources?'|led:'+f.id:'')+(mirrorFront?'|mirror-plane:'+f.id+'|'+f.part:'');
@@ -903,7 +908,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=roomView?.49:softInterior?.36:.48;}
   const {cam,angle,room,inside,detail,target:detailTarget,span:detailSpan,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId,diningFocus,seatingFocus});
   const useRoomField=roomIllumination!==false&&roomView&&inside,measuredDaylight=useRoomField&&(project.room.features||[]).some(f=>f.type==='window');
-  const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
+  const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,furnitureStyling=requestedStyling&&!columnStylingOmitted;
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
   const glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
@@ -934,7 +939,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const fill=new THREE.DirectionalLight(0xe9f1ff,useRoomField?(measuredDaylight?.42:.50):roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
   if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   let displayDiagnostics={pieces:0,objects:0,books:0,ceramics:0,tableware:0},tableDiagnostics={pieces:0,objects:0,settings:0,coffeeTables:0};
-  if(view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0)){const context=addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true,displayStyling:displayStyling!==false,tableStyling:tableStyling!==false},resources);displayDiagnostics=context?.displayStyling??displayDiagnostics;tableDiagnostics=context?.tableStyling??tableDiagnostics;}
+  if(furnitureStyling){const context=addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true,displayStyling:displayStyling!==false,tableStyling:tableStyling!==false},resources);displayDiagnostics=context?.displayStyling??displayDiagnostics;tableDiagnostics=context?.tableStyling??tableDiagnostics;}
   const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam)):inspectionSources.length?installRoomIrradiance(scene,inspectionSources):null;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
   const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?'measured-window-bounce':'studio-bounce'):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
@@ -952,7 +957,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
    lightingMode='standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null};
+  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

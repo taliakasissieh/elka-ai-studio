@@ -31,6 +31,36 @@ export function validateRoomFeatures(room,pieces=[]){
  }
  return errors;
 }
+// Optional measured full-height columns. These are existing site obstructions,
+// not furniture, supplied structural products, or a verified structural design.
+const columnFields=['id','x','z','w','d'],safeId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id);
+const rectOverlap=(a,b)=>overlap(a.x,a.w,b.x,b.w)&&overlap(a.z,a.d,b.z,b.d);
+export function validateRoomColumns(room,pieces=[]){
+ if(!room||!Object.hasOwn(room,'columns'))return [];
+ if(!Array.isArray(room.columns)||room.columns.length>12)return ['Room columns must be a list of at most 12 measured columns'];
+ if(!Number.isInteger(room.w)||!Number.isInteger(room.d)||!Number.isInteger(room.h))return ['Invalid room dimensions for measured columns'];
+ const errors=[],ids=new Set((Array.isArray(room.features)?room.features:[]).map(f=>f?.id).filter(safeId)),good=[];
+ for(const c of room.columns){
+  if(!plain(c)||Object.keys(c).length!==columnFields.length||!columnFields.every(k=>Object.hasOwn(c,k))||!safeId(c.id)||ids.has(c.id)||pieces.some(p=>p?.id===c.id)){errors.push('Invalid or duplicate room column');continue;}
+  ids.add(c.id);
+  if(!int(c.x,0,room.w)||!int(c.z,0,room.d)||!int(c.w,100,3000)||!int(c.d,100,3000)||c.x+c.w>room.w||c.z+c.d>room.d){errors.push(c.id+': column dimensions exceed room or are invalid');continue;}
+  good.push(c);
+ }
+ for(let i=0;i<good.length;i++)for(let j=0;j<i;j++)if(rectOverlap(good[i],good[j]))errors.push(good[i].id+' overlaps measured column '+good[j].id);
+ const openings=(Array.isArray(room.features)?room.features:[]).filter(f=>f&&['door','window'].includes(f.type)&&WALLS.includes(f.wall)&&Number.isInteger(f.offsetMm)&&Number.isInteger(f.widthMm)&&f.widthMm>0);
+ for(const c of good){
+  for(const f of openings)if(rectOverlap(c,featureZone(room,f,f.type==='door'?Math.min(f.widthMm,900):100)))errors.push(c.id+' overlaps measured '+f.type+' reserve '+f.id);
+  for(const p of pieces){
+   if(!p||![p.x,p.z,p.w,p.d].every(Number.isInteger)||![0,90,180,270].includes(p.rotation))continue;
+   const turned=p.rotation===90||p.rotation===270,b={x:p.x,z:p.z,w:turned?p.d:p.w,d:turned?p.w:p.d};
+   if(rectOverlap(c,b))errors.push((p.id||'Component')+' overlaps measured column '+c.id);
+  }
+ }
+ return errors;
+}
+export function roomColumnZones(room){
+ return (Array.isArray(room?.columns)?room.columns:[]).map(c=>({...c,y:0,h:room.h,physical:true}));
+}
 // Partition by measured opening edges; retain only solid cells. Merge adjacent
 // horizontal cells per vertical row, preserving exact cutout area without holes in walls.
 export function wallSegments(room,wall){

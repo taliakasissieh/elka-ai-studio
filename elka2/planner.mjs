@@ -7,7 +7,8 @@ const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','ch
 const types=new Map(CATALOG.map(c=>[c.type,c]));
 const invalid=()=>{throw new Error('Enter a supported room type, style and whole millimetre dimensions.');};
 function validateBrief(b){
-  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent','features','frontPreference'].includes(k))||
+  if(b&&typeof b==='object'&&Object.hasOwn(b,'columns')&&(!Array.isArray(b.columns)||b.columns.length))throw new Error('Measured columns require manual room planning; prepared layout proposals do not yet support columns.');
+  if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent','features','frontPreference','columns'].includes(k))||
     !['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(b.kind)||!Object.hasOwn(styles,b.style)||
     !['w','d','h'].every(k=>Number.isSafeInteger(b[k]))||
     b.w<1000||b.w>20000||b.d<1000||b.d>20000||b.h<1800||b.h>6000||

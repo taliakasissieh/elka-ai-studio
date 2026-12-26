@@ -13,3 +13,9 @@
 .reader-controls{padding-top:9px;display:flex;flex-wrap:wrap;gap:5px}
 .reader-controls button{min-height:40px;background:transparent;border-color:#ded1bf;color:#fff4e6;font-size:12px;padding:7px}
 .reader-controls button:disabled{opacity:.55}.reader-controls p{flex:1 0 100%;margin:3px 0!important}
+/* Fixed measured architecture, not a furniture selection. */
+.room-columns summary{min-height:44px}.room-columns .column-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.room-columns .column-fields input,.room-columns .room-feature-list button,.column-actions button{min-height:44px;min-width:44px}
+.column-actions{display:flex;flex-wrap:wrap;gap:8px}.column-status{font-size:12px;line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere}
+.column-status[data-error=true]{color:#a23d2f;font-weight:650}
+.room-columns summary:focus-visible,.room-columns input:focus-visible,.room-columns button:focus-visible{outline:2px solid #6c4c31;outline-offset:2px}

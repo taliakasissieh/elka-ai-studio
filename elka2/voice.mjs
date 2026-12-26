@@ -5,6 +5,7 @@
  */
 import { CATALOG, interiorFor, deskConceptPlan } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
+import { validateRoomColumns } from './room-features.mjs';
 import { reviewProject } from './review.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
@@ -245,6 +246,15 @@ export function measuredOpeningCounts(room){
   const measured=features.filter(f=>['door','window'].includes(f?.type)&&['north','south','east','west'].includes(f.wall)&&[f.offsetMm,f.widthMm,f.sillMm,f.heightMm].every(Number.isInteger)&&f.offsetMm>=0&&f.widthMm>0&&f.sillMm>=0&&f.heightMm>0);
   return {door:measured.filter(f=>f.type==='door').length,window:measured.filter(f=>f.type==='window').length};
 }
+// Existing architectural obstructions are not editable furniture or a
+// construction quantity. Only announce complete measured column records.
+export function measuredColumnNote(room,lang='en',pieces=[]){
+  const columns=Array.isArray(room?.columns)?room.columns:[];
+  if(!columns.length||validateRoomColumns(room,pieces).length)return '';
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`الأعمدة القائمة المسجّلة في الغرفة: ${n.format(columns.length)}. عوائق موقع مستطيلة ممثّلة بارتفاع الغرفة كاملاً؛ يلزم التحقق من القياسات والإنشاء الفعلي في الموقع. ليست أثاثاً ولا يشملها تقدير الأثاث أو كميات الإنشاء.`:
+    `Recorded existing room columns: ${n.format(columns.length)}. Rectangular site obstructions, modeled as full-height; verify dimensions and actual structure on site. They are not furniture and are excluded from the furniture estimate and construction quantities.`;
+}
 // A compact accessible description of the current authoritative model.
 // Exclude project names, IDs, notes, user input and other potential personal data.
 export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
@@ -261,6 +271,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
+  const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);

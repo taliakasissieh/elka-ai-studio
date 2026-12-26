@@ -343,3 +343,24 @@ assert.equal(await profileModal.show(standardGlazing,'Standard glass'),true);ass
 profileResult={quality:'enhanced',actualView:'room',styled:false};assert.equal(await profileModal.show(customGlazing,'Chair detail',{existing:true,selectedId:'chair',initialView:'detail'}),true);assert.doesNotMatch(profileStage.children[1].textContent,/Custom glass tint and treatment/);profileModal.close();
 assert.equal(await profileModal.show(customGlazing,'Glass detail',{existing:true,selectedId:'glass',initialView:'detail'}),true);assert.match(profileStage.children[1].textContent,/Custom glass tint and treatment are illustrative/);profileModal.close();
 console.log('PASS custom glazing disclosure actual model, pure/fallback, EN/AR and selected detail.');
+
+const fixedColumnProject=profileEdit(profileProject('custom'),{op:'room',patch:{columns:[{id:'fixed-col',x:1300,z:1700,w:350,d:400}]}});
+lang='en';profileResult={quality:'enhanced',actualView:'room',styled:false};assert.equal(await profileModal.show(fixedColumnProject,'Measured room'),true);
+assert.match(profileStage.children[1].textContent,/Measured fixed columns are existing full-height architectural obstructions, not quoted furniture or construction/);
+lang='ar';profileModal.setLanguage();assert.match(profileStage.children[1].textContent,/الأعمدة الثابتة المقاسة عوائق معمارية/);profileModal.close();
+const withChair=profileEdit(fixedColumnProject,{op:'add',piece:{id:'chair',type:'chair',x:2500,z:2500,w:500,d:550,h:840,rotation:0,finish:'sand'}});
+lang='en';assert.equal(await profileModal.show(withChair,'Chair detail',{existing:true,selectedId:'chair',initialView:'detail'}),true);assert.doesNotMatch(profileStage.children[1].textContent,/Measured fixed columns are existing/);profileModal.close();
+assert.equal(await profileModal.show(profileProject('custom'),'Unmeasured room'),true);assert.doesNotMatch(profileStage.children[1].textContent,/Measured fixed columns are existing/);profileModal.close();
+console.log('PASS existing measured columns disclosure only full relevant model, EN/AR and unchanged selected detail.');
+
+// Actual renderer omission metadata, not just checkbox/request: optional
+// styling must not be represented as present in a room with measured columns.
+let columnRenderResult={quality:'enhanced',actualView:'room',styled:false,columnStylingOmitted:true};
+const columnModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:(p,opts)=>({...columnRenderResult,dataURL:'data:image/png;base64,abc=',actualView:opts.view==='room'?columnRenderResult.actualView:opts.view,columnStylingOmitted:opts.styled===true&&columnRenderResult.columnStylingOmitted}),onEdit:()=>{}});
+lang='en';assert.equal(await columnModal.show(fixedColumnProject,'Measured room'),true);
+const columnDialog=root.body.children.at(-1),columnStage=columnDialog.children[1],columnNotes=columnStage.children[1];
+assert.equal(columnStage.attrs['data-column-styling-omitted'],'true');assert.equal(columnStage.attrs['data-styled'],'false');assert.match(columnNotes.textContent,/Optional room styling was withheld/);assert.doesNotMatch(columnNotes.textContent,/Rugs, art, decorative lighting/);
+lang='ar';columnModal.setLanguage();assert.match(columnNotes.textContent,/تم استبعاد تنسيق الغرفة الاختياري/);
+lang='en';columnDialog.children[2].children[0].checked=false;columnDialog.children[2].children[0].events.change();await new Promise(r=>setTimeout(r,0));assert.equal(columnStage.attrs['data-column-styling-omitted'],'false');assert.doesNotMatch(columnNotes.textContent,/Optional room styling was withheld/);columnModal.close();
+columnRenderResult={quality:'concept',actualView:'perspective',styled:false,columnStylingOmitted:true};assert.equal(await columnModal.show(fixedColumnProject,'Fallback'),true);assert.equal(columnStage.attrs['data-column-styling-omitted'],'false');assert.doesNotMatch(columnNotes.textContent,/Optional room styling was withheld/);columnModal.close();
+console.log('PASS actual omitted column styling metadata bilingual, pure and concept fallback suppression.');
