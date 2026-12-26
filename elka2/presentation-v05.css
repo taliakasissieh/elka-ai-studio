@@ -60,3 +60,19 @@
  .elka-image-presentation .elka-render-presentation-footer>.elka-image-presentation-angles{grid-column:1/-1}
  .elka-image-presentation .elka-render-presentation-footer>.primary,.elka-image-presentation .elka-preview-save{min-width:0;font-size:12px;padding:8px 6px}
 }
+
+
+/* Explicit seating-focused camera, available only for actual living-room seating.
+   Older camera order and isolated selected-detail affordance stay intact. */
+.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true]{grid-template-columns:repeat(5,minmax(0,1fr))}
+.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true][data-has-detail=true]{grid-template-columns:repeat(6,minmax(0,1fr))}
+.elka-image-presentation [data-preview-camera=seating]{font-weight:700}
+.elka-image-presentation [data-preview-camera=seating][hidden]{display:none!important}
+@media(max-width:870px){
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true],.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true][data-has-detail=true]{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true] [data-preview-camera=detail]{grid-column:auto}
+}
+@media(max-width:560px){
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true],.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true][data-has-detail=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true]:not([data-has-detail=true]) [data-preview-camera=seating]{grid-column:1/-1}
+}

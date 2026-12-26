@@ -304,3 +304,28 @@ assert.doesNotMatch(profileStage.children[1].textContent,/Selected upholstery co
 assert.equal(await profileModal.show(customFabric,'Sectional detail',{existing:true,selectedId:'sectional',initialView:'detail'}),true);
 assert.match(profileStage.children[1].textContent,/Selected upholstery colours and textures/);profileModal.close();
 console.log('PASS actual upholstery unquoted disclosure, EN/AR, handedness combination, pure and simplified views and selected detail scope.');
+
+// Explicit living-room seating camera is a request separate from the actual
+// renderer result. It keeps room styling/operations and all prior camera indices.
+const seatProject=profileProject('living'),seat=seatProject.pieces.find(p=>p.type==='sofa'),seatDetails={existing:true,selectedId:seat.id,operations:{[seat.id]:{door:0,drawer:0}},selectedLabel:{en:'Sofa',ar:'كنبة'}};
+let seatResult={quality:'enhanced',actualView:'room',seatingFocus:true},seatCalls=[],seatEdits=[];
+const seatModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:(p,opts)=>{seatCalls.push({p,opts});return {dataURL:'data:image/png;base64,abc=',quality:seatResult.quality,actualView:opts.view==='room'?seatResult.actualView:opts.view,seatingFocus:seatResult.seatingFocus,styled:opts.styled}},onEdit:(...args)=>seatEdits.push(args)});
+lang='en';assert.equal(await seatModal.show(seatProject,'Living room',seatDetails),true);
+const seatDialog=root.body.children.at(-1),seatStage=seatDialog.children[1],seatAngles=seatDialog.children[3].children[0],seatButton=seatAngles.children[5],seatStyling=seatDialog.children[2],seatStyleCheck=seatStyling.children[0];
+assert.equal(seatButton.attrs['data-preview-camera'],'seating');assert.equal(seatButton.hidden,false);assert.equal(seatButton.textContent,'Seating view');assert.equal(seatCalls[0].opts.view,'room');assert.equal(seatCalls[0].opts.seatingFocus,undefined);assert.equal(seatStage.attrs['data-seating-focus'],'false');
+seatButton.click();await new Promise(r=>setTimeout(r,0));assert.equal(seatCalls.at(-1).opts.view,'room');assert.equal(seatCalls.at(-1).opts.seatingFocus,true);assert.equal(seatCalls.at(-1).opts.styled,true);assert.deepEqual(seatCalls.at(-1).opts.operations,seatDetails.operations);assert.equal(seatButton.attrs['aria-pressed'],'true');assert.equal(seatStyling.hidden,false);assert.equal(seatStage.attrs['data-seating-focus'],'true');assert.match(seatStage.children[1].textContent,/Seating-focused eye-level view from inside the modeled room.*Full model/);assert.match(seatStage.children[0].children[0].alt,/Seating-focused room view/);
+lang='ar';seatModal.setLanguage();assert.equal(seatButton.textContent,'منظر الجلسة');assert.match(seatStage.children[1].textContent,/يركّز على الكنبة والمقاعد المجاورة/);
+lang='en';seatStyleCheck.checked=false;seatStyleCheck.events.change();await new Promise(r=>setTimeout(r,0));assert.equal(seatCalls.at(-1).opts.seatingFocus,true);assert.equal(seatCalls.at(-1).opts.styled,false);assert.equal(seatStage.attrs['data-seating-focus'],'true');
+for(const [result,pattern] of [
+ [{quality:'enhanced',actualView:'room',seatingFocus:false},/showing the regular room view instead/],
+ [{quality:'enhanced',actualView:'room-cutaway',seatingFocus:true},/showing an exterior cutaway instead/],
+ [{quality:'concept',actualView:'perspective',seatingFocus:true},/showing a model preview instead/]
+]){
+ seatResult=result;seatButton.click();await new Promise(r=>setTimeout(r,0));assert.equal(seatStage.attrs['data-seating-focus'],'false');assert.match(seatStage.children[1].textContent,pattern);assert.doesNotMatch(seatStage.children[1].textContent,/Seating-focused eye-level view from inside/);assert.doesNotMatch(seatStage.children[0].children[0].alt,/Seating-focused room view/);
+}
+seatResult={quality:'enhanced',actualView:'room',seatingFocus:true};seatAngles.children[1].click();await new Promise(r=>setTimeout(r,0));assert.equal(seatCalls.at(-1).opts.view,'perspective');assert.equal(seatCalls.at(-1).opts.seatingFocus,undefined);assert.equal(seatStage.attrs['data-seating-focus'],'false');assert.equal(seatStyling.hidden,true);
+seatAngles.children[4].click();await new Promise(r=>setTimeout(r,0));assert.equal(seatCalls.at(-1).opts.view,'detail');assert.equal(seatCalls.at(-1).opts.focusId,seat.id);assert.equal(seatCalls.at(-1).opts.seatingFocus,undefined);assert.equal(seatStage.attrs['data-seating-focus'],'false');
+seatDialog.children[3].children[2].click();assert.deepEqual(seatEdits.at(-1)[0],seatProject);assert.deepEqual(seatEdits.at(-1)[1],seatDetails);
+assert.equal(await seatModal.show({...seatProject,kind:'custom'},'Custom room'),true);assert.equal(seatButton.hidden,true);const beforeCalls=seatCalls.length;seatButton.click();await new Promise(r=>setTimeout(r,0));assert.equal(seatCalls.length,beforeCalls);seatModal.close();
+assert.equal(await seatModal.show({...seatProject,pieces:seatProject.pieces.filter(p=>!['sofa','sectional'].includes(p.type))},'No seating'),true);assert.equal(seatButton.hidden,true);seatModal.close();
+console.log('PASS explicit living seating camera request/actual distinction, EN/AR, style and operation handoff, fallback suppression, eligible-only button and unchanged model.');
