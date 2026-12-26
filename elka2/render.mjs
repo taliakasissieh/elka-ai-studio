@@ -184,6 +184,40 @@ export function geometry(project,selected,az,options={}){
     for(let j=0;j<N;j++)push([r.center,r.points[j],r.points[(j+1)%N],r.points[(j+1)%N]],Array(4).fill(n),c,ref);
    }
  };
+ // Dining-chair back: an upholstered shell swept around the sitter, with
+ // rounded end returns and a gently arched crest. The continuous rear posts
+ // intersect its padded body, not a detached flat panel. Same concept part ID,
+ // no extra trim/hardware or factory specifications.
+ const chairBack=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part)=>{
+  if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
+  const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]);
+  const samples=[-1,-.98,-.945,-.92,-.89,-.76,-.58,-.36,0,.36,.58,.76,.89,.92,.945,.98,1],rings=[];
+  for(const u of samples){
+   const abs=Math.abs(u),end=Math.pow(abs,18),hh=h*(1-.085*end),dd=d*(1-.19*end),y=cy-h*(.024*abs*abs),z=cz+d*(.52*u*u),r=Math.min(dd*.39,hh*.085);
+   const points=[];for(const [sy,sz,start] of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,Math.PI*1.5]])for(let j=0;j<5;j++){
+    const a=start+j*Math.PI/8;points.push([cx+u*w/2,y+sy*(hh/2-r)+r*Math.cos(a),z+sz*(dd/2-r)+r*Math.sin(a)]);
+   }
+   rings.push({points,center:[cx+u*w/2,y,z]});
+  }
+  const N=rings[0].points.length,cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],sub=(a,b)=>a.map((v,i)=>v-b[i]);
+  const normals=rings.map((r,i)=>r.points.map((p,j)=>{
+   const tangent=sub(r.points[(j+1)%N],r.points[(j+N-1)%N]),along=sub(rings[Math.min(i+1,rings.length-1)].points[j],rings[Math.max(0,i-1)].points[j]);let n=norm(cross(tangent,along));if(dot(n,sub(p,r.center))<0)n=n.map(v=>-v);
+   // Soft rolled end at the closure; normals blend smoothly toward the end cap.
+   const blend=Math.pow(Math.abs(samples[i]),30)*.65;n=norm([n[0]*(1-blend)+Math.sign(samples[i])*blend,n[1]*(1-blend),n[2]*(1-blend)]);return rn(n);
+  }));
+  const push=(local,vn,C,ref)=>{
+   const vs=local.map(tr),mid=vs[0].map((_,i)=>vs.reduce((a,p)=>a+p[i],0)/vs.length),reference=tr(ref);let n=norm(cross(sub(vs[1],vs[0]),sub(vs[2],vs[0])));if(dot(n,sub(mid,reference))<0)n=n.map(v=>-v);
+   out.push({vs,n,vn,c:C,id,material:4,part});
+  };
+  for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){
+   const k=(j+1)%N,a=rings[i],b=rings[i+1],ref=a.center.map((v,m)=>(v+b.center[m])/2),seam=(Math.abs(samples[i])>=.89&&Math.abs(samples[i+1])>=.89&&Math.abs(samples[i])<=.92&&Math.abs(samples[i+1])<=.92);
+   push([a.points[j],a.points[k],b.points[k],b.points[j]],[normals[i][j],normals[i][k],normals[i+1][k],normals[i+1][j]],seam?tint(c,.92):c,ref);
+  }
+  for(const [i,sign] of [[0,-1],[rings.length-1,1]]){
+   const r=rings[i],n=rn([sign,0,0]),ref=[r.center[0]-sign,r.center[1],r.center[2]];
+   for(let j=0;j<N;j++)push([r.center,r.points[j],r.points[(j+1)%N],r.points[(j+1)%N]],[n,normals[i][j],normals[i][(j+1)%N],normals[i][(j+1)%N]],c,ref);
+  }
+ };
  // A draped, softly wrinkled duvet within the bed envelope. Decorative bedding is explicitly
  // presentation-only and can be omitted; mattress and headboard remain actual furniture visuals.
  const duvet=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part)=>{
@@ -557,7 +591,8 @@ export function geometry(project,selected,az,options={}){
    // up through the upholstered back. No disconnected blocks or floating seat/back pieces.
    const sh=h*.52,seatH=Math.min(h*.11,85),apronH=Math.min(h*.065,55),seatBottom=sh-seatH,legH=seatBottom-apronH,postW=Math.min(w*.084,d*.09,46),backD=d*.15,seatD=d*.88,backZ=-d/2+backD*.55,cloth=wood.map(v=>clamp(v*.48+.42,0,1));
    tagged('chair-seat-apron',0,legH+apronH/2,d*.015,w*.90,apronH,d*.90,wood,wm);
-   soft(0,seatBottom+seatH/2,d*.045,w*.91,seatH,seatD,cloth,Math.min(22,seatH*.24),'chair-seat',4);
+   if(kind==='chair')pillow(0,Y+seatBottom+seatH/2,d*.045,w*.91,seatH,seatD,cloth,id,theta,tx,tz,'chair-seat','y',true);
+   else soft(0,seatBottom+seatH/2,d*.045,w*.91,seatH,seatD,cloth,Math.min(22,seatH*.24),'chair-seat',4);
    for(const x of [-1,1]){
     const postX=x*(w*.40-postW*.16),frontZ=d*.39,topY=kind==='chair'?h*.96:legH+apronH*.65;
     e(postX,(legH+apronH*.65)/2,frontZ,postW,legH+apronH*.65,postW,wood,wm,'chair-front-leg-'+x,'y',.64);
@@ -565,7 +600,7 @@ export function geometry(project,selected,az,options={}){
     e(postX,topY/2,backZ,postW,topY,postW,wood,wm,'chair-rear-post-'+x,'y',.75);
     tagged('chair-side-stretcher-'+x,postX,legH*.70,(frontZ+backZ)/2,postW*.60,postW*.52,frontZ-backZ,wood,wm);
    }
-   if(kind==='chair'){const bh=h-sh,cy=sh+bh*.49;soft(0,cy,backZ+backD*.14,w*.82,bh*.98,backD*.88,cloth,Math.min(35,bh*.11),'chair-back',4);}
+   if(kind==='chair'){const bh=h-sh,cy=sh+bh*.455;chairBack(0,Y+cy,backZ+backD*.06,w*.94,bh*1.075,backD*1.04,cloth,id,theta,tx,tz,'chair-back');}
   }
   else if(seat){
     const roomy=kind==='sofa'||kind==='lounge-chair',sh=h*(roomy?.49:.52),leg=Math.min(roomy?125:205,sh*.55),sw=roomy?Math.min(w*.13,170):Math.min(w*.08,38),sd=roomy?Math.min(d*.24,220):Math.min(d*.16,75),seatD=d-sd,cloth=wood.map(v=>clamp(v*.57+.35,0,1)),base=tint(cloth,.82),cush=tint(cloth,1.06),n=kind==='sofa'?Math.max(2,Math.min(4,Math.round(w/730))):1;
