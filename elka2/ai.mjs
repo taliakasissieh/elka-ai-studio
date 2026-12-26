@@ -91,6 +91,29 @@ export function validateManualLightingPreservation(original,result){
   if(before.some(p=>result.pieces.find(x=>x.id===p.id)?.lighting!==p.lighting)||
      result.pieces.filter(lit).some(p=>!before.some(x=>p.id===x.id)))fail('manual lighting must be preserved; remove it manually first');
 }
+// The manual rounded profile is a concept surface change. It is not a
+// provider tool field or approved machining price.
+const roundedTable=p=>p.tableProfile==='rounded';
+export function validateTableProfileQuote(project,quote){
+  const expected=project.pieces.filter(roundedTable),details=quote.unquotedTableProfiles??[];
+  if(!Array.isArray(details)||details.length!==expected.length||!Array.isArray(quote.items))fail('invalid table profile quote scope');
+  const records=new Map(details.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==details.length||lines.size!==quote.items.length)fail('duplicate table profile quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted table profile');
+    shape(detail,['id','type','tableProfile','reason']);
+    if(detail.type!==p.type||detail.tableProfile!==p.tableProfile||detail.reason!=='ROUNDED_TABLE_MACHINING_UNQUOTED'||line.type!==p.type||
+       line.tableProfile!==p.tableProfile||line.tableProfilePriceStatus!=='unquoted-rounded-table-profile')fail('invalid table profile quote scope');
+  }
+  if(quote.items.some(x=>(own(x,'tableProfilePriceStatus')||own(x,'tableProfile'))&&!ids.has(x.id)))fail('invalid table profile quote scope');
+}
+export function validateManualTableProfilePreservation(original,result){
+  const prior=new Map(original.pieces.map(p=>[p.id,p])),after=new Map(result.pieces.map(p=>[p.id,p]));
+  if(original.pieces.some(p=>roundedTable(p)&&after.get(p.id)?.tableProfile!==p.tableProfile)||
+     result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'tableProfile')!==own(p,'tableProfile')||before.tableProfile!==p.tableProfile:own(p,'tableProfile');}))
+    fail('manual table profile must be preserved; reset rounded profile manually first');
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -149,7 +172,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -491,6 +514,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     }
     if(edit.op==='update'&&own(edit.patch,'worktop')&&!WORKTOP_TYPES.includes(candidate.pieces.find(p=>p.id===edit.id)?.type))fail('worktop unsupported for this component');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&lit(p)))fail('manual lighting must be preserved; remove it manually first');
+    if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&roundedTable(p)))fail('manual table profile must be preserved; reset rounded profile manually first');
     candidate=applyEdit(candidate,structuredClone(edit));
     checkProject(candidate);
     if(edit.op==='add'||edit.op==='update'){
@@ -523,6 +547,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       fail('refinement violates selected sliding-front programme');
   }
   validateManualLightingPreservation(project,candidate);
+  validateManualTableProfilePreservation(project,candidate);
   validateConceptDrawerOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);
@@ -533,11 +558,12 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   if(!calculated||!Number.isFinite(calculated.total)||calculated.provisional!==true)fail('invalid provisional estimate');
   validateSlidingQuote(candidate,calculated);
   validateLightingQuote(candidate,calculated);
+  validateTableProfileQuote(candidate,calculated);
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||candidate.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

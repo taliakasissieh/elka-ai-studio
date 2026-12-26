@@ -245,3 +245,25 @@ for(const result of [
  diningModal.close();
 }
 console.log('PASS true dining focal camera disclosure, cutaway/full/concept suppression, EN/AR.');
+
+// A rounded profile is real model intent, not optional picture styling.
+// It remains unquoted in pure and simplified views, but not unrelated details.
+const {newProject:profileProject,applyEdit:profileEdit}=await import('./model.mjs');
+const rectangularProject=profileProject('dining'),profileTable=rectangularProject.pieces.find(p=>p.type==='dining-table'),profileChair=rectangularProject.pieces.find(p=>p.type==='chair');
+const roundedProject=profileEdit(rectangularProject,{op:'update',id:profileTable.id,patch:{tableProfile:'rounded'}});
+let profileResult={quality:'enhanced',actualView:'room',styled:false};
+const profileModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:(_,opts)=>({dataURL:'data:image/png;base64,abc=',...profileResult,actualView:opts.view==='detail'?'detail':profileResult.actualView})});
+const profileStage=root.body.children.at(-1).children[1];lang='en';
+assert.equal(await profileModal.show(roundedProject,'Rounded tabletop'),true);
+assert.match(profileStage.children[1].textContent,/Rounded tabletop corners and support placement are conceptual.*unquoted.*rectangular clearance/);
+lang='ar';profileModal.setLanguage();assert.match(profileStage.children[1].textContent,/زوايا سطح الطاولة المستديرة.*غير مسعّرة/);profileModal.close();
+lang='en';profileResult={quality:'concept',actualView:'perspective',styled:false};assert.equal(await profileModal.show(roundedProject,'Simplified rounded tabletop'),true);
+assert.match(profileStage.children[1].textContent,/Rounded tabletop corners and support placement are conceptual/);profileModal.close();
+assert.equal(await profileModal.show(rectangularProject,'Legacy rectangular tabletop'),true);
+assert.doesNotMatch(profileStage.children[1].textContent,/Rounded tabletop corners/);profileModal.close();
+profileResult={quality:'enhanced',actualView:'room',styled:false};
+assert.equal(await profileModal.show(roundedProject,'Chair detail',{existing:true,selectedId:profileChair.id,initialView:'detail'}),true);
+assert.doesNotMatch(profileStage.children[1].textContent,/Rounded tabletop corners/);profileModal.close();
+assert.equal(await profileModal.show(roundedProject,'Table detail',{existing:true,selectedId:profileTable.id,initialView:'detail'}),true);
+assert.match(profileStage.children[1].textContent,/Rounded tabletop corners/);profileModal.close();
+console.log('PASS actual rounded profile unquoted disclosure, EN/AR, pure and simplified views and selected detail scope.');

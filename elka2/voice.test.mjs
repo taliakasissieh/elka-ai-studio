@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -420,3 +420,32 @@ for(const drawer of vanityPlan.drawers){
 assert.deepEqual(vanityRoom,vanityBefore);assert.deepEqual(estimate(vanityRoom),vanityQuote);assert.deepEqual(bom(vanityRoom),vanityBom);
 assert.equal(vanityDrawerViewNote({...vanityRoom,pieces:[tinyVanity]}),'');
 console.log('PASS: three actual independent vanity drawers, tiny unsupported excluded, bilingual conceptual viewing and unchanged model/estimate/BOM.');
+
+
+// Rounded corners are real editable tabletop geometry, but custom shaping
+// remains an unquoted option over a rectangular-priced baseline.
+let tableRoom=newProject('custom');
+tableRoom=applyEdit(tableRoom,{op:'add',piece:{type:'dining-table',id:'private-dining-table',x:0,z:0}});
+tableRoom=applyEdit(tableRoom,{op:'add',piece:{type:'coffee-table',id:'private-coffee-table',x:2500,z:2000}});
+const tableBaseline=estimate(tableRoom);
+for(const piece of tableRoom.pieces)tableRoom=applyEdit(tableRoom,{op:'update',id:piece.id,patch:{tableProfile:'rounded'}});
+const tableQuote=estimate(tableRoom);
+assert.equal(tableQuote.total,tableBaseline.total);
+assert.equal(tableQuote.unquotedTableProfiles.length,2);
+assert.ok(tableQuote.unquotedTableProfiles.every(x=>x.reason==='ROUNDED_TABLE_MACHINING_UNQUOTED'));
+const tableEn=designSpeechSummary(tableRoom,{estimate:tableQuote}),tableAr=designSpeechSummary(tableRoom,{lang:'ar-JO',estimate:tableQuote});
+assert.match(tableEn,/Tables with rounded tabletop corners: 2/);
+assert.match(tableEn,/rectangular tabletop baseline/);
+assert.match(tableEn,/Custom shaping, finish and assembly are unquoted/);
+assert.match(tableEn,/Full budget fit cannot be confirmed/);
+assert.match(tableEn,/Illustrative priced subtotal/);
+assert.match(tableAr,/عدد الطاولات ذات الزوايا المستديرة: ٢/);
+assert.match(tableAr,/السعر الأساسي للطاولات المستطيلة/);
+assert.match(tableAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(tableEn,/private-dining-table|private-coffee-table/);
+assert.match(designSpeechSummary(tableRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+for(const piece of tableRoom.pieces)tableRoom=applyEdit(tableRoom,{op:'update',id:piece.id,patch:{tableProfile:'rectangular'}});
+assert.equal(unquotedTableProfileNote(tableRoom),'');
+assert.equal(estimate(tableRoom).unquotedTableProfiles?.length||0,0);
+assert.doesNotMatch(designSpeechSummary(tableRoom,{estimate:estimate(tableRoom)}),/rounded tabletop corners/);
+console.log('PASS: actual rounded dining/coffee tables, unchanged baseline, bilingual unquoted shaping and full budget uncertainty, exact fils, reset rectangular removes warning.');

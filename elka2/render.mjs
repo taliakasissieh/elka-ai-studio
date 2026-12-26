@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments} from './room-features.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -183,6 +183,30 @@ export function geometry(project,selected,az,options={}){
     const r=rings[i],n=rn([0,0,sign]),ref=[cx,r.center[1],r.center[2]-sign];
     for(let j=0;j<N;j++)push([r.center,r.points[j],r.points[(j+1)%N],r.points[(j+1)%N]],Array(4).fill(n),c,ref);
    }
+ };
+ // Rounded horizontal tabletop profile independent of slab thickness. The
+ // underside is the full rounded support surface from the shared model plan;
+ // the upper surface has a restrained rolled edge, still reaching exact H.
+ const roundedTableTop=(cx,cy,cz,w,h,d,radius,c,id,theta,tx,tz,material,part)=>{
+  if(![w,h,d,radius].every(v=>Number.isFinite(v)&&v>0)||radius>Math.min(w,d)/2)return;
+  const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]);
+  const edge=Math.min(6,h*.16,radius*.12),N=8;
+  const ring=(y,inset,a)=>{const points=[],normals=[],rr=radius-inset;
+   for(const [sx,sz,start] of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,Math.PI*1.5]])for(let i=0;i<=N;i++){
+    const t=start+i*Math.PI/(2*N),nx=Math.cos(t),nz=Math.sin(t);
+    points.push(tr([cx+sx*(w/2-radius)+rr*nx,cy+y,cz+sz*(d/2-radius)+rr*nz]));normals.push(rn([nx*Math.cos(a),Math.sin(a),nz*Math.cos(a)]));
+   }return {points,normals};
+  };
+  const rings=[ring(-h/2,0,0),...Array.from({length:5},(_,i)=>{const a=i*Math.PI/8;return ring(h/2-edge+edge*Math.sin(a),edge*(1-Math.cos(a)),a);})],cnt=rings[0].points.length;
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const emit=(vs,vn,ref)=>{let n=norm(cross(sub(vs[1],vs[0]),sub(vs[2],vs[0])));if(dot(n,ref)<0)n=n.map(v=>-v);out.push({vs,n,vn,c,id,material,part});};
+  for(let i=0;i<rings.length-1;i++)for(let j=0;j<cnt;j++){
+   const k=(j+1)%cnt,a=rings[i],b=rings[i+1],vn=[a.normals[j],a.normals[k],b.normals[k],b.normals[j]];
+   emit([a.points[j],a.points[k],b.points[k],b.points[j]],vn,norm(vn.reduce((v,n)=>v.map((x,m)=>x+n[m]),[0,0,0])));
+  }
+  for(const [i,sign] of [[0,-1],[rings.length-1,1]]){
+   const r=rings[i],center=tr([cx,cy+sign*h/2,cz]),n=[0,sign,0];for(let j=0;j<cnt;j++)emit([center,r.points[j],r.points[(j+1)%cnt],r.points[(j+1)%cnt]],Array(4).fill(n),n);
+  }
  };
  // Dining-chair back: an upholstered shell swept around the sitter, with
  // rounded end returns and a gently arched crest. The continuous rear posts
@@ -577,6 +601,12 @@ export function geometry(project,selected,az,options={}){
     // top and taper. The editable furniture finish drives every surface: a
     // coffee table does not silently acquire an unquoted quartz countertop.
     // These are illustrative furniture surfaces, not joinery specifications.
+    const profile=tableProfilePlan(p);
+    if(profile?.profile==='rounded'){
+      roundedTableTop(0,Y+profile.topY-profile.topThicknessMm/2,0,w,profile.topThicknessMm,d,profile.radiusMm,wood,id,theta,tx,tz,wm,kind+'-top');
+      for(const leg of profile.legs)e(leg.x,leg.h/2,leg.z,leg.w,leg.h,leg.d,wood,wm,leg.part,'y',.64,16);
+      for(const apron of profile.aprons)tagged(apron.part,apron.x,apron.y,apron.z,apron.w,apron.h,apron.d,wood,wm);
+    }else{
     const ct=Math.min(kind==='coffee-table'?36:42,h*.12),legW=Math.min(kind==='coffee-table'?76:64,w*.09,d*.09);
     soft(0,h-ct/2,0,w,ct,d,wood,Math.min(12,ct*.30),kind+'-top',wm);
     const lh=h-ct;
@@ -584,6 +614,7 @@ export function geometry(project,selected,az,options={}){
     if(kind==='dining-table'){
       const apronH=Math.min(76,lh*.55);
       for(const z of [-1,1])tagged(kind+'-apron-'+z,0,lh-apronH/2,z*(d/2-legW*1.35),w-legW*2.7,apronH,legW*.55,wood,wm);
+    }
     }
   }
   else if(kind==='chair'||kind==='stool'){

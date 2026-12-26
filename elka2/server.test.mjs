@@ -23,6 +23,9 @@ function fixture(){
       if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
       }
+      if(plannerBehaviour==='strip-table-profile-quote'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.estimate.unquotedTableProfiles;return Response.json(data);
+      }
       if(plannerBehaviour==='strip-front-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedFronts;return Response.json(data);
       }
@@ -514,5 +517,30 @@ test('optional finish comparison drops whole before quota when actual provider p
   const ar='حافظ على القياسات والتخزين الموجود. '.repeat(40).slice(0,1199);
   const tooLarge=await f.req('/api/elka2/proposal',{...body(p),prompt:ar,priorRequests:Array(4).fill(ar),designContext:focus,clarificationContext:{request:'احتفظ بفتحات الغرفة. '.repeat(50).slice(0,799),question:'هل تفضل تشطيب السنديان؟'}},a);
   assert.equal(tooLarge.status,400);assert.equal((await tooLarge.json()).code,'invalid_request');assert.equal(f.calls.length,1);assert.deepEqual(f.plannerCalls,['/prepare','/resolve','/prepare']);assert.equal((await (await f.req('/api/elka2/status',undefined,a)).json()).remaining,2);
+ }finally{f.db.close();}
+});
+
+
+test('manual rounded table context is read-only and quote tampering fails after one synthetic reserved attempt',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),starter=newProject('dining'),i=starter.pieces.findIndex(p=>p.type==='dining-table'),alias='component-'+(i+1);
+   starter.pieces[i].id='private-rounded-table';
+   const p=applyEdit(starter,{op:'update',id:starter.pieces[i].id,patch:{tableProfile:'rounded',finish:'walnut'}});
+   const b={...body(p),scope:{allowRoomChange:false,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:i}};
+   f.behave('selected');
+   const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.layoutCandidates,undefined);assert.equal(context.pieces[i].tableProfile,'rounded');
+   assert.equal(context.designContext.currentPricedScopeWithinTarget,null);assert.equal(context.designContext.quoteIncomplete,true);
+   assert.equal(context.currentDesign.unquotedTableProfiles[0].component,alias);
+   assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-rounded-table'));
+   assert.equal(j.review.project.pieces[i].tableProfile,'rounded');assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.equal(j.review.estimate.items[i].tableProfilePriceStatus,'unquoted-rounded-table-profile');
+   assert.equal(j.review.estimate.unquotedTableProfiles[0].id,p.pieces[i].id);
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+   f.plannerBehave('strip-table-profile-quote');
+   const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
+   assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
  }finally{f.db.close();}
 });

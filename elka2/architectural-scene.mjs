@@ -1,6 +1,6 @@
 // Optional, explicitly excluded presentation context. These are NOT ELKA furniture
 // geometry, price items, construction instructions or actual site finishes.
-import {bounds,interiorPlan,vanityConceptPlan} from './model.mjs';
+import {bounds,interiorPlan,vanityConceptPlan,tableProfilePlan} from './model.mjs';
 import {wallSegments} from './room-features.mjs';
 import {materialMapImage} from './pbr-materials.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -57,6 +57,16 @@ export function displayStylingPlan(project,{excludeIds=[]}={}){
  }
  return props;
 }
+// Conservative flat support for a local axis-aligned prop rectangle. Rounded
+// profiles lose the real corner area; the 30+mm inner margin also stays clear
+// of the rolled edge and polygonal approximation of the round top.
+function tabletopFits(table,lx,lz,halfX,halfZ,margin){
+ const x=Math.abs(lx)+halfX,z=Math.abs(lz)+halfZ,a=table.w/2,b=table.d/2;
+ if(x>a-margin||z>b-margin)return false;
+ const q=tableProfilePlan(table),R=q?.radiusMm??0;
+ if(q?.profile!=='rounded'||R<=margin)return true;
+ return Math.hypot(Math.max(0,x-(a-R)),Math.max(0,z-(b-R)))<=R-margin;
+}
 // Original optional tabletop compositions. Derive place settings from
 // actually measured, correctly facing chair/table pairs, never a seat count
 // or a fabricated appliance/furniture item. All coordinates are mm.
@@ -83,7 +93,7 @@ export function tableStylingPlan(project){
     else if(rel===270){side='east';gap=lx-chair.d/2-table.w/2;sx=table.w/2-180;sz=lz;}else continue;
     if(gap<-.0001||gap>300||baseY(chair)!==baseY(table))continue;
     const sw=330,sd=290,halfX=(rel%180?sd:sw)/2,halfZ=(rel%180?sw:sd)/2;
-    if(Math.abs(sx)+halfX>table.w/2-30||Math.abs(sz)+halfZ>table.d/2-30)continue;
+    if(!tabletopFits(table,sx,sz,halfX,halfZ,30))continue;
     const pos=world(table,sx,sz),r=chair.rotation??0,fp=r%180?{w:sd,d:sw}:{w:sw,d:sd};
     if(occupied(table,pos.x,pos.z,fp.w,fp.d,125))continue;
     candidates.push({table,chair,side,gap,lx:sx,lz:sz,...pos,y:topY(table),w:sw,d:sd,rotation:r});
@@ -107,12 +117,12 @@ export function tableStylingPlan(project){
   }
   // One low, unobtrusive ceramic bowl on the actual clear table center,
   // replacing the previous generic tall vase only when new settings emit.
-  for(const {p:table} of tables){if((perTable.get(table.id)||0)<2)continue;const pos=world(table,0,0),item=make(table,{...pos,kind:'center-bowl',w:192,d:192,h:72,part:'table-style-center',color:'#d6c6ab'});if(!settings.some(v=>conflict(v,item))&&!occupied(table,pos.x,pos.z,192,192,72))props.push(item);}
+  for(const {p:table} of tables){if((perTable.get(table.id)||0)<2)continue;const pos=world(table,0,0),item=make(table,{...pos,kind:'center-bowl',w:192,d:192,h:72,part:'table-style-center',color:'#d6c6ab'});if(tabletopFits(table,0,0,96,96,30)&&!settings.some(v=>conflict(v,item))&&!occupied(table,pos.x,pos.z,192,192,72))props.push(item);}
  }
  if(project.kind==='living')for(const {p:table} of rooms.filter(q=>q.p.type==='coffee-table').slice(0,2)){
   if(table.w<850||table.d<440)continue;
   const tw=Math.min(380,Math.floor(table.w*.42)),td=Math.min(245,Math.floor(table.d*.52)),lx=-table.w*.15,lz=-table.d*.025;
-  if(tw<300||td<210||Math.abs(lx)+tw/2>table.w/2-35||Math.abs(lz)+td/2>table.d/2-35)continue;
+  if(tw<300||td<210||!tabletopFits(table,lx,lz,tw/2,td/2,35))continue;
   const pos=world(table,lx,lz),fp=table.rotation%180?{w:td,d:tw}:{w:tw,d:td};
   if(occupied(table,pos.x,pos.z,fp.w,fp.d,150))continue;
   const tray=make(table,{...pos,kind:'tray',w:tw,d:td,h:14,part:'table-style-coffee-tray',color:'#75604d'});
@@ -203,7 +213,7 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   // The older optional generic centerpiece is still retained where it
   // genuinely fits; never fall back to a vase through a measured ceiling
   // or an elevated component when a new table composition is skipped.
-  if(y+height<=r.h&&!f.some(q=>q!==table&&overlap(x-rad,rad*2,q.b.x,q.b.w)&&overlap(z-rad,rad*2,q.b.z,q.b.d)&&overlap(y,height,baseY(q.p),q.p.h)))accessory={id:table.p.id,x,z,y,size};
+  if((tableProfilePlan(table.p)?.profile!=='rounded'||tabletopFits(table.p,0,0,rad,rad,30))&&y+height<=r.h&&!f.some(q=>q!==table&&overlap(x-rad,rad*2,q.b.x,q.b.w)&&overlap(z-rad,rad*2,q.b.z,q.b.d)&&overlap(y,height,baseY(q.p),q.p.h)))accessory={id:table.p.id,x,z,y,size};
  }
  // Optional, unpriced sculptural lamps on actual bedside surfaces. Fit the
  // tabletop and skip any other furniture occupying the candidate lamp volume.

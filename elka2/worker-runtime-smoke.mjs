@@ -193,6 +193,25 @@ try{
  const mixedKitchen={...fkInput,designContext:{budgetJOD:5232.88}};
  const fkm=await call('prepare',mixedKitchen);assert.equal(fkm.status,200);const fkmc=(await fkm.json()).context.designContext.finishCostComparison;assert.deepEqual(fkmc.options.map(o=>[o.targetFinish,o.pricedScopeGapJOD]),[['white',0],['sand',19.06],['oak',0]]);
  console.log('PASS actual local SQLite same-geometry finish comparison 16/5332.88, scoped oak3/5132.14 synthetic approval, selected-only and mixed target; incomplete appliance scope.');
+ // Actual rounded tabletop is manual-only; no hidden provider calls or price claims.
+ const bareTable=applyEdit(newProject('custom'),{op:'add',piece:{id:'manual-rounded-table',type:'dining-table',x:1000,z:1000,w:2200,d:1100,h:750,rotation:0,finish:'walnut'}});
+ const roundedTable=applyEdit(bareTable,{op:'update',id:'manual-rounded-table',patch:{tableProfile:'rounded'}});
+ const rtInput={project:roundedTable,baseRevision:projectRevision(roundedTable),scope:{allowRoomChange:false,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+ const rtPrep=await call('prepare',rtInput);assert.equal(rtPrep.status,200);const rtc=(await rtPrep.json()).context;
+ assert.equal(rtc.pieces[0].tableProfile,'rounded');assert.equal(rtc.currentDesign.quoteIncomplete,true);assert.ok(!rtc.layoutCandidates?.length);
+ assert.deepEqual(rtc.currentDesign.unquotedTableProfiles,[{component:'component-1',tableProfile:'rounded',reason:'ROUNDED_TABLE_MACHINING_UNQUOTED'}]);
+ assert.equal(rtc.designContext.currentPricedScopeWithinTarget,null);assert.equal(rtc.designContext.quoteIncomplete,true);
+ assert.equal(estimate(roundedTable).total,estimate(bareTable).total);
+ const rtTool=edits=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'A coordinated natural timber finish.'}}}]}});
+ for(const edit of [{op:'update',id:'component-1',patch:{tableProfile:'rectangular'}},{op:'remove',id:'component-1'}]){
+   assert.equal((await call('resolve',{...rtInput,result:rtTool([edit])})).status,400);
+ }
+ const rtApproved=await call('resolve',{...rtInput,result:rtTool([{op:'update',id:'component-1',patch:{finish:'oak'}}])});
+ assert.equal(rtApproved.status,200);const rtv=await rtApproved.json(),rta=approveProposal(roundedTable,rtv.envelope,rtv.review);
+ assert.equal(rta.project.pieces[0].tableProfile,'rounded');assert.equal(rta.project.pieces[0].finish,'oak');
+ assert.deepEqual(rtv.review.estimate,estimate(rta.project));assert.ok(rtv.review.estimate.unquotedTableProfiles.length);
+ assert.ok(bom(rta.project).issues.some(x=>x.code==='ROUNDED_TABLE_MACHINING_TEMPLATE_REQUIRED'));
+ console.log('PASS actual local SQLite rounded manual profile preserved, baseline unquoted scope, synthetic finish approved, profile/reset/removal fail closed.');
  assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);
