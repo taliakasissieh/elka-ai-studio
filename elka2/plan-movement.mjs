@@ -75,3 +75,25 @@ export function proposePlanMove(project,id,rawX,rawZ,{gridMm=10,snapEdges=true,s
  if(x!==baseX||z!==baseZ){const base=attempt(baseX,baseZ);if(base.nextProject)return accept(baseX,baseZ,base.nextProject,baseSnap,preferred.reason);}
  return fail(x,z,preferred.reason,snap);
 }
+
+/**
+ * Preview one exact physical wall offset in canonical whole millimetres.
+ * The perpendicular coordinate and every non-location field are preserved.
+ * Unlike drag snapping, there is no alternate candidate, rounding or clamp.
+ */
+export function proposeWallAlignment(project,id,wall,gapMm=0){
+ const fail=(reason,x=null,z=null)=>({...result(false,x,z,{rawX:x,rawZ:z,reason}),wall,gapMm});
+ if(!['north','south','west','east'].includes(wall))return fail('Invalid wall');
+ if(!integer(gapMm)||gapMm<0||gapMm>1000)return fail('Invalid wall gap (0–1000 mm, whole millimetres)');
+ const piece=Array.isArray(project?.pieces)?project.pieces.find(p=>p?.id===id):null,room=project?.room;
+ if(!piece)return fail('Unknown component ID');
+ if(!room||!integer(room.w)||!integer(room.d)||room.w<=0||room.d<=0)return fail('Invalid room dimensions');
+ const b=bounds(piece);
+ if(![b.x,b.z,b.w,b.d].every(integer)||b.w<=0||b.d<=0)return fail('Invalid component footprint');
+ let x=b.x,z=b.z;
+ if(wall==='west')x=gapMm;
+ else if(wall==='east')x=room.w-b.w-gapMm;
+ else if(wall==='north')z=gapMm;
+ else z=room.d-b.d-gapMm;
+ return {...proposePlanMove(project,id,x,z,{gridMm:1,snapEdges:false}),wall,gapMm};
+}
