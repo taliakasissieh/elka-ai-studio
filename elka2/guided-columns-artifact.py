@@ -83,7 +83,7 @@ def run(b,origin):
   tap(p,p.locator('#lang'));assert p.locator('html').get_attribute('dir')=='rtl'
   assert img.get_attribute('src')==data
   tap(p,p.locator('#lang'));tap(p,p.locator('[data-option]'))
-  p.locator('#catalog').wait_for(state='visible');saved=save(p)
+  p.locator('#workspace-design').wait_for(state='visible');saved=save(p)
   assert saved['project']['room']==first['project']['room'] and saved['project']['pieces']==first['project']['pieces']
   tap(p,p.locator('#view-plan'));rect(p,'#plan',c)
   assert d.state(p,saved['project'])['quote']==first['quote'] and d.state(p,saved['project'])['bom']=={**first['bom'],'projectId':saved['project']['id']}
@@ -95,7 +95,7 @@ def run(b,origin):
   assert bounds['visibleH']>=100,bounds
   (OUT/'guided-room.png').write_bytes(base64.b64decode(view.get_attribute('src').split(',')[1]));dlg.screenshot(path=str(OUT/'guided-room-modal.png'))
   tap(p,dlg.get_by_role('button',name='Return to editable studio',exact=True));assert save(p)==saved
-  x=saved['project']['pieces'][0];m.select(p,x['id']);p.locator('#select-panel [data-field=finish]').select_option('oak' if x['finish']!='oak' else 'walnut');tap(p,p.locator('#apply-piece'))
+  x=saved['project']['pieces'][0];m.select(p,x['id']);m.show_details(p);p.locator('#select-panel [data-field=finish]').select_option('oak' if x['finish']!='oak' else 'walnut');tap(p,p.locator('#apply-piece'))
   edited=save(p);assert edited['project']['room']==saved['project']['room'] and edited['history'][-1]==saved['project']
   tap(p,p.locator('#undo'));assert save(p)['project']==saved['project'];tap(p,p.locator('#redo'));assert save(p)==edited
   p.reload(wait_until='domcontentloaded');tap(p,p.locator('#resume-project'));assert save(p)==edited
@@ -108,7 +108,7 @@ def blocked(b,origin):
   cid=p.locator('[data-edit-column]').get_attribute('data-edit-column')
   tap(p,p.locator('#brief-generate'));p.locator('#brief-manual-room').wait_for(state='visible')
   assert p.locator('.brief-card').count()==0
-  tap(p,p.locator('#brief-manual-room'));p.locator('#catalog').wait_for(state='visible');saved=save(p)
+  tap(p,p.locator('#brief-manual-room'));p.locator('#workspace-design').wait_for(state='visible');saved=save(p)
   assert not saved['project']['pieces'] and saved['project']['room']['columns']==[{'id':cid,'x':0,'z':0,'w':2500,'d':2500}]
   tap(p,p.locator('#view-plan'));rect(p,'#plan',saved['project']['room']['columns'][0])
   print('PASS measured blocked room truthful no-fit and exact empty manual handoff',flush=True)

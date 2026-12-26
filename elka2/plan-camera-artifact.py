@@ -32,7 +32,7 @@ def run(b,origin):
  views=[]
  p.evaluate("""()=>{window.__planPointerLog=[];document.addEventListener('pointerdown',e=>{if(e.target?.closest?.('#plan'))window.__planPointerLog.push({type:e.pointerType,trusted:e.isTrusted})},true)}""")
  try:
-  tap(p,p.locator('[data-start=custom]').first);p.locator('#catalog').wait_for(state='visible')
+  tap(p,p.locator('[data-start=custom]').first);p.locator('#workspace-design').wait_for(state='visible')
   assert p.locator('#plan-camera-controls').is_hidden()
   tap(p,p.locator('#view-plan'));fit=[-260,-260,5520,4520];exact(p,fit,1);bounds_disabled(p)
   assert p.locator('#plan-center-selected').is_disabled()
@@ -95,8 +95,8 @@ def run(b,origin):
   # Undo/redo edits remain one action; camera state does not become history.
   tap(p,p.locator('#undo'));assert save(p)['project']==initial['project']
   tap(p,p.locator('#redo'));assert save(p)==moved
-  arm(p,False);m.select(p,ident);p.locator('#select-panel [data-field=rotation]').select_option('90');tap(p,p.locator('#apply-piece'))
-  rotated=save(p);assert piece(rotated,ident)['rotation']==90
+  arm(p,False);m.select(p,ident);m.show_details(p);p.locator('#select-panel [data-field=rotation]').select_option('90');tap(p,p.locator('#apply-piece'))
+  rotated=save(p);m.show_design(p);assert piece(rotated,ident)['rotation']==90
   action(p,'fit');exact(p,fit,1)
   p.locator('#plan-center-selected').press('Enter')
   expected=[595,1270,2760,2260];exact(p,expected,2);log_view(p,'rotated center',views)

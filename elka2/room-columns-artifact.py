@@ -60,8 +60,8 @@ def run(b,origin):
    assert p.locator('#column-status').get_attribute('data-error')=='true' and p.locator('#column-status').inner_text().strip()
    assert p.locator('[data-room-column-row]').count()==1
   # An actual invalid manual edit and actual pointer drag into the obstruction.
-  m.select(p,console_id);p.locator('#select-panel [data-field=x]').fill('1900');p.locator('#select-panel [data-field=z]').fill('1400');tap(p,p.locator('#apply-piece'));assert save(p)==added
-  m.arm(p,True);m.set_grid(p,50,False);gesture=m.Gesture(ctx,p,'cdp' if m.ENGINE=='chromium' and m.TOUCH else 'mouse')
+  m.select(p,console_id);m.show_details(p);p.locator('#select-panel [data-field=x]').fill('1900');p.locator('#select-panel [data-field=z]').fill('1400');tap(p,p.locator('#apply-piece'));assert save(p)==added
+  m.show_design(p);m.arm(p,True);m.set_grid(p,50,False);gesture=m.Gesture(ctx,p,'cdp' if m.ENGINE=='chromium' and m.TOUCH else 'mouse')
   m.drag(p,gesture,console_id,(1900,1400),valid=False,screenshot='column-move-conflict.png');assert save(p)==added;m.arm(p,False)
   # Room column edit keeps same ID, exact measured bounds, one revision.
   tap(p,p.locator('[data-column-edit='+json.dumps(cid)+']'));fields(2000,1500,500,450);tap(p,p.locator('#column-apply'))

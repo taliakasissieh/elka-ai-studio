@@ -502,3 +502,45 @@ assert.match(byClass(measuredColumnPanel,'designer-review-note').textContent,/ت
 await byClass(measuredColumnPanel,'designer-preview').click();await byClass(measuredColumnPanel,'designer-apply').click();
 assert.equal(columnApplyCount,1);assert.deepEqual(measuredColumnProject.room,columnOriginalRoom);assert.notEqual(projectRevision(measuredColumnProject),columnOriginalRevision);
 console.log('PASS: real measured guided kitchen handoff retains exact columns and openings across synthetic proposal preview and explicit approval; bilingual site obstacle wording.');
+
+{
+// Heritage local action strip: explicit host capabilities, never a provider
+// request or fabricated assistant message. Works even in disconnected preview.
+const localProject=newProject('kitchen'),localRevision=projectRevision(localProject),localSeen=[];
+let localLang='en',localResult=true;
+const localRoutes=['design','plan','estimate','library','materials','compare'];
+const localNavPanel=mountDesignerPanel({root:doc,getProject:()=>localProject,getLanguage:()=>localLang,
+ localActions:[...localRoutes,'design','not-a-route'],onNavigateLocal:async route=>{localSeen.push(route);if(localResult==='throw')throw new Error('private detail');return localResult;}});
+const routes=()=>all(localNavPanel).filter(n=>n.className==='designer-local-action');
+assert.deepEqual(routes().map(n=>n.attrs['data-local-action']),localRoutes);assert.deepEqual(localSeen,[]);
+assert.equal(byClass(localNavPanel,'designer-request').disabled,true);
+assert.match(byClass(localNavPanel,'designer-availability').textContent,/Not connected/);
+for(const button of routes()){assert.equal(button.disabled,false);await button.click();}
+assert.deepEqual(localSeen,localRoutes);assert.equal(projectRevision(localProject),localRevision);
+assert.equal(byClass(localNavPanel,'designer-conversation').children.length,0);
+localLang='ar';localNavPanel.setLanguage();assert.deepEqual(localSeen,localRoutes);
+assert.deepEqual(routes().map(n=>n.textContent),['عرض التصميم','المخطط ثنائي الأبعاد','التقدير','المكتبة','المواد','مقارنة التشطيبات']);
+localResult=false;await routes()[0].click();assert.match(byClass(localNavPanel,'designer-local-status').textContent,/تعذّر إكمال/);
+localResult='throw';await routes()[1].click();assert.match(byClass(localNavPanel,'designer-local-status').textContent,/تعذّر إكمال/);assert.ok(!byClass(localNavPanel,'designer-local-status').textContent.includes('private detail'));
+localResult=true;await routes()[2].click();assert.equal(byClass(localNavPanel,'designer-local-status').hidden,true);
+assert.equal(projectRevision(localProject),localRevision);assert.equal(byClass(localNavPanel,'designer-conversation').children.length,0);
+for(const options of [{localActions:localRoutes},{onNavigateLocal:()=>true},{onNavigateLocal:()=>true,localActions:['unknown']}]){const absent=mountDesignerPanel({root:doc,getProject:()=>localProject,...options});assert.equal(byClass(absent,'designer-local-nav'),undefined);}
+const partial=mountDesignerPanel({root:doc,getProject:()=>localProject,localActions:['plan','unknown'],onNavigateLocal:()=>true});assert.deepEqual(all(partial).filter(n=>n.className==='designer-local-action').map(n=>n.attrs['data-local-action']),['plan']);
+
+// Local navigation does not initialize/check the service or use a generation,
+// and remains available without discarding a pending reviewed proposal.
+let navStatusCalls=0,navProposalCalls=0,navClicks=0;
+const pendingNavPanel=mountDesignerPanel({root:doc,getProject:()=>localProject,testOnly:true,localActions:['estimate'],
+ onNavigateLocal:()=>{navClicks++;return true;},service:{status:async()=>{navStatusCalls++;return status();},proposal:async()=>{navProposalCalls++;return response(localProject,2);}}});
+await byClass(pendingNavPanel,'designer-local-action').click();
+assert.equal(navStatusCalls,0);assert.equal(navProposalCalls,0);assert.equal(navClicks,1);
+await pendingNavPanel.refreshStatus();assert.equal(navStatusCalls,1);
+byClass(pendingNavPanel,'designer-prompt').value='Change selected finish';await byClass(pendingNavPanel,'designer-form').submit();
+assert.equal(navProposalCalls,1);assert.equal(byClass(pendingNavPanel,'designer-review').hidden,false);
+const pendingMessageCount=byClass(pendingNavPanel,'designer-conversation').children.length;
+await byClass(pendingNavPanel,'designer-local-action').click();
+assert.equal(navClicks,2);assert.equal(navStatusCalls,1);assert.equal(navProposalCalls,1);
+assert.equal(byClass(pendingNavPanel,'designer-review').hidden,false);assert.equal(byClass(pendingNavPanel,'designer-conversation').children.length,pendingMessageCount);
+assert.equal(projectRevision(localProject),localRevision);
+console.log('PASS: explicit Heritage local navigation is bilingual, capability-gated, no service/quota/chat effects, preserves pending review.');
+}

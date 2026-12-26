@@ -6,6 +6,14 @@ spec=importlib.util.spec_from_file_location('staging',SRC/'tabletop-styling-arti
 a=importlib.util.module_from_spec(spec);spec.loader.exec_module(a)
 r=a.r;d=a.d;click=a.click;store=a.store;OUT=a.OUT;FALLBACK=a.FALLBACK;KIND=os.getenv('ELKA_GLAZING_CASE','living')
 assert KIND in ('living','dressing')
+def details(p):
+ if not p.locator('#workspace-details').is_visible():click(p,p.locator('#workspace-tab-details'))
+ assert p.locator('#workspace-details').is_visible()
+def design(p):
+ if not p.locator('#workspace-design').is_visible():click(p,p.locator('#workspace-tab-design'))
+ assert p.locator('#workspace-design').is_visible()
+def choose(p,ident):
+ design(p);d.choose(p,ident);details(p)
 def run(b,origin):
  ctx,p,external,errors,console=r.context_page(b,origin,FALLBACK,False,True);quality='concept' if FALLBACK else 'enhanced';wardrobe=KIND=='dressing';typ='wardrobe' if wardrobe else 'display';choice='linear' if wardrobe else 'media';variant='soft-frosted' if wardrobe else 'bronze-smoked'
  try:
@@ -15,27 +23,27 @@ def run(b,origin):
   click(p,p.locator('#brief-generate'));p.locator('.brief-card .brief-render img').wait_for(state='visible',timeout=60000)
   if p.locator('[data-option]').get_attribute('data-option')!=choice:click(p,p.locator('[data-select-option='+choice+']'))
   p.wait_for_function("id=>document.querySelector('[data-option]')?.dataset.option===id&&document.querySelector('.brief-render img')?.complete",arg=choice,timeout=60000)
-  click(p,p.locator('[data-option]'));p.locator('#catalog').wait_for(state='visible')
+  click(p,p.locator('[data-option]'));p.locator('#workspace-design').wait_for(state='visible');p.locator('#viewport').wait_for(state='visible');p.evaluate('window.scrollTo(0,0)');p.screenshot(path=str(OUT/'populated-workspace.png'))
   saved=r.base.save(p);q=saved['project'];base=d.state(p,q);unit=next(x for x in q['pieces'] if x['type']==typ);ident=unit['id']
   assert base['quote']['total']==(4892.33 if wardrobe else 6653.32) and saved['budget']==10000
   assert 'glazingProfile' not in unit and unit['interior']['front']=='glass'
-  d.choose(p,next(x['id'] for x in q['pieces'] if x['type']==('shelving' if wardrobe else 'sofa')));assert p.locator('#glazing-profile-controls').count()==0
-  d.choose(p,ident);profile=p.locator('#glazing-profile');apply=p.locator('#glazing-profile-apply')
+  choose(p,next(x['id'] for x in q['pieces'] if x['type']==('shelving' if wardrobe else 'sofa')));assert p.locator('#glazing-profile-controls').count()==0
+  choose(p,ident);profile=p.locator('#glazing-profile');apply=p.locator('#glazing-profile-apply')
   assert profile.input_value()=='standard' and apply.is_disabled()
   def snap(label,project,ops={}):
-   click(p,p.locator('#render-selected-detail'));dlg,img,stage=d.ready(p,quality,ident);data=img.get_attribute('src');dims=img.evaluate('e=>[e.naturalWidth,e.naturalHeight]')
+   design(p);click(p,p.locator('#render-selected-detail'));dlg,img,stage=d.ready(p,quality,ident);data=img.get_attribute('src');dims=img.evaluate('e=>[e.naturalWidth,e.naturalHeight]')
    assert d.expected(p,project,ident,ops,width=dims[0],height=dims[1])['dataURL']==data
    assert ('Custom glass tint and treatment are illustrative' in dlg.inner_text())==any(x.get('glazingProfile') for x in project['pieces'])
    bounds=dlg.evaluate("""d=>{const a=d.querySelector('.elka-image-viewport').getBoundingClientRect(),b=d.querySelector('.elka-image-presentation-render').getBoundingClientRect(),z=d.getBoundingClientRect();return {viewportH:a.height,imageH:b.height,visibleH:Math.max(0,Math.min(a.bottom,b.bottom,z.bottom,innerHeight)-Math.max(a.top,b.top,z.top,0))}}""")
    assert bounds['viewportH']>=100 and bounds['imageH']>=100,bounds
-   store(label,data);click(p,dlg.get_by_role('button',name='Return to editable studio',exact=True));return data
+   store(label,data);click(p,dlg.get_by_role('button',name='Return to editable studio',exact=True));details(p);return data
   def room(label):
-   click(p,p.locator('#render-current-room'));dlg=p.locator('dialog.elka-image-presentation[open]');img=dlg.locator('.elka-image-presentation-render');img.wait_for(state='visible',timeout=60000);data=img.get_attribute('src');store(label,data)
+   design(p);click(p,p.locator('#render-current-room'));dlg=p.locator('dialog.elka-image-presentation[open]');img=dlg.locator('.elka-image-presentation-render');img.wait_for(state='visible',timeout=60000);data=img.get_attribute('src');store(label,data)
    b=dlg.evaluate("""d=>{const a=d.querySelector('.elka-image-viewport').getBoundingClientRect(),b=d.querySelector('.elka-image-presentation-render').getBoundingClientRect(),z=d.getBoundingClientRect();return {viewportH:a.height,imageH:b.height,visibleH:Math.max(0,Math.min(a.bottom,b.bottom,z.bottom,innerHeight)-Math.max(a.top,b.top,z.top,0))}}""")
    assert b['visibleH']>=100,b
    (OUT/(label+'-bounds.json')).write_text(json.dumps(b));dlg.screenshot(path=str(OUT/(label+'-modal.png')))
    meta=p.evaluate("async()=> (await import('/pbr.mjs')).lastPhotographicRenderInfo()") if not FALLBACK else {}
-   click(p,dlg.get_by_role('button',name='Return to editable studio',exact=True));return data,meta
+   click(p,dlg.get_by_role('button',name='Return to editable studio',exact=True));details(p);return data,meta
   standard=snap('standard-detail',q);standardroom,standardmeta=room('standard-room');assert r.base.save(p)==saved
   profile.select_option(variant);assert apply.is_enabled() and r.base.save(p)==saved
   profile.select_option('standard');assert apply.is_disabled() and r.base.save(p)==saved
@@ -66,15 +74,15 @@ def run(b,origin):
   if not FALLBACK:
    assert standardmeta['glazingProfiles']['panes']==0 and custommeta['glazingProfiles']=={'pieces':1,'panes':3 if wardrobe else 2,'bronzeSmoked':0 if wardrobe else 2,'softFrosted':3 if wardrobe else 0},custommeta
   (OUT/'glazing-geometry.json').write_text(json.dumps(geo,indent=2));(OUT/'room-metadata.json').write_text(json.dumps([standardmeta,custommeta],indent=2))
-  click(p,p.locator('#open-doors'));ops={ident:{'door':1,'drawer':0}};opened=snap('custom-open',cq,ops);assert opened!=customimg and r.base.save(p)==custom
+  design(p);click(p,p.locator('#open-doors'));ops={ident:{'door':1,'drawer':0}};opened=snap('custom-open',cq,ops);assert opened!=customimg and r.base.save(p)==custom
   if not FALLBACK: assert p.evaluate("async()=> (await import('/pbr.mjs')).lastPhotographicRenderInfo().glazingProfiles")['panes']==(3 if wardrobe else 2)
-  click(p,p.locator('#close-doors'));assert r.base.save(p)==custom
+  design(p);click(p,p.locator('#close-doors'));details(p);assert r.base.save(p)==custom
   # Nonstandard panes must not silently disappear when changing to an incompatible front.
   assert p.locator('[data-glazing-reset-required=true]').is_visible()
   p.locator('#interior-front').select_option('hinged')
   if p.locator('#interior-apply').is_enabled():click(p,p.locator('#interior-apply'))
   assert r.base.save(p)==custom
-  d.choose(p,ident);assert profile.input_value()==variant
+  choose(p,ident);assert profile.input_value()==variant
   # Ordinary move/finish preserve manual glazing and the actual material price calculation.
   field='z' if wardrobe else 'x';p.locator('#select-panel [data-field='+field+']').fill(str(unit[field]+20));p.locator('#select-panel [data-field=finish]').select_option('oak');click(p,p.locator('#apply-piece'))
   edited=r.base.save(p);assert next(x for x in edited['project']['pieces'] if x['id']==ident)==dict(unit,glazingProfile=variant,finish='oak',**{field:unit[field]+20})
@@ -82,16 +90,16 @@ def run(b,origin):
   click(p,p.locator('#undo'));assert r.base.save(p)['project']==cq;click(p,p.locator('#redo'));assert r.base.save(p)==edited
   click(p,p.locator('#lang'));assert p.locator('html').get_attribute('dir')=='rtl' and p.locator('[data-unquoted-glazing-profiles=true]').is_visible()
   p.reload(wait_until='domcontentloaded');click(p,p.locator('#resume-project'));assert r.base.save(p)==edited
-  d.choose(p,ident);assert profile.input_value()==variant;profile.select_option('standard');click(p,apply)
+  choose(p,ident);assert profile.input_value()==variant;profile.select_option('standard');click(p,apply)
   restored=r.base.save(p);assert 'glazingProfile' not in next(x for x in restored['project']['pieces'] if x['id']==ident)
   assert not d.state(p,restored['project'])['quote'].get('unquotedGlazingProfiles')
   p.locator('#interior-front').select_option('hinged');click(p,p.locator('#interior-apply'));opaque=r.base.save(p)
   assert next(x for x in opaque['project']['pieces'] if x['id']==ident)['interior']['front']=='hinged' and p.locator('#glazing-profile-controls').count()==0
   # Custom roomy glass display duplicate preserves exact manual optical intent.
   click(p,p.locator('#lang'));click(p,p.locator('#home'));click(p,p.locator('[data-start=custom]').first);click(p,p.locator('#view-plan'))
-  p.locator('#search').fill('display');click(p,p.locator('#catalog [data-add=display]'));p.locator('#plan').scroll_into_view_if_needed()
+  click(p,p.locator('#studio-library'));assert p.locator('#catalog').is_visible();p.locator('#search').fill('display');click(p,p.locator('#catalog [data-add=display]'));p.locator('#plan').scroll_into_view_if_needed()
   xy=p.evaluate("""()=>{const s=document.querySelector('#plan'),p=s.createSVGPoint();p.x=500;p.y=210;const q=p.matrixTransform(s.getScreenCTM());return [q.x,q.y]}""");p.touchscreen.tap(*xy)
-  c=r.base.save(p);assert len(c['project']['pieces'])==1;sid=c['project']['pieces'][0]['id'];d.choose(p,sid)
+  c=r.base.save(p);assert len(c['project']['pieces'])==1;sid=c['project']['pieces'][0]['id'];choose(p,sid)
   profile.select_option(variant);click(p,apply);one=r.base.save(p);click(p,p.locator('#duplicate-piece'));dupe=r.base.save(p)
   assert len(dupe['project']['pieces'])==2 and len(dupe['history'])==len(one['history'])+1
   assert all(x['glazingProfile']==variant for x in dupe['project']['pieces']) and len(d.state(p,dupe['project'])['quote']['unquotedGlazingProfiles'])==2

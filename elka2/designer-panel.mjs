@@ -53,15 +53,29 @@ export function localHistoryIntent(text){
   return null;
 }
 
-export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,renderPreview,onPreview,service=null,testOnly=false}={}){
+// Explicit local view routes only. These are neither model tools nor chat
+// replies, and the host must opt into each action it actually implements.
+const LOCAL_NAVIGATION=Object.freeze([
+  ['design','Show design','عرض التصميم'],['plan','2D plan','المخطط ثنائي الأبعاد'],
+  ['estimate','Estimate','التقدير'],['library','Library','المكتبة'],
+  ['materials','Materials','المواد'],['compare','Compare finishes','مقارنة التشطيبات']
+]);
+export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,onNavigateLocal,localActions,renderPreview,onPreview,service=null,testOnly=false}={}){
   if(!root?.createElement||typeof getProject!=='function')throw new TypeError('Designer panel requires document and current project callback');
   const id='elka-designer-'+(++seq),configured=!!service&&typeof service.status==='function'&&typeof service.proposal==='function';
   const el=(tag,cls,text)=>{const e=root.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
-  const rootEl=el('section','designer-panel');rootEl.id=id;rootEl.setAttribute('aria-labelledby',id+'-title');
+  const routes=typeof onNavigateLocal==='function'&&Array.isArray(localActions)?LOCAL_NAVIGATION.filter(([key])=>localActions.includes(key)):[];
+  const rootEl=el('section','designer-panel'+(routes.length?' designer-panel-compact':''));rootEl.id=id;rootEl.setAttribute('aria-labelledby',id+'-title');
   const head=el('header','designer-header'),brand=el('span','designer-brand','E'),eyebrow=el('p','designer-eyebrow'),title=el('h3','designer-title'),intro=el('p','designer-intro');title.id=id+'-title';const heading=el('div','designer-heading');heading.append(eyebrow,title,intro);brand.setAttribute('aria-hidden','true');head.append(brand,heading);
   const availability=el('p','designer-availability'),quota=el('p','designer-quota'),refresh=el('button','outline designer-refresh');refresh.type='button';refresh.hidden=!configured;
   const availabilityRow=el('div','designer-availability-row'),badge=el('span','designer-badge'),statusDot=el('span','designer-status-dot'),badgeText=el('span');statusDot.setAttribute('aria-hidden','true');badge.append(statusDot,badgeText);availabilityRow.append(badge,availability,quota,refresh);
-  const currentCard=el('section','designer-current'),currentOverline=el('p','designer-current-overline'),currentTitle=el('h4','designer-current-title'),currentMeasures=el('p','designer-current-measures'),currentPrice=el('p','designer-current-price'),currentWarning=el('p','designer-current-warning'),openDesign=el('button','outline designer-open-design');openDesign.type='button';openDesign.hidden=typeof onOpenDesign!=='function';currentCard.append(currentOverline,currentTitle,currentMeasures,currentPrice,currentWarning,openDesign);
+  const currentCard=el('section','designer-current'),currentOverline=el('p','designer-current-overline'),currentTitle=el('h4','designer-current-title'),currentMeasures=el('p','designer-current-measures'),currentPrice=el('p','designer-current-price'),currentWarning=el('p','designer-current-warning'),openDesign=el('button','outline designer-open-design');openDesign.type='button';openDesign.hidden=typeof onOpenDesign!=='function'||routes.some(([key])=>key==='design');currentCard.append(currentOverline,currentTitle,currentMeasures,currentPrice,currentWarning,openDesign);
+  const localNav=el('section','designer-local-nav'),localTitle=el('p','designer-local-title'),localList=el('div','designer-local-list'),localStatus=el('p','designer-local-status');
+  localNav.setAttribute('aria-labelledby',id+'-local-title');localTitle.id=id+'-local-title';localStatus.setAttribute('role','status');localStatus.setAttribute('aria-live','polite');
+  localNav.append(localTitle,localList,localStatus);
+  const routeButtons=routes.map(([key,en,arabic])=>{
+    const button=el('button','designer-local-action');button.type='button';button.setAttribute('data-local-action',key);localList.append(button);return {button,key,en,arabic};
+  });
   const welcome=el('div','designer-welcome'),welcomeTitle=el('p','designer-welcome-title'),welcomeBody=el('p','designer-welcome-body');welcome.append(welcomeTitle,welcomeBody);
   const conversation=el('div','designer-conversation');conversation.setAttribute('role','log');conversation.setAttribute('aria-live','polite');conversation.setAttribute('aria-relevant','additions text');
   const contextNote=el('p','designer-context');contextNote.id=id+'-context';
@@ -79,9 +93,9 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const draftContext=el('p','designer-context'),budgetNote=el('p','designer-budget-note');const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
   previewImage.hidden=true;
   const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,draftContext,explanation,price,budgetNote,editCount,reviewNote,previewImage,reviewActions);
-  rootEl.append(head,availabilityRow,currentCard,welcome,conversation,form,actionCard,reviewPanel);
+  rootEl.append(head,availabilityRow,currentCard);if(routes.length)rootEl.append(localNav);rootEl.append(welcome,conversation,form,actionCard,reviewPanel);
 
-  let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,history=[],messages=[],notice='initial';
+  let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,history=[],messages=[],notice='initial',localBusy=false,localNotice='';
   const lang=()=>getLanguage()||'en';const t=(en,a)=>tr(lang(),en,a);
   const isTest=()=>serverStatus?.source===SOURCE_TEST;
   const authorized=()=>configured&&authorizedDesignerStatus(serverStatus,{testOnly});
@@ -149,7 +163,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     if(project.room?.columns?.length)currentMeasures.textContent+=t(' · Fixed measured columns: ',' · الأعمدة الثابتة المقاسة: ')+n.format(project.room.columns.length);
     try{const quote=estimate(project),furnishing=unquotedFurnishingNote(project,lang()),unquoted=quote.excludedItems?.length||quote.unquotedFronts?.length||quote.unquotedLighting?.length||quote.unquotedTableProfiles?.length||quote.unquotedSectionalHands?.length||quote.unquotedUpholsteryProfiles?.length||quote.unquotedGlazingProfiles?.length||!!furnishing;currentPrice.textContent=(unquoted?t('Priced subtotal · ','المجموع الجزئي المسعّر · '):t('Illustrative estimate · ','التقدير الإرشادي · '))+money(quote.total);currentWarning.textContent=(quote.unquotedFronts?.length?t('Sliding-front hardware and mirror/finish surcharges require supplier and factory pricing. Not a final price.','تتطلب آليات الأبواب السحّابة وفرق تكلفة المرايا والتشطيب تسعير المورد والمصنع؛ ليس سعراً نهائياً.'):unquoted?t('Exclusions require a separate quote; not a final price.','تتطلب المستثنيات تسعيراً منفصلاً؛ ليس سعراً نهائياً.'):t('Demonstration estimate · not an ELKA quotation.','تقدير تجريبي · ليس عرض سعر معتمداً.'))+(quote.unquotedLighting?.length?' '+unquotedLightingNote(project,lang()):'')+(quote.unquotedTableProfiles?.length?' '+unquotedTableProfileNote(project,lang()):'')+(quote.unquotedSectionalHands?.length?' '+unquotedSectionalHandNote(project,lang()):'')+(quote.unquotedUpholsteryProfiles?.length?' '+unquotedUpholsteryProfileNote(project,lang()):'')+(quote.unquotedGlazingProfiles?.length?' '+unquotedGlazingProfileNote(project,lang()):'')+(furnishing?' '+furnishing:'');}catch{currentPrice.textContent=t('Estimate unavailable','التقدير غير متاح');currentWarning.textContent='';}
     if(project.room?.columns?.length)currentWarning.textContent+=' '+t('Columns are fixed site obstacles, not priced furniture. AI whole-room replacement is unavailable; only validated edits to the current design can be proposed.','الأعمدة عوائق ثابتة في الموقع وليست أثاثاً مسعّراً. استبدال الغرفة بالكامل بالذكاء الاصطناعي غير متاح؛ يمكن اقتراح تعديلات على التصميم الحالي والتحقق منها فقط.');
-    openDesign.textContent=t('Open design tools','افتح أدوات التصميم');openDesign.hidden=typeof onOpenDesign!=='function';
+    openDesign.textContent=t('Open design tools','افتح أدوات التصميم');openDesign.hidden=typeof onOpenDesign!=='function'||routes.some(([key])=>key==='design');
   }
   function addMessage(role,text,source='local'){
     const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);conversation.append(row);messages.push({row,who,role,source});
@@ -166,12 +180,18 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     badgeText.textContent=!configured?t('Offline preview','معاينة غير متصلة'):authorized()?isTest()?t('Test fixture only','محاكاة اختبار فقط'):t('AI review authorized','مراجعة الذكاء الاصطناعي مصرح بها'):t('Private adult review','مراجعة خاصة بالبالغين');
     badge.className='designer-badge'+(authorized()&&!isTest()?' designer-badge-on':'');
     welcome.hidden=messages.length>0;welcomeTitle.textContent=t('Let’s make this space yours.','لنجعل هذه المساحة تناسبك.');
-    welcomeBody.textContent=authorized()?t('Ask about the layout, materials or storage, then review the actual proposed design. Each change is yours to approve.','اطلب تعديل التوزيع أو المواد أو التخزين، ثم راجع التصميم الفعلي المقترح. وافق على التغييرات التي تناسبك.'):t('Your design is ready to explore with the local editor. Online design requests are disabled in this preview; examples below show what an authorized consultation can request.','يمكنك استكشاف تصميمك وتعديله بالأدوات المحلية. الطلبات عبر الإنترنت غير مفعّلة في هذه المعاينة؛ توضّح الأمثلة أدناه الطلبات الممكنة في الاستشارة المصرّح بها.');
+    welcomeBody.textContent=routes.length?(authorized()?t('Request a design change, preview it, then approve.','اطلب تغييراً في التصميم، عاينه ثم وافق عليه.'):t('Explore the editable design above. Online design requests are disabled in this preview.','استكشف التصميم القابل للتعديل أعلاه. الطلبات عبر الإنترنت غير مفعّلة في هذه المعاينة.')):authorized()?t('Ask about the layout, materials or storage, then review the actual proposed design. Each change is yours to approve.','اطلب تعديل التوزيع أو المواد أو التخزين، ثم راجع التصميم الفعلي المقترح. وافق على التغييرات التي تناسبك.'):t('Your design is ready to explore with the local editor. Online design requests are disabled in this preview; examples below show what an authorized consultation can request.','يمكنك استكشاف تصميمك وتعديله بالأدوات المحلية. الطلبات عبر الإنترنت غير مفعّلة في هذه المعاينة؛ توضّح الأمثلة أدناه الطلبات الممكنة في الاستشارة المصرّح بها.');
 
     availability.textContent=!configured?t('Not connected in this preview. A separately authorized adult review service is required. No request is sent.','غير متصل في هذه المعاينة. يلزم خادم مراجعة منفصل ومصرّح للبالغين. لا يُرسل أي طلب.'):authorized()?isTest()?t('Test fixture only. No genuine model request.','اختبار محاكاة فقط. لا يوجد طلب لنموذج حقيقي.'):t('Authorized designer service: ','خدمة المصمّم المصرّح بها: ')+serverStatus.model:t('Server authorization and adult consent are not verified.','صلاحية الخادم وموافقة البالغ غير مثبتتين.');
     refresh.textContent=t('Check server access','تحقق من صلاحية الخادم');refresh.disabled=busy()||!!pending;
     updateQuota();conversation.setAttribute('aria-label',t('Design conversation','محادثة التصميم'));
     for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.role==='question'?(m.source===SOURCE_TEST?t('Test question — not live AI','سؤال اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('Model clarification question','سؤال توضيحي من النموذج')):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
+    if(routes.length){
+      localTitle.textContent=t('Quick design tools · local','أدوات التصميم السريعة · محلية');
+      localStatus.textContent=localNotice==='unavailable'?t('That action was not completed. Your design and conversation are unchanged.','تعذّر إكمال هذا الإجراء. لم يتغيّر تصميمك أو محادثتك.'):'';localStatus.hidden=!localStatus.textContent;
+      const localReady=!!revisionOf(projectOf(getProject))&&!localBusy&&!busy();
+      for(const route of routeButtons){route.button.textContent=t(route.en,route.arabic);route.button.disabled=!localReady;}
+    }
     label.textContent=t('Design request','طلب التصميم');
     const contextProject=projectOf(getProject),context=snapshotDesignContext(contextProject,getDesignContext);updateCurrentCard(contextProject);contextNote.textContent=contextText(contextProject,context)||t('No furniture selected or target budget recorded.','لا توجد قطعة محددة أو ميزانية مستهدفة مسجّلة.');prompt.placeholder=clarification?t('Answer the clarification question','أجب عن سؤال التوضيح'):t('Describe the design or change you want','صف التصميم أو التعديل المطلوب');
     examples.hidden=!!clarification;examplesLabel.textContent=t('Ideas to start a design request','أفكار لبدء طلب تصميم');examplePrompts(contextProject,context).forEach((item,i)=>{exampleButtons[i].textContent=item.label;exampleButtons[i].disabled=!requestable();exampleButtons[i].setAttribute('aria-label',item.prompt);});
@@ -320,6 +340,15 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   function discardClarification(){if(!clarification||busy())return false;clarification=null;notice='clarification_cancelled';paint();return true;}
   function cancelPanel(){const cancelled=cancelPendingRequest()||discardReview();if(cancelled){clarification=null;paint();return true;}return discardClarification();}
   openDesign.addEventListener('click',()=>{if(typeof onOpenDesign==='function'&&projectOf(getProject))onOpenDesign();});
+  for(const route of routeButtons)route.button.addEventListener('click',async()=>{
+    if(disposed||busy()||localBusy||!revisionOf(projectOf(getProject))||route.button.disabled)return false;
+    localBusy=true;localNotice='';paint();
+    try{if(await onNavigateLocal(route.key)!==true)localNotice='unavailable';}
+    catch{localNotice='unavailable';}
+    finally{localBusy=false;if(!disposed)paint();}
+    return !localNotice;
+  });
+
   exampleButtons.forEach((button,i)=>button.addEventListener('click',()=>{if(!requestable()||clarification)return;const p=projectOf(getProject),c=snapshotDesignContext(p,getDesignContext);prompt.value=examplePrompts(p,c)[i].prompt;paint();prompt.focus?.();}));
   refresh.addEventListener('click',refreshStatus);prompt.addEventListener('input',paint);form.addEventListener('submit',submit);cancel.addEventListener('click',()=>mode==='requesting'?stopWaiting():discardClarification());preview.addEventListener('click',openPreview);apply.addEventListener('click',applyReview);discard.addEventListener('click',discardReview);
   rootEl.setDraftText=text=>{

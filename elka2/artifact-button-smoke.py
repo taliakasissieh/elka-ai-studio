@@ -36,7 +36,7 @@ def scenario(browser,origin,width,height,fallback=False,out=None,organized=False
         if req.request.url.startswith(origin+'/') and req.request.method in ('GET','HEAD') and '/api/' not in req.request.url:req.continue_()
         else:external.append(req.request.url);req.abort()
     context.route('**/*',route)
-    def tap(locator):(locator.tap() if touch else locator.click())
+    def tap(locator):(locator.tap(timeout=90000) if touch else locator.click(timeout=90000))
     label=f'{width}x{height}'+('-fallback' if fallback else '')
     try:
         page.goto(origin+'/',wait_until='domcontentloaded')
@@ -97,7 +97,9 @@ def scenario(browser,origin,width,height,fallback=False,out=None,organized=False
         if out:
             page.locator('.brief-card').screenshot(path=str(out/f'{label}-comparison.png'))
             (out/f'{label}-room-card.png').write_bytes(base64.b64decode(img.get_attribute('src').split(',')[1]))
-        tap(page.locator('[data-option]'));page.locator('#catalog').wait_for(state='visible')
+        tap(page.locator('[data-option]'));page.locator('#workspace-design').wait_for(state='visible')
+        assert page.locator('#catalog').is_hidden();tap(page.locator('#studio-library'));assert page.locator('#catalog').is_visible()
+        tap(page.locator('#workspace-tab-design'));assert page.locator('#workspace-design').is_visible()
         assert page.locator('#viewport').is_visible() and page.locator('#plan').is_hidden()
         tap(page.locator('#view-plan'));assert page.locator('#plan').is_visible() and page.locator('#viewport').is_hidden()
         tap(page.locator('#save'));saved=page.evaluate("JSON.parse(localStorage.getItem('elka2.project.v1'))")

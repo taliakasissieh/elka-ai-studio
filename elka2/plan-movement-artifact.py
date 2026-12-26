@@ -13,6 +13,15 @@ ENGINE=os.getenv('ELKA_BROWSER','chromium');FALLBACK=os.getenv('ELKA_FORCE_FALLB
 OUT=pathlib.Path(os.getenv('ELKA_QA_IMAGES','/tmp/elka-plan-movement'));OUT.mkdir(exist_ok=True)
 def tap(p,l):
  l.tap() if TOUCH else l.click()
+def show_design(p):
+ if not p.locator('#workspace-design').is_visible():tap(p,p.locator('#workspace-tab-design'))
+ assert p.locator('#workspace-design').is_visible()
+def show_details(p):
+ if not p.locator('#workspace-details').is_visible():tap(p,p.locator('#workspace-tab-details'))
+ assert p.locator('#workspace-details').is_visible()
+def show_library(p):
+ if not p.locator('#catalog').is_visible():tap(p,p.locator('#studio-library'))
+ assert p.locator('#catalog').is_visible()
 def plan_point(p,x,z,scroll=True):
  if scroll:p.locator('#plan').scroll_into_view_if_needed()
  q=p.evaluate("""v=>{const svg=document.querySelector('#plan'),m=svg.getScreenCTM(),pt=svg.createSVGPoint();pt.x=v[0];pt.y=v[1];const q=pt.matrixTransform(m);return [q.x,q.y]}""",[x,z])
@@ -25,7 +34,7 @@ def model_piece(saved,ident):
 def snap_saved(p):
  return r.base.save(p)
 def select(p,ident):
- tap(p,p.locator('#view-plan'));p.locator('#piece-select').select_option(ident)
+ show_design(p);tap(p,p.locator('#view-plan'));p.locator('#piece-select').select_option(ident)
  assert p.locator('#piece-select').input_value()==ident
 def arm(p,on):
  t=p.locator('#plan-move-toggle')
@@ -74,7 +83,7 @@ def drag(p,g,ident,target,valid=True,cancel=False,screenshot=None):
  p.locator('#plan .plan-move-ghost').wait_for(state='detached',timeout=3000)
  return before
 def place(p,typ,x,z):
- p.locator('#search').fill(typ);tap(p,p.locator(f'#catalog [data-add="{typ}"]'));q=plan_point(p,x,z)
+ show_library(p);p.locator('#search').fill(typ);tap(p,p.locator(f'#catalog [data-add="{typ}"]'));q=plan_point(p,x,z)
  if TOUCH:p.touchscreen.tap(*q)
  else:p.mouse.click(*q)
 def run(b,origin):
@@ -84,7 +93,7 @@ def run(b,origin):
  # Init-script attaches only on navigations, so install current too.
  p.evaluate("""()=>{window.__planPointerLog=[];document.addEventListener('pointerdown',e=>{if(e.target?.closest?.('#plan'))window.__planPointerLog.push({type:e.pointerType,trusted:e.isTrusted})},true)}""")
  try:
-  tap(p,p.locator('[data-start=custom]').first);p.locator('#catalog').wait_for(state='visible')
+  tap(p,p.locator('[data-start=custom]').first);p.locator('#workspace-design').wait_for(state='visible')
   tap(p,p.locator('#view-plan'));assert p.locator('#plan-move-controls').is_visible()
   arm(p,False);assert p.locator('#plan-move-grid').input_value()=='10' and p.locator('#plan-move-edges').is_checked()
   # Actual catalog insertion by click/tap in SVG, not quick-place.
@@ -133,8 +142,8 @@ def run(b,origin):
   assert p.locator('#piece-select').input_value()==ob and snap_saved(p)==moved
   tap(p,p.locator('#undo'));assert snap_saved(p)['project']==base['project']
   tap(p,p.locator('#redo'));assert snap_saved(p)==moved
-  select(p,ident);p.locator('#select-panel [data-field=rotation]').select_option('90');tap(p,p.locator('#apply-piece'))
-  rotated=snap_saved(p);assert model_piece(rotated,ident)['rotation']==90 and rect(p,ident)['w']==350 and rect(p,ident)['d']==1200
+  select(p,ident);show_details(p);p.locator('#select-panel [data-field=rotation]').select_option('90');tap(p,p.locator('#apply-piece'))
+  rotated=snap_saved(p);show_design(p);assert model_piece(rotated,ident)['rotation']==90 and rect(p,ident)['w']==350 and rect(p,ident)['d']==1200
   arm(p,True);set_grid(p,50,False);drag(p,g,ident,(4500,1400))
   near=snap_saved(p);assert model_piece(near,ident)==dict(model_piece(rotated,ident),x=4500,z=1400)
   arm(p,True);set_grid(p,1,True);drag(p,g,ident,(4630,1400),screenshot='edge-snap-ghost.png')

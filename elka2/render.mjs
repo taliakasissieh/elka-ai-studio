@@ -728,6 +728,20 @@ export function detailGeometry(project,{focusId,operations,inspectId}={}){
  const min=[0,1,2].map(i=>Math.min(...vertices.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...vertices.map(v=>v[i])));
  return {faces,min,max,az,el};
 }
+// The interactive studio starts on the front of the actual media wall,
+// rather than looking through its back. Other categories, still previews,
+// and explicitly supplied view angles retain the established default.
+export function defaultNativeOrbit(project){
+ const baseline={az:.58,el:.47};
+ if(project?.kind!=='living')return baseline;
+ const media=(project.pieces||[]).filter(p=>p.type==='media-wall'&&[0,90,180,270].includes(p.rotation)&&Number.isFinite(p.w)&&Number.isFinite(p.h)).sort((a,b)=>b.w*b.h-a.w*a.h)[0];
+ if(!media)return baseline;
+ const front=media.rotation*Math.PI/180,distance=a=>Math.abs(Math.atan2(Math.sin(a-baseline.az),Math.cos(a-baseline.az)));
+ if(Math.cos(baseline.az-front)>=.65)return baseline;
+ const az=[front-.43,front+.43].sort((a,b)=>distance(a)-distance(b))[0];
+ return {az,el:baseline.el};
+}
+
 export function createRenderer(canvas,onSelect=()=>{},options={}){
  let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[],lastEye=null;
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
@@ -759,7 +773,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  function applyView(key,force=false){
   if(!CAMERA_KEYS.has(key)||(!force&&requestedCamera===key))return;
   requestedCamera=key;camera=key;zoom=1;pan=[0,0];
-  if(key==='orbit'){az=options.az??.58;el=options.el??.47;}
+  if(key==='orbit'){const initial=options.preview?{az:.58,el:.47}:defaultNativeOrbit(project);az=options.az??initial.az;el=options.el??initial.el;}
   else if(key==='eye'){el=0;}
   else if(key==='top'){az=0;el=Math.PI/2;}
   else{az={front:0,left:-Math.PI/2,right:Math.PI/2,back:Math.PI}[key];el=0;}
@@ -823,16 +837,16 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  const coords=e=>[e.clientX,e.clientY];
  listen(canvas,'pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2)return;canvas.setPointerCapture?.(e.pointerId);points.set(e.pointerId,coords(e));if(points.size===1){moved=false;origin=coords(e);}else{moved=true;const [a,b]=[...points.values()];lastPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
  listen(canvas,'pointermove',e=>{if(!points.has(e.pointerId))return;const old=points.get(e.pointerId),now=coords(e),dx=now[0]-old[0],dy=now[1]-old[1];points.set(e.pointerId,now);if(origin&&Math.hypot(now[0]-origin[0],now[1]-origin[1])>4)moved=true;if(!moved)return;
-  if(points.size>=2){const [a,b]=[...points.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(lastPinch>0&&d>0)zoom=clamp(zoom*d/lastPinch,.45,4);lastPinch=d;pan[0]+=dx/2;pan[1]+=dy/2;}else if(e.shiftKey||e.buttons===2||e.buttons===4){pan[0]+=dx;pan[1]+=dy;}else{if(camera!=='eye'&&camera!=='orbit'){camera='orbit';options.onViewChange?.('orbit');}az+=dx*.008;el=clamp(el+dy*.006,camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}schedule();
+  if(points.size>=2){const [a,b]=[...points.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(lastPinch>0&&d>0)zoom=clamp(zoom*d/lastPinch,.45,4);lastPinch=d;pan[0]+=dx/2;pan[1]+=dy/2;}else if(e.shiftKey||e.buttons===2||e.buttons===4){pan[0]+=dx;pan[1]+=dy;}else{if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}az+=dx*.008;el=clamp(el+dy*.006,camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}schedule();
  });
  const end=e=>{if(!points.has(e.pointerId))return;if(e.type==='pointerup'&&!moved&&points.size===1)choose(e.clientX,e.clientY);points.delete(e.pointerId);if(points.size===0){lastPinch=0;origin=null;}};
  listen(canvas,'pointerup',end);listen(canvas,'pointercancel',end);listen(canvas,'lostpointercapture',end);listen(canvas,'contextmenu',e=>e.preventDefault());
  listen(canvas,'wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.0015),.45,4);schedule();},{passive:false});
  function reset(){applyView('orbit',true);options.onViewChange?.('orbit');schedule();}
- listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
+ listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
  applyView(options.camera||'orbit',true);
- return {render(p,s,opts={}){project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+ return {render(p,s,opts={}){const fresh=project===null||project.id!==p.id;project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(fresh&&!options.preview&&(opts.camera??requestedCamera)==='orbit')applyView('orbit',true);else if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,getCameraPose:()=>({camera,az,el,zoom,pan:pan.slice()}),getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
 }
 
 // The proposed-design preview draws the identical editable object, not an AI-generated image.
