@@ -10,7 +10,7 @@ const files=['index.html','style.css','brief.css','collection-v07.css','designer
   'room-ui.css','worktop-ui.css','v15-heritage.css','accessibility.mjs','ai.mjs','ai-contract.mjs','app.mjs','architectural-scene.mjs',
   'brief.mjs','brief-openings.mjs','cabinet-operation.mjs','catalog-ui.mjs','designer-panel.mjs','designer-service.mjs',
   'interior-accessibility.mjs','interior-ui.mjs','model.mjs','operation-ui.mjs','pbr-materials.mjs','pbr.mjs','planner.mjs',
-  'presentation.mjs','preview.mjs','project-shelf.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
+  'presentation.mjs','plan-movement.mjs','preview.mjs','project-shelf.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
   'showroom.mjs','voice.mjs','worktop-ui.mjs'];
 const dirs=['assets','vendor'];
 async function checkTree(path){

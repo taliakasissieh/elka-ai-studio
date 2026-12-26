@@ -1,0 +1,77 @@
+// Pure plan movement preview. Coordinates are the canonical lower-left
+// rotated footprint in whole millimetres. No edits, history, provider calls,
+// or guessed geometry: every accepted candidate is validated by applyEdit.
+import {bounds,applyEdit} from './model.mjs';
+
+const finite=Number.isFinite,integer=Number.isInteger,cmp=(a,b)=>a<b?-1:a>b?1:0;
+const level=p=>p.y??(p.type==='wall'?1450:0);
+const overlapHeight=(a,b)=>level(a)<level(b)+b.h&&level(b)<level(a)+a.h;
+const gap=(a,len,b,other)=>Math.max(0,b-a-len,a-b-other);
+const gridValue=(v,grid)=>Math.round(grid>1?Math.round(v/grid)*grid:v);
+const empty=()=>({x:null,z:null});
+const label=snap=>[snap.x?.label,snap.z?.label].filter(Boolean).join(' · ')||null;
+const wall=(axis,side,valueMm)=>({type:'wall',edge:side,axis,valueMm,label:side[0].toUpperCase()+side.slice(1)+' wall'});
+const adjacent=(axis,edge,valueMm,targetId)=>({type:'adjacent',edge,axis,valueMm,targetId,label:'Adjacent edge · '+targetId});
+function nearest(candidates,raw,threshold){
+ const available=candidates.filter(c=>finite(c.valueMm)&&Math.abs(c.valueMm-raw)<=threshold);
+ available.sort((a,b)=>Math.abs(a.valueMm-raw)-Math.abs(b.valueMm-raw)||(a.type==='wall'?0:1)-(b.type==='wall'?0:1)||cmp(String(a.targetId??''),String(b.targetId??''))||a.valueMm-b.valueMm||cmp(a.edge,b.edge));
+ return available[0]??null;
+}
+function result(valid,x,z,options){
+ const {rawX,rawZ,nextProject=null,reason=null,snap=empty(),changed=false,snapRejectedReason=null}=options;
+ return {valid,x,z,nextProject:valid?nextProject:null,reason:valid?null:reason,snapLabel:label(snap),snap,rawX,rawZ,changed:!!(valid&&changed),snapRejectedReason};
+}
+
+/**
+ * Resolve an intended plan location. A raw footprint outside the room is
+ * invalid unless explicit edge snapping is enabled and that exact boundary
+ * is within tolerance. No generic clamp or search for a different position.
+ *
+ * Optional alignment considers only physically neighboring, vertically
+ * overlapping pieces. The closest exact wall/edge on each axis is tried
+ * together. If it would cause a model validation error, a valid original
+ * grid intent is retained (never an arbitrary alternate location).
+ */
+export function proposePlanMove(project,id,rawX,rawZ,{gridMm=10,snapEdges=true,snapThresholdMm=35}={}){
+ const raw={rawX,rawZ},fail=(x,z,reason,snap=empty())=>result(false,x,z,{...raw,reason,snap});
+ if(!finite(rawX)||!finite(rawZ))return fail(null,null,'Invalid plan coordinates');
+ if(!integer(gridMm)||gridMm<0||gridMm>1000||typeof snapEdges!=='boolean'||!finite(snapThresholdMm)||snapThresholdMm<0||snapThresholdMm>250)return fail(Math.round(rawX),Math.round(rawZ),'Invalid movement settings');
+ const piece=Array.isArray(project?.pieces)?project.pieces.find(p=>p?.id===id):null,room=project?.room;
+ if(!piece)return fail(Math.round(rawX),Math.round(rawZ),'Unknown component ID');
+ if(!room||!integer(room.w)||!integer(room.d))return fail(Math.round(rawX),Math.round(rawZ),'Invalid room dimensions');
+ const current=bounds(piece),maxX=room.w-current.w,maxZ=room.d-current.d;
+ if(![current.w,current.d,maxX,maxZ].every(integer)||current.w<=0||current.d<=0||maxX<0||maxZ<0)return fail(Math.round(rawX),Math.round(rawZ),'Component footprint exceeds room boundaries');
+
+ const xWalls=[wall('x','west',0),wall('x','east',maxX)],zWalls=[wall('z','north',0),wall('z','south',maxZ)];
+ const outsideX=rawX<0||rawX>maxX,outsideZ=rawZ<0||rawZ>maxZ;
+ const requiredX=outsideX&&snapEdges?nearest(xWalls,rawX,snapThresholdMm):null,requiredZ=outsideZ&&snapEdges?nearest(zWalls,rawZ,snapThresholdMm):null;
+ // Even a rounding operation must not hide a genuinely out-of-room raw
+ // intent. A deliberate nearby wall snap is the sole exception.
+ if((outsideX&&!requiredX)||(outsideZ&&!requiredZ))return fail(Math.round(rawX),Math.round(rawZ),'Component footprint exceeds room boundaries');
+
+ const baseSnap={x:requiredX,z:requiredZ},baseX=requiredX?.valueMm??gridValue(rawX,gridMm),baseZ=requiredZ?.valueMm??gridValue(rawZ,gridMm);
+ const xCandidates=[...xWalls],zCandidates=[...zWalls];
+ if(snapEdges)for(const other of project.pieces){
+  if(!other||other.id===id||!overlapHeight(piece,other))continue;
+  const b=bounds(other);
+  // A near perpendicular overlap/gap is required: do not align with a
+  // distant room object simply because one coordinate happens to match.
+  if(gap(rawZ,current.d,b.z,b.d)<=snapThresholdMm){
+   xCandidates.push(adjacent('x','touch-left',b.x+b.w,other.id),adjacent('x','touch-right',b.x-current.w,other.id),adjacent('x','align-left',b.x,other.id),adjacent('x','align-right',b.x+b.w-current.w,other.id));
+  }
+  if(gap(rawX,current.w,b.x,b.w)<=snapThresholdMm){
+   zCandidates.push(adjacent('z','touch-north',b.z+b.d,other.id),adjacent('z','touch-south',b.z-current.d,other.id),adjacent('z','align-north',b.z,other.id),adjacent('z','align-south',b.z+b.d-current.d,other.id));
+  }
+ }
+ // If already inside the room, don't propose an edge outside the measured
+ // footprint (for instance aligning a larger piece with another's end).
+ const xSnap=requiredX??(snapEdges?nearest(xCandidates.filter(c=>c.valueMm>=0&&c.valueMm<=maxX),rawX,snapThresholdMm):null);
+ const zSnap=requiredZ??(snapEdges?nearest(zCandidates.filter(c=>c.valueMm>=0&&c.valueMm<=maxZ),rawZ,snapThresholdMm):null);
+ const snap={x:xSnap,z:zSnap},x=xSnap?.valueMm??baseX,z=zSnap?.valueMm??baseZ;
+ const attempt=(ax,az)=>{try{return {nextProject:applyEdit(project,{op:'update',id,patch:{x:ax,z:az}}),reason:null};}catch(error){return {nextProject:null,reason:error instanceof Error?error.message:String(error)};}};
+ const accept=(ax,az,nextProject,snap,snapRejectedReason=null)=>result(true,ax,az,{...raw,nextProject,snap,snapRejectedReason,changed:ax!==current.x||az!==current.z});
+ const preferred=attempt(x,z);
+ if(preferred.nextProject)return accept(x,z,preferred.nextProject,snap);
+ if(x!==baseX||z!==baseZ){const base=attempt(baseX,baseZ);if(base.nextProject)return accept(baseX,baseZ,base.nextProject,baseSnap,preferred.reason);}
+ return fail(x,z,preferred.reason,snap);
+}
