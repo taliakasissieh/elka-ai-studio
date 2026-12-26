@@ -13,6 +13,18 @@ export function catalogMatches(c,category='all'){
  if(category==='storage')return ['wardrobe','furniture'].includes(c.category)||['tall','dresser','sideboard','display','media-wall'].includes(c.type);
  return c.category===category;
 }
+// Limits deliberately concern default unrotated catalogue references only.
+// No claim of placement feasibility or silently substituted custom dimensions.
+export function parseCatalogSizeLimits(values={}){
+ const limits={},invalid=[];for(const key of ['w','d','h']){
+  const raw=values[key];if(raw==null||String(raw).trim()==='')continue;
+  const n=Number(raw);if(!Number.isInteger(n)||n<1||n>20000){invalid.push(key);continue;}limits[key]=n;
+ }return {limits,invalid};
+}
+export function catalogSizeMatches(c,limits={}){
+ const reference=canonicalPrices.get(c.type);if(!reference)return false;
+ return ['w','d','h'].every(k=>limits[k]==null||reference[k]<=limits[k]);
+}
 const shape=(tag,attrs)=>{const e=document.createElementNS(NS,tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,String(v));return e};
 function iconFor(c){
  const s=shape('svg',{viewBox:'0 0 96 74',class:'catalog-figure',role:'presentation','aria-hidden':'true'});

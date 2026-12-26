@@ -30,9 +30,9 @@
     <button type="button" id="nav-collections"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span data-en="Collections" data-ar="المجموعات">Collections</span></button>
     <button type="button" id="nav-projects"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v13H3Z"/><path d="M3 8h18"/></svg><span data-en="Projects" data-ar="مشاريعي">Projects</span></button>
   </nav>
-  <div class="brand-right"><span class="edition" data-en="2.0 · ELKA Heritage · Preview 0.78" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٧٨">2.0 · ELKA Heritage · Preview 0.78</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
+  <div class="brand-right"><span class="edition" data-en="2.0 · ELKA Heritage · Preview 0.84" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٨٤">2.0 · ELKA Heritage · Preview 0.84</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
 </header>
-<div class="atelier-release"><strong data-en="2.0 · ELKA Heritage · Preview 0.78" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٧٨">2.0 · ELKA Heritage · Preview 0.78</strong><span data-en="Original showroom design · Editable room and furniture previews · Illustrative estimates" data-ar="هوية صالة العرض الأصلية · معاينات غرف وأثاث قابلة للتعديل · تقديرات إرشادية">Original showroom design · Editable room and furniture previews · Illustrative estimates</span></div>
+<div class="atelier-release"><strong data-en="2.0 · ELKA Heritage · Preview 0.84" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٨٤">2.0 · ELKA Heritage · Preview 0.84</strong><span data-en="Original showroom design · Editable room and furniture previews · Illustrative estimates" data-ar="هوية صالة العرض الأصلية · معاينات غرف وأثاث قابلة للتعديل · تقديرات إرشادية">Original showroom design · Editable room and furniture previews · Illustrative estimates</span></div>
 <main id="welcome">
   <section class="hero heritage-cover" aria-labelledby="heritage-title">
     <figure class="hero-visual heritage-art" aria-label="Original ELKA AI-generated kitchen inspiration from the previous website">
@@ -93,6 +93,12 @@
 </main>
 <main id="projects-page" hidden>
   <header class="projects-page-heading"><div><p class="eyebrow" data-en="ELKA.WOODWORKS / YOUR PROJECTS" data-ar="إلكا للأعمال الخشبية / مشاريعك">ELKA.WOODWORKS / YOUR PROJECTS</p><h1 data-en="Your spaces, together." data-ar="مساحاتك، معاً.">Your spaces, together.</h1><p data-en="Review your current design, local revisions, saved rooms and preliminary estimates. Nothing is sent or stored in the cloud." data-ar="راجع تصميمك الحالي والمراجعات المحلية والغرف المحفوظة والتقديرات المبدئية. لا يُرسل أو يُخزّن شيء في السحابة.">Review your current design, local revisions, saved rooms and preliminary estimates. Nothing is sent or stored in the cloud.</p></div></header>
+  <section class="projects-overview-card project-file-import" aria-labelledby="import-concept-heading">
+    <h2 id="import-concept-heading" data-en="Reopen a shared design file" data-ar="افتح ملف تصميم مشتركاً">Reopen a shared design file</h2>
+    <p data-en="Choose an ELKA concept JSON export (up to 8 MiB). It opens as an independent editable copy on this device; prices and checks are recalculated. No upload or cloud storage." data-ar="اختر ملف تصميم إلكا JSON (حتى ٨ ميغابايت). سيُفتح كنسخة مستقلة قابلة للتعديل على هذا الجهاز، ويُعاد حساب الأسعار والفحوص. لا رفع أو تخزين سحابي.">Choose an ELKA concept JSON export (up to 8 MiB). It opens as an independent editable copy on this device; prices and checks are recalculated. No upload or cloud storage.</p>
+    <button id="import-concept" type="button" class="outline" data-en="Choose concept JSON" data-ar="اختر ملف التصميم JSON">Choose concept JSON</button>
+    <input id="import-concept-file" type="file" accept=".json,application/json" hidden aria-labelledby="import-concept-heading">
+  </section>
   <p id="projects-status" role="status" aria-live="polite"></p>
   <div id="projects-dashboard-mount"></div>
 </main>
@@ -150,6 +156,17 @@
       <input id="search" type="search" placeholder="Search library" autocomplete="off" data-placeholder-en="Search library" data-placeholder-ar="ابحث في المكتبة">
       <label for="catalog-category" class="catalog-filter-label" data-en="Furniture category" data-ar="فئة الأثاث">Furniture category</label>
       <select id="catalog-category"><option value="all" data-en="All furniture" data-ar="جميع الأثاث">All furniture</option><option value="living" data-en="Living room" data-ar="غرفة المعيشة">Living room</option><option value="bedroom" data-en="Bedroom" data-ar="غرفة النوم">Bedroom</option><option value="dining" data-en="Dining room" data-ar="غرفة السفرة">Dining room</option><option value="kitchen" data-en="Kitchen" data-ar="المطبخ">Kitchen</option><option value="storage" data-en="Wardrobes &amp; storage" data-ar="الخزائن والتخزين">Wardrobes &amp; storage</option><option value="office" data-en="Home office" data-ar="المكتب المنزلي">Home office</option><option value="entryway" data-en="Entryway" data-ar="المدخل">Entryway</option><option value="laundry" data-en="Laundry & utility" data-ar="الغسيل والخدمات">Laundry &amp; utility</option></select>
+      <details id="catalog-size-filters" class="catalog-size-filters">
+        <summary><span data-en="Reference size filters" data-ar="تصفية حسب القياسات المرجعية">Reference size filters</span><span id="catalog-size-active" aria-live="polite"></span></summary>
+        <p data-en="Filter the default component dimensions before placing. Optional limits in millimetres, in the component's own orientation. This does not test room fit, rotation, openings or access." data-ar="صفِّ القياسات الافتراضية للقطع قبل وضعها. الحدود اختيارية بالمليمتر وباتجاه القطعة نفسها؛ لا يتحقق ذلك من الملاءمة للغرفة أو الدوران أو الفتحات أو الوصول.">Filter the default component dimensions before placing. Optional limits in millimetres, in the component's own orientation. This does not test room fit, rotation, openings or access.</p>
+        <div class="catalog-size-fields">
+          <label for="catalog-max-w"><span data-en="Max width (mm)" data-ar="أقصى عرض (مم)">Max width (mm)</span><input id="catalog-max-w" type="number" inputmode="numeric" min="1" max="20000" step="1" placeholder="—"></label>
+          <label for="catalog-max-d"><span data-en="Max depth (mm)" data-ar="أقصى عمق (مم)">Max depth (mm)</span><input id="catalog-max-d" type="number" inputmode="numeric" min="1" max="20000" step="1" placeholder="—"></label>
+          <label for="catalog-max-h"><span data-en="Max height (mm)" data-ar="أقصى ارتفاع (مم)">Max height (mm)</span><input id="catalog-max-h" type="number" inputmode="numeric" min="1" max="20000" step="1" placeholder="—"></label>
+        </div>
+        <button id="catalog-size-clear" type="button" class="outline" data-en="Clear size filters" data-ar="امسح حدود القياسات">Clear size filters</button>
+        <p id="catalog-size-status" role="status" aria-live="polite" aria-atomic="true"></p>
+      </details>
       <div class="library-config-toggle-row"><button id="catalog-configure-toggle" type="button" class="outline" aria-pressed="false" aria-describedby="catalog-configure-note" data-en="Configure before placing" data-ar="اضبط القطعة قبل وضعها">Configure before placing</button><p id="catalog-configure-note" class="catalog-count" role="status">Off · choose a component for standard placement.</p></div>
       <p id="catalog-count" class="catalog-count" role="status"></p>
       <div id="catalog" aria-label="Editable components"></div>

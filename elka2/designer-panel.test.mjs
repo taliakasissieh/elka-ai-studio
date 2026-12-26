@@ -669,3 +669,27 @@ console.log('PASS: authenticated manual review reports disabled provider, not mi
 
 questionMode='advisory';questionLang='en';questionPanel.setLanguage();await ask('Why oak?');assert.equal(byClass(questionPanel,'designer-review').hidden,true);assert.ok(all(questionPanel).some(n=>n.textContent==='Test advisory — not live AI'));assert.equal(projectRevision(questionProject),questionInitial);await ask('What about white?');assert.deepEqual(questionCalls[questionCalls.length-1].advisoryContext,{request:'Why oak?',answer:'Warm timber gives a softer visual contrast.'});questionSelection=questionProject.pieces[0].id;questionPanel.refresh();await ask('New selection');assert.equal(questionCalls[questionCalls.length-1].advisoryContext,undefined);assert.equal(questionApplies,0);
 console.log('PASS: advisory transcript is distinctly fixture, no approval, bounded follow-up and selection invalidation.');
+
+// Shelf thickness alone makes the price incomplete; a synthetic unrelated
+// finish proposal preserves the manual choice.
+let thickPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'shelving',x:500,z:500,finish:'walnut',shelfThicknessMm:25}}),thickPanelLang='en',thickPanelApplied=0;
+const thickRev=projectRevision(thickPanelProject);
+const thickPanel=mountDesignerPanel({root:doc,getProject:()=>thickPanelProject,getLanguage:()=>thickPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:thickPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(thickPanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].shelfThicknessMm,25);return true;},
+ onApply:(proposal,review)=>{thickPanelApplied++;thickPanelProject=approveProposal(thickPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(thickPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(thickPanel,'designer-current-warning').textContent,/25 millimetres/);
+await thickPanel.refreshStatus();byClass(thickPanel,'designer-prompt').value='Change selected finish';await byClass(thickPanel,'designer-form').submit();
+assert.equal(projectRevision(thickPanelProject),thickRev);
+assert.match(byClass(thickPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(thickPanel,'designer-review-note').textContent,/Material, edging, machining and supports are unquoted/);
+assert.match(byClass(thickPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+thickPanelLang='ar';thickPanel.setLanguage();
+assert.match(byClass(thickPanel,'designer-current-warning').textContent,/٢٥ مليمتر/);
+assert.match(byClass(thickPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(thickPanel,'designer-preview').click();await byClass(thickPanel,'designer-apply').click();
+assert.equal(thickPanelApplied,1);assert.equal(thickPanelProject.pieces[0].shelfThicknessMm,25);
+assert.notEqual(projectRevision(thickPanelProject),thickRev);
+console.log('PASS custom shelf thickness quote incomplete and exact 25 mm preserved across synthetic finish proposal approval.');

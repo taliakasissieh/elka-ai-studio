@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -914,3 +914,25 @@ railVoice=applyEdit(railVoice,{op:'update',id:'private-rail-voice',patch:{railHe
 assert.deepEqual(railVoice,railVoiceBase);
 assert.equal(designSpeechSummary(railVoice,{estimate:estimate(railVoice)}),designSpeechSummary(railVoiceBase,{estimate:railVoiceQ0}));
 console.log('PASS actual custom rail centre exact bilingual heights, baseline unchanged, concurrent shelf/LED unquoted and exact JOD/fils, invalid suppressed, canonical automatic reset.');
+
+// Custom shelves count exact thickness groups without implying changed carcass.
+let thickVoice=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',id:'private-thick-shelf',x:500,z:500,w:1200,d:600,h:2600,interior:{front:'open',shelves:2,drawers:0,hanging:'long'},shelfHeightsMm:[1800,2200],railHeightMm:1700,lighting:'vertical-led'}});
+thickVoice=applyEdit(thickVoice,{op:'add',piece:{type:'shelving',id:'private-thick-open',x:2000,z:500}});
+const thickBase=structuredClone(thickVoice),thickQ0=estimate(thickBase);
+thickVoice=applyEdit(thickVoice,{op:'update',id:'private-thick-shelf',patch:{shelfThicknessMm:36}});
+thickVoice=applyEdit(thickVoice,{op:'update',id:'private-thick-open',patch:{shelfThicknessMm:25}});
+const thickQ=estimate(thickVoice),thickEn=designSpeechSummary(thickVoice,{estimate:thickQ}),thickAr=designSpeechSummary(thickVoice,{lang:'ar-JO',estimate:thickQ});
+assert.equal(thickQ.total,thickQ0.total);assert.equal(thickQ.unquotedShelfThicknesses.length,2);
+assert.match(thickEn,/Custom shelf thicknesses: 25 millimetres: 1 unit; 36 millimetres: 1 unit/);
+assert.match(thickEn,/Cabinet carcass thickness is unchanged/);
+assert.match(thickEn,/Material, edging, machining and supports are unquoted/);
+assert.match(thickEn,/Actual rail hardware, supports, drilling and fitting are unquoted/);
+assert.match(thickEn,/Illustrative priced subtotal/);
+assert.match(thickAr,/سماكات الرفوف المخصصة: ٢٥ مليمتر: ١ وحدة؛ ٣٦ مليمتر: ١ وحدة/);
+assert.match(thickAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(thickEn+thickAr,/private-thick/);
+assert.match(designSpeechSummary(thickVoice,{estimate:1250.25}),/1250 Jordanian dinars and 250 fils/);
+for(const p of thickVoice.pieces)thickVoice=applyEdit(thickVoice,{op:'update',id:p.id,patch:{shelfThicknessMm:18}});
+assert.deepEqual(thickVoice,thickBase);assert.equal(unquotedShelfThicknessNote(thickVoice),'');
+assert.equal(designSpeechSummary(thickVoice,{estimate:estimate(thickVoice)}),designSpeechSummary(thickBase,{estimate:thickQ0}));
+console.log('PASS custom 25/36 mm actual shelf thickness groups, standard 18 mm baseline, unchanged carcass and quote, bilingual uncertainty and existing rail/shelf/LED warnings.');

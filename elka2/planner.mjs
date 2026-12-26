@@ -473,7 +473,8 @@ function dining(b){
   }
   return out.filter(Boolean);
 }
-const premiumOfficeEligible=b=>b.kind==='office'&&b.style==='luxury'&&b.w>=3800&&b.d>=3200&&b.h>=2100;
+const roomyOfficeEligible=b=>b.kind==='office'&&b.style!=='luxury'&&b.w>=4000&&b.d>=3500&&b.h>=2100;
+const premiumOfficeEligible=b=>b.kind==='office'&&b.h>=2100&&(b.style==='luxury'&&b.w>=3800&&b.d>=3200||roomyOfficeEligible(b));
 function officeReviewRows(p,seatMin=600){
  const checked=reviewProject(p);if(checked.counts.errors||checked.checks.some(c=>c.severity==='warning'))return null;
  const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'};
@@ -494,13 +495,29 @@ function luxuryOffice(b){
  const dw=Math.min(1800,Math.floor((b.w-2000)/100)*100),depth=Math.min(700,Math.floor((b.d-2000)/2/50)*50),dx=Math.floor((b.w-dw)/2),cx=dx+Math.floor((dw-500)/2);
  const shared=[item('desk',dx,0,{w:dw,d:depth}),item('chair',cx,depth+50,{rotation:180}),item('desk',dx,b.d-depth,{w:dw,d:depth,rotation:180}),item('chair',cx,b.d-depth-600,{rotation:0}),shelf(0,1150,90),closed(b.w-480,1000,1200,270)];
  return [
-  build(b,'focus','Executive work and reading room','مكتب تنفيذي وركن قراءة','A wide walnut desk and seated workspace framed by open and glazed storage, with an independent lounge chair, side table and console.','مكتب جوز رحب ومساحة جلوس بين رفوف مفتوحة وخزانة عرض زجاجية مع كرسي استرخاء وطاولة جانبية وكونسول مستقل.',focus,p=>officeReview(p,'single-workstation',800)),
-  build(b,'corner-office','Library and visitor study','مكتب دراسة ومكتبة','A perpendicular walnut desk and seated work zone, open shelving, closed storage and a separate visitor chair with side table.','مكتب جوز متعامد ومساحة عمل بكرسي، ورفوف مفتوحة وتخزين مغلق مع كرسي زائر وطاولة جانبية مستقلة.',corner,p=>officeReview(p,'desk-and-side-shelf',800)),
+  build(b,'focus','Executive work and reading room','مكتب تنفيذي وركن قراءة',b.style==='luxury'?'A wide walnut desk and seated workspace framed by open and glazed storage, with an independent lounge chair, side table and console.':'A wide desk framed by coordinated open and glazed storage, with a separate reading chair, side table and console.',b.style==='luxury'?'مكتب جوز رحب ومساحة جلوس بين رفوف مفتوحة وخزانة عرض زجاجية مع كرسي استرخاء وطاولة جانبية وكونسول مستقل.':'مكتب رحب بين رفوف مفتوحة وخزانة عرض زجاجية مع كرسي قراءة وطاولة جانبية وكونسول مستقل.',focus,p=>officeReview(p,'single-workstation',800)),
+  build(b,'corner-office','Library and visitor study','مكتب دراسة ومكتبة',b.style==='luxury'?'A perpendicular walnut desk and seated work zone, open shelving, closed storage and a separate visitor chair with side table.':'A perpendicular desk with coordinated open and closed storage and a separate visitor chair with side table.',b.style==='luxury'?'مكتب جوز متعامد ومساحة عمل بكرسي، ورفوف مفتوحة وتخزين مغلق مع كرسي زائر وطاولة جانبية مستقلة.':'مكتب متعامد مع رفوف مفتوحة وتخزين مغلق وكرسي زائر وطاولة جانبية مستقلة.',corner,p=>officeReview(p,'desk-and-side-shelf',800)),
   build(b,'shared','Two-person atelier','استوديو عمل لشخصين','Opposing desks and individually aligned chairs form two independent workstations with a measured central passage, open shelving and closed storage. Desk depth adapts to available room size.','مكتبان متقابلان وكرسيان بمحاذاة صحيحة لمحطتي عمل مستقلتين وممر وسطي محسوب ورفوف مفتوحة وتخزين مغلق. يتكيف عمق المكتب مع قياسات الغرفة.',shared,p=>officeReview(p,'opposing-workstations',800))
  ].filter(Boolean);
 }
 function office(b,_all=false,forceLegacy=false){
-  if(!forceLegacy&&premiumOfficeEligible(b))return luxuryOffice(b);
+  if(!forceLegacy&&premiumOfficeEligible(b)){
+    const rich=luxuryOffice(b);
+    if(!roomyOfficeEligible(b))return rich;
+    // Retain an actual cheaper programme when a measured budget cannot
+    // accommodate its richer corresponding layout; no fictitious discount.
+    if(b.budget===undefined)return rich;
+    const simpler=office(b,_all,true);
+    return ['focus','corner-office','shared'].flatMap(id=>{
+      const premium=rich.find(o=>o.id===id),basic=simpler.find(o=>o.id===id);
+      if(premium&&premium.estimate.total<=b.budget)return [premium];
+      if(!basic)return premium?[premium]:[];
+      if(premium&&premium.estimate.total<=basic.estimate.total)return [premium];
+      basic.label+=' · simpler priced alternative';basic.labelAr+=' · بديل مسعّر أبسط';
+      basic.project.name=basic.label.slice(0,100);basic.description+=' This simpler arrangement reduces the demonstration subtotal; accessories and installation remain unquoted.';basic.descriptionAr+=' يقلّل هذا التوزيع الأبسط المجموع التجريبي؛ لا تشمل الأسعار الإكسسوارات والتركيب.';basic.review.simplerPricedAlternative=true;
+      return [basic];
+    });
+  }
   if(b.w<2200||b.d<1850)return [];
   const center=(w)=>Math.floor((b.w-w)/2),x=center(1600);
   const work=[item('desk',x,0,{accent:true}),item('chair',x+550,700,{rotation:180})];
@@ -758,7 +775,7 @@ function planColumnOptions(brief,planners,finish){
    for(const o of options){
     if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
     const c=orientCandidate(o,brief,angle);if(!c)continue;
-    const rows=columnReviewRows(c,brief,wantsPremium&&!fallback);if(!rows)continue;
+    const rows=columnReviewRows(c,brief,wantsPremium&&!fallback&&!c.review.simplerPricedAlternative);if(!rows)continue;
     if(fallback){c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);c.description+=' A separate simpler template respects the measured site obstructions.';c.descriptionAr+=' توزيع بديل أبسط يحترم عوائق الموقع المقاسة.';c.review.simplerMeasuredAlternative=true;}
     c.review.clearances=rows;c.review.measuredColumns=brief.columns.length;
     c.review.notice='Measured columns, openings, closed furniture and actual directional concept access checked; not a connected circulation or building-code guarantee. Door operation, services, installation and factory approval require site review.';
@@ -819,7 +836,7 @@ export function planOptions(brief){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
   if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
@@ -853,7 +870,7 @@ export function planOptions(brief){
      if(!c)continue;
      const checked=premiumBedroomMeasured?cleanBedroom(c):null;
      const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback?500:400):null;
-     const officeRows=brief.kind==='office'?officeReviewRows(c.project,premiumOfficeMeasured&&!fallback?800:600):null;
+     const officeRows=brief.kind==='office'?officeReviewRows(c.project,premiumOfficeMeasured&&!fallback&&!c.review.simplerPricedAlternative?800:600):null;
      let entryRows=brief.kind==='entryway'?entryReviewRows(c.project,premiumEntryMeasured&&!fallback):null;
      if(brief.kind==='entryway'&&!entryRows){const adjusted=adjustEntryConsole(c,premiumEntryMeasured&&!fallback);if(adjusted){c=adjusted;entryRows=c.review.clearances;}}
      if(premiumBedroomMeasured&&!checked)continue;

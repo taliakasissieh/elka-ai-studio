@@ -121,3 +121,5 @@
  #projects-quote-paper .projects-quote-table td::before{display:none!important;content:none!important}
  #projects-quote-paper .projects-quote-brand,#projects-quote-paper .projects-quote-total{break-inside:avoid}
 }
+
+.project-file-import{margin:0 0 1rem;padding:1rem 1.25rem}.project-file-import h2{font-size:clamp(1.1rem,2vw,1.4rem);margin:0 0 .5rem}.project-file-import p{margin:0 0 .8rem}.project-file-import button{min-height:44px;max-width:100%}

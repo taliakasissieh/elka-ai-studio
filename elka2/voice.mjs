@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor } from './model.mjs';
+import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns, validateRoomUtilities } from './room-features.mjs';
 import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
@@ -203,6 +203,17 @@ export function unquotedRailPositionNote(project,lang='en'){
   return ar?`ارتفاع مركز قضيب تعليق الملابس المخصص من قاعدة الخزانة: ${names}. التقدير يعتمد على السعر الأساسي لموضع قضيب التعليق القياسي. ملحقات قضيب التعليق الفعلية والدعامات والتخريم والتثبيت الخاص غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Custom clothes rail centre height from the cabinet base: ${names}. The estimate uses the standard rail-position baseline. Actual rail hardware, supports, drilling and fitting are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
 }
+// Actual custom shelf thickness applies to the shelves, not the carcass.
+export function unquotedShelfThicknessNote(project,lang='en'){
+  const ar=localeFor(lang)==='ar-JO',counts=new Map(),n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
+    try{const mm=shelfThicknessFor(p);if(mm!==25&&mm!==36)continue;counts.set(mm,(counts.get(mm)||0)+1);}catch{}
+  }
+  if(!counts.size)return '';
+  const names=[...counts].sort(([a],[b])=>a-b).map(([mm,count])=>ar?`${n.format(mm)} مليمتر: ${n.format(count)} وحدة`:`${n.format(mm)} millimetres: ${n.format(count)} unit${count===1?'':'s'}`).join(ar?'؛ ':'; ');
+  return ar?`سماكات الرفوف المخصصة: ${names}. لا تتغيّر سماكة ألواح هيكل الخزانة. التقدير يعتمد على السعر الأساسي للرفوف بسماكة ١٨ مليمتر. تكلفة المواد وتلبيس الحواف والتخريم والتشغيل والدعامات غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Custom shelf thicknesses: ${names}. Cabinet carcass thickness is unchanged. The estimate uses the standard 18 millimetre shelf baseline. Material, edging, machining and supports are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
+}
 // Laundry machines are editable space envelopes, not priced appliance
 // purchases or installation/services. Count the actual model, even when a
 // caller supplies only the numeric subtotal rather than full quote metadata.
@@ -361,7 +372,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -380,6 +391,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(doorHingeNote)text += ' '+doorHingeNote;
   if(handleSystemNote)text += ' '+handleSystemNote;
   if(railPositionNote)text += ' '+railPositionNote;
+  if(shelfThicknessNote)text += ' '+shelfThicknessNote;
   if(laundryNote)text += ' '+laundryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){

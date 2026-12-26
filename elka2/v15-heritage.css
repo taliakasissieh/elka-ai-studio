@@ -429,3 +429,16 @@ footer .footer-mark{color:#f1e6d2}
  #studio .workspace-more-tools:not([open]) .workspace-more-actions{display:none}
  #studio .workspace-more-actions button{min-width:0;width:100%;min-height:44px;white-space:normal}
 }
+/* Professional reference-dimension finder. No room-fit implication. */
+#studio .catalog-size-filters{border:1px solid #d7c6ad;background:#faf6ee;padding:7px 9px;margin-block:8px;min-width:0}
+#studio .catalog-size-filters summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;font-weight:650;font-size:12px;cursor:pointer}
+#studio .catalog-size-filters summary::before{content:'＋';color:#8d6745;font-size:17px}
+#studio .catalog-size-filters[open] summary::before{content:'−'}
+#studio #catalog-size-active{font-size:11px;color:#885a36;white-space:normal;margin-inline-start:auto}
+#studio .catalog-size-filters p{font-size:12px;line-height:1.45;margin:6px 0}
+#studio .catalog-size-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#studio .catalog-size-fields label{display:grid;font-size:11px;line-height:1.25;min-width:0;gap:4px}
+#studio .catalog-size-fields input{width:100%;min-width:0;min-height:44px;box-sizing:border-box;font-size:16px;padding:5px}
+#studio .catalog-size-fields input[aria-invalid=true]{border-color:#9c3929}
+#studio #catalog-size-clear{min-height:44px;width:100%;margin-block-start:8px}
+#studio .catalog-size-filters :is(summary,input,button):focus-visible{outline:2px solid #956d44;outline-offset:2px}
