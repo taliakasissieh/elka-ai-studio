@@ -44,8 +44,8 @@ export function reviewProject(project,budget,site={}){
  const notch=roomNotchRect(room);
  if(notch){
   const area=roomFloorRectangles(room).reduce((sum,r)=>sum+r.w*r.d,0);
-  limitations[0]='Measured missing-corner concept room only. Existing exterior openings are checked; inner return openings are not supported. Confirm structural conditions, dimensions, services and local requirements onsite.';
-  add('info','MEASURED_CORNER_NOTCH','Measured '+room.notch.corner+' missing corner '+notch.w+' × '+notch.d+' mm. Usable floor area '+(area/1e6)+' m². Not a column, supplied construction or structural approval. Inner return wall openings are not supported.','زاوية '+room.notch.corner+' مقاسة غير موجودة بمقاس '+notch.w+' × '+notch.d+' مم. مساحة الأرضية القابلة للاستخدام '+(area/1e6)+' م². ليست عموداً أو أعمال إنشاء أو اعتماداً إنشائياً. الفتحات على الجدران الداخلية للزاوية غير مدعومة.',{netFloorAreaMm2:area});
+  limitations[0]='Measured missing-corner concept room only. Measured exterior and inner return openings are checked; utility markers remain exterior only. Confirm structural conditions, dimensions, services and local requirements onsite.';
+  add('info','MEASURED_CORNER_NOTCH','Measured '+room.notch.corner+' missing corner '+notch.w+' × '+notch.d+' mm. Usable floor area '+(area/1e6)+' m². Not a column, supplied construction or structural approval. Measured inner return openings use local wall offsets. Doors do not establish a walkable route outside the measured footprint.','زاوية '+room.notch.corner+' مقاسة غير موجودة بمقاس '+notch.w+' × '+notch.d+' مم. مساحة الأرضية القابلة للاستخدام '+(area/1e6)+' م². ليست عموداً أو أعمال إنشاء أو اعتماداً إنشائياً. تستخدم الفتحات المقاسة على الجدران الداخلية إزاحات محلية. لا تعني الأبواب وجود مسار خارج حدود الغرفة المقاسة.',{netFloorAreaMm2:area});
   // The missing area is outside the room, not a modeled column. Use its
   // boundary only for actual directional access measurements.
   zones.push({...notch,id:'@missing-corner',y:0,h:room.h,physical:true,outsideRoom:true});

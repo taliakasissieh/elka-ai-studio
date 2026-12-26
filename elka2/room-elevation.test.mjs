@@ -36,7 +36,7 @@ test('measured gross openings and utility markers project actual cardinal wall c
    const f=features.find(x=>x.wall===wall),o=v.openings[0],u=v.utilities[0],pos=roomUtilityPosition(p.room,u);
    assert.equal(o.uMm,['north','east'].includes(wall)?f.offsetMm:v.dimensions.spanMm-f.offsetMm-f.widthMm);assert.equal(o.vMm,p.room.h-f.sillMm-f.heightMm);
    assert.equal(u.uMm,d.u(pos.x,pos.z,p.room));assert.equal(u.vMm,p.room.h-pos.y);
-   assert.match(v.svg,/inner return openings unsupported/);
+   assert.match(v.svg,/measured return apertures use local offsets/);
   }
   assert.equal(seen.size,6);
  }

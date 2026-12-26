@@ -33,3 +33,6 @@
 #notch-layout-options .brief-mini{display:block;width:100%;max-height:145px}
 #notch-layout-options .brief-primary-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 #notch-layout-options button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+#room-features summary,#room-features :is(input,select,button){min-height:44px}
+#room-features :is(summary,input,select,button):focus-visible{outline:2px solid #6c4c31;outline-offset:2px}
+#feature-wall-range{font-size:12px;line-height:1.45;overflow-wrap:anywhere}

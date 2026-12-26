@@ -1,7 +1,7 @@
 import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,handleSystemFor,validate} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {resolveOperablePart} from './part-operation.mjs';
-import {wallSegments,roomColumnZones} from './room-features.mjs';
+import {wallSegments,roomColumnZones,featureWorldSpan} from './room-features.mjs';
 import {roomNotchRect,roomFloorRectangles,roomWallRuns} from './room-footprint.mjs';
 import {initialWalkPose,moveWalkPose,walkPoseValid} from './walk-camera.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -327,22 +327,26 @@ export function geometry(project,selected,az,options={}){
  // The missing corner has real inward-facing boundary walls, not a
  // fictitious column occupying a rectangular room. Cutaway visibility uses
  // the same inward-wall direction as the outer wall set.
- if(notch)for(const run of roomWallRuns(r).filter(a=>a.id.startsWith('notch-')&&walls.includes(a.wall))){
-  const x=run.x+run.dx*run.widthMm/2-run.nx*36,z=run.z+run.dz*run.widthMm/2-run.nz*36;
-  box(x,H/2,z,run.dx?run.widthMm:70,H,run.dz?run.widthMm:70,run.dz?tint(wall,.98):wall,null,0,0,0,0,'room-wall-'+run.id);
+ if(notch)for(const run of roomWallRuns(r).filter(a=>a.id.startsWith('notch-')&&walls.includes(a.wall)))for(const seg of wallSegments(r,run.id)){
+  // The return uses its own local measured axis, with the same solid wall
+  // thickness as before. Aperture cells are absent, not painted on the wall.
+  const along=seg.offsetMm-run.offsetMm+seg.widthMm/2,x=run.x+run.dx*along-run.nx*36,z=run.z+run.dz*along-run.nz*36;
+  box(x,seg.yMm+seg.heightMm/2,z,run.dx?seg.widthMm:70,seg.heightMm,run.dz?seg.widthMm:70,run.dz?tint(wall,.98):wall,null,0,0,0,0,'room-wall-'+run.id);
  }
  // Measured site openings, not purchasable furniture. Solid wallSegments above are unmodified.
  // Frames and glazing fit strictly inside the measured gross aperture; profiles, clear passage
  // and glazing construction remain illustrative, not surveyed/factory/window supplier specs.
- const sitePart=(f,part,u,y,w,h,depth,color,material)=>{
+ const sitePart=(f,span,part,u,y,w,h,depth,color,material)=>{
    const side=f.wall,along=f.offsetMm+u,cy=f.sillMm+y,tag='site-'+f.type+'-'+f.id+'-'+part;
-   if(side==='north'||side==='south')box(along,cy,side==='north'?-33:D+33,w,h,depth,color,null,0,0,0,material,tag);
+   if(side.startsWith('notch-')&&span){const run=span.run,x=span.start.x+run.dx*u-run.nx*33,z=span.start.z+run.dz*u-run.nz*33;box(x,cy,z,run.dx?w:depth,h,run.dz?w:depth,color,null,0,0,0,material,tag);}
+   else if(side==='north'||side==='south')box(along,cy,side==='north'?-33:D+33,w,h,depth,color,null,0,0,0,material,tag);
    else box(side==='west'?-33:W+33,cy,along,depth,h,w,color,null,0,0,0,material,tag);
  };
  for(const f of r.features||[]){
-   if(!walls.includes(f.wall)||!['window','door'].includes(f.type)||![f.offsetMm,f.sillMm,f.widthMm,f.heightMm].every(Number.isFinite))continue;
+   const span=typeof f.wall==='string'&&f.wall.startsWith('notch-')?featureWorldSpan(r,f):null;
+   if(!walls.includes(span?.run.wall??f.wall)||!['window','door'].includes(f.type)||![f.offsetMm,f.sillMm,f.widthMm,f.heightMm].every(Number.isFinite))continue;
    const w=f.widthMm,h=f.heightMm;if(!(w>0&&h>0))continue;
-   const S=(part,u,y,W,H,depth,color,mat)=>sitePart(f,part,u,y,W,H,depth,color,mat);
+   const S=(part,u,y,W,H,depth,color,mat)=>sitePart(f,span,part,u,y,W,H,depth,color,mat);
    if(f.type==='window'){
      const t=Math.min(42,w*.14,h*.14,Math.max(16,Math.min(w,h)*.045)),depth=44,frame=rgb('#514d46'),glass=rgb('#c6dfe7'),n=w>=1800?3:w>=900?2:1,innerW=w-2*t,innerH=h-2*t,pitch=innerW/n,divider=Math.min(t*.76,pitch*.14);
      for(const sign of [-1,1]){

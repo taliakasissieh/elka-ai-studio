@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -936,3 +936,27 @@ for(const p of thickVoice.pieces)thickVoice=applyEdit(thickVoice,{op:'update',id
 assert.deepEqual(thickVoice,thickBase);assert.equal(unquotedShelfThicknessNote(thickVoice),'');
 assert.equal(designSpeechSummary(thickVoice,{estimate:estimate(thickVoice)}),designSpeechSummary(thickBase,{estimate:thickQ0}));
 console.log('PASS custom 25/36 mm actual shelf thickness groups, standard 18 mm baseline, unchanged carcass and quote, bilingual uncertainty and existing rail/shelf/LED warnings.');
+
+// Actual inner L-return opening references, both physical walls and all four
+// notch corners; no price or structural/door swing claim.
+for(const corner of ['north-west','north-east','south-west','south-east']){
+ const baseReturn=applyEdit(newProject('custom'),{op:'room',patch:{notch:{corner,w:1500,d:1400},features:[{id:'private-outer',type:'window',wall:corner.startsWith('north')?'south':'north',offsetMm:1000,widthMm:900,sillMm:900,heightMm:1100}]}});
+ const returnFeatures=[...baseReturn.room.features,{id:'private-h-return',type:'window',wall:'notch-horizontal',offsetMm:100,widthMm:1000,sillMm:900,heightMm:1000},{id:'private-v-return',type:'door',wall:'notch-vertical',offsetMm:150,widthMm:850,sillMm:0,heightMm:2100}];
+ const withReturns=applyEdit(baseReturn,{op:'room',patch:{features:returnFeatures}}),returnQuote=estimate(withReturns),returnEn=designSpeechSummary(withReturns,{estimate:returnQuote}),returnAr=designSpeechSummary(withReturns,{lang:'ar-JO',estimate:returnQuote});
+ assert.deepEqual(returnQuote,estimate(baseReturn));
+ assert.deepEqual(measuredOpeningCounts(withReturns.room,withReturns.pieces),{door:1,window:2});
+ assert.match(returnEn,/Recorded measured openings: doors 1, windows 2/);
+ assert.match(returnEn,/horizontal inner return: doors 0, windows 1; vertical inner return: doors 1, windows 0/);
+ assert.match(returnEn,/verify dimensions, installation, lintels, door swing and actual clearance on site/);
+ assert.match(returnEn,/not structural or accessibility approval/);
+ assert.match(returnAr,/الأبواب ١، النوافذ ٢/);
+ assert.match(returnAr,/الجدار الداخلي الأفقي للزاوية المستقطعة: الأبواب ٠، النوافذ ١؛ الجدار الداخلي العمودي للزاوية المستقطعة: الأبواب ١، النوافذ ٠/);
+ assert.match(returnAr,/اتجاه فتح الأبواب والخلوص الفعلي في الموقع/);
+ assert.doesNotMatch(returnEn+returnAr,/private-(outer|h-return|v-return)/);
+ assert.equal(measuredReturnOpeningNote(baseReturn.room),'');
+ assert.equal(measuredReturnOpeningNote({...withReturns.room,notch:null}),'');
+ assert.equal(measuredReturnOpeningNote({...withReturns.room,features:[{...returnFeatures[1],offsetMm:1300}]}),'');
+ const restored=applyEdit(withReturns,{op:'room',patch:{features:baseReturn.room.features}});
+ assert.equal(designSpeechSummary(restored,{estimate:estimate(restored)}),designSpeechSummary(baseReturn,{estimate:estimate(baseReturn)}));
+}
+console.log('PASS actual measured inner return openings all four physical corners, exact bilingual total and per-wall counts, unchanged price, invalid records suppressed, restored exterior-only summary and no structural/access approval.');

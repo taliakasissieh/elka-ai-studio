@@ -4,7 +4,7 @@ import * as THREE from './vendor/three.module.min.js';
 import {geometry,detailGeometry,validatedWalkCapture,validLightingMode} from './render.mjs';
 import {lightingPlan,interiorPlan,worktopPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
-import {roomColumnZones} from './room-features.mjs';
+import {roomColumnZones,featureWorldSpan} from './room-features.mjs';
 import {roomNotchRect,roomFloorRectangles,roomWallRuns} from './room-footprint.mjs';
 import {addArchitecturalStyling} from './architectural-scene.mjs';
 import {materialMapKey,materialMapImage} from './pbr-materials.mjs';
@@ -137,6 +137,27 @@ function mirrorEnvironment(renderer,resources){
  const source=new THREE.CanvasTexture(cv);source.mapping=THREE.EquirectangularReflectionMapping;source.colorSpace=THREE.SRGBColorSpace;
  const generator=new THREE.PMREMGenerator(renderer);try{const target=generator.fromEquirectangular(source);resources.push(target);return target.texture;}finally{source.dispose();generator.dispose();}
 }
+// Measured inner-return aperture position and inward normal, from the
+// canonical local wall run; never map an unknown return onto exterior east.
+export function returnOpeningFrame(room,f,u=.5){
+ if(typeof f?.wall!=='string'||!f.wall.startsWith('notch-')||!Number.isFinite(u)||u<0||u>1)return null;
+ const span=featureWorldSpan(room,f);if(!span)return null;const {run,start}=span;
+ return {position:[(start.x+run.dx*f.widthMm*u)/1000,(f.sillMm+f.heightMm*.5)/1000,(start.z+run.dz*f.widthMm*u)/1000],normal:[run.nx,0,run.nz]};
+}
+export function returnDoorCameraCandidate(room,f,u,edge){
+ if(f?.type!=='door')return null;const span=returnOpeningFrame(room,f,u);if(!span)return null;
+ const reserve=Math.max(.24,edge);return [span.position[0]+span.normal[0]*reserve,span.position[2]+span.normal[2]*reserve];
+}
+// Inward conceptual beam, not a solar/date-specific simulation. If the
+// overall room center lands beyond a deep missing corner, the beam still
+// enters the actual room rather than lighting the removed outside region.
+export function returnWindowLightFrame(room,f,target){
+ if(f?.type!=='window')return null;const frame=returnOpeningFrame(room,f);if(!frame)return null;
+ const aperture=new THREE.Vector3(frame.position[0],(f.sillMm+f.heightMm*.62)/1000,frame.position[2]),normal=new THREE.Vector3(...frame.normal),ray=new THREE.Vector3(...target).sub(aperture),inward=ray.dot(normal);
+ if(inward<.6)ray.addScaledVector(normal,.6-inward);
+ return {aperture:aperture.toArray(),normal:frame.normal,direction:ray.normalize().toArray()};
+}
+
 function cameraFor(project,aspect,az,el,view,options={}){
  const r=project.room,room=new THREE.Vector3(r.w/1000,r.h/1000,r.d/1000);
  if(view==='walk'){
@@ -234,7 +255,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){
     const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.38:.25;
     if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);
-    if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);
+    if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)add(...inner,bonus);
    }
    candidates.sort((a,b)=>b.score-a.score);
    const best=candidates.find(candidate=>candidate.foreground<.34);
@@ -287,7 +308,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
     }
    };
    if(fronts.length&&tops.length){for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
-    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.25:.12;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);}
+    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.25:.12;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)add(...inner,bonus);}
    }
    // Check actual self-occlusion against selected upholstery mesh for only
    // the top few candidates (bounded), beyond conservative other-piece rays.
@@ -340,7 +361,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
    for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){
     const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;
-    if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);
+    if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)add(...inner,bonus);
    }
    candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
    if(best){
@@ -391,7 +412,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
      }
     };
     for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
-    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);}
+    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)add(...inner,bonus);}
    }
    candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
    if(best){const {pos,focal}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(best.half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);return {cam,angle,room,inside:true,officeFocus:{deskId:best.deskId,chairId:best.chairId,deskVisible:true,foreground:best.foreground,facing:best.facing}};}
@@ -434,7 +455,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
     };
     const steps=obstacles.length>32?7:13,grid=length=>[edge,...Array.from({length:steps},(_,i)=>length*(i+1)/(steps+1)),length-edge];
     for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
-    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);}
+    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.3:.2;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)add(...inner,bonus);}
     candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
     if(best){const {pos,focal}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(best.half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);return {cam,angle,room,inside:true,entrywayFocus:{pieceId:principal.p.id,consoleVisible:!!consolePiece,principalVisible:true,foreground:best.foreground,facing:best.facing,benchFit:best.benchFit}};}
    }
@@ -485,7 +506,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
      }
     };
     for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
-    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.25:.12;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);}
+    for(const f of project.room.features||[])if(f.type==='door')for(const u of [.28,.5,.72]){const along=(f.offsetMm+f.widthMm*u)/1000,bonus=u===.5?.25:.12;if(f.wall==='north')add(along,edge,bonus);if(f.wall==='south')add(along,room.z-edge,bonus);if(f.wall==='west')add(edge,along,bonus);if(f.wall==='east')add(room.x-edge,along,bonus);const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)add(...inner,bonus);}
    }
    candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
    if(best){const {pos,focal}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(best.half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);return {cam,angle,room,inside:true,diningFocus:{tableId:best.tableId,seatCount:best.seatCount,seatFit:best.seatFit,seatVisible:best.seatVisible,topSamplesVisible:best.topSamplesVisible,foreground:best.foreground,contextFit:best.contextFit}};}
@@ -545,6 +566,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
     else if(f.wall==='south')addCandidate(along,room.z-edge,0,bonus);
     else if(f.wall==='west')addCandidate(edge,along,0,bonus);
     else if(f.wall==='east')addCandidate(room.x-edge,along,0,bonus);
+    else {const inner=returnDoorCameraCandidate(r,f,u,edge);if(inner)addCandidate(...inner,0,bonus);}
    }
   }
   // Only add outside camera options if all valid inside views clip principal furniture.
@@ -628,8 +650,8 @@ export function roomIrradianceSources(project,room,camera,lightingMode='day'){
  const add=(position,normal,area,strength,tint,kind,id=null)=>sources.push({position,normal:normal.normalize(),area:Math.max(.05,area),strength,tint:new THREE.Color(tint),kind,id});
  for(const f of windows){
   const along=(f.offsetMm+f.widthMm/2)/1000,y=(f.sillMm+f.heightMm/2)/1000,area=f.widthMm*f.heightMm/1000000;
-  const direction=f.wall==='north'?new THREE.Vector3(0,0,1):f.wall==='south'?new THREE.Vector3(0,0,-1):f.wall==='west'?new THREE.Vector3(1,0,0):new THREE.Vector3(-1,0,0);
-  const position=f.wall==='north'?new THREE.Vector3(along,y,0):f.wall==='south'?new THREE.Vector3(along,y,room.z):f.wall==='west'?new THREE.Vector3(0,y,along):new THREE.Vector3(room.x,y,along);
+  const inner=returnOpeningFrame(project.room,f),direction=inner?new THREE.Vector3(...inner.normal):f.wall==='north'?new THREE.Vector3(0,0,1):f.wall==='south'?new THREE.Vector3(0,0,-1):f.wall==='west'?new THREE.Vector3(1,0,0):new THREE.Vector3(-1,0,0);
+  const position=inner?new THREE.Vector3(...inner.position):f.wall==='north'?new THREE.Vector3(along,y,0):f.wall==='south'?new THREE.Vector3(along,y,room.z):f.wall==='west'?new THREE.Vector3(0,y,along):new THREE.Vector3(room.x,y,along);
   // Keep the sampling center just outside the aperture so it cannot illuminate
   // its own wall plane. The normal is always directed into the measured room.
   position.addScaledVector(direction,-.025);add(position,direction,area,evening?.22:1.5,evening?0xb1c5df:0xe8f3ff,'measured-window',f.id);
@@ -1124,7 +1146,9 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    // Aim the illustrative daylight beam through the actual measured opening,
    // rather than letting a distant directional source miss it through solid wall.
    // This is not a time/date-specific solar study.
-   const daylightDirection=target.clone().sub(aperture).normalize();sun.position.copy(aperture).addScaledVector(daylightDirection,-span);
+   const inner=returnWindowLightFrame(project.room,window,target.toArray());
+   if(inner)sun.position.copy(target).addScaledVector(new THREE.Vector3(...inner.direction),-span);
+   else {const daylightDirection=target.clone().sub(aperture).normalize();sun.position.copy(aperture).addScaledVector(daylightDirection,-span);}
   }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+(roomView?.90:.55))*span,span*(roomView?1.0:1.35),Math.cos(angle+(roomView?.90:.55))*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=detail?.003:.007;shadow.radius=roomView?7:3;

@@ -21,3 +21,10 @@ test('rejects malformed, unsupported, oversized, unknown fields, invalid geometr
  assert.throws(()=>parseConceptPackage(packet({...p,room:{...p.room,wrongField:'x'}})));
  const literal='<img src=x onerror=alert(1)>';const textCopy=independentConceptCopy(parseConceptPackage(packet({...p,name:literal})),'literal-copy');assert.equal(textCopy.project.name,literal+' · Imported');
 });
+test('shared measured L-room import retains exact inner openings, rejects physically impossible return and preserves canonical room identity separately from project ID',()=>{
+ const a={...newProject('custom'),room:{w:5000,d:4000,h:2700,notch:{corner:'north-west',w:1500,d:1200},features:[{id:'w-return',type:'window',wall:'notch-horizontal',offsetMm:200,widthMm:600,sillMm:950,heightMm:1100},{id:'d-return',type:'door',wall:'notch-vertical',offsetMm:200,widthMm:800,sillMm:0,heightMm:2100}]},pieces:[]};
+ const imported=independentConceptCopy(parseConceptPackage(packet(a,{budgetJOD:7000,estimate:{total:1}})),'separate-l-room');
+ assert.deepEqual(imported.project.room,a.room);assert.equal(imported.budget,7000);assert.deepEqual(validate(imported.project),[]);
+ const invalid=structuredClone(a);delete invalid.room.notch;assert.throws(()=>parseConceptPackage(packet(invalid)));
+ const misplaced=structuredClone(a);misplaced.room.features[1].offsetMm=600;assert.throws(()=>parseConceptPackage(packet(misplaced)));
+});

@@ -3,7 +3,7 @@
 import {validate,bounds} from './model.mjs';
 import {geometry} from './render.mjs';
 import {roomWallRuns,roomNotchRect,roomFloorRectangles} from './room-footprint.mjs';
-import {wallSegments,roomUtilityPosition} from './room-features.mjs';
+import {wallSegments,roomUtilityPosition,featureWorldSpan} from './room-features.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&apos;");
 const round=n=>Math.round(n*10000)/10000;
@@ -27,16 +27,16 @@ function projection(d,r,face){
 function wallMetadata(r,d,wall){
  const wallRuns=roomWallRuns(r).filter(x=>x.wall===wall).map(run=>{
   const a=d.u(run.x,run.z,r),b=d.u(run.x+run.dx*run.widthMm,run.z+run.dz*run.widthMm,r);
-  const segments=(run.id.startsWith('notch-')?[{offsetMm:0,widthMm:run.widthMm,yMm:0,heightMm:r.h}]:wallSegments(r,wall)).map(s=>{
+  const segments=wallSegments(r,run.id).map(s=>{
    const local=s.offsetMm-run.offsetMm,x=run.x+run.dx*local,z=run.z+run.dz*local,from=d.u(x,z,r),to=d.u(x+run.dx*s.widthMm,z+run.dz*s.widthMm,r);
    return {uMm:Math.min(from,to),vMm:r.h-s.yMm-s.heightMm,widthMm:s.widthMm,heightMm:s.heightMm};
   });
   return {...run,uMm:Math.min(a,b),depthMm:d.depth(run.x,run.z),segments};
  });
- const openings=(r.features??[]).filter(x=>x.wall===wall).map(f=>{
-  const run=wallRuns.find(x=>x.id===wall),local=f.offsetMm-run.offsetMm,x=run.x+run.dx*local,z=run.z+run.dz*local;
-  const a=d.u(x,z,r),b=d.u(x+run.dx*f.widthMm,z+run.dz*f.widthMm,r);
-  return {...f,uMm:Math.min(a,b),vMm:r.h-f.sillMm-f.heightMm,depthMm:run.depthMm};
+ const openings=(r.features??[]).filter(f=>wallRuns.some(x=>x.id===f.wall)).map(f=>{
+  const run=wallRuns.find(x=>x.id===f.wall),span=featureWorldSpan(r,f);
+  const a=d.u(span.start.x,span.start.z,r),b=d.u(span.end.x,span.end.z,r);
+  return {...f,uMm:Math.min(a,b),vMm:r.h-f.sillMm-f.heightMm,depthMm:run.depthMm,...(f.wall.startsWith('notch-')?{runId:run.id,offsetBasis:'return-local-min-axis',start:span.start,end:span.end}: {})};
  });
  const utilities=(r.utilities??[]).filter(x=>x.wall===wall).map(u=>{const pos=roomUtilityPosition(r,u);return {...u,uMm:d.u(pos.x,pos.z,r),vMm:r.h-pos.y,depthMm:d.depth(pos.x,pos.z)};});
  return {wallRuns,openings,utilities};
@@ -89,7 +89,7 @@ export function buildRoomElevation(project,{wall='north',lang='en'}={}){
  out.push(line(x,y,dimX-5,y,guide),line(x,y+hh,dimX-5,y+hh,guide),line(dimX,y,dimX,y+hh,guide),txt(dimX-10,y+hh/2,r.h+' mm','text-anchor="middle" font-size="13" font-weight="bold" transform="rotate(-90 '+round(dimX-10)+' '+round(y+hh/2)+')"'));
  for(const run of wallRuns){const a=x+run.uMm*scale,b=a+run.widthMm*scale;out.push(line(a,y-11,b,y-11,'stroke="#8c7960" stroke-width=".8"'),txt((a+b)/2,y-16,run.widthMm+' mm'+(run.id.startsWith('notch-')?' '+tr(lang,'return','رجعة'):''),'font-size="11" text-anchor="middle" fill="#79654d"'));}
  out.push(txt(38,620,tr(lang,'Measured wall references (gross openings, not supplier profiles)','مراجع الجدار المقاسة (الفتحات الإجمالية، لا مقاطع المورد)'),'font-size="14" font-weight="bold"'));
- const refs=[...openings.map(f=>tr(lang,f.type==='door'?'Door':'Window',f.type==='door'?'باب':'نافذة')+' '+f.widthMm+' × '+f.heightMm+' mm · '+tr(lang,'offset','إزاحة')+' '+f.offsetMm+' · '+tr(lang,'sill','جلسة')+' '+f.sillMm),...utilities.map(u=>tr(lang,...utilityNames[u.type])+' · '+tr(lang,'offset','إزاحة')+' '+u.offsetMm+' mm · '+tr(lang,'height','ارتفاع')+' '+u.heightMm+' mm')];
+ const refs=[...openings.map(f=>tr(lang,f.type==='door'?'Door':'Window',f.type==='door'?'باب':'نافذة')+' '+f.widthMm+' × '+f.heightMm+' mm · '+tr(lang,'offset','إزاحة')+' '+f.offsetMm+' · '+tr(lang,'sill','جلسة')+' '+f.sillMm+(f.wall.startsWith('notch-')?' · '+tr(lang,f.wall==='notch-horizontal'?'horizontal return local offset':'vertical return local offset',f.wall==='notch-horizontal'?'إزاحة محلية للرجعة الأفقية':'إزاحة محلية للرجعة العمودية'):'')),...utilities.map(u=>tr(lang,...utilityNames[u.type])+' · '+tr(lang,'offset','إزاحة')+' '+u.offsetMm+' mm · '+tr(lang,'height','ارتفاع')+' '+u.heightMm+' mm')];
  const refsShown=refs.length?refs:[tr(lang,'No measured openings or points on this target wall.','لا توجد فتحات أو نقاط مقاسة على هذا الجدار.')];
  refsShown.forEach((s,i)=>out.push(txt(38+(i%2)*580,642+Math.floor(i/2)*16,s,'font-size="11"')));
  const labelY=660+Math.ceil(refsShown.length/2)*16;
@@ -98,7 +98,7 @@ export function buildRoomElevation(project,{wall='north',lang='en'}={}){
  const foot=Math.max(height-60,labelY+Math.ceil(shownPieces.length/3)*18+45);
  if(shownPieces.length<pieces.length)out.push(txt(38,foot-24,tr(lang,'Additional component labels omitted here; full technical ZIP includes all actual components.','حُذفت بعض التسميات هنا؛ يشمل الملف التقني الكامل جميع القطع الفعلية.'),'font-size="11"'));
  out.push(line(38,foot,1162,foot,'stroke="#b4a38b"'),txt(38,foot+20,tr(lang,'Opaque orthographic surface projection; no hidden-line, structural, supplier or factory approval.','إسقاط متعامد للأسطح؛ دون اعتماد الخطوط المخفية أو الإنشاء أو المورد أو المصنع.'),'font-size="11" fill="#9a4e36"'));
- if(notch)out.push(txt(38,foot+38,tr(lang,'Measured missing corner: ','الزاوية المقاسة غير الموجودة: ')+r.notch.corner+' · '+notch.w+'×'+notch.d+' mm · '+tr(lang,'net floor','صافي الأرضية')+' '+area/1e6+' m² · '+tr(lang,'inner return openings unsupported','فتحات الرجعة الداخلية غير مدعومة'),'font-size="11" fill="#9a4e36"'));
+ if(notch)out.push(txt(38,foot+38,tr(lang,'Measured missing corner: ','الزاوية المقاسة غير الموجودة: ')+r.notch.corner+' · '+notch.w+'×'+notch.d+' mm · '+tr(lang,'net floor','صافي الأرضية')+' '+area/1e6+' m² · '+tr(lang,'measured return apertures use local offsets','فتحات الرجعة المقاسة بإزاحة محلية'),'font-size="11" fill="#9a4e36"'));
  out.push('</g></svg>');
  // Dynamic notes are bounded and included in the SVG viewport. On large
  // drawings a printout may scale smaller; no claim of physical drawing scale.

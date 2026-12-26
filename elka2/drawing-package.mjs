@@ -3,7 +3,7 @@ import {wallMountingDimensions} from './wall-mounting.mjs';
 // No production drawings, supplier approval, CAD import, or printing-scale promise.
 import {validate,bounds,estimate,bom} from './model.mjs';
 import {roomFloorRectangles,roomOutline,roomWallRuns,roomNotchRect} from './room-footprint.mjs';
-import {roomUtilityPosition} from './room-features.mjs';
+import {roomUtilityPosition,featureWorldSpan} from './room-features.mjs';
 import {buildRoomElevation} from './room-elevation.mjs';
 import {buildComponentDrawing,supportsComponentInteriorDrawing} from './component-drawing.mjs';
 import {storedZip} from './technical-package.mjs';
@@ -17,7 +17,7 @@ const mm=(v)=>String(v)+' mm';
 function planData(p,lang){
  const r=p.room,outline=roomOutline(r),wallRuns=roomWallRuns(r),floorRectangles=roomFloorRectangles(r);
  const pieces=p.pieces.map((item,i)=>({number:i+1,id:item.id,type:item.type,label:pieceDisplayLabel(item,lang==='ar'?'ar-JO':'en'),widthMm:item.w,depthMm:item.d,heightMm:item.h,elevationMm:item.y??(item.type==='wall'?1450:0),rotation:item.rotation,finish:item.finish,reservedFootprint:bounds(item)}));
- const openings=(r.features??[]).map(f=>{const horizontal=['north','south'].includes(f.wall),x=horizontal?f.offsetMm:f.wall==='west'?0:r.w,z=horizontal?f.wall==='north'?0:r.d:f.offsetMm;return {...f,start:{x,z},end:{x:x+(horizontal?f.widthMm:0),z:z+(horizontal?0:f.widthMm)}};});
+ const openings=(r.features??[]).map(f=>{const span=featureWorldSpan(r,f);return {...f,start:span.start,end:span.end,...(f.wall.startsWith('notch-')?{runId:span.run.id,offsetBasis:'return-local-min-axis',inwardNormal:{x:span.run.nx,z:span.run.nz}}:{})};});
  return {dimensionsMm:{w:r.w,d:r.d,h:r.h},outline,wallRuns,floorRectangles,netFloorAreaMm2:floorRectangles.reduce((a,b)=>a+b.w*b.d,0),missingCorner:roomNotchRect(r),columns:structuredClone(r.columns??[]),openings,utilities:(r.utilities??[]).map(u=>({...u,position:roomUtilityPosition(r,u)})),pieces};
 }
 function planSVG(data,lang){
@@ -83,7 +83,7 @@ No PDF file or native CAD import is included; use an SVG viewer to print/Save PD
 الرسومات ملائمة للصفحة وليست بمقياس طباعة فعلي؛ القياسات الدقيقة في measurements.json.
 تمثل الحدود المحجوزة للأثاث ولا تعتمد حركة الأبواب أو الخدمات أو الهيكل أو التركيب.
 يلزم التحقق في الموقع ومراجعة المصنع والمورد. لا يوجد ملف PDF أو استيراد CAD أصلي.
-`);
+${data.openings.some(f=>f.wall.startsWith('notch-'))?'Measured inner return apertures use local offsets from the minimum x/z of their actual wall run; no exterior circulation or structure is approved. فتحات الرجعة الداخلية بإزاحات محلية؛ لا اعتماد لمسار خارجي أو إنشائي.\n':''}`);
  const bytes=storedZip(files);if(bytes.length>DRAWING_PACKAGE_LIMITS.bytes)throw Error('Drawing package exceeds 16 MiB');
  return {filename:'elka-drawing-review-'+lang+'.zip',files,bytes,manifest};
 }

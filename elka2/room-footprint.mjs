@@ -37,7 +37,7 @@ export function roomWallRuns(r){
  return runs;
 }
 export function roomExteriorInterval(r,wall){
- const run=roomWallRuns(r).find(x=>x.id===wall);return run?{startMm:run.offsetMm,endMm:run.offsetMm+run.widthMm}:null;
+ const run=roomWallRuns(r).find(x=>x.id===wall&&!x.id.startsWith('notch-'));return run?{startMm:run.offsetMm,endMm:run.offsetMm+run.widthMm}:null;
 }
 const overlap=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.z<b.z+b.d&&b.z<a.z+a.d;
 export function roomContainsFootprint(room,b){
@@ -56,7 +56,7 @@ export function validateRoomFootprint(room,pieces=[]){
  for(const c of Array.isArray(room.columns)?room.columns:[])if(c&&[c.x,c.z,c.w,c.d].every(Number.isInteger)&&overlap(roomNotchRect(room),c))errors.push(c.id+' overlaps measured missing corner');
  for(const f of Array.isArray(room.features)?room.features:[]){
   if(!f||![f.offsetMm,f.widthMm].every(Number.isInteger))continue;
-  const interval=roomExteriorInterval(room,f.wall);if(!interval||f.offsetMm<interval.startMm||f.offsetMm+f.widthMm>interval.endMm)errors.push(f.id+' opening lies on removed exterior wall segment');
+  const inner=['notch-horizontal','notch-vertical'].includes(f.wall),run=inner?roomWallRuns(room).find(x=>x.id===f.wall):null,interval=inner?(run?{startMm:0,endMm:run.widthMm}:null):roomExteriorInterval(room,f.wall);if(!interval||f.offsetMm<interval.startMm||f.offsetMm+f.widthMm>interval.endMm)errors.push(f.id+(inner?' opening lies outside measured inner return wall':' opening lies on removed exterior wall segment'));
  }
  for(const u of Array.isArray(room.utilities)?room.utilities:[]){
   if(!u||!Number.isInteger(u.offsetMm))continue;

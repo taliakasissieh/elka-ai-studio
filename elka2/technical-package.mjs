@@ -4,7 +4,7 @@ import {roomNotchRect,roomFloorRectangles,roomOutline,roomWallRuns} from './room
 // native Cabinet Vision import file. No external libraries or network calls.
 import {validate,estimate,bom,bounds} from './model.mjs';
 import {reviewProject} from './review.mjs';
-import {roomUtilityPosition} from './room-features.mjs';
+import {roomUtilityPosition,featureWorldSpan} from './room-features.mjs';
 const STATUS='PRELIMINARY_NOT_FOR_PRODUCTION';
 const encode=s=>new TextEncoder().encode(s);
 const cell=value=>{
@@ -37,8 +37,8 @@ export function buildTechnicalPackage(project,budget=null){
  if(validate(project).length)throw Error('Valid editable project required');
  if(budget!==null&&!(Number.isFinite(budget)&&budget>0&&budget<=1000000))throw Error('Invalid budget');
  const p=structuredClone(project),q=estimate(p),b=bom(p),review=reviewProject(p,budget),lines=new Map(q.items.map(x=>[x.id,x]));
- const missing=roomNotchRect(p.room),floor=missing?roomFloorRectangles(p.room):null;
- const footprint=missing?{schema:'elka2-measured-corner-footprint/1',notch:structuredClone(p.room.notch),missingRect:missing,floorRectangles:floor,outline:roomOutline(p.room),wallRuns:roomWallRuns(p.room),netFloorAreaMm2:floor.reduce((sum,r)=>sum+r.w*r.d,0),innerWallOpeningsSupported:false,structuralApproval:false}:null;
+ const missing=roomNotchRect(p.room),floor=missing?roomFloorRectangles(p.room):null,returnOpenings=(p.room.features??[]).filter(f=>f.wall.startsWith('notch-')).map(f=>({...f,...featureWorldSpan(p.room,f),offsetBasis:'return-local-min-axis'}));
+ const footprint=missing?{schema:'elka2-measured-corner-footprint/1',notch:structuredClone(p.room.notch),missingRect:missing,floorRectangles:floor,outline:roomOutline(p.room),wallRuns:roomWallRuns(p.room),netFloorAreaMm2:floor.reduce((sum,r)=>sum+r.w*r.d,0),innerWallOpeningsSupported:true,...(returnOpenings.length?{returnOpenings}:{}),structuralApproval:false}:null;
  const projectData={format:'ELKA-2.0-concept-v1',manufacturingStatus:STATUS,nativeImportVerified:false,project:p,estimate:q,review,bom:b,...(footprint?{roomFootprint:footprint}:{}),...(budget===null?{}:{budgetJOD:budget})};
  const customThickness=!!q.unquotedShelfThicknesses?.length;
  const components=csv(['status','id','type','width_mm','depth_mm','height_mm','x_mm','z_mm','elevation_mm','rotation_deg','world_width_mm','world_depth_mm','finish','quantity','reference_amount_JOD','price_scope','unquoted_options','custom_shelf_underside_elevations_mm',...(customThickness?['custom_shelf_board_thickness_mm']:[])],
@@ -57,6 +57,11 @@ export function buildTechnicalPackage(project,budget=null){
   for(const row of roomRows.slice(1))row.push('','','','','','','');
   roomRows.push([STATUS,'measured-missing-corner','','',missing.x,missing.z,missing.w,missing.d,p.room.h,'','','',p.room.notch.corner,'','','','','',footprint.netFloorAreaMm2]);
   for(const run of footprint.wallRuns)roomRows.push([STATUS,'measured-wall-run',run.id,run.wall,run.x,run.z,'','',p.room.h,run.offsetMm,'','','',run.widthMm,run.x+run.dx*run.widthMm,run.z+run.dz*run.widthMm,run.nx,run.nz,'']);
+ }
+ if(returnOpenings.length){
+  roomHeader.push('opening_offset_basis','opening_end_x_mm','opening_end_z_mm','opening_inward_normal_x','opening_inward_normal_z');
+  const byId=new Map(returnOpenings.map(f=>[f.id,f]));
+  for(const row of roomRows){const f=byId.get(row[2]);if(f&&['door','window'].includes(row[1])){row[4]=f.start.x;row[5]=f.start.z;row.push(f.offsetBasis,f.end.x,f.end.z,f.run.nx,f.run.nz);}else row.push('','','','','');}
  }
  const room=csv(roomHeader,roomRows);
 
@@ -83,7 +88,7 @@ CSV textual values beginning with spreadsheet formula characters are escaped
 with a leading apostrophe. Exact source text and IDs are in project.json.
 ملف مراجعة مبدئي غير صالح للتصنيع. لا يوجد اعتماد استيراد Cabinet Vision.
 الأسعار إرشادية وليست عرض سعر معتمداً؛ يلزم تدقيق المصنع والمورد.
-${footprint?'Measured missing-corner footprint: the omitted area is outside the room, not a column or priced construction. Six actual wall runs, net usable floor area and exact outline are in project.json. Inner return openings are not supported. Site measurements and structural verification are required; no structural approval.\n':''}`;
+${footprint?'Measured missing-corner footprint: the omitted area is outside the room, not a column or priced construction. Six actual wall runs, net usable floor area and exact outline are in project.json. Measured inner return openings use local offsets from minimum x/z along the run; utility markers remain exterior. Site measurements and structural verification are required; no structural approval or exterior route.\n':''}`;
  const hingeNote=customHinges?'Custom hinge side is a visual operation/boring intent only; hardware and fitting unquoted, factory verification required.\n':'';
  const customRails=b.pieces.filter(row=>row.railEnvelope);
  const railSchedule=customRails.length?csv(['status','component_id','part','center_height_from_cabinet_floor_mm','local_center_x_mm','local_center_z_mm','visual_span_mm','visual_diameter_mm','hardware_scope'],customRails.map(row=>[STATUS,row.id,row.railEnvelope.part,row.railEnvelope.y,row.railEnvelope.x,row.railEnvelope.z,row.railEnvelope.w,row.railEnvelope.diameter,'visual-only; support and boring unquoted'])):null;

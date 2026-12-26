@@ -5,7 +5,7 @@
  */
 import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
-import { validateRoomColumns, validateRoomUtilities } from './room-features.mjs';
+import { validateRoomColumns, validateRoomUtilities, validateRoomFeatures, featureWorldSpan } from './room-features.mjs';
 import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
 import { reviewProject } from './review.mjs';
 
@@ -315,11 +315,30 @@ function actualInventory(pieces,lang,n) {
   if(other>0)named.push((ar?'قطع أخرى':'Other components')+': '+n.format(other));
   return named.length?(ar?' العناصر في النموذج: ':' Model contents: ')+named.join(ar?'، ':', ')+'.':(ar?' لا توجد قطع أثاث في النموذج.':' No furniture components in this model.');
 }
-export function measuredOpeningCounts(room){
+// Return openings are counted only when the full canonical measured model
+// accepts them. Keep the historical exterior-only summary untouched.
+function measuredReturnOpenings(room,pieces=[]){
+  const features=Array.isArray(room?.features)?room.features:[];
+  const inner=features.filter(f=>['notch-horizontal','notch-vertical'].includes(f?.wall));
+  if(!inner.length||!room?.notch||validateRoomFeatures(room,pieces).length||validateRoomFootprint(room,pieces).length||validateRoomColumns(room,pieces).length)return [];
+  return inner.filter(f=>!!featureWorldSpan(room,f));
+}
+export function measuredReturnOpeningNote(room,lang='en',pieces=[]){
+  const openings=measuredReturnOpenings(room,pieces);if(!openings.length)return '';
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const parts=[['notch-horizontal','horizontal inner return','الجدار الداخلي الأفقي للزاوية المستقطعة'],['notch-vertical','vertical inner return','الجدار الداخلي العمودي للزاوية المستقطعة']].map(([wall,en,a])=>{
+    const door=openings.filter(f=>f.wall===wall&&f.type==='door').length,window=openings.filter(f=>f.wall===wall&&f.type==='window').length;
+    return door||window?(ar?`${a}: الأبواب ${n.format(door)}، النوافذ ${n.format(window)}`:`${en}: doors ${n.format(door)}, windows ${n.format(window)}`):'';
+  }).filter(Boolean);
+  return ar?`تشمل الفتحات المقاسة جدران الزاوية المستقطعة الداخلية: ${parts.join('؛ ')}. هذه فتحات قائمة مسجّلة فقط؛ يلزم التحقق من القياسات والتركيب والعتبات الإنشائية واتجاه فتح الأبواب والخلوص الفعلي في الموقع. لا يعني ذلك اعتماداً إنشائياً أو اعتماد سهولة الوصول، ولا يشمل تقدير الأثاث أعمال الفتحات والتركيب.`:
+    `Measured openings include inner notch returns: ${parts.join('; ')}. Recorded existing apertures only; verify dimensions, installation, lintels, door swing and actual clearance on site. This is not structural or accessibility approval, and opening work and installation are excluded from the furniture estimate.`;
+}
+export function measuredOpeningCounts(room,pieces=[]){
   const features=Array.isArray(room?.features)?room.features:[];
   // A door/window is only described as measured when its dimensions are supplied.
   const measured=features.filter(f=>['door','window'].includes(f?.type)&&['north','south','east','west'].includes(f.wall)&&[f.offsetMm,f.widthMm,f.sillMm,f.heightMm].every(Number.isInteger)&&f.offsetMm>=0&&f.widthMm>0&&f.sillMm>=0&&f.heightMm>0);
-  return {door:measured.filter(f=>f.type==='door').length,window:measured.filter(f=>f.type==='window').length};
+  const all=[...measured,...measuredReturnOpenings(room,pieces)];
+  return {door:all.filter(f=>f.type==='door').length,window:all.filter(f=>f.type==='window').length};
 }
 // Existing architectural obstructions are not editable furniture or a
 // construction quantity. Only announce complete measured column records.
@@ -368,8 +387,9 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const consoleNote=consoleDrawerViewNote(project,lang);if(consoleNote)text += ' '+consoleNote;
   const vanityNote=vanityDrawerViewNote(project,lang);if(vanityNote)text += ' '+vanityNote;
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
-  const openings=measuredOpeningCounts(room);
+  const openings=measuredOpeningCounts(room,pieces);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
+  const returnOpeningNote=measuredReturnOpeningNote(room,lang,pieces);if(returnOpeningNote)text += ' '+returnOpeningNote;
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
   const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote);

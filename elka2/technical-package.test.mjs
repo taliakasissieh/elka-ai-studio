@@ -70,7 +70,7 @@ test('measured concave room adds exact six wall runs and usable floor area, neve
  const base=newProject('custom'),p=applyEdit(base,{op:'room',patch:{notch:{corner:'north-west',w:1300,d:1600}}});
  const pkg=buildTechnicalPackage(p),files=new Map(pkg.files.map(f=>[f.name,f.text])),d=JSON.parse(files.get('project.json'));
  assert.deepEqual(d.project,p);assert.equal(d.roomFootprint.netFloorAreaMm2,17920000);assert.equal(d.roomFootprint.wallRuns.length,6);assert.equal(d.roomFootprint.outline.length,6);
- assert.equal(d.roomFootprint.structuralApproval,false);assert.equal(d.roomFootprint.innerWallOpeningsSupported,false);
+ assert.equal(d.roomFootprint.structuralApproval,false);assert.equal(d.roomFootprint.innerWallOpeningsSupported,true);
  assert.deepEqual(d.estimate,estimate(base));assert.deepEqual(d.bom,bom(base));
  const rows=parseCsv(files.get('room-measurements.csv')),headers=rows[0],records=rows.slice(1).map(row=>Object.fromEntries(headers.map((h,i)=>[h,row[i]])));
  const missing=records.find(r=>r.kind==='measured-missing-corner');

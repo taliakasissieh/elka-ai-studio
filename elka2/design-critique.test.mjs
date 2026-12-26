@@ -45,3 +45,28 @@ test('actual office arrangement counts paired workstations and concept drawers',
  assert.deepEqual(r.options.map(o=>o.critique.mandatorySatisfied),[false,false,true]);
  assert.ok(r.options.every(o=>o.critique.programme.metrics.drawers>=3));
 });
+test('same room and outer geometry distinguishes actual shelf, rail and worktop configurations without advertising a different spatial layout',()=>{
+ const base=applyEdit({...newProject('wardrobe'),pieces:[]},{op:'add',piece:{type:'wardrobe',id:'w',w:1200,d:600,h:2400,x:0,z:0,rotation:0,finish:'walnut',interior:{front:'open',shelves:2,drawers:0,hanging:'short',panelMm:18}}});
+ const compare=(a,b)=>compareDesigns([{id:'base',project:a},{id:'variant',project:b}]).pairs[0];
+ const thick=applyEdit(base,{op:'update',id:'w',patch:{shelfThicknessMm:36}});
+ assert.equal(compare(base,thick).distinction,'same-layout-different-configuration');assert.equal(compare(base,thick).distinctSpatialPlan,false);
+ const explicit={...base,pieces:base.pieces.map(p=>({...p,shelfThicknessMm:18}))};
+ assert.deepEqual(validate(explicit),[]);assert.equal(compare(base,explicit).distinction,'same-spatial-layout');
+ const rail=applyEdit(base,{op:'update',id:'w',patch:{railHeightMm:940}});
+ assert.equal(compare(base,rail).distinction,'same-layout-different-configuration');assert.equal(compare(base,rail).distinctSpatialPlan,false);
+ const kitchen=newProject('kitchen'),id=kitchen.pieces.find(p=>p.type==='base').id;
+ const slab=applyEdit(kitchen,{op:'update',id,patch:{worktop:{thicknessMm:40}}});
+ assert.equal(compare(kitchen,slab).distinction,'same-layout-different-configuration');assert.equal(compare(kitchen,slab).distinctSpatialPlan,false);
+ const color=applyEdit(kitchen,{op:'update',id,patch:{finish:'white',worktop:{material:'granite'}}});
+ assert.equal(compare(kitchen,color).distinction,'same-spatial-layout');
+});
+test('references on a measured inner return are part of exact site identity for design comparison',()=>{
+ const room={w:5000,d:4000,h:2700,notch:{corner:'north-west',w:1500,d:1200},features:[{id:'ret-window',type:'window',wall:'notch-horizontal',offsetMm:200,widthMm:600,sillMm:950,heightMm:1100}]};
+ const base={...newProject('custom'),room,pieces:[]};
+ assert.deepEqual(validate(base),[]);
+ const same={...structuredClone(base),id:'other-room',room:{...structuredClone(room),features:room.features.map(x=>({...x,id:'different-id'}))}};
+ assert.equal(compareDesigns([{id:'base',project:base},{id:'same',project:same}]).pairs[0].distinction,'same-spatial-layout');
+ const moved=structuredClone(same);moved.room.features[0].offsetMm=300;
+ assert.deepEqual(validate(moved),[]);
+ assert.equal(compareDesigns([{id:'base',project:base},{id:'moved',project:moved}]).pairs[0].distinction,'not-comparable');
+});

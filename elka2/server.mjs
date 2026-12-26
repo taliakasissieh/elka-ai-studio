@@ -181,7 +181,7 @@ async function plannerCall(env,operation,input){
          own(e,'layout')&&input.project.pieces.some(p=>own(p,'handleSystem'))||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'doorHinge')||x.op==='update'&&own(x.patch??{},'doorHinge'))||
          own(e,'layout')&&input.project.pieces.some(p=>own(p,'doorHinge'))||
-         e.edits.some(x=>x.op==='room'&&(own(x.patch??{},'columns')||own(x.patch??{},'utilities')||own(x.patch??{},'notch')))||
+         e.edits.some(x=>x.op==='room'&&(own(x.patch??{},'features')||own(x.patch??{},'columns')||own(x.patch??{},'utilities')||own(x.patch??{},'notch')))||
          own(e,'layout')&&((input.project.room?.columns??[]).length>0||(input.project.room?.utilities??[]).length>0||own(input.project.room??{},'notch')))throw safeError('planner_unavailable');
     }
     return value;

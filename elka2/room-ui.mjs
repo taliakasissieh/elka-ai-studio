@@ -1,6 +1,6 @@
 import {NOTCH_CORNERS,roomOutline,validateRoomFootprint} from './room-footprint.mjs';
-import {WALLS,featureZone,UTILITY_TYPES,roomUtilityPosition} from './room-features.mjs';
-const text={north:['North / back','الشمال / الخلف'],south:['South / front','الجنوب / الأمام'],west:['West / left','الغرب / اليسار'],east:['East / right','الشرق / اليمين'],door:['Door opening','فتحة باب'],window:['Window','نافذة']};
+import {WALLS,OPENING_WALLS,openingWallRun,featureWorldSpan,featureZone,UTILITY_TYPES,roomUtilityPosition} from './room-features.mjs';
+const text={'notch-horizontal':['Inner horizontal return · offset from left end','جدار الرجوع الداخلي الأفقي · الإزاحة من الطرف الأيسر'],'notch-vertical':['Inner vertical return · offset from top end','جدار الرجوع الداخلي العمودي · الإزاحة من الطرف العلوي'],north:['North / back','الشمال / الخلف'],south:['South / front','الجنوب / الأمام'],west:['West / left','الغرب / اليسار'],east:['East / right','الشرق / اليمين'],door:['Door opening','فتحة باب'],window:['Window','نافذة']};
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 const label=(lang,key)=>tr(lang,...text[key]);
 const make=(tag,attrs={},content='')=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));e.textContent=content;return e;};
@@ -18,41 +18,51 @@ export function mountRoomFeatures({room,lang,onApply,onRemove,createId}){
   if(values)for(const v of values)el.append(make('option',{value:v},label(lang,v)));
   wrap.append(el);fields.append(wrap);return el;
  };
- const type=field('type',tr(lang,'Type','النوع'),['window','door']),wall=field('wall',tr(lang,'Wall','الجدار'),WALLS),offset=field('offset',tr(lang,'Offset from left/top (mm)','المسافة من اليسار/الأعلى (مم)')),width=field('width',tr(lang,'Width (mm)','العرض (مم)')),sill=field('sill',tr(lang,'Sill above floor (mm)','الارتفاع عن الأرض (مم)')),height=field('height',tr(lang,'Height (mm)','الارتفاع (مم)'));
+ const type=field('type',tr(lang,'Type','النوع'),['window','door']),wall=field('wall',tr(lang,'Wall','الجدار'),OPENING_WALLS.filter(id=>openingWallRun(room,id))),offset=field('offset',tr(lang,'Offset from left/top (mm)','المسافة من اليسار/الأعلى (مم)')),width=field('width',tr(lang,'Width (mm)','العرض (مم)')),sill=field('sill',tr(lang,'Sill above floor (mm)','الارتفاع عن الأرض (مم)')),height=field('height',tr(lang,'Height (mm)','الارتفاع (مم)'));
  offset.value='';width.value='';sill.value='';height.value='';wall.value='south';
  const submit=make('button',{type:'submit',id:'feature-apply',class:'primary'},tr(lang,'Add opening','إضافة فتحة'));
  const discard=make('button',{type:'button',id:'feature-cancel',class:'outline',hidden:''},tr(lang,'Cancel edit','إلغاء التعديل'));
- const syncDoor=()=>{sill.disabled=type.value==='door';if(sill.disabled)sill.value='0';};
+ const spanNote=make('p',{id:'feature-wall-range',class:'column-status',role:'status','aria-live':'polite'}),submitNote=make('p',{id:'feature-status',class:'column-status',role:'status','aria-live':'polite'});
+ for(const control of [wall,offset,width])control.setAttribute('aria-describedby',spanNote.id);
+ const syncWall=()=>{const run=openingWallRun(room,wall.value);if(!run){spanNote.textContent='';return;}
+  const inner=!WALLS.includes(wall.value),horizontal=run.dx===1,min=run.offsetMm,end=min+run.widthMm;
+  offset.min=String(min);offset.max=String(end);width.max=String(Math.min(type.value==='door'?2500:6000,Math.max(0,end-Number(offset.value||min))));
+  width.min=type.value==='door'?'500':'300';height.min=type.value==='door'?'1900':'300';height.max=String(Math.max(0,room.h-Number(sill.value||0)));sill.max=String(room.h);
+  const direction=horizontal?tr(lang,'left to right','من اليسار إلى اليمين'):tr(lang,'top to bottom','من الأعلى إلى الأسفل');
+  spanNote.textContent=(inner?tr(lang,'Offset from the smaller-coordinate end of this actual inner return, ','الإزاحة من الطرف ذي الإحداثي الأصغر لهذا الجدار الداخلي الفعلي، '):tr(lang,'Offset on the original exterior wall axis, ','الإزاحة على محور الجدار الخارجي الأصلي، '))+direction+' · '+min+'–'+end+' '+tr(lang,'mm. Maximum width at this offset: ','مم. أقصى عرض عند هذه الإزاحة: ')+width.max+' '+tr(lang,'mm. Door access reserve points into the room, not the missing corner.','مم. يتجه حيز دخول الباب نحو الغرفة، وليس الزاوية الناقصة.');
+ };
+ const syncDoor=()=>{sill.disabled=type.value==='door';if(sill.disabled)sill.value='0';syncWall();};
  function reset(){editing=null;type.value='window';wall.value='south';offset.value='';width.value='';sill.value='';height.value='';syncDoor();discard.hidden=true;submit.textContent=tr(lang,'Add opening','إضافة فتحة');}
- type.addEventListener('change',()=>{width.value='';height.value='';sill.value='';syncDoor();});
+ type.addEventListener('change',()=>{width.value='';height.value='';sill.value='';syncDoor();});for(const field of [wall,offset,sill])field.addEventListener('input',syncWall);syncDoor();
  for(const field of [offset,width,sill,height])field.placeholder=tr(lang,'Measured mm','القياس بالملم');
  discard.addEventListener('click',reset);
  for(const a of features){
-  const row=make('li',{}),desc=make('span',{},label(lang,a.type)+' · '+label(lang,a.wall)+' · '+a.widthMm+' × '+a.heightMm+' mm');
+  const row=make('li',{}),desc=make('span',{},label(lang,a.type)+' · '+label(lang,a.wall)+' · '+tr(lang,'Offset ','الإزاحة ')+a.offsetMm+' '+tr(lang,'mm','مم')+' · '+a.widthMm+' × '+a.heightMm+' '+tr(lang,'mm','مم')+(a.type==='window'?tr(lang,' · Sill ',' · ارتفاع القاعدة ')+a.sillMm+' '+tr(lang,'mm','مم'):''));
   const edit=make('button',{type:'button',class:'outline','aria-label':tr(lang,'Edit '+a.id,'تعديل '+a.id)},tr(lang,'Edit','تعديل'));
   edit.onclick=()=>{editing=a.id;type.value=a.type;wall.value=a.wall;offset.value=a.offsetMm;width.value=a.widthMm;sill.value=a.sillMm;height.value=a.heightMm;syncDoor();discard.hidden=false;submit.textContent=tr(lang,'Save opening','حفظ الفتحة');type.focus();};
   const remove=make('button',{type:'button',class:'outline','aria-label':tr(lang,'Remove '+a.id,'حذف '+a.id)},tr(lang,'Remove','حذف'));
   remove.onclick=()=>onRemove(a.id);row.append(desc,edit,remove);list.append(row);
  }
  f.addEventListener('submit',e=>{e.preventDefault();if(![offset,width,sill,height].every(x=>x.value.trim()!==''))return;
-  onApply({id:editing??createId(),type:type.value,wall:wall.value,offsetMm:Number(offset.value),widthMm:Number(width.value),sillMm:Number(sill.value),heightMm:Number(height.value)});
+  const proposed={id:editing??createId(),type:type.value,wall:wall.value,offsetMm:Number(offset.value),widthMm:Number(width.value),sillMm:Number(sill.value),heightMm:Number(height.value)};
+  if(!featureWorldSpan(room,proposed)||onApply(proposed)!==true){submitNote.textContent=tr(lang,'Opening not applied. Check wall range, other openings and furniture or fixed-column reserves. The design is unchanged.','لم تُطبّق الفتحة. تحقّق من امتداد الجدار والفتحات الأخرى وحيز الأثاث أو الأعمدة الثابتة. لم يتغيّر التصميم.');submitNote.dataset.error='true';}
  });
- f.append(fields,submit,discard);body.append(list,f);details.append(body);return details;
+ f.append(fields,spanNote,submit,discard,submitNote);body.append(list,f);details.append(body);return details;
 }
 export function drawRoomFeatures(plan,room,svg,lang){
  for(const a of room.features??[]){
-  const horizontal=['north','south'].includes(a.wall),pos=a.wall==='south'?room.d:a.wall==='east'?room.w:0;
-  const x1=horizontal?a.offsetMm:pos,y1=horizontal?pos:a.offsetMm,x2=horizontal?a.offsetMm+a.widthMm:pos,y2=horizontal?pos:a.offsetMm+a.widthMm;
-  const g=svg('g',{'data-opening':a.id,'pointer-events':'none','aria-label':label(lang,a.type)+' '+a.widthMm+' mm'});
+  const span=featureWorldSpan(room,a);if(!span)continue;const {run,start,end}=span,horizontal=run.dx===1;
+  const x1=start.x,y1=start.z,x2=end.x,y2=end.z,pos=horizontal?start.z:start.x;
+  const g=svg('g',{'data-opening':a.id,'data-opening-wall':a.wall,'pointer-events':'none','aria-label':label(lang,a.type)+' '+a.widthMm+' mm'});
   if(a.type==='door'){
-   const z=featureZone(room,a,Math.min(a.widthMm,900));
+   const z=featureZone(room,a,Math.min(a.widthMm,900));if(!z)continue;
    const zone=svg('rect',{x:z.x,y:z.z,width:z.w,height:z.d,fill:'#ae8149','fill-opacity':.09,stroke:'#ae8149','stroke-width':8,'stroke-dasharray':'22 16','data-door-reserve':a.id});
    const title=svg('title',{});title.textContent=tr(lang,'Concept access reserve; not a door swing calculation','مساحة دخول تخطيطية؛ ليست حساب حركة الباب');zone.append(title);g.append(zone);
   }
   g.append(svg('line',{x1,y1,x2,y2,stroke:'#fbfaf7','stroke-width':38}));
   g.append(svg('line',{x1,y1,x2,y2,stroke:a.type==='window'?'#527f87':'#ae8149','stroke-width':18,'stroke-dasharray':a.type==='door'?'32 22':'none'}));
   const size=Math.max(42,Math.min(70,a.widthMm*.073));
-  const x=horizontal?(x1+x2)/2:pos+(a.wall==='west'?-42:42),y=horizontal?pos+(a.wall==='north'?-32:size+15):(y1+y2)/2;
+  const x=horizontal?(x1+x2)/2:pos-run.nx*42,y=horizontal?pos-(run.nz===1?32:-(size+15)):(y1+y2)/2;
   const t=svg('text',{x,y,'text-anchor':'middle','font-size':size,fill:a.type==='window'?'#315b64':'#825a2f',...(horizontal?{}:{transform:'rotate(-90 '+x+' '+y+')'}),'data-opening-width-label':a.id});
   t.textContent=a.widthMm+' '+tr(lang,'mm','مم');g.append(t);
   const s=svg('title',{});s.textContent=label(lang,a.type)+' '+a.widthMm+' × '+a.heightMm+' mm';g.append(s);plan.append(g);
@@ -173,13 +183,15 @@ export function mountRoomFootprint({room,lang,onApply}){
  const msg=(en,ar,error=false)=>{status.textContent=t(en,ar);status.dataset.error=String(error)};
  const draft=()=>shape.value==='rectangle'?null:{corner:corner.value,w:Number(w.value),d:Number(d.value)};
  const roomDraft=n=>{const r={...room};if(n===null)delete r.notch;else r.notch=n;return r;};
- const validDraft=n=>n===null||w.value.trim()!==''&&d.value.trim()!==''&&!validateRoomFootprint(roomDraft(n)).length;
+ const changesReturn=n=>(room.features??[]).some(f=>!WALLS.includes(f.wall)&&JSON.stringify(openingWallRun(room,f.wall))!==JSON.stringify(openingWallRun(roomDraft(n),f.wall)));
+ const validDraft=n=>!changesReturn(n)&&(n===null||w.value.trim()!==''&&d.value.trim()!==''&&!validateRoomFootprint(roomDraft(n)).length);
  function sync(){
   const active=shape.value==='notch';for(const f of [corner,w,d]){f.disabled=!active;f.closest('label').hidden=!active;}
   const n=draft(),valid=validDraft(n),r=valid?roomDraft(n):room;
   preview.replaceChildren(svg('rect',{x:0,y:0,width:room.w,height:room.d,fill:'#ece5d9',stroke:'#b8ab99','stroke-dasharray':'50 30','stroke-width':10}),svg('polygon',{points:roomOutline(r).map(p=>p.x+','+p.z).join(' '),fill:'#fbfaf7',stroke:'#6d553f','stroke-width':24,'data-footprint-draft':valid?'true':'false'}));
   apply.disabled=!valid;
   if(valid)msg('Preview only. Apply to change the editable room.','معاينة فقط. طبّق لتغيير شكل الغرفة القابل للتعديل.');
+  else if(changesReturn(n))msg('Remove or explicitly remeasure inner return openings before changing the measured return wall. The existing openings will not move automatically.','أزل فتحات الجدران الداخلية أو أعد قياسها صراحةً قبل تغيير جدار الرجوع المقاس. لن تتحرك الفتحات الحالية تلقائياً.',true);
   else msg('Enter both missing dimensions (at least 100 mm), leaving at least 1000 mm on each remaining arm. Existing wall markers and openings must remain on measured walls.','أدخل قياسي الجزء الناقص (١٠٠ مم على الأقل)، مع بقاء ١٠٠٠ مم على الأقل لكل ذراع. يجب أن تبقى الفتحات والعلامات على الجدران المقاسة.',true);
  }
  for(const f of [shape,corner,w,d])f.addEventListener('input',sync);
