@@ -177,3 +177,26 @@ assert.equal(await storageModal.show(opticsProject,'Concept'),true);assert.equal
 storageResult={quality:'enhanced',styled:true,storageStyling:false};
 assert.equal(await storageModal.show(opticsProject,'No contents'),true);assert.equal(storageStage.attrs['data-storage-styling'],'false');storageModal.close();
 console.log('PASS actual wardrobe styling disclosure, pure and fallback suppression, EN/AR.');
+
+// Display staging is independent of wardrobe textiles; never assert a display
+// contains props when styling is suppressed or the renderer falls back.
+let displayResult={quality:'enhanced',styled:true,displayStyling:true};
+const displayModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',...displayResult})});
+lang='en';assert.equal(await displayModal.show(opticsProject,'Display styling'),true);
+const displayStage=root.body.children.at(-1).children[1];
+assert.equal(displayStage.attrs['data-display-styling'],'true');
+assert.equal(displayStage.attrs['data-storage-styling'],'false');
+assert.match(displayStage.children[1].textContent,/Illustrative display contents only; not editable products, not included in the estimate or BOM, and not proof of storage capacity/);
+lang='ar';displayModal.setLanguage();assert.match(displayStage.children[1].textContent,/محتويات خزائن العرض توضيحية فقط/);displayModal.close();
+lang='en';
+for(const result of [
+ {quality:'enhanced',styled:false,displayStyling:true},
+ {quality:'concept',styled:true,displayStyling:true},
+ {quality:'enhanced',styled:true,displayStyling:false}
+]){
+ displayResult=result;assert.equal(await displayModal.show(opticsProject,'No display styling'),true);
+ assert.equal(displayStage.attrs['data-display-styling'],'false');
+ assert.doesNotMatch(displayStage.children[1].textContent,/Illustrative display contents only/);
+ displayModal.close();
+}
+console.log('PASS actual display styling disclosure, pure and fallback suppression, EN/AR.');

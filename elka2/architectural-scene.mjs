@@ -10,6 +10,53 @@ const towards=(r,b,w)=>w==='north'?b.z:w==='south'?r.d-b.z-b.d:w==='west'?b.x:r.
 const along=(b,w)=>horiz(w)?{start:b.x,size:b.w}:{start:b.z,size:b.d};
 const baseY=p=>p.y??(p.type==='wall'?1450:0);
 const overlap=(a,w,b,n)=>a<b+n&&b<a+w;
+// Optional unpriced display compositions derived from actual measured
+// shelf cavities. All item coordinates/dimensions are local in whole mm
+// (world conversion only for the render), and each item rests on a real
+// shelf/bottom support. No products, labels, new hardware or model IDs.
+export function displayStylingPlan(project,{excludeIds=[]}={}){
+ if(!project?.pieces||!['living','dining','office','entryway'].includes(project.kind))return [];
+ const excluded=new Set(excludeIds),props=[],palette=['#e6dac4','#bca68b','#747d69','#5c5a53','#d7c4ad','#a47a60'];
+ let cabinetCount=0;
+ for(const p of project.pieces){
+  if(cabinetCount>=4||props.length>=32)break;
+  if(!['display','shelving'].includes(p.type)||excluded.has(p.id))continue;
+  const plan=interiorPlan(p);if(!plan||plan.issues.length||plan.config.hanging!=='none'||plan.rails.length||!['glass','open'].includes(plan.config.front))continue;
+  const by=part=>plan.boxes.find(b=>b.part===part),left=by('side-left'),right=by('side-right'),back=by('back'),bottom=by('bottom'),top=by('top');
+  if(!left||!right||!back||!bottom||!top)continue;
+  const x0=left.x+left.w/2+18,x1=right.x-right.w/2-18,z0=back.z+back.d/2+18,z1=Math.min(left.z+left.d/2,...plan.boxes.filter(b=>b.material==='glass'||b.material==='front').map(b=>b.z-b.d/2))-18,drawTop=Math.max(bottom.y+bottom.h/2,...plan.boxes.filter(b=>/^drawer-/.test(b.part)).map(b=>b.y+b.h/2)),ceilY=top.y-top.h/2;
+  const shelves=plan.boxes.filter(b=>/^shelf-\d+$/.test(b.part)).sort((a,b)=>a.y-b.y),supports=[...(drawTop<=bottom.y+bottom.h/2+.01?[bottom]:[]),...shelves],cavities=[];
+  for(const s of supports){
+   const y=s.y+s.h/2,next=Math.min(ceilY,...shelves.filter(b=>b.y-b.h/2>y+.01).map(b=>b.y-b.h/2)),ax0=Math.max(x0,s.x-s.w/2+25),ax1=Math.min(x1,s.x+s.w/2-25),az0=Math.max(z0,s.z-s.d/2+25),az1=Math.min(z1,s.z+s.d/2-25);
+   if(y<drawTop-.01||next-y<105||ax1-ax0<155||az1-az0<120)continue;
+   cavities.push({part:s.part,y,next,ax0,ax1,az0,az1});
+  }
+  if(!cavities.length)continue;
+  // Three levels maximum per cabinet, including deliberately empty shelves.
+  const count=Math.min(3,cavities.length),chosen=count===1?cavities:[...Array(count)].map((_,i)=>cavities[Math.round(i*(cavities.length-1)/(count-1))]),start=props.length,b=bounds(p),theta=(p.rotation??0)*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta);
+  for(const [tier,c] of chosen.entries()){
+   const aw=c.ax1-c.ax0,ad=c.az1-c.az0,ah=c.next-c.y-18,phase=(tier+cabinetCount)%3,col=i=>palette[(tier*2+cabinetCount+i)%palette.length];
+   const vase=(w,h,i=0)=>({kind:'vase',w,d:w,h,color:col(i)}),bowl=(w,h,i=0)=>({kind:'bowl',w,d:w,h,color:col(i)}),plate=(w,i=0)=>({kind:'plate',w,d:w,h:29,color:col(i)});
+   const books=(i=0)=>[{kind:'book',w:42,d:140,h:178,color:col(i)},{kind:'book',w:48,d:150,h:203,color:col(i+1)},{kind:'book',w:38,d:134,h:186,color:col(i+2)}];
+   let items=project.kind==='dining'?(phase===0?[{...plate(242,0),color:'#e8dece'},{...bowl(185,98,1),color:'#d3bda2'}]:phase===1?[{...vase(154,248,0),color:'#d9c5ab'}]:[{...bowl(208,106,0),color:'#c2ac92'},{...plate(225,1),color:'#e7dbca'}]):phase===0?[vase(136,218,0),bowl(130,76,1)]:phase===1?[...books(0),vase(100,143,3)]:[vase(157,178,1)];
+   const fits=items=>items.length>0&&items.every(o=>o.d<=ad&&o.h<=ah)&&items.reduce((sum,o)=>sum+o.w,0)+Math.max(0,items.length-1)*18<=aw;
+   if(!fits(items)){
+    items=project.kind==='dining'?[bowl(Math.min(135,aw*.75,ad*.82),Math.min(68,ah*.72),0)]:[vase(Math.min(115,aw*.7,ad*.82),Math.min(158,ah*.86),0)];
+    if(!fits(items)||items[0].w<78||items[0].h<55)continue;
+   }
+   const total=items.reduce((sum,o)=>sum+o.w,0)+(items.length-1)*18,slack=aw-total,shift=(phase===1?-1:1)*Math.min(slack*.16,45);
+   let cursor=(c.ax0+c.ax1-total)/2+shift;
+   for(const [i,item] of items.entries()){
+    if(props.length>=32)break;
+    const lx=cursor+item.w/2,lz=(c.az0+c.az1)/2+Math.min(12,(ad-item.d)*.18);cursor+=item.w+18;
+    if(lx-item.w/2<c.ax0||lx+item.w/2>c.ax1||lz-item.d/2<c.az0||lz+item.d/2>c.az1)continue;
+    props.push({...item,id:p.id,part:'display-style-'+c.part+'-'+i,shelfPart:c.part,lx,lz,localY:c.y,ceilY:c.next,x:b.x+b.w/2+lx*ca+lz*sa,y:baseY(p)+c.y,z:b.z+b.d/2-lx*sa+lz*ca,rotation:p.rotation??0});
+   }
+  }
+  if(props.length>start)cabinetCount++;
+ }
+ return props;
+}
 // Deterministic plan uses measured wall cells and actual project footprints.
 // Art never covers doors/windows or the face of existing furniture.
 export function architecturalContext(project, angle=.58, fullWalls=true){
@@ -145,7 +192,8 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces,vanityAccents};
+ const displayProps=displayStylingPlan(project,{excludeIds:officeBooks.map(b=>b.id)});
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces,vanityAccents,displayProps};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -172,8 +220,36 @@ function canvasTexture(THREE,resources,kind,colors,variant=''){
  }
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;resources.push(texture);return texture;
 }
-export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls,siteOpenings=false},resources){
- if(!project.pieces.length)return;
+// Actual scene meshes for measured display props; exposed separately for
+// deterministic world-bound tests without a browser/canvas or model edits.
+export function addDisplayStyling(THREE,scene,props,resources){
+ const emitted=new Set(),pieces=new Set(),counts={pieces:0,objects:0,books:0,ceramics:0,tableware:0},materials=new Map();
+ const mat=(color,roughness=.65)=>{const key=color+'|'+roughness;if(!materials.has(key)){const m=new THREE.MeshStandardMaterial({color,roughness});resources.push(m);materials.set(key,m);}return materials.get(key);};
+ for(const a of props||[]){
+  const theta=a.rotation*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta),x=a.x/1000,y=a.y/1000,z=a.z/1000,w=a.w/1000,h=a.h/1000,d=a.d/1000;
+  if(![theta,x,y,z,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0)continue;
+  const m=mat(a.color,a.kind==='book'?.82:.47),key=a.id+'|'+a.part;
+  const mesh=(g,m,lx=0,ly=0,lz=0)=>{resources.push(g);const o=new THREE.Mesh(g,m);o.position.set(x+lx*ca+lz*sa,y+ly,z-lx*sa+lz*ca);o.rotation.y=theta;o.castShadow=true;o.receiveShadow=true;o.userData.displayStyling={pieceId:a.id,part:a.part,kind:a.kind};scene.add(o);return o;};
+  const block=(bw,bh,bd,material,lx,ly,lz)=>mesh(new THREE.BoxGeometry(bw,bh,bd),material,lx,ly,lz);
+  if(a.kind==='book'){
+   // Real side covers, spine and pages, all contained in the original
+   // planned book rectangle, no brand/text or copied cover art.
+   const t=Math.min(.0027,w*.13),spine=Math.min(.004,d*.12),page=mat('#e9e1d1',.91);
+   for(const sign of [-1,1])block(t,h,d,m,sign*(w-t)/2,h/2,0);
+   block(w-2*t,h,spine,m,0,h/2,d/2-spine/2);
+   block(w-2*t,h-.004,d-spine-.003,page,0,h/2,-spine/2+.0015);
+   counts.books++;
+  }else if(['vase','bowl','plate'].includes(a.kind)){
+   const r=Math.min(w,d)/2,raw=a.kind==='vase'?[[0,0],[.50,0],[.78,.05],[1,.29],[.85,.67],[.42,.90],[.46,1],[.33,1],[.31,.91],[.47,.64],[.61,.28],[.42,.10],[0,.10]]:a.kind==='bowl'?[[0,0],[.54,0],[.66,.09],[.94,.48],[1,.91],[.98,1],[.90,1],[.87,.90],[.72,.50],[.47,.18],[0,.18]]:[[0,0],[.55,0],[.65,.14],[.92,.51],[1,.78],[.98,1],[.87,.97],[.73,.49],[.48,.27],[0,.27]];
+   const profile=raw.map(([a,b])=>new THREE.Vector2(r*a,h*b));mesh(new THREE.LatheGeometry(profile,32),m);
+   counts.ceramics++;if(a.kind!=='vase')counts.tableware++;
+  }else continue;
+  emitted.add(key);pieces.add(a.id);
+ }
+ counts.objects=emitted.size;counts.pieces=pieces.size;return counts;
+}
+export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls,siteOpenings=false,displayStyling=true},resources){
+ if(!project.pieces.length)return {displayStyling:{pieces:0,objects:0,books:0,ceramics:0,tableware:0}};
  const r=project.room,plan=architecturalContext(project,angle,fullWalls),[accent,cream,dark]=plan.palette,materials=new Map();
  const mat=(color,extra={})=>{const key=color+'|'+JSON.stringify(Object.keys(extra));if(!Object.keys(extra).length&&materials.has(key))return materials.get(key);const m=new THREE.MeshStandardMaterial({color,roughness:.78,...extra});resources.push(m);if(!Object.keys(extra).length)materials.set(key,m);return m;};
  const mesh=(g,m,x,y,z)=>{resources.push(g);const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.receiveShadow=true;scene.add(o);return o;};
@@ -271,6 +347,7 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
    const top=box(.26,.003,.185,mat('#84735b'),x,y+.0205,z,true);top.rotation.y=theta;
   }
  }
+ const displayCounts=displayStyling!==false?addDisplayStyling(THREE,scene,plan.displayProps,resources):{pieces:0,objects:0,books:0,ceramics:0,tableware:0};
  for(const a of plan.officeBooks){
   const x=a.x/1000,y=a.y/1000,z=a.z/1000,theta=a.rotation*Math.PI/180,colors=['#a89c85','#67766c','#b5a18b','#e1d5c2'];
   const ca=Math.cos(theta),sa=Math.sin(theta);
@@ -322,4 +399,5 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
    }
   }
  }
+ return {displayStyling:displayCounts};
 }
