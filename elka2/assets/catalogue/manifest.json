@@ -414,9 +414,9 @@
     },
     "lounge-chair": {
       "actualView": "detail",
-      "bytes": 3408,
+      "bytes": 3298,
       "faceCount": 752,
-      "geometrySha256": "7ac891fcafeef1402e9c78472d98072a56c77c2eddfbc0847179d2fca7cb5dfc",
+      "geometrySha256": "176a2b79911539ab302e8aabb14ccf8b5d1df62d75d21691f36b6c5dcf51ad15",
       "height": 320,
       "path": "assets/catalogue/lounge-chair.webp",
       "piece": {
@@ -432,7 +432,8 @@
       },
       "priceJOD": 648.6,
       "quality": "enhanced",
-      "sha256": "b4dbb44bc4e6037ecc7a00a72c66e597cc488bc3cfc9dddc7d2fe882bb44cfdc",
+      "rendererSha256": "28787f59cf6db020392b661e2d7c21c2ac089797cbbdd4aca6ab7755c3be7ad1",
+      "sha256": "f997fb630fa4a439477a4d143f03c28db536fc5608ed303576c5a3051a1f627a",
       "width": 320
     },
     "media-wall": {
@@ -483,9 +484,9 @@
     },
     "sectional": {
       "actualView": "detail",
-      "bytes": 2572,
+      "bytes": 2560,
       "faceCount": 1956,
-      "geometrySha256": "e692e25987d0aa34afd041f7cc2f8500f7b9debe01d4eadeb0623673b224696b",
+      "geometrySha256": "23a706073bcc216a7633e59c375f86110663799fd436b5cac218b3584cc805bb",
       "height": 320,
       "path": "assets/catalogue/sectional.webp",
       "piece": {
@@ -501,7 +502,8 @@
       },
       "priceJOD": 2115,
       "quality": "enhanced",
-      "sha256": "b5485b07628a3d18100d60f134932c351fc0d8a961fa478f951dbfe512d0d1a4",
+      "rendererSha256": "28787f59cf6db020392b661e2d7c21c2ac089797cbbdd4aca6ab7755c3be7ad1",
+      "sha256": "36455f8df274e588e69ad75a8be08fbe1713f351e50eadfa276096cf6fc943d2",
       "width": 320
     },
     "shelving": {
@@ -602,9 +604,9 @@
     },
     "sofa": {
       "actualView": "detail",
-      "bytes": 3048,
+      "bytes": 2928,
       "faceCount": 1328,
-      "geometrySha256": "78b3addf74b03be97c3c2ba17bcddf596de40e5ce8769f56c3774dbff8be7d56",
+      "geometrySha256": "59ac8040677593ca039279f3efe063f8fb6e45840fd70befd9a496f945bcc3ea",
       "height": 320,
       "path": "assets/catalogue/sofa.webp",
       "piece": {
@@ -620,7 +622,8 @@
       },
       "priceJOD": 1363,
       "quality": "enhanced",
-      "sha256": "8b722ef9aaa548938908dada5323b99575d7b5ffbcedc33b7bb507c4b5d3f7b0",
+      "rendererSha256": "28787f59cf6db020392b661e2d7c21c2ac089797cbbdd4aca6ab7755c3be7ad1",
+      "sha256": "c18dbe61b1c320c7fab6def16714929c2644bf7a32443a560b8340634068acd1",
       "width": 320
     },
     "tall": {

@@ -260,6 +260,7 @@ const questionInitial=projectRevision(questionProject);
 const questionPanel=mountDesignerPanel({root:doc,getProject:()=>questionProject,getLanguage:()=>questionLang,getDesignContext:()=>({budgetJOD:questionBudget,selectedId:questionSelection}),testOnly:true,service:{
  status:async()=>status('fixture',9),proposal:async request=>{
    questionCalls.push(request);
+   if(questionMode==='advisory')return {source:'fixture',model:'test-model',remaining:9-questionCalls.length,advisory:{answer:'Warm timber gives a softer visual contrast.'}};
    if(questionMode==='question')return {source:'fixture',model:'test-model',remaining:9-questionCalls.length,clarification:{question:'Do you prefer hanging space or drawers?'}};
    if(questionMode==='mixed')return {...response(questionProject,9-questionCalls.length),clarification:{question:'Do you prefer hanging space or drawers?'}};
    return response(questionProject,9-questionCalls.length);
@@ -665,3 +666,6 @@ assert.match(byClass(manualPanel,'designer-status').textContent,/not configured/
 assert.doesNotMatch(byClass(manualPanel,'designer-status').textContent,/must approve/);
 await byClass(manualPanel,'designer-form').submit();assert.equal(manualRequests,0);
 console.log('PASS: authenticated manual review reports disabled provider, not missing consent; no model request enabled.');
+
+questionMode='advisory';questionLang='en';questionPanel.setLanguage();await ask('Why oak?');assert.equal(byClass(questionPanel,'designer-review').hidden,true);assert.ok(all(questionPanel).some(n=>n.textContent==='Test advisory — not live AI'));assert.equal(projectRevision(questionProject),questionInitial);await ask('What about white?');assert.deepEqual(questionCalls[questionCalls.length-1].advisoryContext,{request:'Why oak?',answer:'Warm timber gives a softer visual contrast.'});questionSelection=questionProject.pieces[0].id;questionPanel.refresh();await ask('New selection');assert.equal(questionCalls[questionCalls.length-1].advisoryContext,undefined);assert.equal(questionApplies,0);
+console.log('PASS: advisory transcript is distinctly fixture, no approval, bounded follow-up and selection invalidation.');

@@ -103,3 +103,7 @@
 .local-dictation textarea{box-sizing:border-box;width:100%;min-height:85px;background:#fffdf8;border:1px solid #c9b79d;color:#332218;font:inherit;font-size:16px;resize:vertical;padding:8px}
 .dictation-actions{display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
 .dictation-actions button{min-height:44px;flex:1 1 105px}
+.reply-reader-actions,.reply-reader-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.reply-reader-actions button,.reply-reader-bar button{min-height:44px;white-space:normal}
+.reply-message-status,.reply-reader-status{flex-basis:100%;font-size:.78rem;line-height:1.4;margin:0;color:inherit}
+.reply-reader-bar[hidden]{display:none!important}

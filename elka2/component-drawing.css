@@ -44,3 +44,10 @@
  #room-elevation-image{width:100%!important;height:auto!important;max-height:none!important;object-fit:contain}
  #room-elevation-paper .component-drawing-note{color:black;font-size:9pt}
 }
+#drawing-package-dialog{width:min(94vw,650px)}
+#drawing-package-dialog .drawing-package-items{font-size:14px;line-height:1.65;padding-inline-start:24px}
+.drawing-package-selection{display:flex;align-items:center;gap:10px;padding:8px;background:#f0e9dc;border:1px solid #d5c5ac;font-size:14px;line-height:1.45;min-height:44px}
+.drawing-package-selection[hidden]{display:none}
+.drawing-package-selection input{flex:none;width:22px;height:22px;accent-color:#63432d}
+#drawing-package-download{width:100%;min-height:44px}
+#drawing-package-status[data-error=true]{color:#9c3929;font-weight:650}

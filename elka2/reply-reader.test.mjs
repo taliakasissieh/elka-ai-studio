@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {createReplyReader} from './reply-reader.mjs';
+let speaks=0,cancels=0,mics=0,latest,listeners=new Map(),allowed=true,visible=true,before=true,language='en';
+const voices=[{lang:'en-US',localService:true},{lang:'ar-JO',localService:true},{lang:'ar-JO',localService:false}];
+const doc={hidden:false,addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:k=>listeners.delete(k)};
+globalThis.window={document:doc,SpeechRecognition:class{constructor(){mics++;throw Error('no mic');}},SpeechSynthesisUtterance:class{constructor(text){this.text=text;}},speechSynthesis:{getVoices:()=>voices,speak(u){speaks++;latest=u;assert.equal(u.voice.localService,true);},cancel(){cancels++;},addEventListener(){},removeEventListener(){}},addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:k=>listeners.delete(k)};
+class Node{children=[];attrs={};events={};disabled=false;append(...nodes){this.children.push(...nodes);}setAttribute(k,v){this.attrs[k]=v;}addEventListener(k,f){this.events[k]=f;}click(){if(!this.disabled)this.events.click?.();}}
+const root={createElement:()=>new Node()};
+const create=(testOnly=false)=>createReplyReader({root,getLanguage:()=>language,isAuthorized:()=>allowed,isVisible:()=>visible,beforeRead:()=>before,testOnly});
+const r=create(true);
+assert.equal(r.add({role:'user',text:'Private input',source:'fixture'}),null);
+assert.equal(r.add({role:'assistant',text:'Wrong source',source:'workers-ai'}),null);
+assert.equal(r.add({role:'assistant',text:'Local status',source:'local'}),null);
+const a=r.add({role:'assistant',text:'A real test fixture explanation.',source:'fixture'}),b=r.add({role:'advisory',text:'هذا رد اختبار باللغة العربية.',source:'fixture'});
+const [readA,stopA]=a.element.children,[readB,stopB]=b.element.children,mute=r.element.children[0];
+assert.equal(readA.textContent,'Read test reply');assert.equal(speaks,0);
+allowed=false;r.update('one');assert.equal(readA.disabled,true);
+allowed=true;r.update('one');readA.click();assert.equal(speaks,1);assert.equal(latest.text,'A real test fixture explanation.');assert.equal(latest.lang,'en-US');assert.equal(stopA.disabled,false);
+const oldEnd=latest.onend;readB.click();assert.equal(speaks,2);assert.equal(latest.lang,'ar-JO');oldEnd();assert.equal(stopB.disabled,false);
+mute.click();assert.equal(mute.attrs['aria-pressed'],'true');assert.equal(readB.disabled,true);assert.equal(stopB.disabled,true);
+mute.click();assert.equal(speaks,2);assert.equal(readB.disabled,false);
+readB.click();language='ar';r.update('one');assert.equal(speaks,3);assert.equal(stopB.disabled,true);
+assert.match(readB.textContent,/الاختبار/);
+readB.click();r.update('changed');assert.equal(stopB.disabled,true);
+readA.click();visible=false;r.update('changed');assert.equal(stopA.disabled,true);
+visible=true;r.update('changed');before=false;readA.click();assert.equal(speaks,5);
+before=true;readA.click();doc.hidden=true;listeners.get('visibilitychange')();doc.hidden=false;r.update('changed');assert.equal(stopA.disabled,true);
+readA.click();a.remove();assert.equal(stopB.disabled,true);
+r.clear();assert.equal(r.element.hidden,true);r.dispose();assert.equal(mics,0);
+const real=create(false);assert.equal(real.add({role:'assistant',text:'Fixture',source:'fixture'}),null);
+const m=real.add({role:'question',text:'Need a measurement?',source:'workers-ai'});assert.ok(m);
+assert.equal(speaks,7); // no automatic audio
+voices.splice(0,voices.length,{lang:'en-US',localService:false});
+real.update('two');assert.equal(m.element.children[0].disabled,true);
+real.dispose();assert.equal(mics,0);
+console.log('PASS explicit source-gated reply, local voice only, Arabic/English actual transcript, mute/no resume, stale/cancel/context/visibility guards, no mic or automatic audio.');

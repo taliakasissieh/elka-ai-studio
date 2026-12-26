@@ -97,6 +97,7 @@ function fixture(){
      assert.ok(Buffer.byteLength(JSON.stringify(payload))<40000);
      return {message:{role:'assistant',content:'',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated island layout improves working zones.'}}}]}};
    }
+   if(behaviour==='advisory'||behaviour==='advisory-bad')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:behaviour==='advisory-bad'?[{op:'update',id:'component-1',patch:{finish:'oak'}}]:[],explanation:'',advisory:'Warm timber can soften the contrast between cabinetry and the room.'}}}]}};
    if(behaviour==='clarify'||behaviour==='clarifyBad'){
      return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
        edits:behaviour==='clarifyBad'?[{op:'update',id:'component-1',patch:{finish:'oak'}}]:[],explanation:'',
@@ -850,3 +851,5 @@ test('custom rail server review preserves exact position and rejects tampering',
  }finally{f.db.close();}
  }
 });
+
+test('qualitative advisory uses one synthetic reserved attempt and bounded follow-up without mutation',async()=>{const f=fixture();try{const a=await f.consent(await f.login()),p=newProject('kitchen'),b=body(p),rev=projectRevision(p);f.behave('advisory');const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200);assert.equal(j.source,'fixture');assert.equal(j.remaining,2);assert.equal(j.proposal,undefined);assert.equal(j.review,undefined);assert.equal(projectRevision(p),rev);assert.equal(f.calls.length,1);const next=await f.req('/api/elka2/proposal',{...b,advisoryContext:{request:'Why oak?',answer:j.advisory.answer}},a);assert.equal(next.status,200);assert.equal(JSON.parse(f.calls[1].payload.messages[1].content).priorAdvisory.answer,j.advisory.answer);assert.equal(f.calls.length,2);}finally{f.db.close();}});

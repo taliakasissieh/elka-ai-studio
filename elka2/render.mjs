@@ -122,6 +122,27 @@ export function geometry(project,selected,az,options={}){
    const sideN=i=>rn([outline[i].nx,0,outline[i].nz]),yEdge=H/2-bulge,seam=Math.min(2.5,H*.04);
    for(let i=0;i<N;i++){const j=(i+1)%N;for(const [lo,hi,C] of [[flatBottom?-H/2:-yEdge,-seam,c],[-seam,seam,tint(c,flatBottom?.93:.81)],[seam,yEdge,c]])face([side(lo,i),side(lo,j),side(hi,j),side(hi,i)],[sideN(i),sideN(j),sideN(j),sideN(i)],C);}
  };
+ // Tailored actual seating cushion: a closed, crowned loft with soft
+ // waterfall shoulders and an integrated narrow seam return. Same part
+ // envelope, same textile material and face budget as the prior cushion.
+ // No separate piping mesh/SKU, foam specification or comfort claim.
+ const tailoredCushion=(cx,cy,cz,w,h,d,c,id,theta,tx,tz,part,axis='y')=>{
+   if(![w,h,d].every(v=>Number.isFinite(v)&&v>0))return;
+   const H=axis==='z'?d:h,D=axis==='z'?h:d,ca=Math.cos(theta),sa=Math.sin(theta),round=Math.min(w*.23,D*.23,H*.42);
+   const local=([x,y,z])=>axis==='z'?[cx+x,cy+z,cz+y]:[cx+x,cy+y,cz+z],tr=v=>{const [x,y,z]=local(v);return[tx+x*ca+z*sa,y,tz-x*sa+z*ca];},rn=v=>{const [x,y,z]=axis==='z'?[v[0],v[2],v[1]]:v;return norm([x*ca+z*sa,y,-x*sa+z*ca]);};
+   const outline=[];for(const [sx,sz,start]of [[1,1,0],[-1,1,Math.PI/2],[-1,-1,Math.PI],[1,-1,3*Math.PI/2]])for(let i=0;i<4;i++){const a=start+i*Math.PI/6,nx=Math.cos(a),nz=Math.sin(a);outline.push({x:sx*(w/2-round)+round*nx,z:sz*(D/2-round)+round*nz,nx,nz});}
+   const N=outline.length,center=tr([0,0,0]),shape=[[.86,-.5],[.96,-.43],[1,-.26],[1,.08],[.998,.15],[.990,.175],[.956,.31],[.80,.44]];
+   const face=(vs,vn,C)=>{const a=vs[1].map((v,i)=>v-vs[0][i]),b=vs[2].map((v,i)=>v-vs[0][i]);let n=norm([a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]);const mid=vs[0].map((_,i)=>vs.reduce((sum,v)=>sum+v[i],0)/vs.length);if(dot(n,mid.map((v,i)=>v-center[i]))<0)n=n.map(v=>-v);out.push({vs,n,vn,c:C,id,material:4,part});};
+   const point=(k,i)=>{const [r,y]=shape[k],q=outline[i];return tr([q.x*r,y*H,q.z*r]);};
+   // Tangent-derived normals across the lofted shoulder; the bottom stays
+   // flat on its existing support, the visible upper face crowns gently.
+   const smooth=(k,i)=>{const q=outline[i],a=k===0?[.60,-.5]:shape[k-1],b=k===shape.length-1?[0,.5]:shape[k+1],dr=b[0]-a[0],dy=(b[1]-a[1])*H,span=q.x*q.nx+q.z*q.nz;return rn([q.nx*dy,-dr*span,q.nz*dy]);};
+   for(let k=0;k<shape.length-1;k++)for(let i=0;i<N;i++){const j=(i+1)%N;face([point(k,i),point(k,j),point(k+1,j),point(k+1,i)],[smooth(k,i),smooth(k,j),smooth(k+1,j),smooth(k+1,i)],k===4?tint(c,.89):c);}
+   for(let i=0;i<N;i++){const j=(i+1)%N,last=shape.length-1,base=rn([0,-1,0]),tip=rn([0,1,0]);
+     face([tr([0,-H/2,0]),point(0,i),point(0,j),point(0,j)],[base,base,base,base],c);
+     face([tr([0,H/2,0]),point(last,i),point(last,j),point(last,j)],[tip,smooth(last,i),smooth(last,j),smooth(last,j)],c);
+   }
+ };
  // Tailored vertical headboard upholstery: individually crowned rectangular
  // channels with a rounded shoulder, soft seam return and flat attachment plane.
  // All coordinates stay within the existing channel envelope, and there is no
@@ -352,7 +373,7 @@ export function geometry(project,selected,az,options={}){
   const tx=p.x+(sw?d:w)/2,tz=p.z+(sw?w:d)/2,Y=Number.isFinite(p.y)?p.y:(p.type==='wall'||p.type==='glass'||p.type==='hood'?1450:0);
   const wood=finish(p.finish),t=Math.min(18,w*.08,d*.08,h*.06),kind=String(p.type||'base').toLowerCase(),island=kind==='island',draw=kind==='drawer'||kind==='drawers',bed=kind==='bed'||kind==='bedframe',desk=kind==='desk'||kind==='table',upper=['wall','glass','hood'].includes(kind),seat=['chair','stool','sofa','lounge-chair'].includes(kind),table=['dining-table','coffee-table'].includes(kind);
   const soft=(x,y,z,W,H,D,C,e,part=null,mat=4)=>cushion(x,Y+y,z,W,H,D,C,id,theta,tx,tz,e,mat,part);
-  const plush=(x,y,z,W,H,D,C,part,axis='y')=>pillow(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part,axis);
+  const plush=(x,y,z,W,H,D,C,part,axis='y')=>(options.tailoredUpholstery!==false&&/^(sofa|sectional|lounge-chair)-(seat-|back-)/.test(part||'')?tailoredCushion:pillow)(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part,axis);
   const arm=(x,y,z,W,H,D,C,part)=>armLoft(x,Y+y,z,W,H,D,C,id,theta,tx,tz,part);
   const timber=/walnut|oak|ash/.test(String(p.finish));const b=(x,y,z,W,H,D,C,material=C===wood&&timber?1:C===top?2:0,part=null,grip=0)=>box(x,Y+y,z,W,H,D,C,id,theta,tx,tz,material,part,grip);
   const e=(x,y,z,W,H,D,C,mat,part,axis='y',taper=1,segments=32)=>ellipse(x,Y+y,z,W,H,D,C,id,theta,tx,tz,mat,part,axis,taper,segments);
@@ -764,12 +785,12 @@ export function geometry(project,selected,az,options={}){
 }
 // Fit the actual selected component including its current swept door and drawer positions.
 // Isolated component presentation intentionally excludes other pieces and room architecture.
-export function detailGeometry(project,{focusId,operations,inspectId}={}){
+export function detailGeometry(project,{focusId,operations,inspectId,tailoredUpholstery}={}){
  const p=project.pieces.find(p=>p.id===focusId);if(!p)throw Error('Selected furniture required for detail preview');
  // For an operated right-hinged leaf, view its interior from the
  // opposite side of the hinge. Closed and legacy detail cameras stay unchanged.
  const op=operations?.[focusId],rightOpen=doorHingeFor(p)==='right'&&op?.door>.01&&!!cabinetOperationPlan(p,op).transforms['door-1'],az=(p.rotation||0)*Math.PI/180+(rightOpen?-.38:op?.door>.01?.38:.34),el=op?.drawer>.01?.31:.19;
- const faces=geometry(project,null,az,{focusId,operations,inspectId,styledFurniture:false}),vertices=faces.flatMap(f=>f.vs);
+ const faces=geometry(project,null,az,{focusId,operations,inspectId,styledFurniture:false,tailoredUpholstery}),vertices=faces.flatMap(f=>f.vs);
  if(!vertices.length)throw Error('Selected furniture has no renderable geometry');
  const min=[0,1,2].map(i=>Math.min(...vertices.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...vertices.map(v=>v[i])));
  return {faces,min,max,az,el};

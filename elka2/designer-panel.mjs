@@ -1,8 +1,9 @@
+import {createReplyReader} from './reply-reader.mjs';
 import {mountDictation} from './dictation-ui.mjs';
 // ELKA 2.0 designer panel: an explicit, authorized server proposal workflow.
 // No provider credentials or login lives here; optional dictation has its own local-only module.
 // The owner/minor preview mounts without a service and performs zero requests.
-import { validateClarification } from './ai-contract.mjs';
+import { validateClarification, validateAdvisory } from './ai-contract.mjs';
 import { estimate } from './model.mjs';
 import { designKindLabel, pieceDisplayLabel, unquotedSlidingFrontNote, unquotedLightingNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedFurnishingNote } from './voice.mjs';
 import { projectRevision, validateProposal, approveProposal } from './ai.mjs';
@@ -61,7 +62,7 @@ const LOCAL_NAVIGATION=Object.freeze([
   ['estimate','Estimate','التقدير'],['library','Library','المكتبة'],
   ['materials','Materials','المواد'],['compare','Compare finishes','مقارنة التشطيبات']
 ]);
-export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,onNavigateLocal,localActions,renderPreview,onPreview,service=null,testOnly=false,dictationOptions=null}={}){
+export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,onNavigateLocal,localActions,renderPreview,onPreview,service=null,testOnly=false,dictationOptions=null,replyOptions=null}={}){
   if(!root?.createElement||typeof getProject!=='function')throw new TypeError('Designer panel requires document and current project callback');
   const id='elka-designer-'+(++seq),configured=!!service&&typeof service.status==='function'&&typeof service.proposal==='function';
   const el=(tag,cls,text)=>{const e=root.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
@@ -96,7 +97,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,draftContext,explanation,price,budgetNote,editCount,reviewNote,previewImage,reviewActions);
   rootEl.append(head,availabilityRow,currentCard);if(routes.length)rootEl.append(localNav);rootEl.append(welcome,conversation,form,actionCard,reviewPanel);
 
-  let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,history=[],messages=[],notice='initial',localBusy=false,localNotice='';
+  let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,advisoryContext=null,history=[],messages=[],notice='initial',localBusy=false,localNotice='';
   const lang=()=>getLanguage()||'en';const t=(en,a)=>tr(lang(),en,a);
   const isTest=()=>serverStatus?.source===SOURCE_TEST;
   const authorized=()=>configured&&authorizedDesignerStatus(serverStatus,{testOnly});
@@ -130,6 +131,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       draft_local:['Design brief retained locally. Nothing has been sent to a model.','تم الاحتفاظ بطلب التصميم محلياً. لم يُرسل أي شيء إلى نموذج.'],
       undone:['Last design edit undone locally. No AI request used.','تم التراجع عن آخر تعديل محلياً دون استخدام طلب ذكاء اصطناعي.'],
       redone:['Last design edit redone locally. No AI request used.','تمت إعادة آخر تعديل محلياً دون استخدام طلب ذكاء اصطناعي.'],
+      advisory:['Design advisory only. No design or estimate changed; this used one request.','إرشاد تصميمي فقط؛ لم يتغير التصميم أو التقدير. احتُسب طلب واحد.'],
       clarification:['One detail is needed before a proposal can be prepared. Answer the question or start a new request. No design changed; this used one request.','يلزم توضيح قبل إعداد المقترح. أجب عن السؤال أو ابدأ طلباً جديداً. لم يتغيّر التصميم؛ تم استخدام طلب واحد.'],
       clarification_cancelled:['Clarification discarded. No design changed.','تم تجاهل طلب التوضيح. لم يتغيّر التصميم.'],
       history_unavailable:['No matching design revision could be restored. No AI request used.','تعذّرت استعادة مراجعة التصميم المطلوبة. لم يُستخدم أي طلب ذكاء اصطناعي.'],
@@ -167,16 +169,18 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     openDesign.textContent=t('Open design tools','افتح أدوات التصميم');openDesign.hidden=typeof onOpenDesign!=='function'||routes.some(([key])=>key==='design');
   }
   function addMessage(role,text,source='local'){
-    const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);conversation.append(row);messages.push({row,who,role,source});
-    if(messages.length>12){messages.shift().row.remove();}
+    const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);const audio=replyReader?.add({role,text,source});if(audio)row.append(audio.element);conversation.append(row);messages.push({row,who,role,source,audio});
+    if(messages.length>12){const old=messages.shift();old.audio?.remove();old.row.remove();}
     if(typeof conversation.scrollTo==='function')conversation.scrollTo({top:conversation.scrollHeight,behavior:'auto'});
   }
-  function clearConversation(){messages=[];conversation.replaceChildren();history=[];clarification=null;}
-  const dictation=dictationOptions?mountDictation({getLanguage:lang,isAvailable:()=>!disposed&&!busy()&&!pending&&!clarification&&!!projectOf(getProject)&&dictationOptions.isVisible()===true,beforeStart:dictationOptions.beforeStart,onUse:text=>{const merged=[prompt.value.trim(),text].filter(Boolean).join('\n');if(merged.length>800)return false;return rootEl.setDraftText(merged);}}):null;
+  function clearConversation(){replyReader?.clear();messages=[];conversation.replaceChildren();history=[];clarification=null;advisoryContext=null;}
+  const dictation=dictationOptions?mountDictation({getLanguage:lang,isAvailable:()=>!disposed&&!busy()&&!pending&&!clarification&&!!projectOf(getProject)&&dictationOptions.isVisible()===true,beforeStart:()=>{replyReader?.stop();return dictationOptions.beforeStart()===true;},onUse:text=>{const merged=[prompt.value.trim(),text].filter(Boolean).join('\n');if(merged.length>800)return false;return rootEl.setDraftText(merged);}}):null;
   if(dictation)prompt.after(dictation.element);
+  const replyReader=replyOptions?createReplyReader({root,getLanguage:lang,testOnly,isAuthorized:()=>authorized(),isVisible:()=>!disposed&&replyOptions.isVisible()===true,beforeRead:()=>{dictation?.stop();return replyOptions.beforeRead()===true;}}):null;
+  if(replyReader)conversation.after(replyReader.element);
   function paint(){
     if(disposed)return;
-    dictation?.update(JSON.stringify([knownRevision,knownContext]));
+    dictation?.update(JSON.stringify([knownRevision,knownContext]));replyReader?.update(JSON.stringify([knownRevision,knownContext,mode,notice]));
     rootEl.dir=ar(lang())?'rtl':'ltr';
     eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('ELKA · DESIGN STUDIO','إلكا · استوديو التصميم');
     title.textContent=t('ELKA AI Designer','مصمّم إلكا الذكي');
@@ -189,7 +193,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     availability.textContent=!configured?t('Not connected in this preview. A separately authorized adult review service is required. No request is sent.','غير متصل في هذه المعاينة. يلزم خادم مراجعة منفصل ومصرّح للبالغين. لا يُرسل أي طلب.'):authorized()?isTest()?t('Test fixture only. No genuine model request.','اختبار محاكاة فقط. لا يوجد طلب لنموذج حقيقي.'):t('Authorized designer service: ','خدمة المصمّم المصرّح بها: ')+serverStatus.model:t('Server authorization and adult consent are not verified.','صلاحية الخادم وموافقة البالغ غير مثبتتين.');
     refresh.textContent=t('Check server access','تحقق من صلاحية الخادم');refresh.disabled=busy()||!!pending;
     updateQuota();conversation.setAttribute('aria-label',t('Design conversation','محادثة التصميم'));
-    for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.role==='question'?(m.source===SOURCE_TEST?t('Test question — not live AI','سؤال اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('Model clarification question','سؤال توضيحي من النموذج')):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
+    for(const m of messages)m.who.textContent=m.role==='user'?t('You','أنت'):m.role==='advisory'?(m.source===SOURCE_TEST?t('Test advisory — not live AI','إرشاد اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('Model design advisory','إرشاد تصميمي من النموذج')):m.role==='question'?(m.source===SOURCE_TEST?t('Test question — not live AI','سؤال اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('Model clarification question','سؤال توضيحي من النموذج')):m.source===SOURCE_REAL?t('Model design intent','نية التصميم من النموذج'):m.source===SOURCE_TEST?t('Test proposal — not live AI','مقترح اختبار — ليس ذكاءً اصطناعياً مباشراً'):t('ELKA status','حالة إلكا');
     if(routes.length){
       localTitle.textContent=t('Quick design tools · local','أدوات التصميم السريعة · محلية');
       localStatus.textContent=localNotice==='unavailable'?t('That action was not completed. Your design and conversation are unchanged.','تعذّر إكمال هذا الإجراء. لم يتغيّر تصميمك أو محادثتك.'):'';localStatus.hidden=!localStatus.textContent;
@@ -238,13 +242,13 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const p=projectOf(getProject),rev=revisionOf(p),wasRequesting=mode==='requesting';
     if(p?.id!==projectId){const first=projectId===null;projectId=p?.id||null;clearConversation();prompt.value='';remove.box.checked=false;room.box.checked=false;if(!first&&mode!=='applying'){invalidate();clearProposal();mode='idle';notice=wasRequesting?'stale_revision':'initial';if(wasRequesting)serverStatus=null;}}
     if(knownRevision!==null&&rev!==knownRevision&&mode!=='applying'){
-      history=[];const hadClarification=!!clarification;clarification=null;
+      history=[];const hadClarification=!!clarification;clarification=null;advisoryContext=null;
       const activeRequest=mode==='requesting';
       if(activeRequest||pending||mode==='rendering'||hadClarification){invalidate();clearProposal();mode='idle';notice='stale_revision';if(activeRequest)serverStatus=null;}
     }
     const key=contextKey(p);
     if(knownContext!==null&&key!==knownContext&&mode!=='applying'){
-      const hadClarification=!!clarification;clarification=null;
+      const hadClarification=!!clarification;clarification=null;advisoryContext=null;
       if(mode==='requesting'||pending||mode==='rendering'||hadClarification){
         const activeRequest=mode==='requesting';invalidate();clearProposal();mode='idle';notice='stale_context';if(activeRequest)serverStatus=null;
       }
@@ -280,7 +284,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       const beforeProject=projectOf(getProject),prior=revisionOf(beforeProject);let changed=false;
       try{changed=onHistory?.(command)===true&&projectOf(getProject)?.id===beforeProject?.id&&revisionOf(projectOf(getProject))!==prior;}catch{}
       prompt.value='';remove.box.checked=false;room.box.checked=false;
-      if(changed){history=[];clarification=null;}notice=changed?(command==='undo'?'undone':'redone'):'history_unavailable';knownRevision=revisionOf(projectOf(getProject));paint();return changed;
+      if(changed){history=[];clarification=null;advisoryContext=null;}notice=changed?(command==='undo'?'undone':'redone'):'history_unavailable';knownRevision=revisionOf(projectOf(getProject));paint();return changed;
     }
     if(!requestable())return false;
     const text=String(prompt.value||'').trim();if(!text||text.length>800){notice='invalid_request';paint();return false;}
@@ -288,18 +292,19 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const context=snapshotDesignContext(p,getDesignContext),previousClarification=clarification?copy(clarification):null;
     const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';addMessage('user',text);prompt.value='';paint();
     try{
-      const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true,...(Object.keys(context).length?{designContext:context}:{}),...(previousClarification?{clarificationContext:previousClarification}:{})},{signal:controller.signal});
+      const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true,...(Object.keys(context).length?{designContext:context}:{}),...(previousClarification?{clarificationContext:previousClarification}:advisoryContext?{advisoryContext:copy(advisoryContext)}:{})},{signal:controller.signal});
       if(disposed||n!==ticket)return false;
       if(!result||result.source!==expectedSource||result.model!==serverStatus.model||!validQuota(result.remaining)||result.remaining>serverStatus.remaining){serverStatus=null;throw Object.assign(Error(),{code:'invalid_response'});}
       serverStatus={...serverStatus,remaining:result.remaining,resetAt:result.resetAt??serverStatus.resetAt};quotaKnown=true;
       const current=projectOf(getProject);
       if(revisionOf(current)!==rev)throw Object.assign(Error(),{code:'stale_revision'});
       if(!currentContextMatches(context))throw Object.assign(Error(),{code:'stale_context'});
+      if(Object.hasOwn(result,'advisory')){const answer=result.advisory?.answer;if(!result.advisory||Object.keys(result.advisory).length!==1||['proposal','review','clarification'].some(k=>Object.hasOwn(result,k))||validateAdvisory(answer)!==answer)throw Object.assign(Error(),{code:'invalid_response'});clarification=null;advisoryContext={request:text.slice(0,800),answer};addMessage('advisory',answer,result.source);mode='idle';notice='advisory';paint();return true;}
       if(Object.hasOwn(result,'clarification')){
         const question=result.clarification?.question;
         if(!result.clarification||typeof result.clarification!=='object'||Array.isArray(result.clarification)||Object.keys(result.clarification).length!==1||Object.hasOwn(result,'proposal')||Object.hasOwn(result,'review')||
           validateClarification(question)!==question)throw Object.assign(Error(),{code:'invalid_response'});
-        clarification={request:text,question};addMessage('question',question,result.source);
+        advisoryContext=null;clarification={request:text,question};addMessage('question',question,result.source);
         mode='idle';notice='clarification';paint();return true;
       }
       // Never trust a remote calculated review. The authoritative local model checks every edit.
@@ -314,7 +319,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
         if(!currentContextMatches(context))throw Object.assign(Error(),{code:'stale_context'});
       }
       if(result.review?.project&&revisionOf(result.review.project)!==revisionOf(review.project))throw Object.assign(Error(),{code:'invalid_response'});
-      clarification=null;pending={envelope:copy(result.proposal),review,source:result.source,requests:previousClarification?[previousClarification.request,text]:[text],context,requestProject:copy(p)};
+      clarification=null;advisoryContext=null;pending={envelope:copy(result.proposal),review,source:result.source,requests:previousClarification?[previousClarification.request,text]:[text],context,requestProject:copy(p)};
       addMessage('assistant',review.explanation,result.source);mode='idle';notice='reviewed';paint();
       return await prepareImage(n);
     }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(['stale_revision','stale_context','auth_required','consent_required'].includes(notice))clarification=null;if(!quotaKnown||!['invalid_request','stale_revision','stale_context','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
@@ -361,7 +366,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const draft=text.trim().slice(0,800);if(!draft)return false;
     prompt.value=draft;notice='draft_local';paint();return true;
   };
-  rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=()=>{dictation?.stop({clear:true});return cancelPanel();};rootEl.stopDictation=()=>dictation?.stop();rootEl.refreshDictation=()=>dictation?.update(JSON.stringify([knownRevision,knownContext]));
-  rootEl.dispose=()=>{if(disposed)return;disposed=true;dictation?.dispose();invalidate();clearProposal();clearConversation();};
+  rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=()=>{replyReader?.stop();dictation?.stop({clear:true});return cancelPanel();};rootEl.stopDictation=()=>{replyReader?.stop();dictation?.stop();};rootEl.stopReply=()=>replyReader?.stop();rootEl.refreshDictation=()=>{dictation?.update(JSON.stringify([knownRevision,knownContext]));replyReader?.update(JSON.stringify([knownRevision,knownContext,mode,notice]));};
+  rootEl.dispose=()=>{if(disposed)return;disposed=true;replyReader?.dispose();dictation?.dispose();invalidate();clearProposal();clearConversation();};
   syncProject();return rootEl;
 }

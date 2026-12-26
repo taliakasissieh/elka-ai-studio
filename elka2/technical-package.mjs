@@ -18,7 +18,7 @@ const cell=value=>{
 const csv=(header,rows)=>[header,...rows].map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n';
 const json=x=>JSON.stringify(x,null,2)+'\n';
 const crc32=bytes=>{let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;};
-function storedZip(files){
+export function storedZip(files){
  const locals=[],central=[];let cursor=0,centralSize=0;
  const buf=n=>{const bytes=new Uint8Array(n),v=new DataView(bytes.buffer);return {bytes,u16:(i,x)=>v.setUint16(i,x,true),u32:(i,x)=>v.setUint32(i,x,true)};};
  for(const f of files){
