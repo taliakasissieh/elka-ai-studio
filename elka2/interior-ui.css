@@ -1,0 +1,58 @@
+.interior-controls{margin-block:18px;padding:15px;border:1px solid #d6c8b7;background:#f8f2e9;color:#382b22;min-width:0}
+.interior-header{display:grid;gap:6px;margin-bottom:14px}
+.interior-eyebrow{font-size:11px;font-weight:700;letter-spacing:.1em;color:#866448;margin:0}
+.interior-title{font:400 23px/1.2 Georgia,'Times New Roman',serif;margin:0}
+.interior-intro,.interior-fit-hint,.interior-inspect-note,.interior-disclaimer{font-size:12px;line-height:1.55;color:#66584c;margin:0}
+.interior-inspection{display:grid;gap:8px;padding-bottom:14px;border-bottom:1px solid #d6c8b7;margin-bottom:14px}
+.interior-inspect{min-height:46px;border:1px solid #705039;background:#fffdf8;color:#433024;font-weight:600}
+.interior-inspect[aria-pressed=true]{background:#443226;color:#fff;border-color:#443226}
+.interior-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;border:0;min-inline-size:0;margin:0}
+.interior-legend{font-size:12px;font-weight:700;margin-bottom:9px;color:#66584c}
+.interior-field{display:grid;min-width:0;gap:5px;align-content:start}
+.interior-field-label{font-size:12px;color:#66584c}
+.interior-field input,.interior-field select{width:100%;margin:0!important;min-width:0;min-height:44px;font-size:14px;border:1px solid #cbbda9;background:#fffdf8;padding:8px 6px}
+.interior-panel-note{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid #d6c8b7;padding-top:9px;font-size:12px;color:#66584c}
+.interior-panel-note strong{font-size:15px;color:#443226}
+.interior-fit-hint{margin:12px 0}
+.interior-apply{min-height:48px;width:100%;font-size:14px}
+.interior-status{font-size:13px;line-height:1.5;margin:8px 0 0;color:#48634d}
+.interior-status:empty{display:none}
+.interior-status[data-error=true]{color:#9b3b30}
+.interior-disclaimer{border-top:1px solid #d6c8b7;padding-top:10px;margin-top:13px}
+.interior-controls[dir=rtl] .interior-title{font-family:Arial,Tahoma,sans-serif}.interior-controls[dir=rtl] .interior-eyebrow{letter-spacing:0}
+@media(max-width:400px){.interior-controls{padding:12px}}
+
+.interior-presets{display:flex;flex-wrap:wrap;gap:6px;margin:.6rem 0}.interior-presets[hidden]{display:none}.interior-preset-label{flex:0 0 100%;font-size:.8rem;font-weight:600;color:#655347;margin:0 0 .15rem}.interior-preset{background:#f8f3ea;border:1px solid #cfc2b0;padding:8px 10px;min-height:40px;color:#554335;cursor:pointer;font:inherit;font-size:.83rem}.interior-preset:hover{background:#e8dccb}
+
+/* Actual supported front types expressed as simple schematic diagrams,
+   not photographs or manufacturing specifications. */
+.interior-front-gallery{grid-column:1/-1;min-width:0;display:grid;gap:8px;margin:2px 0 7px}
+.interior-front-gallery-label{font-size:12px;line-height:1.4;color:#67513d;font-weight:600;margin:0}
+.interior-front-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.interior-front-card{display:grid;align-content:start;gap:5px;min-width:0;min-height:78px;white-space:normal;text-align:start;padding:7px;background:#fffdfa;color:#4b3525;border:1px solid #cbb89e}
+.interior-front-card[aria-pressed=true]{border:2px solid #896340;padding:6px;background:#efe2ce}
+.interior-front-card-label{font-size:11px;line-height:1.35;font-weight:600;overflow-wrap:anywhere}
+.interior-front-icon{position:relative;width:min(100%,64px);height:36px;background:#e5d5bf;border:1px solid #8a6d4e;overflow:hidden;display:block;justify-self:center}
+.interior-front-leaf{display:block;position:absolute;top:2px;bottom:2px;width:46%;background:#ad8b64;border:1px solid #69523b}
+.interior-front-leaf:first-child{left:2px}.interior-front-leaf:nth-child(2){right:2px}
+.interior-front-leaf:first-child::after,.interior-front-leaf:nth-child(2)::after{content:'';position:absolute;width:2px;height:8px;background:#69523b;top:45%;right:3px}
+.interior-front-leaf:nth-child(2)::after{left:3px;right:auto}
+.interior-front-icon[data-front-icon=open] .interior-front-leaf{display:none}
+.interior-front-icon[data-front-icon=open] .interior-front-line{position:absolute;inset:0;background:linear-gradient(to bottom,transparent 29%,#83684d 30%,#83684d 35%,transparent 36%,transparent 63%,#83684d 64%,#83684d 69%,transparent 70%)}
+.interior-front-icon[data-front-icon=glass] .interior-front-leaf{background:linear-gradient(135deg,#c1ccc3,#b1bfb7 47%,#e1e6e1 50%,#a1b3ab)}
+.interior-front-icon[data-front-icon=sliding] .interior-front-leaf,.interior-front-icon[data-front-icon=sliding-mirror] .interior-front-leaf{width:54%;top:3px;bottom:3px}
+.interior-front-icon[data-front-icon=sliding] .interior-front-leaf:nth-child(2),.interior-front-icon[data-front-icon=sliding-mirror] .interior-front-leaf:nth-child(2){z-index:1;right:2px}
+.interior-front-icon[data-front-icon=sliding] .interior-front-line,.interior-front-icon[data-front-icon=sliding-mirror] .interior-front-line{position:absolute;inset:0;border-block:2px solid #72563c;z-index:2}
+.interior-front-icon[data-front-icon=sliding-mirror] .interior-front-leaf{background:linear-gradient(135deg,#dbe4e2,#a5b4b4 48%,#eef2ef 52%,#b9c7c4)}
+.interior-front-current{color:#6b543d;font-size:12px;line-height:1.45;margin:0}
+.interior-front-notice,.interior-front-conflict{font-size:12px;line-height:1.5;margin:0;padding:9px;border-inline-start:3px solid #ab8559;background:#f5e8d5;color:#6f4c25}
+.interior-front-conflict{border-inline-start-color:#a34837;background:#fae7df;color:#963929}
+.interior-front-notice[hidden],.interior-front-conflict[hidden]{display:none}
+
+.interior-lighting{grid-column:1/-1;display:grid;gap:8px;padding:12px;background:#fff9ef;border:1px solid #d1b68e;min-width:0}
+.interior-lighting-eyebrow{margin:0;color:#80603f;font-size:11px;font-weight:700;letter-spacing:.08em}
+.interior-lighting-current,.interior-lighting-notice,.interior-lighting-conflict{font-size:12px;line-height:1.5;margin:0;color:#66584c}
+.interior-lighting-notice{border-inline-start:3px solid #af885c;background:#f4e6d0;padding:8px}
+.interior-lighting-conflict{border-inline-start:3px solid #b09270;background:#f3e9db;padding:8px}
+.interior-lighting-conflict[data-error=true]{border-inline-start-color:#a34837;background:#fae7df;color:#963929}
+.interior-lighting-conflict[hidden]{display:none}.interior-controls[dir=rtl] .interior-lighting-eyebrow{letter-spacing:0}

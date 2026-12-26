@@ -1,0 +1,546 @@
+import assert from 'node:assert/strict';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,snapshotDesignContext} from './designer-panel.mjs';
+import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {planOptions} from './planner.mjs';
+import {projectRevision,validateProposal,approveProposal} from './ai.mjs';
+class Node {
+ constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.handlers={};this.value='';this.checked=false;this.hidden=false;this.disabled=false;}
+ append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}}
+ replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+ setAttribute(k,v){this.attrs[k]=String(v);}
+ removeAttribute(k){delete this.attrs[k];delete this[k];}
+ addEventListener(k,fn){this.handlers[k]=fn;}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);}
+ async click(){return this.handlers.click?.({preventDefault(){}});}
+ async submit(){return this.handlers.submit?.({preventDefault(){}});}
+ decode(){return Promise.resolve();}
+}
+const doc={createElement:tag=>new Node(tag)};
+const all=node=>[node,...node.children.flatMap(all)];
+const byClass=(node,cls)=>all(node).find(n=>String(n.className||'').split(' ').includes(cls));
+const status=(source='fixture',remaining=3)=>({enabled:true,adultAuthenticated:true,consented:true,model:'test-model',source,remaining,resetAt:'2026-12-26T00:00:00Z'});
+assert.equal(authorizedDesignerStatus(status()),false);
+assert.equal(authorizedDesignerStatus(status(),{testOnly:true}),true);
+assert.equal(authorizedDesignerStatus(status('workers-ai'),{testOnly:true}),false);
+assert.equal(authorizedDesignerStatus({...status('workers-ai'),adultAuthenticated:false}),false);
+assert.equal(authorizedDesignerStatus({...status('workers-ai'),consented:false}),false);
+let project=newProject('kitchen'),lang='en',plans=0,applies=0,previewed=0;
+const original=projectRevision(project);
+const makeProposal=p=>({version:1,projectId:p.id,baseRevision:projectRevision(p),edits:[{op:'update',id:p.pieces[0].id,patch:{finish:p.pieces[0].finish==='walnut'?'oak':'walnut'}}],explanation:'A warmer timber finish for visual balance.'});
+const response=(p,remaining=2)=>{const proposal=makeProposal(p);return {source:'fixture',model:'test-model',proposal,review:validateProposal(p,proposal),remaining};};
+const off=mountDesignerPanel({root:doc,getProject:()=>project,getLanguage:()=>lang});
+assert.equal(byClass(off,'designer-request').disabled,true);assert.match(byClass(off,'designer-availability').textContent,/Not connected/);
+await byClass(off,'designer-form').submit();assert.equal(projectRevision(project),original);
+const panel=mountDesignerPanel({root:doc,getProject:()=>project,getLanguage:()=>lang,testOnly:true,
+ service:{status:async()=>status(),proposal:async request=>{plans++;assert.equal(request.demoOnly,true);assert.equal(request.scope.allowRemove,false);assert.equal(request.baseRevision,projectRevision(project));return response(project,3-plans);}},
+ onPrepare:proposal=>validateProposal(project,proposal),
+ onPreview:async (candidate,title,details)=>{previewed++;assert.equal(details.aiDraft,true);assert.match(title,/Test proposal/);assert.notEqual(projectRevision(candidate),original);return true;},
+ onApply:(proposal,reviewed)=>{applies++;project=approveProposal(project,proposal,reviewed).project;panel.refresh();return true;}
+});
+assert.match(byClass(panel,'designer-eyebrow').textContent,/TEST FIXTURE/);
+assert.equal(byClass(panel,'designer-request').disabled,true);
+await panel.refreshStatus();assert.equal(byClass(panel,'designer-request').disabled,false);
+const prompt=byClass(panel,'designer-prompt');prompt.value='Change cabinet finish to oak';
+await byClass(panel,'designer-form').submit();
+assert.equal(plans,1);assert.equal(applies,0);assert.equal(projectRevision(project),original);
+assert.equal(byClass(panel,'designer-apply').disabled,true);
+assert.match(byClass(panel,'designer-quota').textContent,/2/);
+assert.match(byClass(panel,'designer-message-role').textContent,/You/);
+await byClass(panel,'designer-preview').click();assert.equal(previewed,1);assert.equal(byClass(panel,'designer-apply').disabled,false);
+lang='ar';panel.setLanguage();assert.match(byClass(panel,'designer-apply').textContent,/طبّق/);
+await byClass(panel,'designer-apply').click();assert.equal(applies,1);assert.notEqual(projectRevision(project),original);
+assert.equal(byClass(panel,'designer-review').hidden,true);
+assert.match(byClass(panel,'designer-status').textContent,/تم تطبيق/);
+// A fixture request that arrives after manual revision must not produce an apply-able review.
+lang='en';panel.setLanguage();prompt.value='Change again';await byClass(panel,'designer-form').submit();
+assert.equal(byClass(panel,'designer-review').hidden,false);
+project=applyEdit(project,{op:'update',id:project.pieces[1].id,patch:{finish:project.pieces[1].finish==='oak'?'walnut':'oak'}});
+panel.refresh();assert.equal(byClass(panel,'designer-review').hidden,true);assert.match(byClass(panel,'designer-status').textContent,/changed/);
+assert.equal(applies,1);
+// Unauthorized status and wrong source can't request.
+let unauthorizedPlans=0;
+const unauthorized=mountDesignerPanel({root:doc,getProject:()=>project,service:{status:async()=>({...status('workers-ai'),consented:false}),proposal:async()=>{unauthorizedPlans++;}}});
+assert.equal(await unauthorized.refreshStatus(),false);assert.equal(byClass(unauthorized,'designer-request').disabled,true);await byClass(unauthorized,'designer-form').submit();assert.equal(unauthorizedPlans,0);
+const mismatch=mountDesignerPanel({root:doc,getProject:()=>project,service:{status:async()=>status(),proposal:async()=>{throw Error('should not be called');}}});
+assert.equal(await mismatch.refreshStatus(),false);
+console.log('PASS: default-off, consent/auth/source gating, fixture-only label, local validation, preview required, exact explicit apply, Arabic controls, stale revision rejection.');
+let complete,requestSignal;
+const cancelled=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:(payload,{signal})=>{requestSignal=signal;return new Promise(resolve=>complete=resolve);}}});
+await cancelled.refreshStatus();byClass(cancelled,'designer-prompt').value='Change cabinet finish';
+const inFlight=byClass(cancelled,'designer-form').submit();await Promise.resolve();
+await byClass(cancelled,'designer-stop').click();assert.equal(requestSignal.aborted,true);
+complete(response(project));await inFlight;assert.equal(byClass(cancelled,'designer-review').hidden,true);assert.match(byClass(cancelled,'designer-status').textContent,/may still count/);assert.equal(byClass(cancelled,'designer-request').disabled,true);
+let unsafePlans=0;
+const unsafe=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:async()=>{unsafePlans++;return {source:'fixture',model:'test-model',remaining:2,proposal:{version:1,projectId:project.id,baseRevision:projectRevision(project),edits:[{op:'remove',id:project.pieces[0].id}],explanation:'Remove this component to open the layout.'}};}}});
+await unsafe.refreshStatus();byClass(unsafe,'designer-prompt').value='Change finish';await byClass(unsafe,'designer-form').submit();
+assert.equal(unsafePlans,1);assert.equal(byClass(unsafe,'designer-review').hidden,true);assert.match(byClass(unsafe,'designer-status').textContent,/did not return a valid/);
+console.log('PASS: cancellation invalidates late result and unknown quota, unauthorized removal refused independently of server.');
+const idleNotice=byClass(off,'designer-status').textContent;
+assert.equal(off.cancel(),false);assert.equal(byClass(off,'designer-status').textContent,idleNotice);
+let finishHome,homeSignal;
+const home=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:(payload,{signal})=>{homeSignal=signal;return new Promise(resolve=>finishHome=resolve);}}});
+await home.refreshStatus();byClass(home,'designer-prompt').value='New cabinet finish';const homeWait=byClass(home,'designer-form').submit();await Promise.resolve();
+assert.equal(home.cancelPendingRequest(),true);assert.equal(homeSignal.aborted,true);finishHome(response(project));await homeWait;
+assert.equal(byClass(home,'designer-review').hidden,true);assert.equal(home.cancel(),false);
+console.log('PASS: root Home cancellation aborts wait without applying, idle cancellation is a no-op.');
+
+// Complete layout replacement is an explicit removal scope, not a silent AI default.
+const scopeLabel=all(off).find(n=>n.name==='allowRemove')?.parent.children[1];
+assert.match(scopeLabel.textContent,/including replacement of the existing layout/);
+assert.match(byClass(off,'designer-scope-hint').textContent,/only if you enable/);
+let blank={...newProject('kitchen'),pieces:[]},layoutLang='en';
+const blankPanel=mountDesignerPanel({root:doc,getProject:()=>blank,getLanguage:()=>layoutLang});
+assert.match(byClass(blankPanel,'designer-scope-hint').textContent,/empty project may receive a complete measured layout/);
+layoutLang='ar';blankPanel.setLanguage();assert.match(byClass(blankPanel,'designer-scope-hint').textContent,/المشروع الفارغ/);
+let rejectedLayoutCalls=0;
+const guardedLayout=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:async request=>{
+  rejectedLayoutCalls++;assert.equal(request.scope.allowRemove,false);
+  return {source:'fixture',model:'test-model',remaining:2,proposal:{...makeProposal(project),layout:{candidate:'layout-1',prefixCount:1}}};
+}}});
+await guardedLayout.refreshStatus();byClass(guardedLayout,'designer-prompt').value='Build a complete new layout';
+await byClass(guardedLayout,'designer-form').submit();
+assert.equal(rejectedLayoutCalls,1);
+assert.equal(byClass(guardedLayout,'designer-review').hidden,true);
+assert.match(byClass(guardedLayout,'designer-status').textContent,/did not return a valid/);
+console.log('PASS: explicit replacement scope label, empty room guidance, Arabic guidance and rejection of a nonempty layout macro without permission.');
+
+let observedScopes=[];
+const onceScope=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{
+  status:async()=>status(),
+  proposal:async request=>{observedScopes.push(request.scope);return response(project,3-observedScopes.length);}
+}});
+await onceScope.refreshStatus();
+const allowRemoval=all(onceScope).find(n=>n.name==='allowRemove');
+allowRemoval.checked=true;
+byClass(onceScope,'designer-prompt').value='Redesign this room';
+await byClass(onceScope,'designer-form').submit();
+assert.equal(observedScopes[0].allowRemove,true);
+assert.equal(allowRemoval.checked,false);
+await byClass(onceScope,'designer-discard').click();
+byClass(onceScope,'designer-prompt').value='Change finish';
+await byClass(onceScope,'designer-form').submit();
+assert.equal(observedScopes[1].allowRemove,false);
+console.log('PASS: layout replacement scope is per request and does not silently persist.');
+
+
+// A test-only simulated structured model choice selects a real measured planner
+// candidate. The fixture is never represented as a live provider call.
+for(const replace of [false,true]){
+ let layoutProject=newProject('kitchen');
+ if(!replace)layoutProject={...layoutProject,pieces:[]};
+ const before=projectRevision(layoutProject);
+ let candidateRevision,accepted=0,rendered=0;
+ const layoutPanel=mountDesignerPanel({root:doc,getProject:()=>layoutProject,testOnly:true,service:{
+   status:async()=>status(),
+   proposal:async request=>{
+     assert.equal(request.scope.allowRemove,replace);
+     const contract=proposalContract(request.project,request.scope);
+     const selected=contract.context.layoutCandidates[0];
+     assert.ok(selected);
+     const result=contract.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate:selected.id,edits:[],explanation:'A measured layout supports a functional kitchen.'}}}]}},request.project);
+     candidateRevision=projectRevision(result.review.project);
+     assert.deepEqual(result.review.estimate,estimate(result.review.project));
+     return {source:'fixture',model:'test-model',remaining:2,proposal:result.envelope,review:result.review};
+   }
+ },onPreview:async(candidate,title,details)=>{
+   rendered++;assert.match(title,/Test-selected layout/);assert.equal(details.source,'fixture');
+   assert.equal(projectRevision(candidate),candidateRevision);return true;
+ },onApply:(proposal,review)=>{accepted++;layoutProject=approveProposal(layoutProject,proposal,review).project;return true;}});
+ await layoutPanel.refreshStatus();
+ if(replace)all(layoutPanel).find(n=>n.name==='allowRemove').checked=true;
+ byClass(layoutPanel,'designer-prompt').value='Propose a complete measured kitchen layout';
+ await byClass(layoutPanel,'designer-form').submit();
+ assert.equal(byClass(layoutPanel,'designer-review').hidden,false);
+ assert.match(byClass(layoutPanel,'designer-layout-note').textContent,/Test-selected measured layout — not live AI/);
+ assert.equal(projectRevision(layoutProject),before);
+ assert.equal(byClass(layoutPanel,'designer-apply').disabled,true);
+ await byClass(layoutPanel,'designer-preview').click();
+ assert.equal(rendered,1);assert.equal(accepted,0);
+ assert.equal(byClass(layoutPanel,'designer-apply').disabled,false);
+ await byClass(layoutPanel,'designer-apply').click();
+ assert.equal(accepted,1);assert.equal(projectRevision(layoutProject),candidateRevision);
+ assert.ok(layoutProject.pieces.length>1);
+}
+console.log('PASS: explicit full layout selection and real candidate/quote for blank and authorized replacement; preview then apply only, test fixture labeled.');
+
+
+for(const value of ['undo',' Undo last edit! ','تَرَاجَع عن آخر تعديل؟','الغاء التعديل الاخير'])assert.equal(localHistoryIntent(value),'undo',value);
+for(const value of ['Redo','redo the last change','إعادة آخر تعديل','أعد آخر تغيير'])assert.equal(localHistoryIntent(value),'redo',value);
+for(const value of ['redo kitchen in green','do not undo','undo and change the finish','إعادة تصميم المطبخ','تراجع ثم غيّر اللون','إعادة','undo? redo'])assert.equal(localHistoryIntent(value),null,value);
+let localProject=newProject('kitchen'),nextLocal=applyEdit(localProject,{op:'update',id:localProject.pieces[0].id,patch:{finish:'sage'}}),oldLocal=localProject,localCalls=0,historyCommands=[];
+const localPanel=mountDesignerPanel({root:doc,getProject:()=>localProject,testOnly:true,service:{status:async()=>status('fixture',0),proposal:async()=>{localCalls++;throw Error('No quota');}},
+ onHistory:command=>{historyCommands.push(command);if(command==='undo'&&localProject===nextLocal){localProject=oldLocal;return true;}if(command==='redo'&&localProject===oldLocal){localProject=nextLocal;return true;}return false;}});
+localProject=nextLocal;await localPanel.refreshStatus();
+assert.equal(byClass(localPanel,'designer-prompt').disabled,false);
+const localText=byClass(localPanel,'designer-prompt');
+localText.value='تراجع عن آخر تعديل';localText.handlers.input();
+assert.match(byClass(localPanel,'designer-request').textContent,/Undo locally/);
+assert.equal(await byClass(localPanel,'designer-form').submit(),true);
+localText.value='undo';assert.equal(await byClass(localPanel,'designer-form').submit(),false);
+assert.match(byClass(localPanel,'designer-status').textContent,/No matching design revision/);
+localText.value='redo';assert.equal(await byClass(localPanel,'designer-form').submit(),true);
+assert.equal(projectRevision(localProject),projectRevision(nextLocal));
+assert.deepEqual(historyCommands,['undo','undo','redo']);assert.equal(localCalls,0);
+localText.value='Redo kitchen in green';localText.handlers.input();
+assert.equal(byClass(localPanel,'designer-request').disabled,true);
+assert.equal(await byClass(localPanel,'designer-form').submit(),false);assert.equal(localCalls,0);
+console.log('PASS: exact bilingual local history, no false empty-history success, quota-zero local command, no redesign/compound interception.');
+
+let contextProject=newProject('kitchen'),contexts=[],contextPanel;
+contextPanel=mountDesignerPanel({root:doc,getProject:()=>contextProject,testOnly:true,service:{
+ status:async()=>status('fixture',10),proposal:async request=>{contexts.push(request.priorRequests);return response(contextProject,10-contexts.length);}
+},onPreview:async()=>true,onApply:(proposal,review)=>{contextProject=approveProposal(contextProject,proposal,review).project;contextPanel.refresh();return true;}});
+await contextPanel.refreshStatus();
+const contextSubmit=async text=>{byClass(contextPanel,'designer-prompt').value=text;await byClass(contextPanel,'designer-form').submit();};
+await contextSubmit('Rejected finish');await byClass(contextPanel,'designer-discard').click();
+await contextSubmit('Accepted finish');await byClass(contextPanel,'designer-preview').click();await byClass(contextPanel,'designer-apply').click();
+await contextSubmit('Next finish');await byClass(contextPanel,'designer-discard').click();
+assert.deepEqual(contexts,[[],[],['Accepted finish']]);
+contextProject=applyEdit(contextProject,{op:'update',id:contextProject.pieces[0].id,patch:{finish:'sage'}});contextPanel.refresh();
+await contextSubmit('After manual edit');assert.deepEqual(contexts.at(-1),[]);
+console.log('PASS: follow-up context includes only actually applied requests and resets after manual revision.');
+
+let switchProject=newProject('kitchen'),switchResolve,switchSignal;
+const switchPanel=mountDesignerPanel({root:doc,getProject:()=>switchProject,testOnly:true,service:{status:async()=>status(),proposal:(request,{signal})=>{switchSignal=signal;return new Promise(resolve=>switchResolve=resolve);}}});
+await switchPanel.refreshStatus();byClass(switchPanel,'designer-prompt').value='A different layout';
+const switchWait=byClass(switchPanel,'designer-form').submit();await Promise.resolve();
+const oldSwitch=switchProject;switchProject=newProject('bedroom');switchPanel.refresh();
+assert.equal(switchSignal.aborted,true);
+switchResolve(response(oldSwitch));await switchWait;
+assert.equal(byClass(switchPanel,'designer-review').hidden,true);
+assert.equal(byClass(switchPanel,'designer-request').disabled,true);
+assert.equal(byClass(switchPanel,'designer-quota').textContent,'');
+console.log('PASS: project switch aborts late request and marks allowance unknown, no cross-project context.');
+
+const unavailable=mountDesignerPanel({root:doc,getProject:()=>project,testOnly:true,service:{status:async()=>status(),proposal:async()=>{throw Object.assign(Error(),{code:'planner_unavailable'});}}});
+await unavailable.refreshStatus();byClass(unavailable,'designer-prompt').value='Change finish';await byClass(unavailable,'designer-form').submit();
+assert.match(byClass(unavailable,'designer-status').textContent,/design validation service is temporarily unavailable/);
+assert.equal(byClass(unavailable,'designer-request').disabled,true);
+console.log('PASS: planner outage reports no mutation, forces allowance refresh.');
+
+
+let quoteProject=newProject('kitchen'),selectedId=quoteProject.pieces[0].id,budgetJOD=1,quoteLang='en',observedContext,quoteApplies=0;
+const getDesignContext=()=>({budgetJOD,selectedId});
+assert.deepEqual(snapshotDesignContext(quoteProject,getDesignContext),{budgetJOD:1,selectedComponentIndex:0});
+assert.deepEqual(snapshotDesignContext(quoteProject,()=>({budgetJOD:Infinity,selectedId:'unknown'})),{});
+assert.deepEqual(snapshotDesignContext(quoteProject,()=>({budgetJOD:'100',selectedId:'unknown'})),{});
+assert.deepEqual(snapshotDesignContext(quoteProject,()=>({budgetJOD:1000001,selectedId:quoteProject.pieces[1].id})),{selectedComponentIndex:1});
+const quotePanel=mountDesignerPanel({root:doc,getProject:()=>quoteProject,getLanguage:()=>quoteLang,getDesignContext,testOnly:true,service:{
+ status:async()=>status('fixture',5),proposal:async payload=>{observedContext=payload.designContext;return response(quoteProject,4);}
+},onPreview:async()=>true,onApply:()=>{quoteApplies++;return true;}});
+assert.match(byClass(quotePanel,'designer-context').textContent,/Selected furniture: Base cabinet/);
+assert.match(byClass(quotePanel,'designer-context').textContent,/Target budget/);
+assert.doesNotMatch(byClass(quotePanel,'designer-context').textContent,new RegExp(quoteProject.pieces[0].id));
+await quotePanel.refreshStatus();byClass(quotePanel,'designer-prompt').value='Make this oak';await byClass(quotePanel,'designer-form').submit();
+assert.deepEqual(observedContext,{budgetJOD:1,selectedComponentIndex:0});
+assert.match(byClass(quotePanel,'designer-budget-note').textContent,/Priced scope over target/);
+await byClass(quotePanel,'designer-preview').click();assert.equal(byClass(quotePanel,'designer-apply').disabled,false);
+selectedId=quoteProject.pieces[1].id;quotePanel.refresh();assert.equal(byClass(quotePanel,'designer-review').hidden,true);
+assert.match(byClass(quotePanel,'designer-status').textContent,/selected furniture or target budget changed/);
+assert.equal(quoteApplies,0);
+quoteLang='ar';quotePanel.setLanguage();
+assert.match(byClass(quotePanel,'designer-context').textContent,/القطعة المحددة/);
+assert.match(byClass(quotePanel,'designer-context').textContent,/الميزانية المستهدفة/);
+let budgetResolve,budgetSignal;
+const budgetPanel=mountDesignerPanel({root:doc,getProject:()=>quoteProject,getDesignContext,testOnly:true,service:{
+ status:async()=>status(),proposal:(payload,{signal})=>{budgetSignal=signal;return new Promise(resolve=>budgetResolve=resolve);}
+}});
+await budgetPanel.refreshStatus();byClass(budgetPanel,'designer-prompt').value='Revise estimate';const budgetWait=byClass(budgetPanel,'designer-form').submit();await Promise.resolve();
+budgetJOD=500;budgetPanel.refresh();assert.equal(budgetSignal.aborted,true);
+budgetResolve(response(quoteProject));await budgetWait;
+assert.equal(byClass(budgetPanel,'designer-review').hidden,true);
+assert.equal(byClass(budgetPanel,'designer-request').disabled,true);
+assert.equal(byClass(budgetPanel,'designer-quota').textContent,'');
+console.log('PASS: bounded active budget and alias index, localized labels and actual quoted gap, selection invalidates draft and budget change aborts pending request.');
+
+
+let questionProject=newProject('wardrobe'),questionBudget=900,questionSelection=questionProject.pieces[0].id,questionLang='en',questionCalls=[],questionApplies=0,questionMode='question';
+const questionInitial=projectRevision(questionProject);
+const questionPanel=mountDesignerPanel({root:doc,getProject:()=>questionProject,getLanguage:()=>questionLang,getDesignContext:()=>({budgetJOD:questionBudget,selectedId:questionSelection}),testOnly:true,service:{
+ status:async()=>status('fixture',9),proposal:async request=>{
+   questionCalls.push(request);
+   if(questionMode==='question')return {source:'fixture',model:'test-model',remaining:9-questionCalls.length,clarification:{question:'Do you prefer hanging space or drawers?'}};
+   if(questionMode==='mixed')return {...response(questionProject,9-questionCalls.length),clarification:{question:'Do you prefer hanging space or drawers?'}};
+   return response(questionProject,9-questionCalls.length);
+ }
+},onApply:()=>{questionApplies++;return true;}});
+await questionPanel.refreshStatus();
+const ask=async text=>{byClass(questionPanel,'designer-prompt').value=text;return byClass(questionPanel,'designer-form').submit();};
+assert.equal(await ask('Design more storage'),true);
+assert.equal(byClass(questionPanel,'designer-review').hidden,true);
+assert.equal(byClass(questionPanel,'designer-request').textContent,'Send answer');
+assert.match(byClass(questionPanel,'designer-status').textContent,/No design changed/);
+assert.ok(all(questionPanel).some(n=>n.textContent==='Test question — not live AI'));
+assert.ok(all(questionPanel).some(n=>n.textContent==='Do you prefer hanging space or drawers?'));
+assert.equal(projectRevision(questionProject),questionInitial);assert.equal(questionApplies,0);
+questionLang='ar';questionPanel.setLanguage();assert.equal(byClass(questionPanel,'designer-request').textContent,'أرسل الإجابة');
+questionMode='proposal';await ask('Hanging space');
+assert.deepEqual(questionCalls[1].clarificationContext,{request:'Design more storage',question:'Do you prefer hanging space or drawers?'});
+assert.deepEqual(questionCalls[1].priorRequests,[]);
+assert.equal(byClass(questionPanel,'designer-review').hidden,false);
+await byClass(questionPanel,'designer-discard').click();
+questionMode='question';await ask('New request');assert.equal(questionCalls[2].clarificationContext,undefined);
+questionPanel.cancel();assert.equal(byClass(questionPanel,'designer-stop').hidden,true);
+await ask('Another request');assert.equal(questionCalls[3].clarificationContext,undefined);
+questionSelection=questionProject.pieces[1].id;questionPanel.refresh();
+await ask('After selection change');assert.equal(questionCalls[4].clarificationContext,undefined);
+questionMode='mixed';await ask('Mixed response');
+assert.equal(byClass(questionPanel,'designer-review').hidden,true);
+assert.equal(questionApplies,0);assert.equal(projectRevision(questionProject),questionInitial);
+console.log('PASS: structured test clarification, no edits or approval, one bounded follow-up context separate from applied-only history, cancel and selection clear it, mixed proposal refused.');
+
+// Existing sliding/mirror front proposals must not disguise the missing quote.
+let slideProject=newProject('wardrobe');
+slideProject=applyEdit(slideProject,{op:'update',id:slideProject.pieces[0].id,patch:{interior:{front:'sliding-mirror'}}});
+let slideBudget=10000,slideLang='en';
+const slidePanel=mountDesignerPanel({root:doc,getProject:()=>slideProject,getLanguage:()=>slideLang,
+ getDesignContext:()=>({budgetJOD:slideBudget,selectedId:slideProject.pieces[0].id}),testOnly:true,service:{
+ status:async()=>status('fixture',3),proposal:async()=>response(slideProject,2)
+ }});
+assert.match(byClass(slidePanel,'designer-context').textContent,/Mirrored sliding-door wardrobe/);
+await slidePanel.refreshStatus();byClass(slidePanel,'designer-prompt').value='Change selected wardrobe finish';await byClass(slidePanel,'designer-form').submit();
+assert.equal(byClass(slidePanel,'designer-review').hidden,false);
+assert.match(byClass(slidePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(slidePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(slidePanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+assert.match(byClass(slidePanel,'designer-review-note').textContent,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+slideLang='ar';slidePanel.setLanguage();
+assert.match(byClass(slidePanel,'designer-context').textContent,/خزانة ملابس بأبواب سحّابة مرايا/);
+assert.match(byClass(slidePanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.match(byClass(slidePanel,'designer-review-note').textContent,/يلزم تسعير المورد والمصنع/);
+await byClass(slidePanel,'designer-discard').click();slideLang='en';slideBudget=1;slidePanel.refresh();
+byClass(slidePanel,'designer-prompt').value='Change selected wardrobe finish';await byClass(slidePanel,'designer-form').submit();
+assert.match(byClass(slidePanel,'designer-budget-note').textContent,/Priced scope over target by/);
+assert.match(byClass(slidePanel,'designer-review-note').textContent,/Full budget fit cannot be confirmed/);
+console.log('PASS: sliding-mirror proposal selected label and actual priced subtotal, under-target not full fit, over-target gap, bilingual unquoted supplier/factory warning.');
+
+
+// A synthetic structured model response actually changes a hinged wardrobe to
+// mirrored sliding front. This exercises the same validated proposal/approval
+// path but is explicitly not live inference.
+let conversion=newProject('wardrobe'),conversionId=conversion.pieces[0].id,conversionBefore=projectRevision(conversion),conversionCandidate,conversionApplied=0;
+const conversionPanel=mountDesignerPanel({root:doc,getProject:()=>conversion,getDesignContext:()=>({budgetJOD:10000,selectedId:conversionId}),testOnly:true,
+ service:{status:async()=>status(),proposal:async request=>{
+  const c=proposalContract(request.project,request.scope,request.designContext);
+  const current=request.project.pieces[0],interior={...interiorFor(current),front:'sliding-mirror'};
+  const r=c.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
+    edits:[{op:'update',id:'component-1',patch:{interior}}],explanation:'Mirrored sliding fronts preserve the measured storage layout.'
+  }}}]}},request.project);
+  conversionCandidate=projectRevision(r.review.project);
+  assert.equal(r.review.estimate.unquotedFronts.length,1);
+  return {source:'fixture',model:'test-model',remaining:2,proposal:r.envelope,review:r.review};
+ }},onPreview:async candidate=>{assert.equal(projectRevision(candidate),conversionCandidate);return true;},
+ onApply:(proposal,review)=>{conversionApplied++;conversion=approveProposal(conversion,proposal,review).project;return true;}});
+await conversionPanel.refreshStatus();byClass(conversionPanel,'designer-prompt').value='Change the selected wardrobe to mirrored sliding doors';await byClass(conversionPanel,'designer-form').submit();
+assert.equal(projectRevision(conversion),conversionBefore);assert.equal(byClass(conversionPanel,'designer-review').hidden,false);
+assert.match(byClass(conversionPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(conversionPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.equal(byClass(conversionPanel,'designer-apply').disabled,true);
+await byClass(conversionPanel,'designer-preview').click();await byClass(conversionPanel,'designer-apply').click();
+assert.equal(conversionApplied,1);assert.equal(interiorFor(conversion.pieces[0]).front,'sliding-mirror');
+assert.equal(projectRevision(conversion),conversionCandidate);
+console.log('PASS: synthetic model proposal converts actual hinged wardrobe to mirrored sliding, requires preview and approval, unquoted surcharge preserved in estimate.');
+
+
+// Old showroom-style consultant presentation, actual quote and local draft.
+// A disconnected preview may retain a prompt, but never submit one or present
+// suggested examples as live assistant replies.
+let styleProject=newProject('kitchen'),styleLang='en',opened=0;
+const styleOff=mountDesignerPanel({root:doc,getProject:()=>styleProject,getLanguage:()=>styleLang,getDesignContext:()=>({budgetJOD:7000}),onOpenDesign:()=>opened++});
+assert.equal(byClass(styleOff,'designer-title').textContent,'ELKA AI Designer');
+assert.match(byClass(styleOff,'designer-availability').textContent,/Not connected/);
+assert.match(byClass(styleOff,'designer-current-title').textContent,/Kitchen/);
+assert.match(byClass(styleOff,'designer-current-price').textContent,/Illustrative estimate/);
+assert.match(byClass(styleOff,'designer-current-price').textContent,new RegExp(String(estimate(styleProject).total).slice(0,1)));
+assert.match(byClass(styleOff,'designer-current-measures').textContent,/editable pieces/);
+assert.equal(byClass(styleOff,'designer-conversation').children.length,0);
+for(const button of all(styleOff).filter(n=>n.className==='designer-example'))assert.equal(button.disabled,true);
+assert.equal(styleOff.setDraftText('  Design a warm walnut kitchen  '),true);
+assert.equal(byClass(styleOff,'designer-prompt').value,'Design a warm walnut kitchen');
+assert.equal(byClass(styleOff,'designer-prompt').disabled,true);
+assert.equal(byClass(styleOff,'designer-request').disabled,true);
+assert.match(byClass(styleOff,'designer-status').textContent,/Nothing has been sent/);
+assert.equal(await byClass(styleOff,'designer-form').submit(),false);
+assert.equal(byClass(styleOff,'designer-conversation').children.length,0);
+assert.equal(styleOff.setDraftText('x'.repeat(1000)),true);
+assert.equal(byClass(styleOff,'designer-prompt').value.length,800);
+await byClass(styleOff,'designer-open-design').click();assert.equal(opened,1);
+styleLang='ar';styleOff.setLanguage();assert.equal(styleOff.dir,'rtl');
+assert.match(byClass(styleOff,'designer-title').textContent,/مصمّم إلكا الذكي/);
+const styleOn=mountDesignerPanel({root:doc,getProject:()=>styleProject,testOnly:true,service:{
+ status:async()=>status(),proposal:async()=>response(styleProject)
+}});
+await styleOn.refreshStatus();const sample=all(styleOn).find(n=>n.className==='designer-example');assert.equal(sample.disabled,false);
+await sample.click();assert.match(byClass(styleOn,'designer-prompt').value,/Improve storage/);
+assert.equal(byClass(styleOn,'designer-conversation').children.length,0);
+await byClass(styleOn,'designer-form').submit();
+assert.equal(byClass(styleOn,'designer-review').hidden,false);
+assert.equal(styleOn.setDraftText('Do not replace pending review'),false);
+console.log('PASS: old-style bilingual consultant card uses actual model/quote, disconnected local draft is retained but never sent, authorized examples fill only, pending review not overwritten.');
+
+// A manually lit wardrobe has an incomplete price, even after a valid AI
+// finish proposal. The fixture never invokes a real provider.
+let ledDesignerProject=newProject('wardrobe'),ledDesignerLang='en',ledDesignerBudget=10000;
+ledDesignerProject=applyEdit(ledDesignerProject,{op:'update',id:ledDesignerProject.pieces[0].id,patch:{lighting:'vertical-led'}});
+const ledDesignerPanel=mountDesignerPanel({root:doc,getProject:()=>ledDesignerProject,getLanguage:()=>ledDesignerLang,
+ getDesignContext:()=>({budgetJOD:ledDesignerBudget,selectedId:ledDesignerProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(ledDesignerProject,2)}});
+await ledDesignerPanel.refreshStatus();byClass(ledDesignerPanel,'designer-prompt').value='Change selected cabinet finish';
+await byClass(ledDesignerPanel,'designer-form').submit();
+assert.equal(byClass(ledDesignerPanel,'designer-review').hidden,false);
+assert.match(byClass(ledDesignerPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(ledDesignerPanel,'designer-review-note').textContent,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(byClass(ledDesignerPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+ledDesignerLang='ar';ledDesignerPanel.setLanguage();
+assert.match(byClass(ledDesignerPanel,'designer-review-note').textContent,/الأسلاك أو التركيب/);
+assert.match(byClass(ledDesignerPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: manual LED lighting remains unquoted after a synthetic finish proposal with bilingual budget caution.');
+
+// Actual editable bedroom pricing is the furniture subtotal, not a furnished
+// room quote. The model fixture cannot turn illustrative linens into products.
+let bedScopeProject=newProject('bedroom'),bedScopeLang='en';
+const bedScopePanel=mountDesignerPanel({root:doc,getProject:()=>bedScopeProject,getLanguage:()=>bedScopeLang,
+ getDesignContext:()=>({budgetJOD:100000,selectedId:bedScopeProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(bedScopeProject,2)}});
+assert.match(byClass(bedScopePanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(bedScopePanel,'designer-current-warning').textContent,/bedding is staging only/);
+await bedScopePanel.refreshStatus();byClass(bedScopePanel,'designer-prompt').value='Change selected finish';
+await byClass(bedScopePanel,'designer-form').submit();
+assert.equal(byClass(bedScopePanel,'designer-review').hidden,false);
+assert.match(byClass(bedScopePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(bedScopePanel,'designer-review-note').textContent,/bedding is staging only/);
+assert.match(byClass(bedScopePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+bedScopeLang='ar';bedScopePanel.setLanguage();
+assert.match(byClass(bedScopePanel,'designer-review-note').textContent,/أغطية السرير المعروضة للتوضيح/);
+console.log('PASS: bedroom furnishing-scope note remains accurate across synthetic proposal and Arabic localization.');
+
+
+// Custom right-hand sofa alone proves the missing quote is the hand itself,
+// not a screen, appliance or decorative furnishing. No live AI connection.
+let sectionalPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'sectional',w:2800,d:1600,h:850,x:500,z:500,rotation:0,finish:'walnut',sectionalHand:'right'}}),sectionalPanelLang='en';
+const sectionalPanel=mountDesignerPanel({root:doc,getProject:()=>sectionalPanelProject,getLanguage:()=>sectionalPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:sectionalPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(sectionalPanelProject,2)}});
+assert.match(byClass(sectionalPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(sectionalPanel,'designer-current-warning').textContent,/right-hand return as viewed facing the sofa/);
+await sectionalPanel.refreshStatus();byClass(sectionalPanel,'designer-prompt').value='Change selected finish';await byClass(sectionalPanel,'designer-form').submit();
+assert.equal(byClass(sectionalPanel,'designer-review').hidden,false);
+assert.match(byClass(sectionalPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(sectionalPanel,'designer-review-note').textContent,/configuration and assembly require separate supplier and factory pricing/);
+assert.match(byClass(sectionalPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+sectionalPanelLang='ar';sectionalPanel.setLanguage();
+assert.match(byClass(sectionalPanel,'designer-review-note').textContent,/الامتداد إلى اليمين عند مواجهة الكنبة/);
+assert.match(byClass(sectionalPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: right-hand sectional quote stays incomplete across actual synthetic edit and bilingual panel.');
+
+
+// Custom upholstered sofa alone proves the missing quote is the fabric itself,
+// not a screen, appliance or decorative furnishing. No live AI connection.
+let upholsteryPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'sofa',w:2100,d:900,h:850,x:500,z:500,rotation:0,finish:'walnut',upholsteryProfile:'linen-ivory'}}),upholsteryPanelLang='en';
+const upholsteryPanel=mountDesignerPanel({root:doc,getProject:()=>upholsteryPanelProject,getLanguage:()=>upholsteryPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:upholsteryPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(upholsteryPanelProject,2)}});
+assert.match(byClass(upholsteryPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(upholsteryPanel,'designer-current-warning').textContent,/Visual upholstery choices/);
+await upholsteryPanel.refreshStatus();byClass(upholsteryPanel,'designer-prompt').value='Change selected finish';await byClass(upholsteryPanel,'designer-form').submit();
+assert.equal(byClass(upholsteryPanel,'designer-review').hidden,false);
+assert.match(byClass(upholsteryPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(upholsteryPanel,'designer-review-note').textContent,/Selected fabric, upholstery and finishing costs are unquoted/);
+assert.match(byClass(upholsteryPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+upholsteryPanelLang='ar';upholsteryPanel.setLanguage();
+assert.match(byClass(upholsteryPanel,'designer-review-note').textContent,/تكلفة الأقمشة المختارة والتنجيد والتشطيب غير مسعّرة/);
+assert.match(byClass(upholsteryPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: selected upholstery quote stays incomplete across actual synthetic edit and bilingual panel.');
+
+
+// Custom glazed cabinet alone proves the missing quote is the glazing itself,
+// not a screen, appliance or decorative furnishing. No live AI connection.
+let glazingPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'display',w:900,d:420,h:2100,x:500,z:500,rotation:0,finish:'walnut',glazingProfile:'bronze-smoked'}}),glazingPanelLang='en';
+const glazingPanel=mountDesignerPanel({root:doc,getProject:()=>glazingPanelProject,getLanguage:()=>glazingPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:glazingPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(glazingPanelProject,2)}});
+assert.match(byClass(glazingPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(glazingPanel,'designer-current-warning').textContent,/Visual glazing choices/);
+await glazingPanel.refreshStatus();byClass(glazingPanel,'designer-prompt').value='Change selected finish';await byClass(glazingPanel,'designer-form').submit();
+assert.equal(byClass(glazingPanel,'designer-review').hidden,false);
+assert.match(byClass(glazingPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(glazingPanel,'designer-review-note').textContent,/Selected glass, finish and hardware costs are unquoted/);
+assert.match(byClass(glazingPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+glazingPanelLang='ar';glazingPanel.setLanguage();
+assert.match(byClass(glazingPanel,'designer-review-note').textContent,/تكلفة الزجاج المختار وتشطيبه وملحقاته غير مسعّرة/);
+assert.match(byClass(glazingPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: selected glazing quote stays incomplete across actual synthetic edit and bilingual panel.');
+
+
+// A genuine canonical guided option with immutable measured openings and
+// columns is now a manual starting point, not permission for an AI macro.
+const measuredColumnFeatures=[{id:'private-north-window',type:'window',wall:'north',offsetMm:1500,widthMm:1600,sillMm:950,heightMm:1200},{id:'private-south-door',type:'door',wall:'south',offsetMm:2000,widthMm:900,sillMm:0,heightMm:2100}];
+const measuredColumnSites=[{id:'private-panel-column',x:2200,z:1000,w:300,d:300}];
+const measuredColumnOptions=planOptions({kind:'kitchen',w:5000,d:4000,h:2700,budget:7000,style:'warm',features:measuredColumnFeatures,columns:measuredColumnSites});
+assert.ok(measuredColumnOptions.length);
+let measuredColumnProject=measuredColumnOptions[0].project,measuredColumnLang='en',columnApplyCount=0;
+const columnOriginalRevision=projectRevision(measuredColumnProject),columnOriginalRoom=structuredClone(measuredColumnProject.room),columnSelected=measuredColumnProject.pieces[0].id;
+assert.deepEqual(columnOriginalRoom.columns,measuredColumnSites);assert.deepEqual(columnOriginalRoom.features,measuredColumnFeatures);
+const measuredColumnPanel=mountDesignerPanel({root:doc,getProject:()=>measuredColumnProject,getLanguage:()=>measuredColumnLang,getDesignContext:()=>({budgetJOD:7000,selectedId:columnSelected}),testOnly:true,
+ service:{status:async()=>status(),proposal:async request=>{
+  const contract=proposalContract(request.project,request.scope,request.designContext);
+  assert.deepEqual(contract.context.room.columns,[{id:'column-1',x:2200,z:1000,w:300,d:300}]);assert.equal(contract.context.layoutCandidates,undefined);
+  assert.ok(!JSON.stringify(contract.context).includes('private-panel-column'));assert.ok(!JSON.stringify(contract.context).includes('private-north-window'));
+  const r=contract.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'A coordinated finish retains the measured room.'}}}]}},request.project);
+  return {source:'fixture',model:'test-model',remaining:2,proposal:r.envelope,review:r.review};
+ }},onPreview:async candidate=>{assert.deepEqual(candidate.room,columnOriginalRoom);return true;},
+ onApply:(proposal,review)=>{columnApplyCount++;measuredColumnProject=approveProposal(measuredColumnProject,proposal,review).project;return true;}});
+assert.match(byClass(measuredColumnPanel,'designer-current-measures').textContent,/Fixed measured columns: 1/);
+assert.match(byClass(measuredColumnPanel,'designer-current-warning').textContent,/AI whole-room replacement is unavailable/);
+await measuredColumnPanel.refreshStatus();byClass(measuredColumnPanel,'designer-prompt').value='Change selected cabinet finish';await byClass(measuredColumnPanel,'designer-form').submit();
+assert.equal(projectRevision(measuredColumnProject),columnOriginalRevision);assert.equal(byClass(measuredColumnPanel,'designer-review').hidden,false);
+assert.match(byClass(measuredColumnPanel,'designer-review-note').textContent,/Measured columns remain unchanged/);
+measuredColumnLang='ar';measuredColumnPanel.setLanguage();
+assert.match(byClass(measuredColumnPanel,'designer-current-measures').textContent,/الأعمدة الثابتة المقاسة/);
+assert.match(byClass(measuredColumnPanel,'designer-review-note').textContent,/تبقى الأعمدة المقاسة دون تغيير/);
+await byClass(measuredColumnPanel,'designer-preview').click();await byClass(measuredColumnPanel,'designer-apply').click();
+assert.equal(columnApplyCount,1);assert.deepEqual(measuredColumnProject.room,columnOriginalRoom);assert.notEqual(projectRevision(measuredColumnProject),columnOriginalRevision);
+console.log('PASS: real measured guided kitchen handoff retains exact columns and openings across synthetic proposal preview and explicit approval; bilingual site obstacle wording.');
+
+{
+// Heritage local action strip: explicit host capabilities, never a provider
+// request or fabricated assistant message. Works even in disconnected preview.
+const localProject=newProject('kitchen'),localRevision=projectRevision(localProject),localSeen=[];
+let localLang='en',localResult=true;
+const localRoutes=['design','plan','estimate','library','materials','compare'];
+const localNavPanel=mountDesignerPanel({root:doc,getProject:()=>localProject,getLanguage:()=>localLang,
+ localActions:[...localRoutes,'design','not-a-route'],onNavigateLocal:async route=>{localSeen.push(route);if(localResult==='throw')throw new Error('private detail');return localResult;}});
+const routes=()=>all(localNavPanel).filter(n=>n.className==='designer-local-action');
+assert.deepEqual(routes().map(n=>n.attrs['data-local-action']),localRoutes);assert.deepEqual(localSeen,[]);
+assert.equal(byClass(localNavPanel,'designer-request').disabled,true);
+assert.match(byClass(localNavPanel,'designer-availability').textContent,/Not connected/);
+for(const button of routes()){assert.equal(button.disabled,false);await button.click();}
+assert.deepEqual(localSeen,localRoutes);assert.equal(projectRevision(localProject),localRevision);
+assert.equal(byClass(localNavPanel,'designer-conversation').children.length,0);
+localLang='ar';localNavPanel.setLanguage();assert.deepEqual(localSeen,localRoutes);
+assert.deepEqual(routes().map(n=>n.textContent),['عرض التصميم','المخطط ثنائي الأبعاد','التقدير','المكتبة','المواد','مقارنة التشطيبات']);
+localResult=false;await routes()[0].click();assert.match(byClass(localNavPanel,'designer-local-status').textContent,/تعذّر إكمال/);
+localResult='throw';await routes()[1].click();assert.match(byClass(localNavPanel,'designer-local-status').textContent,/تعذّر إكمال/);assert.ok(!byClass(localNavPanel,'designer-local-status').textContent.includes('private detail'));
+localResult=true;await routes()[2].click();assert.equal(byClass(localNavPanel,'designer-local-status').hidden,true);
+assert.equal(projectRevision(localProject),localRevision);assert.equal(byClass(localNavPanel,'designer-conversation').children.length,0);
+for(const options of [{localActions:localRoutes},{onNavigateLocal:()=>true},{onNavigateLocal:()=>true,localActions:['unknown']}]){const absent=mountDesignerPanel({root:doc,getProject:()=>localProject,...options});assert.equal(byClass(absent,'designer-local-nav'),undefined);}
+const partial=mountDesignerPanel({root:doc,getProject:()=>localProject,localActions:['plan','unknown'],onNavigateLocal:()=>true});assert.deepEqual(all(partial).filter(n=>n.className==='designer-local-action').map(n=>n.attrs['data-local-action']),['plan']);
+
+// Local navigation does not initialize/check the service or use a generation,
+// and remains available without discarding a pending reviewed proposal.
+let navStatusCalls=0,navProposalCalls=0,navClicks=0;
+const pendingNavPanel=mountDesignerPanel({root:doc,getProject:()=>localProject,testOnly:true,localActions:['estimate'],
+ onNavigateLocal:()=>{navClicks++;return true;},service:{status:async()=>{navStatusCalls++;return status();},proposal:async()=>{navProposalCalls++;return response(localProject,2);}}});
+await byClass(pendingNavPanel,'designer-local-action').click();
+assert.equal(navStatusCalls,0);assert.equal(navProposalCalls,0);assert.equal(navClicks,1);
+await pendingNavPanel.refreshStatus();assert.equal(navStatusCalls,1);
+byClass(pendingNavPanel,'designer-prompt').value='Change selected finish';await byClass(pendingNavPanel,'designer-form').submit();
+assert.equal(navProposalCalls,1);assert.equal(byClass(pendingNavPanel,'designer-review').hidden,false);
+const pendingMessageCount=byClass(pendingNavPanel,'designer-conversation').children.length;
+await byClass(pendingNavPanel,'designer-local-action').click();
+assert.equal(navClicks,2);assert.equal(navStatusCalls,1);assert.equal(navProposalCalls,1);
+assert.equal(byClass(pendingNavPanel,'designer-review').hidden,false);assert.equal(byClass(pendingNavPanel,'designer-conversation').children.length,pendingMessageCount);
+assert.equal(projectRevision(localProject),localRevision);
+console.log('PASS: explicit Heritage local navigation is bilingual, capability-gated, no service/quota/chat effects, preserves pending review.');
+}

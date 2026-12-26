@@ -1,0 +1,25 @@
+/* Real editable worktop specification, not marketing imagery. */
+.worktop-controls{margin-block:18px;padding:16px;border:1px solid #d6c8b7;background:#faf5ed;color:#382b22;min-width:0}
+.worktop-header{display:grid;gap:6px;margin-bottom:14px}
+.worktop-eyebrow{font-size:11px;font-weight:700;letter-spacing:.1em;color:#866448;margin:0}
+.worktop-title{font:400 23px/1.2 Georgia,'Times New Roman',serif;margin:0}
+.worktop-intro,.worktop-note,.worktop-unavailable{font-size:12px;line-height:1.55;color:#66584c;margin:0}
+.worktop-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:0;margin:0;padding:0;min-inline-size:0}
+.worktop-legend{font-size:12px;font-weight:700;color:#66584c;margin-bottom:9px}
+.worktop-field{display:grid;gap:5px;min-width:0;align-content:start}
+.worktop-field-label{font-size:12px;color:#66584c}
+.worktop-field select{width:100%;min-width:0;min-height:44px;margin:0!important;padding:8px 6px;font-size:14px;border:1px solid #cbbda9;background:#fffdf8}
+.worktop-sample{margin:13px 0;display:grid;gap:6px}
+.worktop-swatch{display:block;min-height:58px;border:1px solid #cab69f;background:#ddd5c6}
+.worktop-swatch[data-material=quartz]{background:linear-gradient(125deg,transparent 42%,#b8aa97 43%,#eee9df 44%,transparent 45%),linear-gradient(156deg,transparent 55%,#cfc4b3 56%,transparent 57%),#f2ede3}
+.worktop-swatch[data-material=laminate]{background:repeating-linear-gradient(70deg,#b18d68 0 3px,#c9ac87 4px 9px,#d8bf9f 10px 15px)}
+.worktop-swatch[data-material=granite]{background:radial-gradient(circle at 23% 34%,#b8a899 0 1px,transparent 2px),radial-gradient(circle at 70% 64%,#d5c8b8 0 1px,transparent 2px),radial-gradient(circle at 15% 85%,#867669 0 1px,transparent 3px),#51473f;background-size:9px 7px,13px 11px,17px 19px,auto}
+.worktop-sample-caption{font-size:11px;color:#66584c;line-height:1.5}
+.worktop-note{margin:10px 0 12px}
+.worktop-apply{width:100%;min-height:48px;font-size:14px}
+.worktop-status{font-size:13px;line-height:1.5;margin:9px 0 0;color:#48634d}
+.worktop-status:empty{display:none}
+.worktop-status[data-error=true]{color:#9b3b30}
+.worktop-unavailable{background:#efe6d8;padding:10px;border-inline-start:2px solid #a88968}
+.worktop-controls[dir=rtl] .worktop-title{font-family:Arial,Tahoma,sans-serif}.worktop-controls[dir=rtl] .worktop-eyebrow{letter-spacing:0}
+@media(max-width:400px){.worktop-controls{padding:12px}}

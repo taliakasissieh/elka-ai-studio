@@ -1,0 +1,651 @@
+import assert from 'node:assert/strict';
+import {cabinetOperationPlan} from './cabinet-operation.mjs';
+import {planOptions} from './planner.mjs';
+import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, measuredColumnNote} from './voice.mjs';
+let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
+const events=new Map(), transcripts=[], statuses=[];
+class Rec {
+  constructor(){lastRecognition=this;}
+  start(){active=true;restarts++;this.onstart?.();}
+  abort(){active=false;red++;this.onend?.();}
+}
+class Utterance { constructor(text){this.text=text;lastUtterance=this;} }
+const doc={hidden:false,addEventListener:(k,f)=>events.set(k,f),removeEventListener:k=>events.delete(k)};
+globalThis.window={document:doc,SpeechRecognition:Rec,SpeechSynthesisUtterance:Utterance,confirm(message){assert.match(message,/18/);return consent;},speechSynthesis:{getVoices:()=>[{lang:'ar-SA',name:'local Arabic',localService:true},{lang:'en-US',name:'local English',localService:true},{lang:'ar-JO',name:'remote',localService:false}],speak(u){assert.equal(active,false);speakCount++;},cancel(){cancelCount++;}},addEventListener:(k,f)=>events.set(k,f),removeEventListener:k=>events.delete(k)};
+const voice=createVoice({onTranscript:(value,meta)=>transcripts.push({value,meta}),onStatus:(state,detail)=>statuses.push({state,detail})});
+assert.equal(voice.supported,true);
+assert.equal(voice.start('en'),false);
+assert.equal(restarts,0);
+assert.equal(statuses.at(-1).state,'consent-required');
+consent=true;
+assert.equal(voice.start('ar'),true);
+assert.equal(lastRecognition.lang,'ar-JO');
+assert.equal(lastRecognition.continuous,false);
+assert.equal(lastRecognition.interimResults,false);
+assert.equal(voice.start('en'),false);
+const result=lastRecognition.onresult;
+const final=Object.assign([{transcript:'مطبخ خشبي'}],{isFinal:true});
+result({results:[final]});
+assert.equal(active,false);
+assert.equal(transcripts.length,1);
+assert.equal(transcripts[0].value,'مطبخ خشبي');
+assert.equal(transcripts[0].meta.lang,'ar-JO');
+result({results:[final]});
+assert.equal(transcripts.length,1);
+assert.equal(restarts,1);
+assert.equal(voice.start('en'),true);
+assert.equal(lastRecognition.lang,'en-US');
+const late=lastRecognition.onresult;
+assert.equal(voice.speak('مرحبا','ar'),true);
+assert.equal(lastUtterance.lang,'ar-SA');
+assert.equal(speakCount,1);
+assert.equal(active,false);
+late({results:[final]});
+assert.equal(transcripts.length,1);
+assert.equal(voice.start('en'),true);
+assert.equal(cancelCount,1);
+const stopped=lastRecognition.onresult;
+voice.stop();
+stopped({results:[final]});
+assert.equal(transcripts.length,1);
+assert.equal(active,false);
+assert.equal(voice.start(),true);
+doc.hidden=true;events.get('visibilitychange')();
+assert.equal(active,false);
+assert.equal(voice.start(),false);
+doc.hidden=false;
+voice.dispose();
+assert.equal(events.size,0);
+assert.equal(voice.start(),false);
+assert.equal(voice.speak('hello'),false);
+console.log('PASS: blocked non-adult/no consent, bilingual locale, final-only single transcript, no automatic restart, half-duplex TTS, old events ignored, stop/hidden/dispose, local Arabic fallback.');
+
+const model={id:'private-id',name:'Private customer name',notes:'Secret note',kind:'wardrobe',room:{w:4000,d:3300,h:2800},pieces:[{id:'p1'},{id:'p2'}]};
+const enSummary=designSpeechSummary(model,{lang:'en',estimate:{total:1250.25}});
+const arSummary=designSpeechSummary(model,{lang:'ar-JO',estimate:{total:1250.25}});
+assert.match(enSummary,/Wardrobe/);
+assert.match(enSummary,/Width 4000 millimetres/);
+assert.match(enSummary,/Editable pieces: 2/);
+assert.match(enSummary,/1250 Jordanian dinars and 250 fils/);
+assert.match(arSummary,/خزانة ملابس/);
+assert.match(arSummary,/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.match(arSummary,/ليس عرض سعر نهائياً/);
+assert.doesNotMatch(enSummary,/Private|Secret|p1|private-id/);
+assert.equal(designSpeechSummary({room:{w:-5,d:1000,h:2000},pieces:[]}), '');
+assert.match(designSpeechSummary(model,{estimate:0.0005}),/No illustrative estimate/);
+assert.equal(localSpeechAvailable('ar'),true);
+assert.equal(localSpeechAvailable('en'),true);
+const allVoices=window.speechSynthesis.getVoices;
+window.speechSynthesis.getVoices=()=>[{lang:'ar-JO',localService:false}];
+assert.equal(localSpeechAvailable('ar'),false);
+assert.equal(localSpeechAvailable('en'),false);
+const localOnly=createVoice();
+assert.equal(localOnly.supportsLocalSpeech('ar'),false);
+assert.equal(localOnly.speak('مرحبا','ar'),false);
+localOnly.dispose();
+window.speechSynthesis.getVoices=allVoices;
+const hiddenVoice=createVoice();
+doc.hidden=true;
+const spokenBefore=speakCount;
+assert.equal(hiddenVoice.speak(enSummary,'en'),false);
+assert.equal(speakCount,spokenBefore);
+doc.hidden=false;
+assert.equal(hiddenVoice.speak(enSummary,'en'),true);
+assert.equal(lastUtterance.lang,'en-US');
+hiddenVoice.dispose();
+let leaked=0, stopOnIdle=false;
+const reentrant=createVoice({onTranscript:()=>{leaked++},onStatus:state=>{if(state==='idle'&&stopOnIdle){stopOnIdle=false;reentrant.stop();}}});
+assert.equal(reentrant.start('en'),true);
+const callback=lastRecognition.onresult;
+stopOnIdle=true;
+callback({results:[final]});
+assert.equal(leaked,0);
+reentrant.dispose();
+console.log('PASS: local-only capability, hidden playback refused, reentrant Stop suppresses late transcript, bilingual exact-fils model summary excludes project name, IDs and notes.');
+
+let availabilityHandler=null, availability=null, localStatuses=[];
+window.speechSynthesis.addEventListener=(event,fn)=>{assert.equal(event,'voiceschanged');availabilityHandler=fn;};
+window.speechSynthesis.removeEventListener=(event,fn)=>{assert.equal(event,'voiceschanged');assert.equal(fn,availabilityHandler);availabilityHandler=null;};
+const reader=createLocalReader({onAvailability:value=>availability=value,onStatus:state=>localStatuses.push(state)});
+assert.equal('start' in reader,false);
+assert.equal(reader.available('ar'),true);
+availabilityHandler();assert.deepEqual(availability,{en:true,ar:true});
+assert.equal(reader.readDesign(model,{lang:'ar',estimate:1250.25}),true);
+assert.match(lastUtterance.text,/٢٥٠ فلس/);
+reader.stop();assert.equal(localStatuses.at(-1),'idle');
+reader.dispose();assert.equal(availabilityHandler,null);
+assert.equal(reader.readDesign(model),false);
+console.log('PASS: local-reader UI API has no microphone method, handles local voice availability and explicit Stop.');
+
+const entry=newProject('entryway'),entryQuote=estimate(entry);
+const entryEn=designSpeechSummary(entry,{lang:'en',estimate:entryQuote});
+const entryAr=designSpeechSummary(entry,{lang:'ar',estimate:entryQuote});
+assert.match(entryEn,/^Entryway/);
+assert.match(entryEn,/Entry console: 1/);
+assert.match(entryEn,/Upholstered bench: 1/);
+assert.match(entryAr,/^مدخل المنزل/);
+assert.match(entryAr,/كونسول مدخل: ١/);
+assert.match(entryEn,/No measured openings recorded/);
+const roomWithDoor={...entry,room:{...entry.room,features:[{type:'door',wall:'south',offsetMm:400,widthMm:900,sillMm:0,heightMm:2100,id:'private-door'}]}};
+assert.match(designSpeechSummary(roomWithDoor),/Recorded measured openings: doors 1, windows 0/);
+assert.doesNotMatch(designSpeechSummary(roomWithDoor),/private-door/);
+const ap=applyEdit(newProject('custom'),{op:'add',piece:{type:'fridge',id:'fridge-test',x:0,z:0}});
+const applianceEn=designSpeechSummary(ap,{lang:'en',estimate:estimate(ap)});
+const applianceAr=designSpeechSummary(ap,{lang:'ar',estimate:estimate(ap)});
+assert.match(applianceEn,/Refrigerator supply excluded: 1/);
+assert.match(applianceAr,/توريد الثلاجات غير مشمول: ١/);
+assert.doesNotMatch(applianceEn,/fridge-test/);
+console.log('PASS: actual entryway furniture catalogue labels, measured opening counts without IDs, real refrigerator estimate exclusion.');
+
+let cooking=newProject('custom');
+for(const [type,x] of [['hob-base',0],['dishwasher',800],['oven-tower',1400],['fridge',2000]]) {
+  cooking=applyEdit(cooking,{op:'add',piece:{type,id:'private-'+type,x,z:0}});
+}
+const cookingQuote=estimate(cooking);
+assert.equal(cookingQuote.excludedItems.length,4);
+assert.equal(cookingQuote.items.find(i=>i.type==='hob-base').priceStatus,'cabinet-only');
+assert.equal(cookingQuote.items.find(i=>i.type==='dishwasher').priceStatus,'worktop-only');
+const cookingEn=designSpeechSummary(cooking,{lang:'en',estimate:cookingQuote});
+const cookingAr=designSpeechSummary(cooking,{lang:'ar',estimate:cookingQuote});
+assert.match(cookingEn,/Cooking cabinet \(cooktop excluded\): 1/);
+assert.match(cookingEn,/Dishwasher space with worktop \(appliance excluded\): 1/);
+assert.match(cookingEn,/Refrigerator supply excluded: 1/);
+assert.match(cookingEn,/Oven appliance supply excluded \(cabinet only\): 1/);
+assert.match(cookingAr,/خزانة طبخ سفلية \(سطح الطبخ غير مشمول\): ١/);
+assert.match(cookingAr,/حيز غسالة صحون مع سطح عمل \(الجهاز غير مشمول\): ١/);
+assert.doesNotMatch(cookingEn,/private-/);
+assert.doesNotMatch(cookingAr,/private-/);
+console.log('PASS: bilingual cooking and dishwasher inventory from canonical catalogue, priced cabinet/worktop exclusions and private IDs omitted.');
+
+assert.match(cookingEn,/Cooktop appliance supply excluded \(cabinet only\): 1/);
+assert.match(cookingEn,/Dishwasher appliance supply excluded \(worktop only\): 1/);
+assert.match(cookingAr,/توريد أسطح الطبخ غير مشمول \(الخزائن فقط\): ١/);
+assert.match(cookingAr,/توريد غسالات الصحون غير مشمول \(سطح العمل فقط\): ١/);
+assert.doesNotMatch(cookingEn,/Other excluded items/);
+const unknown=designSpeechSummary(cooking,{estimate:{...cookingQuote,excludedItems:[...cookingQuote.excludedItems,{type:'future-unknown',reason:'APPLIANCE_SUPPLY_EXCLUDED'}]}});
+assert.match(unknown,/Refrigerator supply excluded: 1/);
+assert.match(unknown,/Other excluded items: 1/);
+console.log('PASS: distinct appliance exclusions, unknown appliance not mislabeled as refrigerator.');
+
+// The actual wardrobe front, not the catalogue's default hinge label, drives
+// both the spoken inventory and incomplete-price warning.
+let slidingProject=newProject('wardrobe');
+slidingProject=applyEdit(slidingProject,{op:'update',id:slidingProject.pieces[0].id,patch:{interior:{front:'sliding'}}});
+slidingProject=applyEdit(slidingProject,{op:'update',id:slidingProject.pieces[1].id,patch:{interior:{front:'sliding-mirror'}}});
+const slidingQuote=estimate(slidingProject),slidingEn=designSpeechSummary(slidingProject,{lang:'en',estimate:slidingQuote}),slidingAr=designSpeechSummary(slidingProject,{lang:'ar',estimate:slidingQuote});
+assert.equal(slidingQuote.unquotedFronts.length,2);
+assert.match(slidingEn,/Model contents: Sliding-door wardrobe: 1, Mirrored sliding-door wardrobe: 1/);
+assert.doesNotMatch(slidingEn,/Hinged wardrobe: /);
+assert.match(slidingEn,/Illustrative priced subtotal:/);
+assert.match(slidingEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(slidingEn,/Full budget fit cannot be confirmed/);
+assert.match(slidingAr,/خزانة ملابس بأبواب سحّابة: ١/);
+assert.match(slidingAr,/خزانة ملابس بأبواب سحّابة مرايا: ١/);
+assert.match(slidingAr,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+assert.match(slidingAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+for(const piece of slidingProject.pieces)assert.ok(!slidingEn.includes(piece.id));
+console.log('PASS: actual sliding and mirror wardrobe counts, truthful bilingual priced subtotal, supplier/factory surcharge excluded, private IDs omitted.');
+
+
+// Vertical lighting is an explicit editable furniture setting. Counts and quote
+// warnings are based on the model, never on a rendered decorative glow.
+assert.equal(unquotedLightingNote(newProject('wardrobe')),'');
+const litFixture=structuredClone(slidingProject);
+litFixture.pieces[0].lighting='vertical-led';
+litFixture.pieces[1].lighting='none';
+assert.match(unquotedLightingNote(litFixture),/Vertical LED lighting in 1 furniture unit\./);
+assert.match(unquotedLightingNote(litFixture,'ar'),/إضاءة LED عمودية في ١ من وحدات الأثاث/);
+const litFixtureEn=designSpeechSummary(litFixture,{lang:'en',estimate:{total:1250.25}});
+const litFixtureAr=designSpeechSummary(litFixture,{lang:'ar',estimate:{total:1250.25}});
+assert.match(litFixtureEn,/Illustrative priced subtotal: 1250 Jordanian dinars and 250 fils/);
+assert.match(litFixtureEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(litFixtureEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(litFixtureEn,/Full budget fit cannot be confirmed/);
+assert.match(litFixtureAr,/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.match(litFixtureAr,/مزوّدات الطاقة أو الأسلاك أو التركيب/);
+assert.match(litFixtureAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+for(const piece of litFixture.pieces)assert.ok(!litFixtureEn.includes(piece.id));
+console.log('PASS: bilingual lighting count, unquoted LED hardware and installation, sliding warnings and exact JOD/fils retained.');
+
+const combinedBase=applyEdit(slidingProject,{op:'add',piece:{type:'fridge',id:'private-fridge',x:0,z:1800}});
+let combinedLit=applyEdit(combinedBase,{op:'update',id:combinedBase.pieces[0].id,patch:{lighting:'vertical-led'}});
+const baseQuote=estimate(combinedBase),litQuote=estimate(combinedLit);
+assert.equal(litQuote.total,baseQuote.total);
+assert.equal(litQuote.unquotedLighting.length,1);
+assert.equal(litQuote.unquotedLighting[0].reason,'LED_AND_INSTALLATION_UNQUOTED');
+assert.equal(litQuote.unquotedFronts.length,2);
+const combinedEn=designSpeechSummary(combinedLit,{estimate:litQuote});
+assert.match(combinedEn,/Illustrative priced subtotal/);
+assert.match(combinedEn,/Vertical LED lighting in 1 furniture unit/);
+assert.match(combinedEn,/Refrigerator supply excluded: 1/);
+assert.match(combinedEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+combinedLit=applyEdit(combinedLit,{op:'update',id:combinedLit.pieces[0].id,patch:{lighting:'none'}});
+assert.equal(unquotedLightingNote(combinedLit),'');
+assert.equal(estimate(combinedLit).unquotedLighting?.length||0,0);
+assert.doesNotMatch(designSpeechSummary(combinedLit,{estimate:estimate(combinedLit)}),/Vertical LED lighting/);
+console.log('PASS: canonical editable LED setting, baseline estimate unchanged, simultaneous sliding/appliance exclusions, none removes lighting warning.');
+
+
+// Actual premium room models: inventory must describe the furniture that is
+// really present, not staged decor, and supplier scope is spoken explicitly.
+const bedroom=planOptions({kind:'bedroom',w:6000,d:5000,h:2800,style:'luxury'}).find(o=>['bed','bedside','wardrobe','vanity'].every(type=>o.project.pieces.some(p=>p.type===type)));
+const living=planOptions({kind:'living',w:6000,d:5000,h:2800,style:'luxury'}).find(o=>['sectional','media-wall','lounge-chair'].every(type=>o.project.pieces.some(p=>p.type===type)));
+assert.ok(bedroom&&living);
+for(const o of [bedroom,living]){
+ const p={...o.project,name:'PRIVATE CUSTOMER NAME'},q=estimate(p);
+ const en=designSpeechSummary(p,{lang:'en',estimate:q}),ar=designSpeechSummary(p,{lang:'ar',estimate:q});
+ assert.match(en,/Illustrative priced subtotal/);assert.match(ar,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+ assert.doesNotMatch(en,/PRIVATE CUSTOMER NAME/);assert.doesNotMatch(ar,/PRIVATE CUSTOMER NAME/);
+ for(const piece of p.pieces){assert.ok(!en.includes(piece.id));assert.ok(!ar.includes(piece.id));}
+ const amount=Math.round(q.total*1000),dinar=Math.floor(amount/1000),fils=amount%1000;
+ assert.ok(en.includes(dinar+' Jordanian dinars'+(fils?' and '+fils+' fils':'')));
+ if(p.kind==='bedroom'){
+   assert.match(en,/Bed platform: 1/);assert.match(en,/Bedside cabinet: 2/);
+   assert.match(en,/Hinged wardrobe:/);assert.match(en,/Dressing table with mirror: 1/);
+   assert.match(en,/Illustrated bedding is staging only, not a separately quoted product/);
+   assert.match(ar,/تسريحة مع مرآة: ١/);assert.match(ar,/أغطية السرير المعروضة للتوضيح فقط/);
+ }else{
+   assert.match(en,/L-shaped sectional sofa: 1/);assert.match(en,/Media wall storage \(screen excluded\): 1/);
+   assert.match(en,/Lounge chair: 1/);assert.match(en,/Television screen supply is excluded and requires supplier pricing/);
+   assert.match(ar,/كنبة زاوية: ١/);assert.match(ar,/توريد الشاشات غير مشمول/);
+ }
+}
+console.log('PASS: premium bedroom and sectional/media living room actual inventory, staged bedding/screen exclusions, exact JOD/fils and private information excluded.');
+
+// A consent callback may synchronously dismiss/stop the current operation
+// (e.g. navigation, pagehide, or a future modal/controller). Approval after
+// that cancellation must never initiate a new recording.
+for(const language of ['en','ar-JO']){
+ const beforeStarts=restarts;
+ let gate;
+ gate=createVoice({requestConsent:(message,locale)=>{
+   assert.equal(locale,language==='en'?'en-US':'ar-JO');
+   gate.stop();return true;
+ }});
+ assert.equal(gate.start(language),false);
+ assert.equal(restarts,beforeStarts);assert.equal(active,false);
+ gate.dispose();
+}
+console.log('PASS: stopping while consent is being resolved prevents a stale recording in English and Jordanian Arabic.');
+
+// A glass display is not a TV screen, and a real edited front must not
+// continue to be announced as glass after the designer opens the cabinet.
+let displayRoom=newProject('custom');
+displayRoom=applyEdit(displayRoom,{op:'add',piece:{type:'media-wall',id:'private-media',x:0,z:0}});
+displayRoom=applyEdit(displayRoom,{op:'add',piece:{type:'display',id:'private-display',x:2800,z:0}});
+displayRoom=applyEdit(displayRoom,{op:'update',id:'private-display',patch:{interior:{front:'open'},lighting:'vertical-led'}});
+const displayQuote=estimate(displayRoom),displayEn=designSpeechSummary(displayRoom,{estimate:displayQuote}),displayAr=designSpeechSummary(displayRoom,{lang:'ar',estimate:displayQuote});
+assert.match(displayEn,/Media wall storage \(screen excluded\): 1/);
+assert.match(displayEn,/Open display cabinet: 1/);
+assert.doesNotMatch(displayEn,/Glass display cabinet: 1/);
+assert.match(displayEn,/Media units: 1\. Television screen supply is excluded/);
+assert.match(displayEn,/illustrative screen in a styled preview is not editable model geometry/);
+assert.match(displayAr,/ليست جزءاً من النموذج القابل للتعديل أو السعر أو قائمة المواد/);
+assert.match(displayEn,/Vertical LED lighting in 1 furniture unit/);
+assert.match(displayAr,/خزانة عرض مفتوحة: ١/);
+assert.match(displayAr,/عدد وحدات التلفاز ١/);
+assert.match(displayAr,/إضاءة LED عمودية في ١ من وحدات الأثاث/);
+console.log('PASS: actual display front, separate media screen supply, explicit lighting count in English and Arabic.');
+displayRoom=applyEdit(displayRoom,{op:'update',id:'private-display',patch:{interior:{front:'hinged'},lighting:'none'}});
+const closedDisplay=designSpeechSummary(displayRoom,{estimate:estimate(displayRoom)});
+assert.match(closedDisplay,/Hinged display cabinet: 1/);
+assert.doesNotMatch(closedDisplay,/Vertical LED lighting/);
+const shelfRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'shelving',id:'private-shelf',x:0,z:0,interior:{front:'glass'}}});
+assert.match(designSpeechSummary(shelfRoom),/Glass-front shelving: 1/);
+assert.match(designSpeechSummary(shelfRoom,{lang:'ar'}),/رفوف بأبواب زجاجية: ١/);
+console.log('PASS: changed front and disabled LED reflect actual model; closed shelving is not misidentified as open.');
+
+// A home-office layout has actual desk and dining-chair models; the latter
+// must not be presented as a certified ergonomic task chair. Styling is
+// optional, illustrative, and excluded from model price/manufacturing data.
+const offices=planOptions({kind:'office',w:5000,d:4000,h:2700,style:'luxury'});
+const dualOffice=offices.find(o=>o.project.pieces.filter(p=>p.type==='desk').length===2);
+assert.ok(dualOffice);
+const officeProject=dualOffice.project,officeQuote=estimate(officeProject);
+const officeEn=designSpeechSummary(officeProject,{estimate:officeQuote}),officeAr=designSpeechSummary(officeProject,{lang:'ar',estimate:officeQuote});
+assert.match(officeEn,/Desk with storage: 2/);
+assert.match(officeEn,/Dining chair: 2/);
+assert.match(officeEn,/Editable work desks: 2/);
+assert.match(officeEn,/not verified ergonomic task chairs/);
+assert.match(officeEn,/desk lamp or notebook in a styled preview is excluded/);
+assert.match(officeEn,/Illustrative books on open shelving are excluded/);
+assert.match(officeEn,/Illustrative priced subtotal/);
+assert.match(officeAr,/مكتب بتخزين: ٢/);
+assert.match(officeAr,/عدد كراسي الطعام المستخدمة كمقاعد للمكتب ٢/);
+assert.match(officeAr,/مصباح مكتبي أو دفتر توضيحي/);
+assert.match(officeAr,/الكتب التوضيحية على الرفوف المفتوحة غير مشمولة/);
+for(const piece of officeProject.pieces)assert.ok(!officeEn.includes(piece.id));
+console.log('PASS: actual shared office inventory and ordinary dining-chair limitations, optional styling exclusions, bilingual subtotal and private IDs.');
+
+
+const deskBefore=structuredClone(officeProject),deskEstimate=estimate(officeProject),deskBom=bom(officeProject);
+const officeDesks=officeProject.pieces.filter(p=>p.type==='desk');
+const totalDeskDrawers=officeDesks.reduce((sum,p)=>sum+deskConceptPlan(p).drawers.length,0);
+assert.ok(totalDeskDrawers>0);
+for(const desk of officeDesks){
+ const plan=deskConceptPlan(desk),drawer=plan.drawers[0];
+ const op=cabinetOperationPlan(desk,{drawer:1,drawerParts:[drawer.part]});
+ assert.equal(op.drawers.length,plan.drawers.length);
+ assert.equal(Object.keys(op.transforms).length,2);
+}
+const deskEn=deskDrawerViewNote(officeProject),deskAr=deskDrawerViewNote(officeProject,'ar-JO');
+assert.ok(deskEn.includes('Desk drawers available for individual inspection: '+totalDeskDrawers));
+assert.match(deskEn,/viewing only; the model, estimate and bill of materials do not change/);
+assert.match(deskEn,/conceptual; actual drawer runners and clearance require factory verification/);
+assert.match(deskAr,/لل معاينة|للمعاينة فقط/);
+assert.match(deskAr,/لا يتغيّر النموذج أو التقدير أو قائمة المواد/);
+assert.match(deskAr,/التحقق من سكك الأدراج والخلوص مع المصنع/);
+assert.equal(deskDrawerViewNote(newProject('kitchen')),'');
+assert.ok(designSpeechSummary(officeProject,{estimate:deskEstimate}).includes(deskEn));
+assert.deepEqual(officeProject,deskBefore);assert.deepEqual(estimate(officeProject),deskEstimate);assert.deepEqual(bom(officeProject),deskBom);
+console.log('PASS: actual shared desk drawer counts and individual view transform, bilingual no model/estimate/BOM change, factory runner verification.');
+
+
+// Entryway front clearances use the actual review geometry, not nominal
+// template clearances or inferred connected circulation.
+let narrowEntry={...newProject('entryway'),pieces:[]};
+narrowEntry=applyEdit(narrowEntry,{op:'room',patch:{w:1800,d:1500,h:2700}});
+narrowEntry=applyEdit(narrowEntry,{op:'add',piece:{type:'console',id:'private-console',x:0,z:0}});
+narrowEntry=applyEdit(narrowEntry,{op:'add',piece:{type:'bench',id:'private-bench',x:0,z:500}});
+const foyerEn=entrywayClearanceNote(narrowEntry),foyerAr=entrywayClearanceNote(narrowEntry,'ar-JO');
+assert.match(foyerEn,/minimum console front clearance 150 millimetres/);
+assert.match(foyerEn,/minimum bench front clearance 550 millimetres/);
+assert.match(foyerEn,/Front access checks below the advisory design target: 1/);
+assert.match(foyerEn,/not certification of a connected entry route or building-code compliance/);
+assert.match(foyerAr,/أقل خلوص أمام الكونسول ١٥٠ مليمتر/);
+assert.match(foyerAr,/عدد نقاط الخلوص دون الهدف الإرشادي للتصميم: ١/);
+assert.doesNotMatch(foyerEn,/private-console|private-bench/);
+assert.equal(entrywayClearanceNote(newProject('kitchen')),'');
+assert.ok(designSpeechSummary(narrowEntry,{estimate:estimate(narrowEntry)}).includes(foyerEn));
+narrowEntry=applyEdit(narrowEntry,{op:'update',id:'private-bench',patch:{x:600,z:1000,rotation:180}});
+assert.notEqual(entrywayClearanceNote(narrowEntry),foyerEn);
+console.log('PASS: measured bilingual entryway front access from shared geometry after edit, warning count, no linked path/code claim or IDs.');
+
+
+// Console geometry, not the catalogue label, determines whether the two
+// independently inspectable concept drawers are actually available.
+let consoleRoom={...newProject('entryway'),pieces:[]};
+consoleRoom=applyEdit(consoleRoom,{op:'add',piece:{type:'console',id:'private-normal-console',x:0,z:0,rotation:90}});
+consoleRoom=applyEdit(consoleRoom,{op:'add',piece:{type:'console',id:'private-small-console',x:1200,z:0,w:350,d:200,h:350}});
+const consoleBefore=structuredClone(consoleRoom),consolePrice=estimate(consoleRoom),consoleBom=bom(consoleRoom);
+const goodConsole=consoleRoom.pieces[0],smallConsole=consoleRoom.pieces[1];
+const consolePlan=consoleConceptPlan(goodConsole);
+assert.equal(consolePlan.drawers.length,2);
+assert.equal(cabinetOperationPlan(smallConsole).supported,false);
+const enConsole=consoleDrawerViewNote(consoleRoom),arConsole=consoleDrawerViewNote(consoleRoom,'ar-JO');
+assert.match(enConsole,/Console drawers available for individual inspection: 2 in 1 supported console unit\./);
+assert.match(enConsole,/left or right drawer relative to the console front/);
+assert.match(enConsole,/Viewing only; the model, estimate and bill of materials remain unchanged/);
+assert.match(enConsole,/drawer runners and clearances require factory verification/);
+assert.match(arConsole,/عدد أدراج الكونسول المتاحة للمعاينة الفردية: ٢ في ١ من الوحدات/);
+assert.match(arConsole,/الدرج الأيسر أو الأيمن بالنسبة لواجهة الكونسول/);
+assert.match(arConsole,/المعاينة لا تغيّر النموذج أو التقدير أو قائمة المواد/);
+assert.doesNotMatch(enConsole,/private-normal-console|private-small-console/);
+assert.ok(designSpeechSummary(consoleRoom,{estimate:consolePrice}).includes(enConsole));
+for(const drawer of consolePlan.drawers){
+ const op=cabinetOperationPlan(goodConsole,{drawer:1,drawerParts:[drawer.part]});
+ assert.equal(op.supported,true);assert.equal(op.drawers.length,consolePlan.drawers.length);
+ assert.deepEqual(Object.keys(op.transforms).sort(),[drawer.part,drawer.frontPart].sort());
+}
+assert.deepEqual(consoleRoom,consoleBefore);assert.deepEqual(estimate(consoleRoom),consolePrice);assert.deepEqual(bom(consoleRoom),consoleBom);
+assert.equal(consoleDrawerViewNote({...consoleRoom,pieces:[smallConsole]}),'');
+console.log('PASS: actual supported console drawer counts, rotated left/right relative to front, unsupported sizes omitted, unchanged model/estimate/BOM, bilingual factory warning.');
+
+
+// Vanity drawers are actual inspectable conceptual geometry, not inferred
+// from a vanity label or mirror. Tiny static furniture advertises no controls.
+let vanityRoom={...newProject('bedroom'),pieces:[]};
+vanityRoom=applyEdit(vanityRoom,{op:'add',piece:{type:'vanity',id:'private-good-vanity',x:0,z:0,rotation:90}});
+vanityRoom=applyEdit(vanityRoom,{op:'add',piece:{type:'vanity',id:'private-tiny-vanity',x:1200,z:0,w:350,d:200,h:600}});
+const vanityBefore=structuredClone(vanityRoom),vanityQuote=estimate(vanityRoom),vanityBom=bom(vanityRoom),goodVanity=vanityRoom.pieces[0],tinyVanity=vanityRoom.pieces[1];
+const vanityPlan=vanityConceptPlan(goodVanity);
+assert.equal(vanityPlan.drawers.length,3);
+assert.equal(cabinetOperationPlan(tinyVanity).supported,false);
+const vanityEn=vanityDrawerViewNote(vanityRoom),vanityAr=vanityDrawerViewNote(vanityRoom,'ar-JO');
+assert.match(vanityEn,/Vanity drawers available for individual inspection: 3 in 1 supported vanity unit/);
+assert.match(vanityEn,/bottom, middle or top drawer/);
+assert.match(vanityEn,/Viewing only; design edit history, the model, estimate and bill of materials remain unchanged/);
+assert.match(vanityEn,/drawer runners and clearances require factory verification/);
+assert.match(vanityAr,/عدد أدراج التسريحة المتاحة للمعاينة الفردية: ٣ في ١ من الوحدات المدعومة/);
+assert.match(vanityAr,/الدرج السفلي أو الأوسط أو العلوي/);
+assert.match(vanityAr,/لا تغيّر سجل تعديلات التصميم أو النموذج أو التقدير أو قائمة المواد/);
+assert.doesNotMatch(vanityEn,/private-good-vanity|private-tiny-vanity/);
+assert.ok(designSpeechSummary(vanityRoom,{estimate:vanityQuote}).includes(vanityEn));
+for(const drawer of vanityPlan.drawers){
+ const op=cabinetOperationPlan(goodVanity,{drawer:1,drawerParts:[drawer.part]});
+ assert.equal(op.supported,true);assert.equal(op.drawers.length,vanityPlan.drawers.length);
+ assert.deepEqual(Object.keys(op.transforms).sort(),[drawer.part,drawer.frontPart].sort());
+}
+assert.deepEqual(vanityRoom,vanityBefore);assert.deepEqual(estimate(vanityRoom),vanityQuote);assert.deepEqual(bom(vanityRoom),vanityBom);
+assert.equal(vanityDrawerViewNote({...vanityRoom,pieces:[tinyVanity]}),'');
+console.log('PASS: three actual independent vanity drawers, tiny unsupported excluded, bilingual conceptual viewing and unchanged model/estimate/BOM.');
+
+
+// Rounded corners are real editable tabletop geometry, but custom shaping
+// remains an unquoted option over a rectangular-priced baseline.
+let tableRoom=newProject('custom');
+tableRoom=applyEdit(tableRoom,{op:'add',piece:{type:'dining-table',id:'private-dining-table',x:0,z:0}});
+tableRoom=applyEdit(tableRoom,{op:'add',piece:{type:'coffee-table',id:'private-coffee-table',x:2500,z:2000}});
+const tableBaseline=estimate(tableRoom);
+for(const piece of tableRoom.pieces)tableRoom=applyEdit(tableRoom,{op:'update',id:piece.id,patch:{tableProfile:'rounded'}});
+const tableQuote=estimate(tableRoom);
+assert.equal(tableQuote.total,tableBaseline.total);
+assert.equal(tableQuote.unquotedTableProfiles.length,2);
+assert.ok(tableQuote.unquotedTableProfiles.every(x=>x.reason==='ROUNDED_TABLE_MACHINING_UNQUOTED'));
+const tableEn=designSpeechSummary(tableRoom,{estimate:tableQuote}),tableAr=designSpeechSummary(tableRoom,{lang:'ar-JO',estimate:tableQuote});
+assert.match(tableEn,/Tables with rounded tabletop corners: 2/);
+assert.match(tableEn,/rectangular tabletop baseline/);
+assert.match(tableEn,/Custom shaping, finish and assembly are unquoted/);
+assert.match(tableEn,/Full budget fit cannot be confirmed/);
+assert.match(tableEn,/Illustrative priced subtotal/);
+assert.match(tableAr,/عدد الطاولات ذات الزوايا المستديرة: ٢/);
+assert.match(tableAr,/السعر الأساسي للطاولات المستطيلة/);
+assert.match(tableAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(tableEn,/private-dining-table|private-coffee-table/);
+assert.match(designSpeechSummary(tableRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+for(const piece of tableRoom.pieces)tableRoom=applyEdit(tableRoom,{op:'update',id:piece.id,patch:{tableProfile:'rectangular'}});
+assert.equal(unquotedTableProfileNote(tableRoom),'');
+assert.equal(estimate(tableRoom).unquotedTableProfiles?.length||0,0);
+assert.doesNotMatch(designSpeechSummary(tableRoom,{estimate:estimate(tableRoom)}),/rounded tabletop corners/);
+console.log('PASS: actual rounded dining/coffee tables, unchanged baseline, bilingual unquoted shaping and full budget uncertainty, exact fils, reset rectangular removes warning.');
+
+
+// The hand is relative to the sofa front, not a room cardinal direction or
+// Arabic RTL. A right-hand configuration retains the default baseline price.
+let sectionalRoom=newProject('custom');
+sectionalRoom=applyEdit(sectionalRoom,{op:'add',piece:{type:'sectional',id:'private-left-sofa',x:0,z:0}});
+sectionalRoom=applyEdit(sectionalRoom,{op:'add',piece:{type:'sectional',id:'private-right-sofa',x:0,z:2100,rotation:180}});
+const sectionalBaseline=estimate(sectionalRoom);
+assert.equal(unquotedSectionalHandNote(sectionalRoom),'');
+assert.match(designSpeechSummary(sectionalRoom,{estimate:sectionalBaseline}),/L-shaped sectional sofa: 2/);
+sectionalRoom=applyEdit(sectionalRoom,{op:'update',id:'private-right-sofa',patch:{sectionalHand:'right'}});
+const sectionalQuote=estimate(sectionalRoom);
+assert.equal(sectionalQuote.total,sectionalBaseline.total);
+assert.equal(sectionalQuote.unquotedSectionalHands.length,1);
+assert.equal(sectionalQuote.unquotedSectionalHands[0].reason,'SECTIONAL_HAND_CONFIGURATION_UNQUOTED');
+assert.equal(sectionalQuote.items.find(i=>i.id==='private-right-sofa').sectionalHandPriceStatus,'unquoted-sectional-hand');
+const sectionalEn=designSpeechSummary(sectionalRoom,{estimate:sectionalQuote}),sectionalAr=designSpeechSummary(sectionalRoom,{lang:'ar-JO',estimate:sectionalQuote});
+assert.match(sectionalEn,/L-shaped sectional sofa: 1/);
+assert.match(sectionalEn,/right-hand return when facing the sofa/);
+assert.match(sectionalEn,/right-hand return as viewed facing the sofa: 1/);
+assert.match(sectionalEn,/default left-hand configuration baseline/);
+assert.match(sectionalEn,/require separate supplier and factory pricing/);
+assert.match(sectionalEn,/Illustrative priced subtotal/);
+assert.match(sectionalEn,/Full budget fit cannot be confirmed/);
+assert.match(sectionalAr,/الامتداد إلى اليمين عند مواجهة الكنبة: ١/);
+assert.match(sectionalAr,/للامتداد الافتراضي إلى اليسار/);
+assert.match(sectionalAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(sectionalEn,/private-left-sofa|private-right-sofa/);
+assert.match(designSpeechSummary(sectionalRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+sectionalRoom=applyEdit(sectionalRoom,{op:'update',id:'private-right-sofa',patch:{sectionalHand:'left'}});
+assert.equal(unquotedSectionalHandNote(sectionalRoom),'');
+assert.equal(estimate(sectionalRoom).unquotedSectionalHands?.length||0,0);
+assert.match(designSpeechSummary(sectionalRoom,{estimate:estimate(sectionalRoom)}),/L-shaped sectional sofa: 2/);
+console.log('PASS: actual right-hand sectional relative to sofa front even when rotated, exact baseline and bilingual unquoted configuration/cost, reset left restores default summary.');
+
+
+// Upholstery is a separate visual profile, not a certified fabric spec or a
+// change to the wood finish. Combined right-hand sectional terminology survives.
+let upholsteryRoom=newProject('custom');
+for(const [type,x,z,id] of [['sofa',0,0,'private-sofa'],['sectional',0,1200,'private-sectional'],['lounge-chair',3800,0,'private-lounge']]){
+ upholsteryRoom=applyEdit(upholsteryRoom,{op:'add',piece:{type,id,x,z,finish:'oak'}});
+}
+const standardSummary=designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)});
+assert.equal(unquotedUpholsteryProfileNote(upholsteryRoom),'');
+assert.match(standardSummary,/Three-seat sofa: 1/);
+assert.match(standardSummary,/L-shaped sectional sofa: 1/);
+assert.match(standardSummary,/Lounge chair: 1/);
+upholsteryRoom=applyEdit(upholsteryRoom,{op:'update',id:'private-sectional',patch:{sectionalHand:'right'}});
+const upholsteryBase=estimate(upholsteryRoom);
+for(const [id,profile] of [['private-sofa','linen-ivory'],['private-sectional','boucle-taupe'],['private-lounge','linen-charcoal']]){
+ upholsteryRoom=applyEdit(upholsteryRoom,{op:'update',id,patch:{upholsteryProfile:profile}});
+}
+const upholsteryQuote=estimate(upholsteryRoom);
+assert.equal(upholsteryQuote.total,upholsteryBase.total);
+assert.equal(upholsteryQuote.unquotedUpholsteryProfiles.length,3);
+assert.ok(upholsteryQuote.unquotedUpholsteryProfiles.every(x=>x.reason==='UPHOLSTERY_PROFILE_CONFIGURATION_UNQUOTED'));
+assert.ok(upholsteryQuote.items.every(i=>i.upholsteryProfilePriceStatus==='unquoted-upholstery-profile'));
+assert.ok(upholsteryRoom.pieces.every(p=>p.finish==='oak'));
+assert.equal(upholsteryQuote.unquotedSectionalHands.length,1);
+const upholsteryEn=designSpeechSummary(upholsteryRoom,{estimate:upholsteryQuote}),upholsteryAr=designSpeechSummary(upholsteryRoom,{lang:'ar-JO',estimate:upholsteryQuote});
+assert.match(upholsteryEn,/Three-seat sofa · Ivory linen-look upholstery: 1/);
+assert.match(upholsteryEn,/L-shaped sectional sofa \(right-hand return when facing the sofa\) · Taupe bouclé-look upholstery: 1/);
+assert.match(upholsteryEn,/Lounge chair · Charcoal linen-look upholstery: 1/);
+assert.match(upholsteryEn,/standard upholstery baseline/);
+assert.match(upholsteryEn,/Selected fabric, upholstery and finishing costs are unquoted/);
+assert.match(upholsteryEn,/supplier sample\/specification review/);
+assert.match(upholsteryEn,/Full budget fit cannot be confirmed/);
+assert.match(upholsteryEn,/right-hand configuration and assembly require separate supplier and factory pricing/i);
+assert.match(upholsteryEn,/Illustrative priced subtotal/);
+assert.match(upholsteryAr,/تنجيد عاجي بنمط الكتان: ١/);
+assert.match(upholsteryAr,/الامتداد يميناً عند مواجهة الكنبة/);
+assert.match(upholsteryAr,/تنجيد بوكليه رمادي مائل للبني: ١/);
+assert.match(upholsteryAr,/تنجيد فحمي بنمط الكتان: ١/);
+assert.match(upholsteryAr,/السعر|سعر التنجيد القياسي الأساسي/);
+assert.match(upholsteryAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(upholsteryEn,/private-sofa|private-sectional|private-lounge/);
+assert.match(designSpeechSummary(upholsteryRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+for(const piece of upholsteryRoom.pieces)upholsteryRoom=applyEdit(upholsteryRoom,{op:'update',id:piece.id,patch:{upholsteryProfile:'standard'}});
+assert.equal(unquotedUpholsteryProfileNote(upholsteryRoom),'');
+assert.equal(estimate(upholsteryRoom).unquotedUpholsteryProfiles?.length||0,0);
+assert.equal(estimate(upholsteryRoom).unquotedSectionalHands.length,1);
+assert.match(designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)}),/L-shaped sectional sofa \(right-hand return when facing the sofa\): 1/);
+assert.doesNotMatch(designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)}),/Visual upholstery choices/);
+console.log('PASS: actual three upholstery profiles, independent wood finish and right-hand sectional, unchanged standard baseline, bilingual exact quote limitations, standard restores existing labels.');
+
+
+// Optional glass finishes are on actual effective glass fronts only, not
+// mirrored sliding fronts. Standard visuals return to the original labels.
+let glassRoom=newProject('custom');
+for(const [type,x,id] of [['display',0,'private-glass-display'],['wardrobe',1300,'private-glass-wardrobe'],['wardrobe',2600,'private-mirror-wardrobe']]){
+ glassRoom=applyEdit(glassRoom,{op:'add',piece:{type,id,x,z:0}});
+}
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-wardrobe',patch:{interior:{front:'glass'}}});
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-mirror-wardrobe',patch:{interior:{front:'sliding-mirror'}}});
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-display',patch:{lighting:'vertical-led'}});
+const glazingBase=estimate(glassRoom);
+assert.equal(unquotedGlazingProfileNote(glassRoom),'');
+assert.match(designSpeechSummary(glassRoom,{estimate:glazingBase}),/Glass display cabinet: 1/);
+assert.match(designSpeechSummary(glassRoom,{estimate:glazingBase}),/Glass-front wardrobe: 1/);
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-display',patch:{glazingProfile:'bronze-smoked'}});
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-wardrobe',patch:{glazingProfile:'soft-frosted'}});
+const glazingQuote=estimate(glassRoom);
+assert.equal(glazingQuote.total,glazingBase.total);
+assert.equal(glazingQuote.unquotedGlazingProfiles.length,2);
+assert.ok(glazingQuote.unquotedGlazingProfiles.every(x=>x.reason==='GLAZING_PROFILE_CONFIGURATION_UNQUOTED'));
+assert.equal(glazingQuote.items.filter(i=>i.glazingProfilePriceStatus==='unquoted-glazing-profile').length,2);
+assert.equal(glazingQuote.unquotedFronts.length,1);assert.equal(glazingQuote.unquotedLighting.length,1);
+assert.throws(()=>applyEdit(glassRoom,{op:'update',id:'private-mirror-wardrobe',patch:{glazingProfile:'bronze-smoked'}}));
+const glazingEn=designSpeechSummary(glassRoom,{estimate:glazingQuote}),glazingAr=designSpeechSummary(glassRoom,{lang:'ar-JO',estimate:glazingQuote});
+assert.match(glazingEn,/Glass display cabinet · Bronze-smoked glass look: 1/);
+assert.match(glazingEn,/Glass-front wardrobe · Soft-frosted glass look: 1/);
+assert.match(glazingEn,/Mirrored sliding-door wardrobe: 1/);
+assert.match(glazingEn,/standard glazing baseline/);
+assert.match(glazingEn,/Selected glass, finish and hardware costs are unquoted/);
+assert.match(glazingEn,/Actual glass samples, thickness and supplier specifications require review/);
+assert.match(glazingEn,/Full budget fit cannot be confirmed/);
+assert.match(glazingEn,/Illustrative priced subtotal/);
+assert.match(glazingEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(glazingEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(glazingAr,/مظهر زجاج برونزي مدخّن: ١/);
+assert.match(glazingAr,/مظهر زجاج مطفأ ناعم: ١/);
+assert.match(glazingAr,/السعر الأساسي للزجاج القياسي/);
+assert.match(glazingAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(glazingEn,/private-glass-display|private-glass-wardrobe|private-mirror-wardrobe/);
+assert.match(designSpeechSummary(glassRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+for(const id of ['private-glass-display','private-glass-wardrobe'])glassRoom=applyEdit(glassRoom,{op:'update',id,patch:{glazingProfile:'standard'}});
+assert.equal(unquotedGlazingProfileNote(glassRoom),'');
+assert.equal(estimate(glassRoom).unquotedGlazingProfiles?.length||0,0);
+assert.equal(estimate(glassRoom).unquotedFronts.length,1);assert.equal(estimate(glassRoom).unquotedLighting.length,1);
+assert.match(designSpeechSummary(glassRoom,{estimate:estimate(glassRoom)}),/Glass display cabinet: 1/);
+assert.doesNotMatch(designSpeechSummary(glassRoom,{estimate:estimate(glassRoom)}),/Visual glazing choices/);
+console.log('PASS: actual smoked/frosted glazing profiles on effective glass only, baseline price unchanged, bilingual supplier quote and combined sliding/LED flags, standard restores labels.');
+
+
+// Measured existing columns are site obstructions, not countable furniture
+// or supplied construction components; the full-height representation is
+// a site-verification assumption, not a structural certification.
+const columnBase=structuredClone(glassRoom),columnBaseQuote=estimate(columnBase),columnBaseBom=bom(columnBase);
+assert.equal(measuredColumnNote(columnBase.room),'');
+const columns=[{id:'private-column-one',x:300,z:2000,w:400,d:500},{id:'private-column-two',x:3500,z:2400,w:300,d:300}];
+let columnRoom=applyEdit(columnBase,{op:'room',patch:{columns}});
+assert.deepEqual(estimate(columnRoom),columnBaseQuote);
+assert.deepEqual(bom(columnRoom).panels,columnBaseBom.panels);
+assert.equal(columnRoom.pieces.length,columnBase.pieces.length);
+const columnEn=designSpeechSummary(columnRoom,{estimate:estimate(columnRoom)}),columnAr=designSpeechSummary(columnRoom,{lang:'ar-JO',estimate:estimate(columnRoom)});
+assert.match(columnEn,/Recorded existing room columns: 2/);
+assert.match(columnEn,/modeled as full-height; verify dimensions and actual structure on site/);
+assert.match(columnEn,/not furniture and are excluded from the furniture estimate and construction quantities/);
+assert.match(columnEn,/Editable pieces: 3/);
+assert.match(columnEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(columnEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(columnAr,/الأعمدة القائمة المسجّلة في الغرفة: ٢/);
+assert.match(columnAr,/ممثّلة بارتفاع الغرفة كاملاً/);
+assert.match(columnAr,/ليست أثاثاً ولا يشملها تقدير الأثاث أو كميات الإنشاء/);
+assert.doesNotMatch(columnEn+columnAr,/private-column-one|private-column-two/);
+assert.match(designSpeechSummary(columnRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(columnRoom,{lang:'ar-JO',estimate:{total:1250.25}}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.equal(measuredColumnNote({...columnRoom.room,columns:[{...columns[0],w:-1}]}),'');
+assert.equal(measuredColumnNote({...columnRoom.room,columns:[columns[0],columns[0]]}),'');
+columnRoom=applyEdit(columnRoom,{op:'room',patch:{columns:[]}});
+assert.equal(measuredColumnNote(columnRoom.room),'');
+assert.equal(designSpeechSummary(columnRoom,{estimate:estimate(columnRoom)}),designSpeechSummary(columnBase,{estimate:columnBaseQuote}));
+console.log('PASS: actual measured full-height columns excluded from furniture/BOM/quote, exact bilingual counts and JOD/fils, existing exclusions, invalid column records and absent legacy unchanged.');
+
+// Actual column-aware deterministic room alternatives: retain measured site
+// constraints when copied and edited, while speaking actual appliance scope.
+const columnBrief={kind:'kitchen',w:6000,d:5000,h:2800,style:'luxury',
+ features:[{id:'private-generated-door',type:'door',wall:'south',offsetMm:0,widthMm:900,sillMm:0,heightMm:2100},{id:'private-generated-window',type:'window',wall:'north',offsetMm:2800,widthMm:1200,sillMm:1000,heightMm:1200}],
+ columns:[{id:'private-generated-column',x:5500,z:4500,w:300,d:300}]};
+const columnOptions=planOptions(columnBrief);
+const columnOption=columnOptions.find(o=>o.estimate.excludedItems.some(i=>i.type==='fridge')&&o.estimate.excludedItems.some(i=>i.type==='oven-tower')&&o.estimate.excludedItems.some(i=>i.type==='hob-base'));
+assert.ok(columnOption);
+assert.deepEqual(columnOption.project.room.features,columnBrief.features);
+assert.deepEqual(columnOption.project.room.columns,columnBrief.columns);
+const copiedColumnProject=structuredClone(columnOption.project);
+const editableColumnPiece=copiedColumnProject.pieces.find(p=>p.type==='base');
+assert.ok(editableColumnPiece);
+const editedColumnProject=applyEdit(copiedColumnProject,{op:'update',id:editableColumnPiece.id,patch:{finish:editableColumnPiece.finish==='walnut'?'oak':'walnut'}});
+assert.deepEqual(editedColumnProject.room,copiedColumnProject.room);
+assert.deepEqual(copiedColumnProject,columnOption.project);
+for(const p of [columnOption.project,editedColumnProject]){
+ const q=estimate(p),en=designSpeechSummary(p,{estimate:q}),ar=designSpeechSummary(p,{lang:'ar-JO',estimate:q});
+ assert.match(en,/Recorded measured openings: doors 1, windows 1/);
+ assert.match(en,/Recorded existing room columns: 1/);
+ assert.match(en,/modeled as full-height; verify dimensions and actual structure on site/);
+ assert.match(en,/Refrigerator supply excluded: 1/);
+ assert.match(en,/Oven appliance supply excluded/);
+ assert.match(en,/Cooktop appliance supply excluded/);
+ assert.match(ar,/الأبواب ١، النوافذ ١/);
+ assert.match(ar,/الأعمدة القائمة المسجّلة في الغرفة: ١/);
+ const amount=Math.round(q.total*1000),dinar=Math.floor(amount/1000),fils=amount%1000,num=new Intl.NumberFormat('ar-JO',{useGrouping:false,maximumFractionDigits:0});
+ assert.ok(en.includes(dinar+' Jordanian dinars'+(fils?' and '+fils+' fils':'')));
+ assert.ok(ar.includes(num.format(dinar)+' دينار أردني'+(fils?' و'+num.format(fils)+' فلس':'')));
+ assert.doesNotMatch(en+ar,/private-generated-door|private-generated-window|private-generated-column|AI-generated|certified structure/);
+}
+const legacyColumnFree=structuredClone(columnOption.project);delete legacyColumnFree.room.columns;
+const legacyEn=designSpeechSummary(legacyColumnFree,{estimate:estimate(legacyColumnFree)});
+assert.doesNotMatch(legacyEn,/Recorded existing room columns/);
+assert.match(legacyEn,/Recorded measured openings: doors 1, windows 1/);
+console.log('PASS: actual column-aware deterministic kitchen option with door/window/appliance exclusions, accurate bilingual counts/JOD/fils, copy and manual edit preserve measured notes, legacy absent unchanged.');

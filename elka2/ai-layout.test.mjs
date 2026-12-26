@@ -1,0 +1,64 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,validate,estimate} from './model.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {approveProposal,projectRevision,validateProposal} from './ai.mjs';
+const tool=(layoutCandidate,edits=[],extra={})=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{layoutCandidate,edits,explanation:'A coordinated room composition supports practical preparation and storage.',...extra}}}]}});
+const edit=(edits)=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'A brighter cabinet finish complements this room.'}}}]}});
+test('one structured selection expands complete measured room into exact editable approval transaction',()=>{
+ const p=newProject('kitchen'),original=projectRevision(p),c=proposalContract(p,{allowRemove:true});
+ const selected=c.context.layoutCandidates.find(x=>x.topology==='galley'&&x.style==='warm');
+ assert.ok(selected);
+ const r=c.read(tool(selected.id,[{op:'update',id:'selected-piece-1',patch:{finish:'sage'}}]),p);
+ assert.equal(projectRevision(p),original);
+ assert.ok(r.envelope.edits.length>24&&r.envelope.edits.length<=80);
+ assert.equal(r.envelope.layout.candidate,selected.id);
+ assert.equal(r.review.requiresApproval,true);
+ assert.deepEqual(r.review.project.room,p.room);
+ assert.deepEqual(validate(r.review.project),[]);
+ assert.equal(r.review.project.pieces.length,24);
+ assert.equal(r.review.project.pieces[0].finish,'sage');
+ assert.deepEqual(r.review.estimate,estimate(r.review.project));
+ assert.deepEqual(r.envelope.edits.reduce((current,e)=>applyEdit(current,e),p),r.review.project,'batch prefix equals full canonical engine replay');
+ assert.ok(r.review.estimate.excludedItems.some(x=>x.type==='hob-base'));
+ assert.ok(r.review.project.pieces.every(x=>!p.pieces.some(y=>x.id===y.id)));
+ const approved=approveProposal(p,r.envelope,r.review).project;
+ const follow=proposalContract(approved);
+ assert.equal(follow.context.layoutCandidates,undefined);
+ const next=follow.read(edit([{op:'update',id:'component-1',patch:{finish:'oak'}}]),approved);
+ assert.equal(next.review.project.pieces[0].id,approved.pieces[0].id);
+ assert.deepEqual(next.review.project.pieces.slice(1),approved.pieces.slice(1));
+ assert.deepEqual(next.review.estimate,estimate(next.review.project));
+});
+test('macro scope, stale review, altered prefix, cross-candidate aliases and arbitrary tails are rejected',()=>{
+ const p=newProject('kitchen'),original=projectRevision(p);
+ assert.throws(()=>proposalContract(p).read(tool('layout-1'),p),/not authorized/);
+ const c=proposalContract(p,{allowRemove:true,allowRoomChange:true});
+ const r=c.read(tool('layout-1'),p);
+ assert.equal(r.review.estimate.total,c.context.layoutCandidates[0].pricedSubtotalJOD);
+ for(const args of [tool('layout-99'),tool('layout-1',[{op:'remove',id:'selected-piece-1'}]),tool('layout-1',[{op:'room',patch:{w:6000}}]),tool('layout-1',[{op:'update',id:'component-1',patch:{finish:'sage'}}]),tool('layout-1',[{op:'update',id:'selected-piece-99',patch:{finish:'sage'}}]),tool('layout-1',Array(13).fill({op:'update',id:'selected-piece-1',patch:{finish:'sage'}}))]){
+  assert.throws(()=>c.read(args,p));assert.equal(projectRevision(p),original);
+ }
+ const tamper=structuredClone(r.envelope);tamper.edits[tamper.layout.prefixCount-1].piece.finish='sage';
+ assert.throws(()=>validateProposal(p,tamper),/layout expansion/);
+ const forged={...r.envelope};delete forged.layout;assert.throws(()=>validateProposal(p,forged),/edit count/);
+ assert.throws(()=>approveProposal({...p,name:'renamed'},r.envelope,r.review),/stale/);
+ assert.throws(()=>approveProposal(p,r.envelope,{...r.review,layout:{candidate:'layout-2',prefixCount:r.envelope.layout.prefixCount}}),/changed/);
+});
+test('blank project macro does not require remove scope; measured features stay immutable',()=>{
+ const p={...newProject('kitchen'),pieces:[]};
+ p.room.features=[{id:'window-1',type:'window',wall:'north',offsetMm:1500,widthMm:1600,sillMm:950,heightMm:1200},{id:'door-1',type:'door',wall:'south',offsetMm:2000,widthMm:900,sillMm:0,heightMm:2100}];
+ assert.deepEqual(validate(p),[]);
+ const c=proposalContract(p);
+ const selection=c.context.layoutCandidates.find(x=>x.style==='minimal'&&x.topology==='galley');
+ assert.ok(selection);
+ assert.equal(selection.pricedSubtotalJOD,undefined);assert.ok(selection.warmPaletteReferenceSubtotalJOD>0);
+ const r=c.read(tool(selection.id),p);
+ assert.ok(r.review.project.pieces.length>12);
+ assert.ok(r.envelope.edits.every(e=>e.op==='add'));
+ assert.deepEqual(r.review.project.room,p.room);
+ assert.deepEqual(validate(r.review.project),[]);
+ assert.ok(!JSON.stringify(c.context).includes('window-1'));
+ assert.ok(!JSON.stringify(c.context).includes('door-1'));
+ assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<30000);
+});

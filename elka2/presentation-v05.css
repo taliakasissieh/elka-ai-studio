@@ -1,0 +1,78 @@
+/* Keep the room render dominant: independent camera and resolution controls. */
+.elka-image-presentation .elka-render-presentation-footer{
+ display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr) auto;align-items:stretch;gap:8px
+}
+.elka-image-presentation .elka-image-presentation-angles:first-child{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-width:0}
+.elka-image-presentation .elka-image-presentation-angles:nth-child(2){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+.elka-image-presentation .elka-image-presentation-angles button{padding:9px 10px;line-height:1.3;white-space:normal;min-width:0}
+.elka-image-presentation .elka-render-presentation-footer>.primary{align-self:stretch;white-space:normal}
+.elka-image-presentation-stage[data-preview-quality=enhanced] .elka-image-presentation-status{border-inline-start:3px solid #567058}
+.elka-image-presentation-stage[data-preview-quality=concept] .elka-image-presentation-status{border-inline-start:3px solid #a28560}
+.elka-image-presentation-stage[aria-busy=true]{background:radial-gradient(ellipse at center,#f0e8dc,#e2d7c8)}
+.elka-image-presentation-stage[aria-busy=true] .elka-image-presentation-status{grid-row:2}
+@media(max-width:870px){
+ .elka-image-presentation .elka-render-presentation-footer{grid-template-columns:minmax(0,1fr) minmax(0,.7fr)}
+ .elka-image-presentation .elka-render-presentation-footer>.primary{grid-column:1/-1;width:100%}
+}
+@media(max-width:560px){
+ .elka-image-presentation .elka-render-presentation-footer{grid-template-columns:minmax(0,1fr);gap:6px}
+ .elka-image-presentation .elka-image-presentation-angles:first-child{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .elka-image-presentation .elka-image-presentation-angles:nth-child(2){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elka-image-presentation .elka-image-presentation-angles button{padding:8px 5px;font-size:12px;min-height:44px}
+ .elka-image-presentation .elka-render-presentation-footer>.primary{min-height:46px}
+}
+@media(max-width:350px){
+ .elka-image-presentation .elka-image-presentation-angles:first-child{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+.elka-styling-toggle{display:flex;align-items:center;gap:8px;padding:4px 15px;font-size:12px;color:#5d5647;line-height:1.4}
+.elka-styling-toggle[hidden]{display:none}
+.elka-styling-toggle input{width:20px;height:20px;flex:0 0 20px;accent-color:#53644a}
+
+/* A fifth camera is available only for an explicit selected furniture piece.
+   Keep complete room views and the isolated detail clearly separate. */
+.elka-image-presentation .elka-image-presentation-angles[data-has-detail=true]{grid-template-columns:repeat(5,minmax(0,1fr))}
+.elka-image-presentation [data-preview-camera=detail]{font-weight:700;border-inline-start:1px solid #a88c6c}
+.elka-image-presentation [data-preview-camera=detail][hidden]{display:none!important}
+.elka-image-presentation-stage[data-actual-view=detail]{background:#38291e}
+.elka-image-presentation-stage[data-actual-view=detail] .elka-image-presentation-status{border-inline-start:3px solid #d1aa78}
+@media(max-width:870px){
+ .elka-image-presentation .elka-image-presentation-angles[data-has-detail=true]{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .elka-image-presentation [data-preview-camera=detail]{grid-column:span 2;border-inline-start:0}
+}
+@media(max-width:560px){
+ .elka-image-presentation .elka-image-presentation-angles[data-has-detail=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elka-image-presentation [data-preview-camera=detail]{grid-column:1/-1}
+}
+
+/* Save the exact current model image without leaving the presentation.
+   Keep two distinct final actions compact and reachable on touch screens. */
+.elka-image-presentation .elka-render-presentation-footer{grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr) auto auto}
+.elka-image-presentation .elka-preview-save{min-height:44px;white-space:normal;line-height:1.3;color:#f1dfc5;background:#493528;border:1px solid #a78a68;font-weight:600}
+.elka-image-presentation .elka-preview-save:not(:disabled):hover{background:#614a37}
+.elka-image-presentation .elka-preview-save:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:1120px){
+ .elka-image-presentation .elka-render-presentation-footer{grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr)}
+ .elka-image-presentation .elka-render-presentation-footer>.primary{grid-column:auto;width:auto}
+}
+@media(max-width:560px){
+ .elka-image-presentation .elka-render-presentation-footer{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elka-image-presentation .elka-render-presentation-footer>.elka-image-presentation-angles{grid-column:1/-1}
+ .elka-image-presentation .elka-render-presentation-footer>.primary,.elka-image-presentation .elka-preview-save{min-width:0;font-size:12px;padding:8px 6px}
+}
+
+
+/* Explicit seating-focused camera, available only for actual living-room seating.
+   Older camera order and isolated selected-detail affordance stay intact. */
+.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true]{grid-template-columns:repeat(5,minmax(0,1fr))}
+.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true][data-has-detail=true]{grid-template-columns:repeat(6,minmax(0,1fr))}
+.elka-image-presentation [data-preview-camera=seating]{font-weight:700}
+.elka-image-presentation [data-preview-camera=seating][hidden]{display:none!important}
+@media(max-width:870px){
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true],.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true][data-has-detail=true]{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true] [data-preview-camera=detail]{grid-column:auto}
+}
+@media(max-width:560px){
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true],.elka-image-presentation .elka-image-presentation-angles[data-has-seating=true][data-has-detail=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .elka-image-presentation .elka-image-presentation-angles[data-has-seating=true]:not([data-has-detail=true]) [data-preview-camera=seating]{grid-column:1/-1}
+}

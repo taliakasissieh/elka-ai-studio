@@ -1,0 +1,336 @@
+// ELKA 2.0 pure model-tool contract, used by the isolated consent-gated
+// server planner. This module does not contact any provider.
+import {CATALOG,FINISHES,validate,estimate,bounds,interiorFor,SLIDING_FRONTS,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
+import {projectRevision,validateProposal,INTERIOR_TYPES,prepareLayoutValidation} from './ai.mjs';
+import {reviewProject,REVIEW_THRESHOLDS,OFFICE_ERGONOMIC_LIMITS} from './review.mjs';
+import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
+
+const fail=msg=>{throw new Error('Invalid model proposal: '+msg);};
+const plain=v=>v&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
+const own=(o,k)=>Object.hasOwn(o,k);
+function shape(v,required,optional=[]){
+  if(!plain(v)||Reflect.ownKeys(v).some(k=>typeof k!=='string'||!required.includes(k)&&!optional.includes(k)||
+      !('value' in Object.getOwnPropertyDescriptor(v,k)))||required.some(k=>!own(v,k)))fail('unexpected fields');
+}
+const integer={type:'integer'};
+const dimensions={w:integer,d:integer,h:integer};
+const obj=(properties,required=[])=>({type:'object',properties,required});
+const interior=obj({
+  front:{type:'string',enum:['hinged','open','glass',...SLIDING_FRONTS]},
+  shelves:{type:'integer',enum:Array.from({length:13},(_,i)=>i)},
+  drawers:{type:'integer',enum:Array.from({length:7},(_,i)=>i)},
+  hanging:{type:'string',enum:['none','short','long']},
+  panelMm:{type:'integer',enum:[18]}
+},['front','shelves','drawers','hanging','panelMm']);
+const fields={...dimensions,x:integer,z:integer,y:integer,rotation:{type:'integer',enum:[0,90,180,270]},
+  finish:{type:'string',enum:Object.keys(FINISHES)},interior,worktop:obj({material:{type:'string',enum:Object.keys(WORKTOP_MATERIALS)},thicknessMm:{type:'integer',enum:[20,30,40]}},['material','thicknessMm'])};
+const modelFields=['w','d','h','x','z','y','rotation','finish','interior','worktop'];
+
+// Programmes describe basic functional zones, never a fabricated aesthetic
+// score or an assertion of complete architecture. All programme indicators
+// below are derived from the actual editable pieces/fittings.
+const programme={
+  kitchen:{essential:{wash:['sink'],cook:['hob-base','oven-tower'],storage:['base','drawer','tall','wall'],cold:['fridge'],prep:['base','drawer','island']},optional:{dishwashing:['dishwasher'],independentIsland:['island'],upperStorage:['wall'],pantry:['tall']},
+    intent:'Group sink/dishwasher, usable preparation and cooking landings; include actual fridge and tall storage where feasible. Respect work aisles and measured appliance envelopes; no unsupported hood, appliance supply, services or seating claims.'},
+  living:{essential:{seating:['sofa','sectional','lounge-chair'],centralTable:['coffee-table']},optional:{mediaFocalWall:['media-wall','tv'],conversationSeating:['lounge-chair'],accentTables:['side-table'],displayStorage:['display','sideboard','console']},
+    intent:'Choose a clearly defined entertaining or media-facing arrangement, proportionate seating group, reachable tables and a deliberate focal wall where requested. Avoid placing seating facing an inaccessible wall or inventing TV/screens, soft furnishings or decor outside the catalogue.'},
+  bedroom:{essential:{bed:['bed'],bedsideSupport:['bedside']},optional:{clothingStorage:['wardrobe','dresser','shelving'],dressingStation:['vanity'],vanityAndChair:['vanity','chair'],twoOrMoreBedsides:['bedside'],footBench:['bench'],workstation:['desk','chair']},
+    intent:'Anchor the bed, favour paired bedside storage and separate clothing, grooming or work zones as requested; check actual component positions and measured gaps before inferring access. Do not substitute a cabinet for a bed or claim unsupported headboards, mirrors or lighting.'},
+  wardrobe:{essential:{clothingBay:['wardrobe'],shelfStorage:['wardrobe','shelving']},optional:{openShelving:['shelving'],drawerStorage:['dresser','wardrobe'],dressingStation:['vanity']},
+    intent:'Use actual long/short hanging, shelves and drawer counts, not nominal wardrobe width alone. Honour no-drawer and long-dress requests exactly; unsupported shelf starting height, shoe-floor access and hardware require explicit review, not fabricated capabilities.'},
+  dressing:{essential:{clothingBay:['wardrobe'],shelfStorage:['wardrobe','shelving']},optional:{openShelving:['shelving'],drawerStorage:['dresser','wardrobe'],dressingStation:['vanity']},
+    intent:'Separate long garments from shirts and folded storage. Choose an actual hanging-shelves or drawer-rich fitting layout that matches the request; include a dressing station only if requested or suitable and measured circulation allows. No-drawer means actual zero drawers.'},
+  dining:{essential:{diningTable:['dining-table'],chairs:['chair']},optional:{serviceStorage:['sideboard','display']},intent:'Use a real dining table and separate editable chairs with appropriate circulation; chair count is actual components. Include service storage if room and brief allow.'},
+  office:{essential:{desk:['desk'],deskChair:['chair']},optional:{booksAndFiles:['shelving','display','sideboard'],workSurfaceSupport:['console'],visitorSeat:['lounge-chair'],twoOrMoreDesks:['desk']},intent:'Create aligned desk-facing chairs in the actual clear knee bay, clear floor behind each paired chair and usable storage fronts; use separate visitor seating or additional workstations only when suitable to the brief. The catalogue chair is a concept furniture envelope, not a certified ergonomic task chair. Computers, monitor arms, task lighting, cable management, power and electrical installation are not modeled or separately quoted. Do not claim ergonomic certification.'},
+  entryway:{essential:{landingSurface:['console']},optional:{seating:['bench'],storage:['dresser','display','sideboard','wardrobe','shelving','tall'],closedStorage:['dresser','sideboard','wardrobe','tall'],displayStorage:['display','shelving']},intent:'Create an uncluttered arrival landing zone with a real console, accessible storage and optional bench when measured size permits. Preserve measured entrance door reserves, actual furniture fronts and cabinet operation. In a narrow entryway omit optional bulky furniture or offer a simpler layout rather than obstructing passage. A reserve and directional gaps are not a verified connected accessible path. Do not invent mirrors, coat hooks, lighting, shoe mechanisms or site details outside the actual catalogue.'}
+};
+// Adapt the earlier ELKA inspiration palettes to this actual catalogue.
+// These are design suggestions, not new materials, style certifications,
+// images, or permissions to override an explicit finish.
+const STYLE_PLAYBOOK={
+  contemporaryWarm:{dominant:['oak','sand'],accent:['walnut','white'],worktop:'quartz',composition:'Warm timber, calm lighter surfaces and a single darker focal accent; repeat finishes across related pieces.'},
+  contemporaryLuxury:{dominant:['walnut','sand'],accent:['charcoal','white'],worktop:'granite',candidateStyle:'warm-luxury',composition:'Rich timber focal bank with lighter accents and purposeful storage; quartz is also available.'},
+  quietJapandi:{dominant:['oak','white'],accent:['sand','charcoal'],worktop:'quartz',composition:'Natural light timber, restrained neutral contrast and visually continuous storage, with open walking floor rather than scattered small furniture.'},
+  economicalNeutral:{dominant:['white','oak'],accent:['sand'],worktop:'laminate',composition:'Simpler finish coordination and the same necessary functional programme. Recalculate the demonstration subtotal; do not assume affordability.'},
+  naturalSage:{dominant:['sage','oak'],accent:['walnut','sand'],worktop:'quartz',composition:'Muted green with warm timber, balanced neutral surfaces and a deliberate accent rather than colouring every object.'}
+};
+const linkedZones={
+  kitchen:[['sinkToDishwasher',['sink'],['dishwasher']],['hobToPrep',['hob-base'],['base','drawer']],['fridgeToPrep',['fridge'],['base','drawer','island']]],
+  living:[['seatingToCoffeeTable',['sofa','sectional','lounge-chair'],['coffee-table']],['seatingToMediaWall',['sofa','sectional'],['media-wall','tv']]],
+  bedroom:[['bedToBedside',['bed'],['bedside']],['bedToWardrobe',['bed'],['wardrobe']],['bedToDresser',['bed'],['dresser']],['bedToFootBench',['bed'],['bench']],['vanityToSeat',['vanity'],['chair']]],
+  wardrobe:[['wardrobeToShelves',['wardrobe'],['shelving']]],
+  dressing:[['wardrobeToVanity',['wardrobe'],['vanity']],['wardrobeToShelves',['wardrobe'],['shelving']]],
+  dining:[['tableToChair',['dining-table'],['chair']],['tableToServiceStorage',['dining-table'],['sideboard','display']]],
+  office:[['deskToChair',['desk'],['chair']],['deskToStorage',['desk'],['shelving','display','sideboard']]]
+};
+// Minimum straight-line distance between horizontal rectangular envelopes;
+// never present this as an accessible route, door swing or certified aisle.
+function zoneGaps(kind,pieces){
+  const result={};
+  for(const [name,left,right] of linkedZones[kind]??[]){
+    const a=pieces.filter(p=>left.includes(p.type)).map(bounds),b=pieces.filter(p=>right.includes(p.type)).map(bounds);
+    if(!a.length||!b.length)continue;
+    let best=Infinity;
+    for(const x of a)for(const y of b){
+      const dx=Math.max(0,x.x-y.x-y.w,y.x-x.x-x.w),dz=Math.max(0,x.z-y.z-y.d,y.z-x.z-x.d);
+      best=Math.min(best,Math.hypot(dx,dz));
+    }
+    result[name]=Math.round(best);
+  }
+  return result;
+}
+function designSummary(kind,pieces,room,clearances=[]){
+  const typeCounts={},finishCounts={},worktopMaterialCounts={},storage={shelves:0,drawers:0,longHangingBays:0,shortHangingBays:0,openFrontUnits:0,glassFrontUnits:0,slidingFrontUnits:0,slidingMirrorFrontUnits:0};
+  let floorEnvelope=0,deskDrawerConceptCount=0,consoleDrawerConceptCount=0,vanityDrawerConceptCount=0;
+  for(const piece of pieces){
+    typeCounts[piece.type]=(typeCounts[piece.type]??0)+1;
+    if(piece.type==='desk')deskDrawerConceptCount+=cabinetOperationPlan(piece).drawers.length;
+    if(piece.type==='console')consoleDrawerConceptCount+=cabinetOperationPlan(piece).drawers.length;
+    if(piece.type==='vanity')vanityDrawerConceptCount+=cabinetOperationPlan(piece).drawers.length;
+    const finish=piece.finish.replace(/^m-/,'');finishCounts[finish]=(finishCounts[finish]??0)+1;
+    const surface=WORKTOP_TYPES.includes(piece.type)?worktopFor(piece)?.material:null;
+    if(surface)worktopMaterialCounts[surface]=(worktopMaterialCounts[surface]??0)+1;
+    const i=INTERIOR_TYPES.includes(piece.type)?interiorFor(piece):null;
+    if(i){storage.shelves+=i.shelves;storage.drawers+=i.drawers;storage.longHangingBays+=Number(i.hanging==='long');storage.shortHangingBays+=Number(i.hanging==='short');storage.openFrontUnits+=Number(i.front==='open');storage.glassFrontUnits+=Number(i.front==='glass');storage.slidingFrontUnits+=Number(i.front==='sliding');storage.slidingMirrorFrontUnits+=Number(i.front==='sliding-mirror');}
+    if((piece.y??0)===0&&piece.type!=='wall'){const b=bounds(piece);floorEnvelope+=b.w*b.d;}
+  }
+  const p=programme[kind],hasAny=types=>types.some(t=>typeCounts[t]>0);
+  const group=(name,types)=>name==='shelfStorage'?storage.shelves>0:name==='drawerStorage'?storage.drawers>0:name==='workstation'?!!typeCounts.desk&&!!typeCounts.chair:name==='vanityAndChair'?!!typeCounts.vanity&&!!typeCounts.chair:name==='twoOrMoreBedsides'?(typeCounts.bedside??0)>=2:name==='twoOrMoreDesks'?(typeCounts.desk??0)>=2:hasAny(types);
+  return {componentCount:pieces.length,typeCounts,storage,finishCounts,worktopMaterialCounts,nearestZoneEnvelopeGapsMm:zoneGaps(kind,pieces),
+    reservedFloorEnvelopePercent:Math.round(1000*floorEnvelope/(room.w*room.d))/10,
+    ...(deskDrawerConceptCount?{deskDrawerConceptCount}:{}),
+    ...(consoleDrawerConceptCount?{consoleDrawerConceptCount}:{}),
+    ...(vanityDrawerConceptCount?{vanityDrawerConceptCount}:{}),
+    ...(typeCounts.bed?{beddingIllustrativeNotSeparatelyQuoted:true}:{}),
+    ...(typeCounts.tv||typeCounts['media-wall']?{screenSupplyExcluded:true}:{}),
+    essentialZones:p?Object.fromEntries(Object.entries(p.essential).map(([k,types])=>[k,group(k,types)])):{},
+    optionalZones:p?Object.fromEntries(Object.entries(p.optional).map(([k,types])=>[k,group(k,types)])):{},
+    ...(clearances.length?{minimumReportedPlannerGapMm:Math.min(...clearances.map(c=>c.gapMm)),
+      reportedChecksBelowTarget:clearances.filter(c=>!c.meetsPlanningMinimum).length}: {})};
+}
+const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserved items, requested room use, finish and storage requirements; geometry and safety checks override aesthetics. Compare actual candidate programme zones, component counts, storage and reported gaps; choose the best brief match, not blindly the first or largest. Floor envelope is a rectangular reserved footprint, not a verified circulation route. Missing optional zones are not defects unless requested. Do not invent windows, unknown site dimensions, appliance supply, unsupported hardware, lighting or claims of compliance. Use coordinated actual finishes and deliberate focal/secondary zones, not arbitrary clutter or duplicate furniture. In a generous measured room, prefer a complete functional composition over an isolated cabinet strip when the brief calls for the whole room. Use major furniture to form an anchor and supporting furniture only where it serves a purpose: aligned storage banks, reachable side tables, paired bed sides or a separate service/work area. Compare nearest zone envelope gaps as actual geometric distances only, not verified paths or accessibility. Avoid overfilling or chasing piece counts; preserve explicit user requirements before stylistic suggestions. Decorative bedding is illustrative, not separately quoted; TV/media-wall screen supply is excluded. Do not imply a fully furnished-room budget. Inspiration imagery is not an editable model or a photorealistic promise. A priced subtotal excludes listed supply and unverified site/hardware; alternate palettes and refinements must be repriced by the engine. Preserve the layout on ordinary finish/budget/storage follow-ups and make only necessary exact refinements; never silently remove required functionality to reduce cost. Explanation describes real intended edits in the latest user language, with no quote, guarantees, measurements or claims of completion.';
+
+// The exact project revision binds the positional selection. No raw client
+// component ID, name, arbitrary preferences or metadata enter model context.
+export function validateDesignContext(project,input){
+  if(input===undefined)return null;
+  shape(input,[],['budgetJOD','selectedComponentIndex']);
+  if(!Object.keys(input).length)fail('empty design context');
+  if(own(input,'budgetJOD')&&(typeof input.budgetJOD!=='number'||!Number.isFinite(input.budgetJOD)||input.budgetJOD<=0||input.budgetJOD>1000000))fail('invalid active budget');
+  if(own(input,'selectedComponentIndex')&&(!Number.isSafeInteger(input.selectedComponentIndex)||input.selectedComponentIndex<0||
+     !Array.isArray(project?.pieces)||input.selectedComponentIndex>=project.pieces.length))fail('invalid selected component');
+  return {...input};
+}
+const gap=(price,target)=>Math.max(0,Math.round((price-target)*100)/100);
+// Deterministic, read-only demo catalogue comparisons. The public helper
+// calculates its own quote; only the trusted contract builder may reuse one.
+const FINISH_COST_TYPES=new Set(['base','drawer','sink','wall','tall','island','wardrobe','shelving','sideboard','bedside','dresser','display','hob-base','oven-tower','tv','media-wall']);
+const finishKey=v=>typeof v==='string'?v.replace(/^m-/,''):'';
+const cents=v=>Math.round(v*100)/100;
+export function finishCostOptions(project,designContext){
+ return buildFinishCostOptions(project,designContext);
+}
+function buildFinishCostOptions(project,designContext,knownQuote){
+ const focus=validateDesignContext(project,designContext);
+ if(!focus||!own(focus,'budgetJOD')||!Array.isArray(project?.pieces)||!project.pieces.length)return null;
+ const current=knownQuote??estimate(project);
+ const eligible=project.pieces.map((p,i)=>({p,i,finish:finishKey(p.finish)})).filter(({p})=>FINISH_COST_TYPES.has(p.type));
+ const selected=own(focus,'selectedComponentIndex'),pool=selected?eligible.filter(x=>x.i===focus.selectedComponentIndex):eligible;
+ const scope=selected?'selected-component':'all-eligible-cabinetry';
+ if(!pool.length)return null;
+ // These visible or supplied furnishing omissions are not separately quoted,
+ // just as in the manual estimate/voice disclosure. No model authority.
+ const unquotedFurnishing=project.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)||project.kind==='office'&&(p.type==='desk'||p.type==='chair'||p.type==='shelving'&&interiorFor(p)?.front==='open'));
+ const exclusions={
+  applianceSupplyExcluded:[...new Set((current.excludedItems??[]).map(x=>x.type))],
+  unquotedSlidingFronts:!!current.unquotedFronts?.length,
+  unquotedLighting:!!current.unquotedLighting?.length,
+  ...(current.unquotedTableProfiles?.length?{unquotedTableProfiles:true}:{}),
+  ...(current.unquotedSectionalHands?.length?{unquotedSectionalHands:true}:{}),
+  ...(current.unquotedUpholsteryProfiles?.length?{unquotedUpholsteryProfiles:true}:{}),
+  ...(current.unquotedGlazingProfiles?.length?{unquotedGlazingProfiles:true}:{}),
+  unquotedFurnishing
+ };
+ const options=[];
+ for(const targetFinish of ['white','sand','oak']){
+  let rows=pool.filter(x=>FINISHES[x.finish]>FINISHES[targetFinish]),candidateScope=scope,candidateSource;
+  // Scope is target-specific: a 14-piece kitchen may have only three walnut
+  // pieces that actually become cheaper in oak. Do not truncate a group.
+  if(rows.length>12){
+   const g=Object.keys(FINISHES).map(f=>({finish:f,rows:rows.filter(x=>x.finish===f)})).filter(g=>g.rows.length&&g.rows.length<=12).sort((a,b)=>b.rows.length-a.rows.length||FINISHES[b.finish]-FINISHES[a.finish])[0];
+   if(!g)continue;rows=g.rows;candidateScope='same-finish-cabinet-group';candidateSource=g.finish;
+  }
+  const indices=new Set(rows.map(x=>x.i));
+  if(!indices.size)continue;
+  const proposal={...project,pieces:project.pieces.map((p,i)=>indices.has(i)?{...p,finish:targetFinish}:p)};
+  const quote=estimate(proposal),components=[...indices].filter(i=>quote.items[i].amount<current.items[i].amount).map(i=>'component-'+(i+1));
+  // Omitting a zero-cent line changes neither the candidate subtotal nor the
+  // exact alias set that needs a material change to realize that saving.
+  const savingJOD=cents(current.total-quote.total);if(!components.length||savingJOD<=0)continue;
+  const quoteIncomplete=!!(quote.unquotedFronts?.length||quote.unquotedLighting?.length||quote.unquotedTableProfiles?.length||quote.unquotedSectionalHands?.length||quote.unquotedUpholsteryProfiles?.length||quote.unquotedGlazingProfiles?.length||quote.excludedItems?.length||unquotedFurnishing);
+  const pricedSubtotalUnderTarget=quote.total<=focus.budgetJOD;
+  options.push({targetFinish,provisional:true,scope:candidateScope,...(candidateSource?{sourceFinish:candidateSource}:{}),components,pricedSubtotalJOD:quote.total,savingJOD,pricedScopeGapJOD:gap(quote.total,focus.budgetJOD),quoteIncomplete,budgetFitKnown:!quoteIncomplete,pricedScopeWithinTarget:quoteIncomplete?null:pricedSubtotalUnderTarget,pricedSubtotalUnderTarget});
+ }
+ if(!options.length)return null;
+ return {scope,exclusions,options,instruction:'Optional same-geometry priced-scope comparisons only. Precisely the listed aliases have a lower demo line price; all other finishes, dimensions, fittings, worktops, manual lighting, openings and IDs stay unchanged. A same-finish-cabinet-group is a bounded subset, never all cabinets. Do not assume consent or substitute a requested material; choose only if the latest request allows it. Apply exact separate finish update edits only, not layout replacement. These are demo subtotals, never full furnished-room budgets; supply, site work, unquoted hardware, furnishings and installation remain excluded. Recompute proposal quote after all actual edits.'};
+}
+
+
+// Questions are deliberately bounded, plain single questions, not executable
+// operations, links, a substitute quote, or claims of completed work.
+export function validateClarification(question){
+  if(typeof question!=='string'||question.trim().length<8||question.length>300||
+     /[\x00-\x1f\x7f<>]|https?:|www\.|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|(?:\d[\d\s().+-]{7,}\d)/iu.test(question)||
+     !/[?؟]$/u.test(question.trim())||(question.match(/[?؟]/gu)||[]).length!==1||
+     /\b(?:phone|email|home address|full name|contact details|password|credentials?|api key|national id)\b|رقم الهاتف|رقم الجوال|البريد الإلكتروني|عنوان المنزل|الاسم الكامل|كلمة المرور|رقم الهوية/iu.test(question)||
+     /\p{Sc}|(?:\d\s*(?:JOD|USD|EUR|دينار|دنانير|دولار|يورو)|(?:JOD|USD|EUR)\s*\d)/iu.test(question)||
+     /\b(?:guarantee[d]?|approved|successfully|manufacturing-ready|installed|applied)\b|معتمد|تم التنفيذ|جاهز للتصنيع/iu.test(question))fail('invalid clarification question');
+  return question.trim();
+}
+/**
+ * Build one server-owned tool schema and a minimal design context.
+ * Project names, project IDs, customer data, price overrides and supplier
+ * information are never placed in model context. Model-visible component
+ * identifiers are opaque positional aliases, not user-controlled record IDs.
+ * The trusted relay, not the model, binds a validated output to its snapshot.
+ */
+export function proposalContract(project,{allowRoomChange=false,allowRemove=false}={},designContext){
+  if(typeof allowRoomChange!=='boolean'||typeof allowRemove!=='boolean'||validate(project).length)fail('invalid trusted scope or project');
+  const snapshot=structuredClone(project),revision=projectRevision(snapshot),focus=validateDesignContext(snapshot,designContext);
+  // Keep context comfortably below the old relay's byte cap. Larger scenes
+  // need a deliberately scoped selection, not silent truncation of geometry.
+  if(snapshot.pieces.length>80)fail('select a smaller design before requesting AI');
+  const aliases=new Map(snapshot.pieces.map((p,i)=>['component-'+(i+1),p.id]));
+  const ids=[...aliases.keys()];
+  const prepared=(allowRemove||!ids.length)?prepareLayoutValidation(snapshot):null;
+  const candidates=prepared?.candidates??[];
+  const layoutIds=[...new Set(candidates.flatMap(c=>c.componentAliases.map(a=>a.alias)))];
+  const allIds=[...ids,...layoutIds];
+  const operations=['add',...(allIds.length?['update']:[]),...(allowRemove&&ids.length?['remove']:[]),...(allowRoomChange?['room']:[])];
+  const piece=obj({type:{type:'string',enum:CATALOG.map(c=>c.type)},...fields},
+    ['type','w','d','h','x','z','rotation','finish']);
+  const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
+  const tool={type:'function',function:{name:'propose_design',
+    description:'Propose a complete editable design change, never apply it. Use only real supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. Preserve fixed desk, console and vanity drawer clearances. Lighting is manual-only. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Up to twelve changes. Read the actual currentDesign and layoutGeometries program summaries and supported stylePlaybook. Select a complete, deliberate functional composition for full-room requests when it fits; prefer a coherent palette and focal element over disconnected furniture. Compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
+    parameters:obj({edits:{type:'array',items:edit},explanation:{type:'string'},clarification:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
+  const actualRoomReview=['living','office','entryway'].includes(snapshot.kind)&&snapshot.pieces.length?reviewProject(snapshot):null;
+  const livingAccess=snapshot.kind==='living'&&actualRoomReview?actualRoomReview.clearances.filter(c=>['SEATING_FRONT_ACCESS','STORAGE_FRONT_ACCESS'].includes(c.code)).map(c=>{
+    const i=snapshot.pieces.findIndex(p=>p.id===c.pieceId);
+    return {component:ids[i],side:c.direction,gapMm:c.mm,targetMm:c.code==='SEATING_FRONT_ACCESS'?500:snapshot.pieces[i].type==='console'?REVIEW_THRESHOLDS.livingConsoleAccessMm:REVIEW_THRESHOLDS.livingStorageAccessMm,kind:c.code};
+  }):null;
+  const officeAccess=snapshot.kind==='office'&&actualRoomReview?actualRoomReview.clearances.filter(c=>['OFFICE_DESK_FRONT_ACCESS','OFFICE_CHAIR_REAR_ACCESS','OFFICE_STORAGE_FRONT_ACCESS','SEATING_FRONT_ACCESS','WARDROBE_FRONT_ACCESS'].includes(c.code)).map(c=>{
+    const i=snapshot.pieces.findIndex(p=>p.id===c.pieceId),desk=ids[snapshot.pieces.findIndex(p=>p.id===c.deskId)];
+    const target=c.code==='OFFICE_CHAIR_REAR_ACCESS'?800:c.code==='OFFICE_DESK_FRONT_ACCESS'?REVIEW_THRESHOLDS.officeDeskAccessMm:c.code==='OFFICE_STORAGE_FRONT_ACCESS'?snapshot.pieces[i].type==='console'?REVIEW_THRESHOLDS.officeConsoleAccessMm:REVIEW_THRESHOLDS.officeStorageAccessMm:c.code==='SEATING_FRONT_ACCESS'?REVIEW_THRESHOLDS.seatingAccessMm:REVIEW_THRESHOLDS.wardrobeAccessMm;
+    return {component:ids[i],...(desk?{desk}:{}),side:c.direction,gapMm:c.mm,targetMm:target,kind:c.code};
+  }):null;
+  const officeErgonomicAdvisories=snapshot.kind==='office'&&actualRoomReview?actualRoomReview.checks.filter(c=>['OFFICE_DESK_ERGONOMICS','OFFICE_CHAIR_ERGONOMICS'].includes(c.code)).map(c=>({component:ids[snapshot.pieces.findIndex(p=>p.id===c.pieceId)],metric:c.direction,valueMm:c.valueMm,targetMm:c.thresholdMm,kind:c.code})):null;
+  const entrywayAccess=snapshot.kind==='entryway'&&actualRoomReview?actualRoomReview.clearances.filter(c=>['ENTRY_STORAGE_FRONT_ACCESS','ENTRY_CONSOLE_FRONT_ACCESS','ENTRY_BENCH_FRONT_ACCESS','WARDROBE_FRONT_ACCESS'].includes(c.code)).map(c=>{
+    const target=c.code==='ENTRY_STORAGE_FRONT_ACCESS'?REVIEW_THRESHOLDS.entryStorageAccessMm:c.code==='ENTRY_CONSOLE_FRONT_ACCESS'?800:c.code==='ENTRY_BENCH_FRONT_ACCESS'?600:REVIEW_THRESHOLDS.wardrobeAccessMm;
+    return {component:ids[snapshot.pieces.findIndex(p=>p.id===c.pieceId)],side:c.direction,gapMm:c.mm,targetMm:target,kind:c.code};
+  }):null;
+  const conceptDrawers=type=>snapshot.pieces.flatMap((p,i)=>{
+    if(p.type!==type)return [];
+    const operation=cabinetOperationClearance(snapshot,p.id,{door:0,drawer:1});
+    if(!operation.drawers.length)return [];
+    return [{component:ids[i],drawers:operation.drawers.map(d=>({part:d.part,maxExtensionMm:d.maxExtensionMm})),
+      warnings:operation.warnings.map(w=>{
+        const component=ids[snapshot.pieces.findIndex(p=>p.id===w.targetId)],opening=(snapshot.room.features??[]).findIndex(f=>f.id===w.targetId),column=(snapshot.room.columns??[]).findIndex(c=>c.id===w.targetId);
+        return {part:w.part,code:w.code,target:w.code==='POSSIBLE_OPENING_SWEEP'&&opening>=0?'opening-'+(opening+1):column>=0?'column-'+(column+1):component??'room-boundary',...(Number.isFinite(w.obstructedTravelMm)?{obstructedTravelMm:w.obstructedTravelMm}:{})};
+      })}];
+  });
+  const deskDrawerConcepts=conceptDrawers('desk'),consoleDrawerConcepts=conceptDrawers('console'),vanityDrawerConcepts=conceptDrawers('vanity');
+  const currentEstimate=actualRoomReview?.estimate??estimate(snapshot);
+  const currentUnquoted=(currentEstimate.unquotedFronts??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],front:x.front,reason:x.reason}));
+  const currentUnquotedLighting=(currentEstimate.unquotedLighting??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],lighting:x.lighting,reason:x.reason}));
+  const currentUnquotedTableProfiles=(currentEstimate.unquotedTableProfiles??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],tableProfile:x.tableProfile,reason:x.reason}));
+  const currentUnquotedSectionalHands=(currentEstimate.unquotedSectionalHands??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],sectionalHand:x.sectionalHand,reason:x.reason}));
+  const currentUnquotedUpholsteryProfiles=(currentEstimate.unquotedUpholsteryProfiles??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],upholsteryProfile:x.upholsteryProfile,reason:x.reason}));
+  const currentUnquotedGlazingProfiles=(currentEstimate.unquotedGlazingProfiles??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],glazingProfile:x.glazingProfile,reason:x.reason}));
+  const quoteIncomplete=currentUnquoted.length>0||currentUnquotedLighting.length>0||currentUnquotedTableProfiles.length>0||currentUnquotedSectionalHands.length>0||currentUnquotedUpholsteryProfiles.length>0||currentUnquotedGlazingProfiles.length>0;
+  const finishCostComparison=focus?buildFinishCostOptions(snapshot,focus,currentEstimate):null;
+  const unquotedScope={...(currentUnquoted.length?{unquotedSlidingFronts:currentUnquoted}:{}),...(currentUnquotedLighting.length?{unquotedLighting:currentUnquotedLighting}:{}),...(currentUnquotedTableProfiles.length?{unquotedTableProfiles:currentUnquotedTableProfiles}:{}),...(currentUnquotedSectionalHands.length?{unquotedSectionalHands:currentUnquotedSectionalHands}:{}),...(currentUnquotedUpholsteryProfiles.length?{unquotedUpholsteryProfiles:currentUnquotedUpholsteryProfiles}:{}),...(currentUnquotedGlazingProfiles.length?{unquotedGlazingProfiles:currentUnquotedGlazingProfiles}:{})};
+  const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm})),...((snapshot.room.columns??[]).length?{columns:snapshot.room.columns.map(({x,z,w,d},i)=>({id:'column-'+(i+1),x,z,w,d}))}:{})},pieces:snapshot.pieces.map((p,i)=>({
+    id:ids[i],type:p.type,...(own(p,'lighting')?{lighting:p.lighting}:{}),...(own(p,'tableProfile')?{tableProfile:p.tableProfile}:{}),...(own(p,'sectionalHand')?{sectionalHand:p.sectionalHand}:{}),...(own(p,'upholsteryProfile')?{upholsteryProfile:p.upholsteryProfile}:{}),...(own(p,'glazingProfile')?{glazingProfile:p.glazingProfile}:{}),...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
+  })),catalogue:CATALOG.map(({type,w,d,h,category,rate,priceStatus})=>({type,category,w,d,h,baselineDemoRateJOD:rate,...(priceStatus?{priceStatus}:{}),supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type),...(type==='wardrobe'?{slidingFronts:{supported:SLIDING_FRONTS,minWidthMm:1200,minDepthMm:600,drawers:0,panelMm:18,priceStatus:'unquoted-sliding-front'}}:{})})),finishes:Object.keys(FINISHES),finishPriceMultipliers:FINISHES,
+    ...(focus?{designContext:{
+      ...(own(focus,'budgetJOD')?{targetBudgetJOD:focus.budgetJOD,currentPricedScopeGapJOD:gap(currentEstimate.total,focus.budgetJOD),
+        currentPricedScopeWithinTarget:quoteIncomplete?null:currentEstimate.total<=focus.budgetJOD,
+        ...(quoteIncomplete?{quoteIncomplete:true,pricedSubtotalUnderTarget:currentEstimate.total<=focus.budgetJOD,...unquotedScope}:{}),
+        budgetInstruction:'Active budget is a priced-scope target, not permission to remove functionality or a full furnished-room quotation. Compare actual component estimates and keep the layout unless explicitly authorized. Sliding/front surcharge and manual lighting installation are unquoted; where present, subtotal gap is only a lower bound and budget fit is unknown.'}:{}),
+      ...(finishCostComparison?{finishCostComparison}:{}),
+      ...(own(focus,'selectedComponentIndex')?{selectedComponent:'component-'+(focus.selectedComponentIndex+1),
+        selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
+    }}:{}),
+    currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
+      ...(deskDrawerConcepts.length?{deskDrawerConcepts,deskDrawerInstruction:'Integral desk drawer travel is a fixed concept envelope, not editable hardware or certified construction. Do not add interior fields to a desk; preserve or improve actual sweep clearance against furniture, measured openings and room boundaries.'}:{}),
+      ...(vanityDrawerConcepts.length?{vanityDrawerConcepts,vanityDrawerInstruction:'Vanity drawers are fixed concept envelopes; deck/mirror stay fixed. No unsupported interior fields; preserve or improve sweep clearance. حافظ على خلوص الأدراج.'}:{}),
+      ...(consoleDrawerConcepts.length?{consoleDrawerConcepts,consoleDrawerInstruction:'Integral console drawer travel is a fixed concept envelope, not editable hardware or certified construction. Do not add interior fields to a console; preserve or improve actual sweep clearance against furniture, measured openings and room boundaries.'}:{}),
+      ...(livingAccess?.length?{livingConceptAccess:livingAccess,livingAccessInstruction:'Actual directional floor-envelope gaps, not a verified path; preserve or improve existing shortfalls, no new furniture or operation obstruction.'}:{}),
+      ...(officeAccess?{officeConceptAccess:officeAccess,pairedWorkstations:officeAccess.filter(c=>c.kind==='OFFICE_CHAIR_REAR_ACCESS').length,officeErgonomicAdvisories,officeAccessInstruction:'Directional concept gaps and actual paired chair/desk aliases; preserve or improve existing shortfalls and ergonomic dimensions. No certified ergonomic, accessibility or installation claim.'}:{}),
+      ...(entrywayAccess?{entrywayConceptAccess:entrywayAccess,entrywayAccessInstruction:'Actual directional furniture-front gaps, not a verified route. Preserve measured door reserves and improve or retain existing clearances without obstructing cabinet operation.'}:{}),
+      pricedSubtotalJOD:currentEstimate.total,applianceSupplyExcluded:currentEstimate.excludedItems?.map(x=>x.type)||[],
+      componentAmountsJOD:currentEstimate.items.map((x,i)=>[ids[i],x.amount]),...(quoteIncomplete?{quoteIncomplete:true,...unquotedScope}:{})},
+    designPolicy:DESIGN_POLICY,stylePlaybook:STYLE_PLAYBOOK,stylePlaybookInstruction:'Suggestions only. Candidate geometry and actual finish/worktop rows remain authoritative; palette maps only recolour existing components. A suggested worktop must be selected through an exact supported edit, not assumed. Explicit user materials and measured constraints take precedence.',roomProgramme:programme[snapshot.kind]?.intent??'Use the measured project and explicit requested functional zones; do not invent unsupported components.',
+    ...(snapshot.kind==='entryway'?{entrywayConceptTargets:{storageFrontMm:REVIEW_THRESHOLDS.entryStorageAccessMm,consoleFrontMm:REVIEW_THRESHOLDS.entryConsoleAccessMm,benchFrontMm:REVIEW_THRESHOLDS.entryBenchAccessMm,premiumConsoleFrontMm:800,premiumBenchFrontMm:600}}:{}),
+    ...(snapshot.kind==='office'?{officeConceptTargets:{...OFFICE_ERGONOMIC_LIMITS,chairRearMm:REVIEW_THRESHOLDS.officeChairRearMm,premiumChairRearMm:800,deskFrontMm:REVIEW_THRESHOLDS.officeDeskAccessMm,storageFrontMm:REVIEW_THRESHOLDS.officeStorageAccessMm,consoleFrontMm:REVIEW_THRESHOLDS.officeConsoleAccessMm}}:{}),
+    ...((snapshot.room.columns??[]).length?{measuredColumnInstruction:'Measured columns are permanent full-height physical obstacles. Coordinates x,z are whole millimetres from west and north. Preserve them exactly; do not edit, remove, price, invent or move columns. Do not overlap with any furniture elevation. The manual guided comparison can provide an existing measured editable design, but the AI whole-room layout replacement macro remains disabled for rooms with columns. Propose only exact compatible measured edits to this snapshot or ask a concise clarification if no safe design is possible.'}:{}),...(currentUnquotedGlazingProfiles.length?{manualGlazingProfileInstruction:'Selected tinted or frosted glazing is a protected manual concept glass profile, not a supplier glass specification or price. Preserve it and the effective glass front on the same cabinet. No AI profile changes or reset, removal of profiled cabinets, opaque front conversion or whole-layout replacement. Ordinary finish changes may change the cabinet board but not the glazing; quote fit remains unknown.'}:{}),...(currentUnquotedUpholsteryProfiles.length?{manualUpholsteryProfileInstruction:'The non-standard upholstery fabric is a protected manual concept profile, not a verified supplier textile or price. Preserve it on the same furniture. No AI upholstery changes, removing profiled furniture or whole-layout replacement. Ordinary frame finish changes do not change the protected fabric; quote fit remains unknown.'}:{}),...(currentUnquotedSectionalHands.length?{manualSectionalHandInstruction:'Right-hand return is as viewed facing the sofa, not a room direction. This sectional configuration is manual-only and unquoted. Preserve the same unit and hand; no AI reset, removal or whole-layout replacement. Existing rectangular footprint and safety checks remain authoritative; no price or full budget-fit claim.'}:{}),...(currentUnquotedTableProfiles.length?{manualTableProfileInstruction:'Rounded tabletop profile is manual-only and its machining is unquoted. Preserve the same table and profile; no AI profile edits, removing rounded tables or whole-layout replacement. Bounding footprint and existing geometry rules remain authoritative; no full price or budget-fit claim.'}:{}),...(currentUnquotedLighting.length?{manualLightingInstruction:'Existing manual vertical-led lighting is protected; no AI edits to lighting, removals of lit units or whole-layout replacement. LED hardware and installation are unquoted.'}:{}),allowRoomChange,allowRemove,...(candidates.length?{
+      layoutCandidates:candidates.map(c=>({id:c.id,style:c.style,topology:c.topology,description:c.label,...(c.storageIntent?{storageIntent:c.storageIntent}:{}),...(c.frontPreference?{frontPreference:c.frontPreference}:{}),
+        geometry:c.geometryKey,palette:c.palette,...(c.canonicalLuxury?{canonicalLuxury:true}:{}),...(c.style==='warm'||c.canonicalLuxury?{pricedSubtotalJOD:c.baseEstimate.total}:{warmPaletteReferenceSubtotalJOD:c.baseEstimate.total}),
+        ...(focus&&own(focus,'budgetJOD')?{...(c.canonicalLuxury?{pricedScopeGapJOD:gap(c.baseEstimate.total,focus.budgetJOD)}:{warmPaletteReferenceGapJOD:gap(c.baseEstimate.total,focus.budgetJOD)}),...(c.baseEstimate.unquotedFronts?.length?{warmPaletteReferenceGapIsLowerBound:true,budgetFitKnown:false}:{})}:{}),
+        applianceSupplyExcluded:c.baseEstimate.excludedItems?.map(x=>x.type)||[],...(c.baseEstimate.unquotedFronts?.length?{quoteIncomplete:true,unquotedSlidingFronts:c.baseEstimate.unquotedFronts.map(x=>({component:c.componentAliases.find(a=>a.piece.id===x.id)?.alias,front:x.front,reason:x.reason}))}:{})})),
+      layoutGeometries:candidates.filter(c=>c.style==='warm'||c.canonicalLuxury).map(c=>({id:c.geometryKey,program:designSummary(snapshot.kind,c.componentAliases.map(a=>a.piece),snapshot.room,c.clearances),clearances:c.clearances.map(a=>[a.side,a.gapMm,a.planningMinimumMm,c.componentAliases.find(x=>x.piece.id===a.component)?.alias??null]),
+        components:c.componentAliases.map(({alias,piece:p})=>[alias,p.type,p.x,p.z,p.w,p.d,p.h,p.rotation,p.finish,p.y??0,
+          p.interior?[p.interior.front,p.interior.shelves,p.interior.drawers,p.interior.hanging,p.interior.panelMm]:null,
+          p.worktop?[p.worktop.material,p.worktop.thicknessMm]:null])})),
+      layoutClearanceColumns:['side','gapMm','planningMinimumMm','componentAliasOrNullForGeneralCheck'],
+      layoutComponentColumns:['alias','type','x','z','w','d','h','rotation','referenceFinish','y','interior [front,shelves,drawers,hanging,panelMm]','worktop [material,thicknessMm]'],
+      layoutInstruction:'Each layout candidate uses its specified geometry and palette mapping over the referenceFinish column. A canonicalLuxury candidate has its own exact premium planner geometry, finish rows and priced subtotal, not a recolour of a warm layout. A clearance row identifies the measured component alias when known, or null for general room checks; do not infer verified routes or exact access for unrelated furniture. Use only selected-piece-N aliases within that chosen geometry. Unpriced appliance supply and sliding-front scopes are excluded from provisional subtotals; budget fit is unknown when unquoted fronts are present. Choose a sliding frontPreference only for an explicit front request and preserve that preference in all wardrobe refinements. Alternate palette amounts are warm-palette references only; the exact selected palette and refinements are priced by the engine after model response.'
+    }: {})};
+  const read=(response,currentProject=snapshot)=>{
+    if(projectRevision(currentProject)!==revision)fail('project changed while the proposal was running');
+    const message=response?.message??response;
+    if(!plain(message)||message.role!=='assistant'||!Array.isArray(message.tool_calls)||message.tool_calls.length!==1)fail('expected exactly one complete structured proposal');
+    const call=message.tool_calls[0];
+    if(!plain(call)||call.type!=='function'||!plain(call.function)||call.function.name!=='propose_design'||call.thought_signature)fail('unsupported tool or route');
+    let args=call.function.arguments;
+    if(typeof args==='string'){
+      if(args.length>24000)fail('proposal too large');
+      try{args=JSON.parse(args);}catch{fail('invalid arguments JSON');}
+    }
+    shape(args,['edits','explanation'],['layoutCandidate','clarification']);
+    if(own(args,'clarification')){
+      if(!Array.isArray(args.edits)||args.edits.length!==0||args.explanation!==''||own(args,'layoutCandidate'))fail('clarification cannot contain design operations');
+      return {clarification:{question:validateClarification(args.clarification)}};
+    }
+    const selected=own(args,'layoutCandidate')?prepared?.select(args.layoutCandidate):null;
+    if(own(args,'layoutCandidate')&&!selected)fail('layout replacement not authorized or unknown candidate');
+    if(!Array.isArray(args.edits)||args.edits.length<(selected?0:1)||args.edits.length>12)fail('invalid edit count');
+    const prefix=selected?.edits??[];
+    const activeAliases=selected?new Map(selected.componentAliases.map(a=>[a.alias,a.id])):aliases;
+    const used=new Set([...snapshot.pieces.map(p=>p.id),...prefix.filter(e=>e.op==='add').map(e=>e.piece.id)]);
+    const nextId=()=>{let i=1;while(used.has('proposal-piece-'+i))i++;const id='proposal-piece-'+i;used.add(id);return id;};
+    const target=id=>{if(!activeAliases.has(id))fail('unknown selected component');return activeAliases.get(id);};
+    const edits=args.edits.map(e=>{
+      if(!plain(e)||!operations.includes(e.op)||selected&&!['add','update'].includes(e.op))fail('operation not authorized');
+      if(e.op==='add'){
+        shape(e,['op','piece']);
+        shape(e.piece,['type','w','d','h','x','z','rotation','finish'],['y','interior','worktop']);
+        if(!Object.hasOwn(FINISHES,e.piece.finish))fail('unsupported catalogue finish');
+        return {op:'add',piece:{...e.piece,id:nextId()}};
+      }
+      if(e.op==='update'){
+        shape(e,['op','id','patch']);shape(e.patch,[],modelFields);
+        if(own(e.patch,'finish')&&!Object.hasOwn(FINISHES,e.patch.finish))fail('unsupported catalogue finish');
+        return {op:'update',id:target(e.id),patch:e.patch};
+      }
+      if(e.op==='remove'){
+        shape(e,['op','id']);return {op:'remove',id:target(e.id)};
+      }
+      shape(e,['op','patch']);shape(e.patch,[],['w','d','h']);
+      return {op:'room',patch:e.patch};
+    });
+    const envelope={version:1,projectId:currentProject.id,baseRevision:revision,edits:[...prefix,...edits],explanation:args.explanation,...(selected?{layout:{candidate:selected.id,prefixCount:prefix.length}}:{})};
+    return {envelope,review:prepared?prepared.review(currentProject,envelope):validateProposal(currentProject,envelope)};
+  };
+  return {tool,context,read};
+}

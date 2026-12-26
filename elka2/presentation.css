@@ -1,0 +1,143 @@
+.elka-render-presentation{box-sizing:border-box;padding:clamp(12px,2.5vw,32px);width:min(100vw,1480px);height:min(100dvh,100vh);max-width:100vw;max-height:100dvh;border:none;background:#fbfaf7;color:#27231f;overflow:auto;margin:auto}
+.elka-render-presentation[open]{display:grid;grid-template-rows:auto minmax(180px,1fr) auto auto;gap:12px}
+.elka-render-presentation::backdrop{background:rgba(31,28,26,.72)}
+.elka-render-presentation-header,.elka-render-presentation-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.elka-render-presentation-header h2,.elka-render-presentation-header p,.elka-render-presentation-instructions{margin:0}
+.elka-render-presentation-canvas{display:block;width:100%;height:100%;min-height:180px;background:#eee8df}
+.elka-render-presentation-canvas:focus-visible,.elka-render-presentation button:focus-visible{outline:2px solid #856847;outline-offset:3px}
+.elka-render-presentation-footer button,.elka-render-presentation-header button{min-height:44px}
+@media(prefers-reduced-motion:reduce){.elka-render-presentation,.elka-render-presentation *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.elka-image-presentation[open]{grid-template-rows:auto minmax(180px,1fr) auto}
+.elka-image-presentation-stage{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:180px;gap:8px;background:#efe9e0;padding:8px}
+.elka-image-presentation-render{display:block;width:100%;height:100%;min-height:0;object-fit:contain}
+.elka-image-presentation-render[hidden]{display:none}
+.elka-image-presentation-status{margin:0;padding:4px 8px;font-size:.88rem}
+.elka-image-presentation-angles{display:flex;flex-wrap:wrap;gap:6px}
+.elka-image-presentation-angles button[aria-pressed=true]{background:#76503b;color:#fff}
+
+/* Immersive atelier preview. Keep room-level imagery distinct from the exact
+   full-model/technical views; no cropping or substitutions. */
+.elka-render-presentation.elka-image-presentation{background:#2c211a;color:#f7ead6;padding:clamp(12px,2vw,24px)}
+.elka-image-presentation .elka-render-presentation-header{padding:0 0 8px;border-bottom:1px solid #68513a}
+.elka-image-presentation .elka-render-presentation-header h2{color:#fff6e8;font-weight:400}
+.elka-image-presentation .elka-render-presentation-header p{color:#dac2a7}
+.elka-image-presentation .elka-render-presentation-header .quiet{background:#463326;color:#f9e9d4;border:1px solid #8e7053}
+.elka-image-presentation .elka-image-presentation-stage{background:#38291e;border:1px solid #70563c;position:relative;gap:0}
+.elka-image-presentation .elka-image-presentation-render{background:#38291e;object-fit:contain}
+.elka-image-presentation .elka-image-presentation-status{background:#453126;color:#f0dcc2;font-size:12px;line-height:1.45;padding:9px 12px}
+.elka-image-presentation .elka-styling-toggle{color:#ead7bc;background:#39291e;border:1px solid #70563c;padding:8px 10px;min-height:40px;line-height:1.3}
+.elka-image-presentation .elka-styling-toggle[hidden]{display:none}
+.elka-image-presentation .elka-image-presentation-angles{background:#39291f;border:1px solid #75593d}
+.elka-image-presentation .elka-image-presentation-angles button{color:#f2dfc2;background:transparent;border-color:transparent}
+.elka-image-presentation .elka-image-presentation-angles button[aria-pressed=true]{color:#39281a;background:#e0c19a;border-color:#e0c19a;font-weight:700}
+.elka-image-presentation .elka-render-presentation-footer>.primary{background:#dfc29e;border-color:#dfc29e;color:#3c2a1b;font-weight:700}
+.elka-image-presentation .elka-render-presentation-footer>.primary:not(:disabled):hover{background:#f4dab8}
+.elka-image-presentation button:focus-visible,.elka-image-presentation input:focus-visible{outline:2px solid #e6c59b;outline-offset:2px}
+.elka-image-presentation [data-preview-camera=room]{font-weight:700}
+@media(max-width:640px) and (orientation:portrait){
+ .elka-render-presentation.elka-image-presentation{padding:12px;align-content:start}
+ .elka-render-presentation.elka-image-presentation[open]{grid-template-rows:auto auto auto auto;gap:9px}
+ .elka-image-presentation .elka-render-presentation-header{gap:6px}
+ .elka-image-presentation .elka-render-presentation-header h2{font-size:23px}
+ .elka-image-presentation .elka-render-presentation-header p{font-size:12px;max-width:32ch}
+ .elka-image-presentation .elka-image-presentation-stage{grid-template-rows:auto auto;min-height:0}
+ .elka-image-presentation .elka-image-presentation-render:not([hidden]){width:100%;height:auto;max-height:none;aspect-ratio:14/9}
+ .elka-image-presentation .elka-image-presentation-stage[aria-busy=true]{min-height:160px;grid-template-rows:minmax(115px,1fr) auto}
+ .elka-image-presentation .elka-image-presentation-status{font-size:11px;line-height:1.45}
+ .elka-image-presentation .elka-image-presentation-angles button{font-size:12px;min-height:44px}
+ .elka-image-presentation .elka-render-presentation-footer>.primary{min-height:46px}
+}
+@media(max-width:640px) and (orientation:portrait){
+ .elka-image-presentation .elka-render-presentation-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+ .elka-image-presentation .elka-render-presentation-header .quiet{align-self:start;white-space:normal;max-width:105px;font-size:12px}
+ .elka-image-presentation .elka-render-presentation-header h2{font-size:22px;line-height:1.2}
+ .elka-image-presentation .elka-render-presentation-header p{font-size:11px}
+}
+
+/* Tall furniture detail is photographed by the actual renderer in a portrait
+   frame. Respect that natural ratio; never crop doors or extended drawers. */
+.elka-image-presentation .elka-image-presentation-stage[data-preview-orientation=portrait] .elka-image-presentation-render{object-fit:contain}
+@media(max-width:870px) and (orientation:portrait){
+ .elka-image-presentation .elka-image-presentation-stage[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){width:100%;height:auto;aspect-ratio:auto;max-height:min(60vh,660px);object-fit:contain}
+}
+@media(max-width:640px) and (orientation:portrait){
+ .elka-image-presentation .elka-image-presentation-stage[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){width:100%;height:auto;aspect-ratio:auto;max-height:54vh;object-fit:contain}
+}
+/* Portrait inspection may be taller than the phone viewport; let the modal
+   scroll instead of compressing the stage grid and clipping its image. */
+@media(max-width:870px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait][open]{grid-template-rows:auto auto auto auto;align-content:start;overflow:auto}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-stage[data-preview-orientation=portrait]{grid-template-rows:auto auto;align-self:start;min-height:max-content;overflow:visible}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){display:block;width:100%;height:auto;max-height:min(60vh,660px);aspect-ratio:auto;object-fit:contain}
+}
+@media(max-width:640px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-render:not([hidden]){max-height:54vh}
+}
+@media(max-width:870px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait][open]{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait][open]>*{flex:0 0 auto;min-height:0}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-stage[data-preview-orientation=portrait]{display:flex;flex-direction:column;align-items:stretch;min-height:0;overflow:visible}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-orientation=portrait] .elka-image-presentation-status{flex:0 0 auto}
+}
+
+/* Pixel inspection is local and view-only. Fit keeps the existing presentation
+   proportions; actual-size mode has its own bounded, native-scroll viewport. */
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle{display:flex;gap:4px;padding:3px;border:1px solid #8e7053;background:#39291e}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button{min-height:44px;padding:6px 12px;white-space:normal;font-size:12px;line-height:1.3;color:#f3dfc5;background:transparent;border:1px solid transparent}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button[aria-pressed=true]{background:#dfc29e;color:#38291e;border-color:#dfc29e;font-weight:700}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button:disabled{opacity:.45;cursor:not-allowed}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-help{font-size:11px;line-height:1.4;color:#dac2a7;margin:0;max-width:46ch}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-help[hidden]{display:none}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport{min-height:0;min-width:0;width:100%;overflow:hidden;display:block;direction:ltr;grid-row:1}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual]{overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;max-height:min(56vh,620px);max-height:min(56dvh,620px);cursor:grab;-webkit-overflow-scrolling:touch}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-viewport[data-zoom=actual]:active{cursor:grabbing}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-viewport[data-zoom=actual]:focus-visible{outline:2px solid #e6c59b;outline-offset:-2px}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual] .elka-image-presentation-render:not([hidden]){display:block;width:var(--image-pixel-width);height:var(--image-pixel-height);max-width:none;max-height:none;min-width:0;aspect-ratio:auto;object-fit:contain;margin-inline:auto;user-select:none;-webkit-user-select:none}
+@media(max-width:870px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual]{height:min(52vh,580px);height:min(52dvh,580px);max-height:none}
+}
+@media(max-width:640px) and (orientation:portrait){
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-controls{grid-column:1/-1;gap:4px 8px}
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle{padding:2px}
+ dialog.elka-render-presentation.elka-image-presentation .elka-image-zoom-toggle button{padding:6px 11px}
+}
+/* A portrait flex stage must not grow to the intrinsic 100% pixel width:
+   the independent scroll viewport contains that width in either language. */
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage{box-sizing:border-box;min-width:0;width:100%;max-width:100%}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-viewport{box-sizing:border-box;max-width:100%}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-stage .elka-image-presentation-status{grid-row:2;min-width:0}
+/* While inspecting pixels, the dialog scrolls normally around the independently
+   pannable image. Do not let the original flex/grid rows clip the status or
+   overlap camera, close, save and edit actions on shorter screens. */
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual][open]{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;overflow:auto}
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual][open]>*{flex:0 0 auto;min-height:0}
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual] .elka-image-presentation-stage{display:flex;flex-direction:column;align-items:stretch;overflow:visible;min-height:0}
+dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=actual] .elka-image-presentation-stage .elka-image-viewport[data-zoom=actual]{height:min(52vh,580px);height:min(52dvh,580px);max-height:none;flex:0 0 auto}
+
+
+/* Keep the decoded image visible even when a real furnished room has many
+   material, quote, operation and styling disclosures. All notes remain in
+   the document and keyboard/touch-scrollable; never crop the model. */
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-status{
+ box-sizing:border-box;max-height:clamp(105px,19vh,180px);max-height:clamp(105px,19dvh,180px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;-webkit-overflow-scrolling:touch
+}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-status[data-scroll-hint]::before{
+ content:attr(data-scroll-hint);display:block;margin-bottom:5px;font-size:11px;line-height:1.3;font-weight:700;color:#f3d3a8
+}
+dialog.elka-render-presentation.elka-image-presentation .elka-image-presentation-status:focus-visible{outline:2px solid #e6c59b;outline-offset:-2px}
+@media(max-width:870px) and (orientation:portrait), (max-height:720px){
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit][open]{
+  display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;overflow:auto
+ }
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit][open]>*{flex:0 0 auto;min-height:0}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit] .elka-image-presentation-stage{
+  display:flex;flex-direction:column;align-items:stretch;min-height:0;overflow:visible
+ }
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit] .elka-image-viewport[data-zoom=fit]{flex:0 0 auto;min-height:0;overflow:hidden}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit] .elka-image-viewport[data-zoom=fit] .elka-image-presentation-render:not([hidden]){
+  display:block;width:100%;height:auto;aspect-ratio:auto;max-height:min(52vh,620px);max-height:min(52dvh,620px);object-fit:contain
+ }
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit] .elka-image-presentation-status{flex:0 0 auto}
+ dialog.elka-render-presentation.elka-image-presentation[data-preview-zoom=fit] .elka-image-presentation-stage[aria-busy=true]{min-height:160px}
+}

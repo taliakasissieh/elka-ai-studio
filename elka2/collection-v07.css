@@ -1,0 +1,108 @@
+/* A new ELKA collection experience inspired by the previous site's cinematic
+   warm editorial cover and gallery. Actual room previews remain separate from
+   the clearly identified artistic inspiration. */
+:root{--atelier-dark:#241c17;--atelier-walnut:#33251e;--atelier-bronze:#b69773;--atelier-cream:#f9f2e7}
+.brandbar{background:var(--atelier-dark);color:var(--atelier-cream);border-color:#4b3c30;max-width:none;padding-inline:max(5.2%,calc((100vw - 1510px)/2));height:76px}
+.brandbar .wordmark{color:#fff7ec;letter-spacing:-2.5px}
+.brandbar .brand-sub,.brandbar .edition{color:#d7bf9e}
+.brandbar .quiet{color:#f6e9d8}
+.brandbar .quiet:hover{background:#443328}
+.atelier-release{background:#38291f;color:#ead6bd;border-color:#4f3b2d}
+.atelier-release span{color:#d3bda3}
+#welcome>.hero{max-width:none;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(24px,4vw,68px);align-items:stretch;background:var(--atelier-dark);color:var(--atelier-cream);padding:clamp(26px,3.5vw,56px) max(5.2%,calc((100vw - 1510px)/2)) clamp(24px,3.5vw,56px);position:relative;isolation:isolate}
+#welcome>.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(125deg,#201813 8%,#392a20 54%,#2c211a);z-index:-1}
+#welcome>.hero .hero-copy{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:0;padding:0;min-width:0}
+#welcome>.hero .eyebrow{color:#d2b38c;letter-spacing:.19em;font-weight:500;margin-bottom:19px}
+#welcome>.hero .eyebrow .line{background:#b69773}
+#welcome>.hero h1{color:#fff9ef;font-size:clamp(43px,5.5vw,81px);font-weight:400;line-height:.99;letter-spacing:-.04em;max-width:13ch;margin:0 0 24px}
+#welcome>.hero h1 em{color:#d1af86;font-weight:400}
+#welcome>.hero .hero-description{color:#e4d5c4;font-size:clamp(15px,1.5vw,19px);line-height:1.6;max-width:43ch;margin:0 0 22px}
+#welcome>.hero .hero-actions{display:flex;gap:8px}
+#welcome>.hero #showroom-start{background:#e1c59f;color:#332419;border-color:#e1c59f;border-radius:2px;font-size:16px;min-height:52px;padding-inline:24px;font-weight:700}
+#welcome>.hero #showroom-start:hover{background:#f1dcc0;border-color:#f1dcc0}
+#welcome>.hero #brief-start{color:#f4e6d4;border-color:#b69773;background:transparent;min-height:46px;margin-top:9px;font-size:15px}
+#welcome>.hero #brief-start:hover{background:#473629}
+#welcome>.hero .secondary-starts{gap:3px;margin-top:10px}
+#welcome>.hero .secondary-starts button{color:#e2ceb6;min-height:42px;font-size:13px;padding-inline:8px}
+#welcome>.hero .secondary-starts button:hover{background:#473629}
+#welcome>.hero .small-note{color:#bfab94;font-size:11px;margin-top:9px}
+#welcome>.hero .hero-visual{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;margin:0;background:#4d3828;box-shadow:0 16px 38px #140e0a55;align-self:stretch;min-width:0;overflow:hidden}
+#welcome>.hero .hero-visual img{width:100%;height:clamp(370px,37vw,510px);max-height:none;object-fit:cover;object-position:center 65%;aspect-ratio:auto;display:block}
+#welcome>.hero .hero-visual figcaption{background:#3b2b20;color:#f7e8d5;font-size:11px;line-height:1.4;letter-spacing:.045em;min-height:42px}
+#welcome>.hero .hero-visual figcaption span:last-child{text-align:end}
+#welcome>.hero .hero-visual figcaption span:first-child{white-space:nowrap;color:#d1b48d}
+/* Distinguish the actual models explicitly in the collection. */
+.elka-showroom{max-width:1600px;margin:0 auto 45px;padding:clamp(30px,5vw,66px) 5.2% 35px;background:#f7f1e7;border:0;color:#33271f}
+.showroom-header{max-width:850px;margin-bottom:22px}
+.elka-showroom .brief-eyebrow{letter-spacing:.16em;color:#997549}
+.elka-showroom .brief-title{font-size:clamp(34px,4.6vw,65px);font-weight:400;color:#30251c}
+.elka-showroom .brief-intro{font-size:clamp(15px,1.4vw,18px);max-width:68ch}
+.showroom-navigation{padding:0 0 18px;border-bottom:1px solid #d5c6b2}
+.showroom-nav-link{background:transparent;border:1px solid #d2c0a8;color:#523722;border-radius:2px;font-weight:600}
+.showroom-grid{gap:clamp(17px,2vw,28px)}
+.showroom-card{background:#2e231c;border:1px solid #4f3d2d;color:#f9eedc;padding:0;gap:0;box-shadow:0 12px 26px #2c1e141a}
+.showroom-render{border:0;background:#e4d8c8;overflow:hidden;border-bottom:1px solid #67513b}
+.showroom-image{width:100%;aspect-ratio:1.5;object-fit:contain;background:#e4d8c8}
+.showroom-caption{background:#423124;color:#e7d4bb;padding:10px 16px;letter-spacing:.015em;min-height:38px}
+.showroom-card-body{padding:clamp(15px,2vw,24px);gap:12px}
+.showroom-kicker{color:#c5a67e;font-weight:500;letter-spacing:.1em}
+.showroom-title{font:400 clamp(25px,2.8vw,37px)/1.12 Georgia,'Times New Roman',serif;color:#fff7eb;margin:0}
+.showroom-description{color:#e0cdb5;font-size:14px;line-height:1.6}
+.showroom-model-meta{border-color:#6a5037;color:#dbc3a7;padding-block:12px}
+.showroom-price strong{color:#fff2df}
+.showroom-exclusions{color:#efcda1}
+.showroom-preview-btn{background:#e3c7a0;border-color:#e3c7a0;color:#39271a;font-weight:700;min-height:48px}
+.showroom-preview-btn:hover{background:#f3dbb9!important;color:#39271a}
+.showroom-choose{background:transparent;color:#f7e6d1;border-color:#a58a68;min-height:46px}
+.showroom-choose:hover{background:#4b3828!important;color:#fff}
+.showroom-card[data-collection-kind=custom] .showroom-render-message{background:#d6c2a7}
+#brief-mount .elka-brief{background:#efe6d9;border:1px solid #d2bfa6}
+#brief-mount .brief-title{color:#38281e}
+#brief-mount .brief-submit{background:#443023}
+#brief-mount .brief-card{border-color:#bfa78b}
+#brief-mount .brief-preview-btn{background:#443023}
+#brief-mount .brief-choose{border-color:#a88a6d}
+#welcome>.hero[dir=rtl] h1,[dir=rtl] #welcome>.hero h1{font-family:Arial,Tahoma,sans-serif;line-height:1.23;letter-spacing:0}
+[dir=rtl] #welcome>.hero h1 em{font-style:normal}
+[dir=rtl] #welcome>.hero .eyebrow,[dir=rtl] .showroom-kicker,[dir=rtl] .showroom-caption,[dir=rtl] .elka-showroom .brief-eyebrow{letter-spacing:0}
+[dir=rtl] .showroom-title{font-family:Arial,Tahoma,sans-serif;line-height:1.3}
+@media(max-width:800px){
+ .brandbar{height:66px;padding-inline:5%}
+ #welcome>.hero{grid-template-columns:1fr 1fr;gap:18px;padding-inline:5%;padding-block:24px}
+ #welcome>.hero h1{font-size:clamp(37px,6.2vw,58px);margin-bottom:14px}
+ #welcome>.hero .hero-description{font-size:14px;margin-bottom:14px}
+ #welcome>.hero .hero-visual img{height:100%;min-height:350px}
+ #welcome>.hero .eyebrow{font-size:10px;margin-bottom:13px}
+}
+@media(max-width:640px){
+ #welcome>.hero{display:flex;flex-direction:column;padding-block:24px 20px;gap:18px}
+ #welcome>.hero h1{font-size:clamp(40px,9vw,56px);margin-bottom:12px;max-width:unset}
+ #welcome>.hero .hero-description{font-size:14px;margin-bottom:12px}
+ #welcome>.hero .hero-actions{width:100%}
+ #welcome>.hero #showroom-start,#welcome>.hero #brief-start{width:100%;min-height:46px;padding:11px 12px;font-size:14px}
+ #welcome>.hero .secondary-starts{margin-top:6px}
+ #welcome>.hero .secondary-starts button{font-size:12px;min-height:37px}
+ #welcome>.hero .small-note{margin-top:4px}
+ #welcome>.hero .hero-visual img{height:215px;min-height:0;object-position:center 67%}
+ #welcome>.hero .hero-visual figcaption{font-size:10px;padding:8px 10px}
+ .elka-showroom{padding:30px 5% 20px;margin:0 auto 30px}
+ .showroom-card-body{padding:16px;gap:10px}
+}
+@media(min-width:801px){
+ #welcome>.hero .hero-visual{height:clamp(420px,39vw,560px);min-height:0;align-self:center}
+ #welcome>.hero .hero-visual img{height:100%;min-height:0;max-height:100%;object-fit:cover;object-position:center 63%}
+}
+.showroom-sample-opening{font-size:12px;line-height:1.5;color:#dfc59f}
+
+/* Long appliance exclusions and local playback remain readable on the dark estimate card. */
+.price-row>span,.price-row>b{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.price-row>span{flex:1 1 55%}
+.price-row>b{flex:0 1 45%;text-align:end}
+.estimate-box .reader-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;border-top:1px solid #a88b73;padding-top:10px}
+.estimate-box .reader-controls button{min-width:0;min-height:44px;font-size:12px;white-space:normal;padding:7px;color:#fbf2e6;border-color:#c9ac8b;background:transparent}
+.estimate-box .reader-controls button:not(:disabled):hover{background:#654a36}
+.estimate-box .reader-controls .muted{font-size:12px;line-height:1.45;color:#eadfcf;grid-column:1/-1;margin:0}
+
+.showroom-enhance-btn {background:#58432f;border:1px solid #907150;color:#fff0db;min-height:44px;font-size:14px;line-height:1.4;font-weight:600}
+.showroom-enhance-btn:hover{background:#755b40}
+.showroom-enhance-btn[hidden]{display:none!important}

@@ -1,0 +1,78 @@
+// Synthetic model proposals only; actual canonical drawer sweep, project and quote.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,validate,estimate,deskConceptPlan} from './model.mjs';
+import {cabinetOperationClearance} from './cabinet-operation.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {approveProposal,projectRevision} from './ai.mjs';
+const desk={id:'private-desk',type:'desk',x:1000,z:500,w:1600,d:700,h:750,rotation:0,finish:'oak'};
+const table={id:'private-target',type:'side-table',x:1000,z:1900,w:500,d:500,h:550,rotation:0,finish:'oak'};
+const setup=(kind,room={w:4000,d:3000,h:2700})=>({...newProject(kind),room,pieces:[{...desk},{...table}]});
+const msg=edits=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'Adjust the furniture arrangement and preserve useful desk storage.'}}}]}});
+const change=(p,id,z)=>applyEdit(p,{op:'update',id,patch:{z}});
+const warnings=p=>cabinetOperationClearance(p,desk.id,{door:0,drawer:1}).warnings;
+test('canonical desk drawer guard rejects new or worsened sweep in every room category while preserving existing finish edits',()=>{
+ for(const kind of ['custom','office','bedroom','dressing','wardrobe','living','dining','entryway','kitchen','full']){
+  const p=setup(kind),c=proposalContract(p),rev=projectRevision(p);
+  assert.equal(warnings(p).length,0);
+  assert.equal(deskConceptPlan(p.pieces[0]).drawers.length,3);
+  assert.equal(c.context.currentDesign.deskDrawerConceptCount,3);
+  assert.equal(c.context.currentDesign.deskDrawerConcepts[0].component,'component-1');
+  assert.ok(!JSON.stringify(c.context).includes(desk.id)&&!JSON.stringify(c.context).includes(table.id));
+  const obstructed=change(p,table.id,1400);assert.deepEqual(validate(obstructed),[]);
+  assert.equal(warnings(obstructed).length,3);assert.ok(warnings(obstructed).every(x=>x.obstructedTravelMm===287.25));
+  assert.throws(()=>c.read(msg([{op:'update',id:'component-2',patch:{z:1400}}]),p),/desk drawer concept travel/);
+  const prior=projectRevision(obstructed),old=proposalContract(obstructed);
+  const contextWarning=old.context.currentDesign.deskDrawerConcepts[0].warnings;
+  assert.ok(contextWarning.every(x=>x.target==='component-2'&&x.obstructedTravelMm===287.25));
+  const worsened=change(obstructed,table.id,1350);
+  assert.ok(warnings(worsened).every(x=>x.obstructedTravelMm===337.25));
+  assert.throws(()=>old.read(msg([{op:'update',id:'component-2',patch:{z:1350}}]),obstructed),/desk drawer concept travel/);
+  const improve=old.read(msg([{op:'update',id:'component-2',patch:{z:1450}}]),obstructed);
+  assert.ok(warnings(improve.review.project).every(x=>x.obstructedTravelMm===237.25));
+  const finish=old.read(msg([{op:'update',id:'component-1',patch:{finish:'white'}}]),obstructed);
+  assert.equal(finish.review.project.pieces[0].finish,'white');
+  assert.deepEqual(warnings(finish.review.project),warnings(obstructed));
+  assert.deepEqual(finish.review.estimate,estimate(finish.review.project));
+  assert.deepEqual(approveProposal(obstructed,finish.envelope,finish.review).project,finish.review.project);
+  assert.equal(projectRevision(obstructed),prior);assert.equal(projectRevision(p),rev);
+ }
+});
+test('desk drawer opening and room-boundary warnings compare numeric travel and use only safe aliases',()=>{
+ const room={w:4000,d:2500,h:2700,features:[{id:'private-opening',type:'door',wall:'south',offsetMm:1000,widthMm:900,sillMm:0,heightMm:2100}]};
+ const p={...setup('custom',room),pieces:[{...desk,z:300}]},c=proposalContract(p);
+ assert.equal(warnings(p).length,0);
+ const blocked=change(p,desk.id,800);assert.deepEqual(validate(blocked),[]);
+ assert.ok(warnings(blocked).every(w=>w.code==='POSSIBLE_OPENING_SWEEP'&&w.obstructedTravelMm===387.25));
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{z:800}}]),p),/desk drawer concept travel/);
+ const old=proposalContract(blocked);
+ assert.ok(old.context.currentDesign.deskDrawerConcepts[0].warnings.every(w=>w.target==='opening-1'));
+ assert.ok(!JSON.stringify(old.context).includes('private-opening'));
+ assert.throws(()=>old.read(msg([{op:'update',id:'component-1',patch:{z:850}}]),blocked),/desk drawer concept travel/);
+ assert.equal(old.read(msg([{op:'update',id:'component-1',patch:{z:750}}]),blocked).review.project.pieces[0].z,750);
+ const boundary={...setup('custom',{w:4000,d:2500,h:2700}),pieces:[{...desk,z:1000}]};
+ assert.equal(warnings(boundary).length,0);
+ const wall=change(boundary,desk.id,1500);
+ assert.ok(warnings(wall).every(w=>w.code==='POSSIBLE_ROOM_SWEEP'&&w.obstructedTravelMm>0));
+ const wallC=proposalContract(wall);
+ assert.ok(wallC.context.currentDesign.deskDrawerConcepts[0].warnings.every(w=>w.target==='room-boundary'));
+ assert.throws(()=>wallC.read(msg([{op:'update',id:'component-1',patch:{z:1550}}]),wall),/desk drawer concept travel/);
+ assert.equal(wallC.read(msg([{op:'update',id:'component-1',patch:{z:1450}}]),wall).review.project.pieces[0].z,1450);
+});
+test('new desk and rotated drawer motion cannot introduce a sweep; explicit obstruction removal is allowed',()=>{
+ const p={...setup('custom'),pieces:[{...desk,rotation:90},{...table,x:2400,z:1650}]};
+ assert.equal(warnings(p).length,0);
+ const c=proposalContract(p,{allowRemove:true});
+ const blocked=applyEdit(p,{op:'update',id:table.id,patch:{x:1800}});
+ assert.deepEqual(validate(blocked),[]);
+ assert.ok(warnings(blocked).every(x=>x.obstructedTravelMm===387.25));
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-2',patch:{x:1800}}]),p),/desk drawer concept travel/);
+ const old=proposalContract(blocked,{allowRemove:true});
+ assert.throws(()=>old.read(msg([{op:'update',id:'component-2',patch:{x:1750}}]),blocked),/desk drawer concept travel/);
+ assert.equal(old.read(msg([{op:'update',id:'component-2',patch:{x:1850}}]),blocked).review.project.pieces[1].x,1850);
+ const cleaned=old.read(msg([{op:'remove',id:'component-2'}]),blocked);
+ assert.equal(cleaned.review.project.pieces.length,1);assert.equal(warnings(cleaned.review.project).length,0);
+ const withoutDesk={...blocked,pieces:[blocked.pieces[1]]};
+ const only=proposalContract(withoutDesk),{id,...newDesk}=blocked.pieces[0];
+ assert.throws(()=>only.read(msg([{op:'add',piece:newDesk}]),withoutDesk),/desk drawer concept travel/);
+});

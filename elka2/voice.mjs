@@ -1,0 +1,468 @@
+/**
+ * ELKA 2.0 browser voice input. Browser speech recognition may be remote;
+ * this module never sends audio, transcripts or requests to any AI provider.
+ * Every mic start requires an explicit adult, browser-processing opt-in.
+ */
+import { CATALOG, interiorFor, deskConceptPlan } from './model.mjs';
+import { cabinetOperationPlan } from './cabinet-operation.mjs';
+import { validateRoomColumns } from './room-features.mjs';
+import { reviewProject } from './review.mjs';
+
+const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
+
+// Device-local playback only. No synthesis request is sent by this module.
+function localVoiceFor(synthesis, lang) {
+  const locale = localeFor(lang), prefix = locale.split('-')[0].toLowerCase();
+  try {
+    const voices = (synthesis?.getVoices?.() || []).filter(v => v.localService === true && String(v.lang).toLowerCase().split(/[-_]/)[0] === prefix);
+    return voices.find(v => String(v.lang).toLowerCase().replace('_', '-') === locale.toLowerCase()) || voices[0] || null;
+  } catch { return null; }
+}
+export function localSpeechAvailable(lang = 'en') {
+  const w = globalThis.window;
+  return typeof w?.SpeechSynthesisUtterance === 'function' && !!localVoiceFor(w.speechSynthesis, lang);
+}
+
+// Shared names for the editable model categories; never turn a marketing scene
+// or an unrecognized external kind into a claim about the current geometry.
+const DESIGN_KINDS=Object.freeze({kitchen:['Kitchen','مطبخ'],full:['Kitchen and furniture','مطبخ وأثاث'],wardrobe:['Wardrobe','خزانة ملابس'],dressing:['Dressing room','غرفة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة طعام'],office:['Home office','مكتب منزلي'],entryway:['Entryway','مدخل المنزل'],custom:['Custom room','غرفة مخصصة']});
+export function designKindLabel(kind,lang='en'){
+  const ar=localeFor(lang)==='ar-JO';
+  return Object.hasOwn(DESIGN_KINDS,kind)?DESIGN_KINDS[kind][ar?1:0]:(ar?'تصميم':'Design');
+}
+const WARDROBE_FRONTS=Object.freeze({
+  hinged:['Hinged wardrobe','خزانة ملابس بأبواب مفصلية'],
+  open:['Open wardrobe','خزانة ملابس مفتوحة'],
+  glass:['Glass-front wardrobe','خزانة ملابس بأبواب زجاجية'],
+  sliding:['Sliding-door wardrobe','خزانة ملابس بأبواب سحّابة'],
+  'sliding-mirror':['Mirrored sliding-door wardrobe','خزانة ملابس بأبواب سحّابة مرايا']
+});
+const UPHOLSTERY_LABELS=Object.freeze({
+  'linen-ivory':['Ivory linen-look upholstery','تنجيد عاجي بنمط الكتان'],
+  'boucle-taupe':['Taupe bouclé-look upholstery','تنجيد بوكليه رمادي مائل للبني'],
+  'linen-charcoal':['Charcoal linen-look upholstery','تنجيد فحمي بنمط الكتان']
+});
+function upholsteryDisplayLabel(piece,lang='en'){
+  if(!['sofa','sectional','lounge-chair'].includes(piece?.type)||!Object.hasOwn(UPHOLSTERY_LABELS,piece.upholsteryProfile))return '';
+  return UPHOLSTERY_LABELS[piece.upholsteryProfile][localeFor(lang)==='ar-JO'?1:0];
+}
+const GLAZING_LABELS=Object.freeze({
+  'bronze-smoked':['Bronze-smoked glass look','مظهر زجاج برونزي مدخّن'],
+  'soft-frosted':['Soft-frosted glass look','مظهر زجاج مطفأ ناعم']
+});
+function glazingDisplayLabel(piece,lang='en'){
+  if(!Object.hasOwn(GLAZING_LABELS,piece?.glazingProfile))return '';
+  try{if(interiorFor(piece)?.front!=='glass')return '';}catch{return '';}
+  return GLAZING_LABELS[piece.glazingProfile][localeFor(lang)==='ar-JO'?1:0];
+}
+function withGlazingLabel(label,piece,lang){
+  const glazing=glazingDisplayLabel(piece,lang);
+  return glazing?label+' · '+glazing:label;
+}
+export function pieceDisplayLabel(piece,lang='en'){
+  const ar=localeFor(lang)==='ar-JO', item=CATALOG.find(x=>x.type===piece?.type);
+  if(!item)return '';
+  if(piece.type==='wardrobe'){
+    const front=interiorFor(piece)?.front;
+    if(Object.hasOwn(WARDROBE_FRONTS,front))return withGlazingLabel(WARDROBE_FRONTS[front][ar?1:0],piece,lang);
+    return ar?'خزانة ملابس':'Wardrobe';
+  }
+  // The catalogue defaults to glass display/open shelving, but those
+  // fronts are editable. Read the actual front instead of the default name.
+  if(piece.type==='display'||piece.type==='shelving'){
+    const front=interiorFor(piece)?.front;
+    const labels=piece.type==='display'?{
+      glass:['Glass display cabinet','خزانة عرض زجاجية'],
+      open:['Open display cabinet','خزانة عرض مفتوحة'],
+      hinged:['Hinged display cabinet','خزانة عرض بأبواب مفصلية']
+    }:{
+      open:['Open shelving','رفوف مفتوحة'],
+      glass:['Glass-front shelving','رفوف بأبواب زجاجية'],
+      hinged:['Hinged-door shelving','رفوف بأبواب مفصلية']
+    };
+    if(Object.hasOwn(labels,front))return withGlazingLabel(labels[front][ar?1:0],piece,lang);
+    return piece.type==='display'?(ar?'خزانة عرض':'Display cabinet'):(ar?'رفوف':'Shelving');
+  }
+  const label=piece.type==='sectional'&&piece.sectionalHand==='right'?(ar?'كنبة زاوية (الامتداد يميناً عند مواجهة الكنبة)':'L-shaped sectional sofa (right-hand return when facing the sofa)'):(ar?item.labelAr:item.label);
+  const upholstery=upholsteryDisplayLabel(piece,lang);
+  return withGlazingLabel(upholstery?label+' · '+upholstery:label,piece,lang);
+}
+export function slidingFrontCounts(project){
+  const counts={sliding:0,mirror:0};
+  for(const piece of Array.isArray(project?.pieces)?project.pieces:[]){
+    if(piece?.type!=='wardrobe')continue;
+    const front=interiorFor(piece)?.front;
+    if(front==='sliding')counts.sliding++;
+    if(front==='sliding-mirror')counts.mirror++;
+  }
+  return counts;
+}
+export function unquotedSlidingFrontNote(project,lang='en'){
+  const {sliding,mirror}=slidingFrontCounts(project),ar=localeFor(lang)==='ar-JO';
+  if(!sliding&&!mirror)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const count=sliding+mirror;
+  return ar?`تسعير ${n.format(count)} من خزائن الأبواب السحّابة يعتمد على السعر الأساسي المكافئ للخزائن المفصلية؛ لا يشمل مسارات وآليات السحب أو فرق تكلفة التشطيب والمرايا، ويلزم تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Pricing for ${n.format(count)} sliding-door wardrobe${count===1?'':'s'} uses the equivalent hinged baseline. Sliding tracks, mechanisms and mirror or finish surcharges are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
+// Count explicit lighting in the editable model, not decoration in the render.
+export function unquotedLightingNote(project,lang='en'){
+  const count=(Array.isArray(project?.pieces)?project.pieces:[]).filter(p=>p?.lighting==='vertical-led').length;
+  if(!count)return '';
+  const ar=localeFor(lang)==='ar-JO', n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`إضاءة LED عمودية في ${n.format(count)} من وحدات الأثاث. التقدير لا يشمل شرائط الإضاءة أو مزوّدات الطاقة أو الأسلاك أو التركيب. يلزم تسعير المورد والمصنع؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Vertical LED lighting in ${n.format(count)} furniture unit${count===1?'':'s'}. LED strips, drivers, wiring and installation are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
+// Only explicit rounded tabletop profiles on supported editable furniture
+// are counted. The rectangular baseline is not a custom machining quote.
+export function unquotedTableProfileNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const count=pieces.filter(p=>['dining-table','coffee-table'].includes(p?.type)&&p.tableProfile==='rounded').length;
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد الطاولات ذات الزوايا المستديرة: ${n.format(count)}. التقدير يعتمد على السعر الأساسي للطاولات المستطيلة؛ تشكيل الزوايا وتشطيبها وتجميعها الخاص غير مسعّر ويحتاج إلى تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Tables with rounded tabletop corners: ${n.format(count)}. The estimate uses the rectangular tabletop baseline. Custom shaping, finish and assembly are unquoted and require supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
+// The right-hand return is a real model choice, not a room-cardinal
+// direction or an RTL mirror. The price remains a default-left baseline.
+export function unquotedSectionalHandNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const count=pieces.filter(p=>p?.type==='sectional'&&p.sectionalHand==='right').length;
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد كنب الزاوية ذات الامتداد إلى اليمين عند مواجهة الكنبة: ${n.format(count)}. التقدير يعتمد على السعر الأساسي للامتداد الافتراضي إلى اليسار؛ تكلفة تكوين الامتداد الأيمن وتجميعه غير مسعّرة وتحتاج إلى تسعير المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Sectional sofas with a right-hand return as viewed facing the sofa: ${n.format(count)}. The estimate uses the default left-hand configuration baseline. The right-hand configuration and assembly require separate supplier and factory pricing. Full budget fit cannot be confirmed.`;
+}
+// Visual upholstery choices are not verified fabric specifications or
+// supplier prices. Report real chosen profiles separately from frame finish.
+export function unquotedUpholsteryProfileNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO',counts=new Map();
+  for(const piece of pieces){const label=upholsteryDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
+  if(!counts.size)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[...counts].map(([label,count])=>label+': '+n.format(count)).join(ar?'، ':', ');
+  return (ar?'خيارات التنجيد البصرية: ':'Visual upholstery choices: ')+names+'. '+(ar?'التقدير يعتمد على سعر التنجيد القياسي الأساسي. تكلفة الأقمشة المختارة والتنجيد والتشطيب غير مسعّرة وتحتاج إلى مراجعة عينات ومواصفات المورد وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'The estimate uses the standard upholstery baseline. Selected fabric, upholstery and finishing costs are unquoted and require supplier sample/specification review and separate supplier and factory pricing. Full budget fit cannot be confirmed.');
+}
+// Optional glazing appearance is not a supplier-certified glass finish,
+// thickness, tint or hardware specification. Standard glass price remains.
+export function unquotedGlazingProfileNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO',counts=new Map();
+  for(const piece of pieces){const label=glazingDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
+  if(!counts.size)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[...counts].map(([label,count])=>label+': '+n.format(count)).join(ar?'، ':', ');
+  return (ar?'خيارات مظهر الزجاج: ':'Visual glazing choices: ')+names+'. '+(ar?'التقدير يعتمد على السعر الأساسي للزجاج القياسي. تكلفة الزجاج المختار وتشطيبه وملحقاته غير مسعّرة، ويلزم التحقق من عينات الزجاج وسماكته ومواصفاته وتسعيره بشكل منفصل لدى المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'The estimate uses the standard glazing baseline. Selected glass, finish and hardware costs are unquoted. Actual glass samples, thickness and supplier specifications require review and separate supplier and factory pricing. Full budget fit cannot be confirmed.');
+}
+// Bed linens are illustrative staging and media screens are excluded by the
+// catalogue. Neither should silently be described as a priced room package.
+export function unquotedFurnishingNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const beds=pieces.filter(p=>p?.type==='bed').length,media=pieces.filter(p=>['tv','media-wall'].includes(p?.type)).length;
+  const office=project?.kind==='office',desks=office?pieces.filter(p=>p?.type==='desk').length:0,officeChairs=office?pieces.filter(p=>p?.type==='chair').length:0,officeShelves=office?pieces.filter(p=>p?.type==='shelving'&&interiorFor(p)?.front==='open').length:0;
+  if(!beds&&!media&&!desks&&!officeChairs&&!officeShelves)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),notes=[];
+  if(beds)notes.push(ar?`عدد الأسرّة ${n.format(beds)}؛ أغطية السرير المعروضة للتوضيح فقط وليست منتجات مسعّرة بصورة منفصلة.`:`Bed platforms: ${n.format(beds)}. Illustrated bedding is staging only, not a separately quoted product.`);
+  if(media)notes.push(ar?`عدد وحدات التلفاز ${n.format(media)}؛ توريد الشاشات غير مشمول ويلزم تسعير المورد. أي شاشة توضيحية في العرض المنسّق ليست جزءاً من النموذج القابل للتعديل أو السعر أو قائمة المواد.`:`Media units: ${n.format(media)}. Television screen supply is excluded and requires supplier pricing. Any illustrative screen in a styled preview is not editable model geometry and is excluded from the price and bill of materials.`);
+  if(desks)notes.push(ar?`عدد مكاتب العمل القابلة للتعديل ${n.format(desks)}؛ أي مصباح مكتبي أو دفتر توضيحي في العرض المنسّق ليس جزءاً من النموذج أو السعر أو قائمة المواد.`:`Editable work desks: ${n.format(desks)}. Any illustrative desk lamp or notebook in a styled preview is excluded from the editable model, price and bill of materials.`);
+  if(officeShelves)notes.push(ar?'الكتب التوضيحية على الرفوف المفتوحة غير مشمولة في النموذج أو السعر أو قائمة المواد.':'Illustrative books on open shelving are excluded from the model, price and bill of materials.');
+  if(officeChairs)notes.push(ar?`عدد كراسي الطعام المستخدمة كمقاعد للمكتب ${n.format(officeChairs)}؛ هذه ليست كراسي عمل مريحة معتمدة، ويلزم اختيار المقعد المناسب والتحقق منه.`:`Dining chairs used as office seating: ${n.format(officeChairs)}. These are not verified ergonomic task chairs; suitable work seating needs separate selection and review.`);
+  notes.push(ar?'لا يمكن تأكيد ملاءمة الميزانية الإجمالية لمحتويات الغرفة.':'Full budget fit for the furnished room cannot be confirmed.');
+  return notes.join(' ');
+}
+// Only advertise desk drawer inspection when the actual view operation
+// exposes drawers; counts are derived from the same shared geometry.
+export function deskDrawerViewNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  const count=pieces.filter(p=>p?.type==='desk').reduce((sum,p)=>{
+    try{const plan=deskConceptPlan(p);return sum+(plan&&!plan.issues.length?plan.drawers.length:0);}catch{return sum;}
+  },0);
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد أدراج المكاتب المتاحة للمعاينة الفردية: ${n.format(count)}. استخدم أدوات فتح الأدراج في العرض ثلاثي الأبعاد للمعاينة فقط؛ لا يتغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
+    `Desk drawers available for individual inspection: ${n.format(count)}. Use the 3D drawer opening controls for viewing only; the model, estimate and bill of materials do not change. The assembly is conceptual; actual drawer runners and clearance require factory verification.`;
+}
+// The same operation plan used by 3D controls determines whether console
+// drawer inspection is actually supported at the current dimensions.
+export function consoleDrawerViewNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  let consoles=0,count=0;
+  for(const piece of pieces.filter(p=>p?.type==='console')){
+    try{const operation=cabinetOperationPlan(piece);
+      if(operation.supported&&operation.drawers.length){consoles++;count+=operation.drawers.length;}
+    }catch{/* Unsupported or invalid geometry must not advertise controls. */}
+  }
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد أدراج الكونسول المتاحة للمعاينة الفردية: ${n.format(count)} في ${n.format(consoles)} من الوحدات. يمكن معاينة الدرج الأيسر أو الأيمن بالنسبة لواجهة الكونسول باستخدام أدوات العرض ثلاثي الأبعاد؛ المعاينة لا تغيّر النموذج أو التقدير أو قائمة المواد. التجميع تصوّري، ويلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
+    `Console drawers available for individual inspection: ${n.format(count)} in ${n.format(consoles)} supported console unit${consoles===1?'':'s'}. Use the 3D opening controls for the left or right drawer relative to the console front. Viewing only; the model, estimate and bill of materials remain unchanged. The assembly is conceptual; drawer runners and clearances require factory verification.`;
+}
+// A vanity's supported drawer list is resolved by the same operation
+// plan as the 3D controls; small/static vanity fronts advertise nothing.
+export function vanityDrawerViewNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO';
+  let vanities=0,count=0;
+  for(const piece of pieces.filter(p=>p?.type==='vanity')){
+    try{const operation=cabinetOperationPlan(piece);
+      if(operation.supported&&operation.drawers.length){vanities++;count+=operation.drawers.length;}
+    }catch{/* Invalid or unsupported geometry has no inspection controls. */}
+  }
+  if(!count)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`عدد أدراج التسريحة المتاحة للمعاينة الفردية: ${n.format(count)} في ${n.format(vanities)} من الوحدات المدعومة. يمكن معاينة الدرج السفلي أو الأوسط أو العلوي باستخدام أدوات العرض ثلاثي الأبعاد؛ المعاينة فقط لا تغيّر سجل تعديلات التصميم أو النموذج أو التقدير أو قائمة المواد. التجميع تصوّري؛ يلزم التحقق من سكك الأدراج والخلوص مع المصنع.`:
+    `Vanity drawers available for individual inspection: ${n.format(count)} in ${n.format(vanities)} supported vanity unit${vanities===1?'':'s'}. Use the 3D controls for the bottom, middle or top drawer. Viewing only; design edit history, the model, estimate and bill of materials remain unchanged. The assembly is conceptual; drawer runners and clearances require factory verification.`;
+}
+// Report only measured model review rows from the shared geometry check.
+// A front-access measurement is not a connected accessible path or code approval.
+export function entrywayClearanceNote(project,lang='en'){
+  if(project?.kind!=='entryway')return '';
+  let review;try{review=reviewProject(project);}catch{return '';}
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const groups=[
+    ['ENTRY_CONSOLE_FRONT_ACCESS','console','الكونسول'],
+    ['ENTRY_STORAGE_FRONT_ACCESS','storage','وحدات التخزين'],
+    ['ENTRY_BENCH_FRONT_ACCESS','bench','المقعد']
+  ];
+  const notes=[],used=new Set();
+  for(const [code,en,arabic] of groups){
+    const rows=(review.clearances||[]).filter(row=>(row.code===code||code==='ENTRY_STORAGE_FRONT_ACCESS'&&row.code==='WARDROBE_FRONT_ACCESS')&&Number.isFinite(row.mm)&&row.mm>=0);
+    if(!rows.length)continue;
+    for(const row of rows)used.add(row.code);
+    const value=n.format(Math.min(...rows.map(row=>row.mm)));
+    notes.push(ar?`أقل خلوص أمام ${arabic} ${value} مليمتر`:`minimum ${en} front clearance ${value} millimetres`);
+  }
+  if(!notes.length)return '';
+  const below=(review.checks||[]).filter(check=>used.has(check.code)&&check.severity==='warning').length;
+  return (ar?'الخلوص الأمامي المحسوب في نموذج المدخل: ':'Modeled entryway front access: ')+notes.join(ar?'، ':', ')+'. '+(below?(ar?`عدد نقاط الخلوص دون الهدف الإرشادي للتصميم: ${n.format(below)}. `:`Front access checks below the advisory design target: ${n.format(below)}. `):'')+(ar?'هذه قياسات أمامية إرشادية وليست إثباتاً لمسار دخول متصل أو توافقاً مع اشتراطات البناء؛ يلزم التحقق من الموقع.':'These are advisory straight-line front clearances, not certification of a connected entry route or building-code compliance; site verification is required.');
+}
+function actualInventory(pieces,lang,n) {
+  const ar=localeFor(lang)==='ar-JO',counts=new Map();
+  for(const piece of pieces){const label=pieceDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
+  const named=[...counts].map(([label,count])=>label+': '+n.format(count));
+  const known=[...counts.values()].reduce((a,b)=>a+b,0),other=pieces.length-known;
+  if(other>0)named.push((ar?'قطع أخرى':'Other components')+': '+n.format(other));
+  return named.length?(ar?' العناصر في النموذج: ':' Model contents: ')+named.join(ar?'، ':', ')+'.':(ar?' لا توجد قطع أثاث في النموذج.':' No furniture components in this model.');
+}
+export function measuredOpeningCounts(room){
+  const features=Array.isArray(room?.features)?room.features:[];
+  // A door/window is only described as measured when its dimensions are supplied.
+  const measured=features.filter(f=>['door','window'].includes(f?.type)&&['north','south','east','west'].includes(f.wall)&&[f.offsetMm,f.widthMm,f.sillMm,f.heightMm].every(Number.isInteger)&&f.offsetMm>=0&&f.widthMm>0&&f.sillMm>=0&&f.heightMm>0);
+  return {door:measured.filter(f=>f.type==='door').length,window:measured.filter(f=>f.type==='window').length};
+}
+// Existing architectural obstructions are not editable furniture or a
+// construction quantity. Only announce complete measured column records.
+export function measuredColumnNote(room,lang='en',pieces=[]){
+  const columns=Array.isArray(room?.columns)?room.columns:[];
+  if(!columns.length||validateRoomColumns(room,pieces).length)return '';
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  return ar?`الأعمدة القائمة المسجّلة في الغرفة: ${n.format(columns.length)}. عوائق موقع مستطيلة ممثّلة بارتفاع الغرفة كاملاً؛ يلزم التحقق من القياسات والإنشاء الفعلي في الموقع. ليست أثاثاً ولا يشملها تقدير الأثاث أو كميات الإنشاء.`:
+    `Recorded existing room columns: ${n.format(columns.length)}. Rectangular site obstructions, modeled as full-height; verify dimensions and actual structure on site. They are not furniture and are excluded from the furniture estimate and construction quantities.`;
+}
+// A compact accessible description of the current authoritative model.
+// Exclude project names, IDs, notes, user input and other potential personal data.
+export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
+  const ar = localeFor(lang) === 'ar-JO', room = project?.room, pieces = project?.pieces;
+  if (!room || !Array.isArray(pieces) || ![room.w, room.d, room.h].every(n => Number.isSafeInteger(n) && n > 0)) return '';
+  const kind = designKindLabel(project.kind,lang);
+  const n = new Intl.NumberFormat(ar ? 'ar-JO' : 'en-JO', { maximumFractionDigits: 0, useGrouping: false });
+  const count = n.format(pieces.length), [w,d,h] = [room.w,room.d,room.h].map(value=>n.format(value));
+  let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
+  text += actualInventory(pieces,lang,n);
+  const deskNote=deskDrawerViewNote(project,lang);if(deskNote)text += ' '+deskNote;
+  const consoleNote=consoleDrawerViewNote(project,lang);if(consoleNote)text += ' '+consoleNote;
+  const vanityNote=vanityDrawerViewNote(project,lang);if(vanityNote)text += ' '+vanityNote;
+  const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
+  const openings=measuredOpeningCounts(room);
+  text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
+  const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote);
+  const total = typeof estimate === 'number' ? estimate : estimate?.total;
+  const milli = Math.round(total * 1000);
+  if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
+    const dinar = Math.floor(milli / 1000), fils = milli % 1000;
+    if (ar) text += ` ${incomplete?'المجموع الجزئي الإرشادي للعناصر المسعّرة':'التقدير الإرشادي'}: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
+    else text += ` ${incomplete?'Illustrative priced subtotal':'Illustrative estimate'}: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
+  } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
+  if(slidingNote)text += ' '+slidingNote;
+  if(lightingNote)text += ' '+lightingNote;
+  if(furnishingNote)text += ' '+furnishingNote;
+  if(tableNote)text += ' '+tableNote;
+  if(sectionalNote)text += ' '+sectionalNote;
+  if(upholsteryNote)text += ' '+upholsteryNote;
+  if(glazingNote)text += ' '+glazingNote;
+  const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
+  if(exclusions.length){
+    const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;
+    const notes=[];
+    if(fridge)notes.push(ar?`توريد الثلاجات غير مشمول: ${n.format(fridge)}`:`Refrigerator supply excluded: ${n.format(fridge)}`);
+    if(oven)notes.push(ar?`توريد الأفران غير مشمول (الخزائن فقط): ${n.format(oven)}`:`Oven appliance supply excluded (cabinet only): ${n.format(oven)}`);
+    if(hob)notes.push(ar?`توريد أسطح الطبخ غير مشمول (الخزائن فقط): ${n.format(hob)}`:`Cooktop appliance supply excluded (cabinet only): ${n.format(hob)}`);
+    if(dishwasher)notes.push(ar?`توريد غسالات الصحون غير مشمول (سطح العمل فقط): ${n.format(dishwasher)}`:`Dishwasher appliance supply excluded (worktop only): ${n.format(dishwasher)}`);
+    if(other)notes.push(ar?`عناصر أخرى مستثناة: ${n.format(other)}`:`Other excluded items: ${n.format(other)}`);
+    text += ' '+notes.join(ar?'، ':'. ')+'.';
+  }
+  return text;
+}
+
+
+export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requestConsent } = {}) {
+  const w = globalThis.window;
+  const doc = w?.document || globalThis.document;
+  const Recognition = w?.SpeechRecognition || w?.webkitSpeechRecognition;
+  const synthesis = w?.speechSynthesis;
+  const Utterance = w?.SpeechSynthesisUtterance;
+  const supported = typeof Recognition === 'function';
+  let disposed = false, recognition = null, utterance = null;
+  let recognitionEpoch = 0, speechEpoch = 0, consentPending = false;
+
+  const status = (state, detail) => { if (!disposed) onStatus(state, detail); };
+  function cancelRecognition() {
+    recognitionEpoch++;
+    const old = recognition;
+    recognition = null;
+    if (old) {
+      old.onstart = old.onresult = old.onerror = old.onend = null;
+      try { old.abort(); } catch { /* Already ended. */ }
+    }
+  }
+  function cancelSpeech() {
+    speechEpoch++;
+    const old = utterance;
+    utterance = null;
+    if (old) {
+      old.onstart = old.onend = old.onerror = null;
+      try { synthesis.cancel(); } catch { /* Already ended. */ }
+    }
+  }
+  function stop() {
+    if (disposed) return false;
+    cancelRecognition(); cancelSpeech();
+    status('idle');
+    return true;
+  }
+  function confirmMicrophone(lang) {
+    const ar = lang === 'ar-JO';
+    const message = ar
+      ? 'قد يرسل متصفحك تسجيل صوتك إلى خدمة التعرّف على الكلام التابعة له. لن يرسل تطبيق إلكا الصوت إلى مزوّد الذكاء الاصطناعي، ولن يرسل النص تلقائياً. هل عمرك 18 سنة أو أكثر وتوافق على استخدام الميكروفون لهذا التسجيل فقط؟ لا تُملي بيانات شخصية أو حساسة.'
+      : 'Your browser may send your audio to its speech recognition service. ELKA itself does not send the audio to an AI provider or submit the transcript automatically. Are you 18 or older and do you agree to microphone use for this recording only? Do not dictate personal or sensitive information.';
+    try {
+      const approve = requestConsent || (typeof w?.confirm === 'function' ? w.confirm.bind(w) : null);
+      return typeof approve === 'function' && approve(message, lang) === true;
+    } catch { return false; }
+  }
+  function start(lang = 'en') {
+    if (disposed) return false;
+    if (!supported) { status('unsupported'); return false; }
+    if (doc?.hidden) { status('idle'); return false; }
+    if (recognition || consentPending) return false;
+    const locale = localeFor(lang), consentEpoch=recognitionEpoch;
+    consentPending=true;
+    let approved=false;
+    try { approved=confirmMicrophone(locale); } finally { consentPending=false; }
+    // Stop/navigation/speech during the consent prompt cancels this exact
+    // attempt. An affirmative return must never resurrect the old recording.
+    if (disposed || doc?.hidden || recognition || recognitionEpoch!==consentEpoch) return false;
+    if (!approved) { status('consent-required'); return false; }
+    cancelSpeech();
+    const epoch = ++recognitionEpoch;
+    let r;
+    try {
+      r = new Recognition();
+      recognition = r;
+      r.lang = locale;
+      r.continuous = false;
+      r.interimResults = false;
+      r.maxAlternatives = 1;
+      let delivered = false;
+      const current = () => !disposed && recognition === r && recognitionEpoch === epoch;
+      r.onstart = () => { if (current()) status('listening', locale); };
+      r.onresult = event => {
+        if (!current() || delivered) return;
+        const final = Array.from(event.results || [])
+          .filter(result => result.isFinal)
+          .map(result => String(result[0]?.transcript || '').trim())
+          .filter(Boolean).join(' ');
+        if (!final) return;
+        delivered = true;
+        // Terminate this mic session before calling user code; no auto-restart.
+        cancelRecognition();
+        const endedEpoch=recognitionEpoch;
+        status('idle');
+        if (!disposed && !doc?.hidden && recognitionEpoch===endedEpoch && !recognition) onTranscript(final, { lang: locale, final: true });
+      };
+      r.onerror = event => {
+        if (!current()) return;
+        cancelRecognition();
+        status('error', event?.error || 'recognition-error');
+      };
+      r.onend = () => {
+        if (!current()) return;
+        cancelRecognition();
+        status('idle');
+      };
+      status('starting', locale);
+      if (!current()) return false;
+      r.start();
+      return true;
+    } catch {
+      cancelRecognition();
+      status('error', 'recognition-start');
+      return false;
+    }
+  }
+  function speak(text, lang = 'en') {
+    if (disposed || doc?.hidden) return false;
+    const content = String(text || '').trim();
+    if (!content) return false;
+    if (!synthesis || typeof Utterance !== 'function') { status('speech-unavailable'); return false; }
+    const locale = localeFor(lang), voice = localVoiceFor(synthesis, locale);
+    if (!voice) { status('speech-unavailable'); return false; }
+    // Half-duplex: reject all late STT events before speech begins.
+    cancelRecognition(); cancelSpeech();
+    const epoch = ++speechEpoch;
+    try {
+      const u = new Utterance(content);
+      utterance = u;
+      u.lang = voice.lang; u.voice = voice;
+      const current = () => !disposed && utterance === u && speechEpoch === epoch;
+      u.onend = () => { if (current()) { utterance = null; status('idle'); } };
+      u.onerror = event => { if (current()) { utterance = null; status('error', event?.error || 'speech-error'); } };
+      status('speaking', locale);
+      if (!current()) return false;
+      synthesis.speak(u);
+      return true;
+    } catch {
+      cancelSpeech(); status('error', 'speech-start'); return false;
+    }
+  }
+  const hide = () => { if (doc?.hidden) stop(); };
+  const leave = () => stop();
+  doc?.addEventListener?.('visibilitychange', hide);
+  w?.addEventListener?.('pagehide', leave);
+  function dispose() {
+    if (disposed) return;
+    cancelRecognition(); cancelSpeech(); disposed = true;
+    doc?.removeEventListener?.('visibilitychange', hide);
+    w?.removeEventListener?.('pagehide', leave);
+  }
+  return { supported, supportsLocalSpeech:lang=>!disposed&&typeof Utterance==='function'&&!!localVoiceFor(synthesis,lang), start, stop, speak, dispose };
+}
+
+// Public UI for accessibility: there is no microphone method in this object.
+// Explicit button clicks only; do not auto-read on render or project changes.
+export function createLocalReader({onStatus=()=>{},onAvailability=()=>{}}={}) {
+  const speech=createVoice({onStatus,requestConsent:()=>false});
+  const synthesis=globalThis.window?.speechSynthesis;
+  let disposed=false;
+  const available=lang=>!disposed&&speech.supportsLocalSpeech(lang);
+  const changed=()=>{if(!disposed)onAvailability({en:available('en'),ar:available('ar')});};
+  synthesis?.addEventListener?.('voiceschanged',changed);
+  return {
+    available,
+    readDesign(project,options={}){
+      if(disposed)return false;
+      const summary=designSpeechSummary(project,options);
+      if(!summary){onStatus('summary-unavailable');return false;}
+      return speech.speak(summary,options.lang);
+    },
+    stop:()=>speech.stop(),
+    dispose(){if(disposed)return;disposed=true;synthesis?.removeEventListener?.('voiceschanged',changed);speech.dispose();}
+  };
+}
