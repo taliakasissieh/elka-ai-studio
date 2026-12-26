@@ -38,3 +38,22 @@
 
 .operation-warning-details{margin:8px 0 0;padding-inline-start:20px;line-height:1.5;font-size:12px;color:#734317;overflow-wrap:anywhere}
 .operation-warning-details[hidden]{display:none!important}
+
+/* Room-wide inspection, independent of a selected cabinet. */
+.batch-operation-controls{padding:10px 14px;border-block-end:1px solid #d8caba;background:#f6efe5;color:#3b2e23;min-width:0}
+.batch-operation-controls .operation-header{margin-block-end:3px}
+.batch-operation-count,.batch-operation-status{font-size:12px;line-height:1.45;margin:4px 0 7px;color:#665748;font-variant-numeric:tabular-nums}
+.batch-operation-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.batch-operation-buttons button{min-height:44px;padding:6px 4px;white-space:normal;font-size:12px;line-height:1.25}
+.batch-operation-buttons button:disabled{opacity:.55;cursor:default}
+.batch-operation-status:empty{display:none}
+.batch-operation-status[data-error=true]{color:#9b3b30;font-weight:600}
+.batch-operation-skipped{border:1px solid #d1bda5;background:#fffaf2;border-radius:3px;margin-block-start:6px;min-width:0}
+.batch-operation-skipped[hidden]{display:none!important}
+.batch-operation-skipped summary{display:flex;align-items:center;min-height:44px;cursor:pointer;padding:6px 9px;font-size:12px;font-weight:650;color:#6f492d}
+.batch-operation-list{font-size:12px;line-height:1.45;margin:0;padding:0 14px 8px;padding-inline-start:27px;color:#734317;overflow-wrap:anywhere;max-height:190px;overflow:auto}
+.batch-operation-controls button:focus-visible,.batch-operation-skipped summary:focus-visible{outline:2px solid #76503b;outline-offset:2px}
+@media(max-width:340px){.batch-operation-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-operation-buttons button:last-child{grid-column:1/-1}}
+.batch-operation-skipped summary::before{content:'+';font-size:17px;width:20px;flex:0 0 auto}
+.batch-operation-skipped[open] summary::before{content:'−'}
+.batch-operation-list:focus-visible{outline:2px solid #76503b;outline-offset:-3px}

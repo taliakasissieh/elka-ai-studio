@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mountOperationControls} from './operation-ui.mjs';
+import {mountOperationControls,mountBatchOperationControls} from './operation-ui.mjs';
+import {planBatchCabinetOperations} from './batch-operation.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import {newProject,applyEdit,estimate,bom} from './model.mjs';
 class Element{
@@ -114,4 +115,24 @@ test('vanity-specific bilingual bottom middle top and all controls identify actu
   }
   assert.equal(JSON.stringify({project,quote:estimate(project),bom:bom(project)}),before);const tiny={...piece,w:599,d:250,h:900},ui=mountOperationControls({project,piece:tiny,capabilities:cabinetOperationPlan(tiny),onOperation:()=>{throw Error('no operation')}});assert.equal(findAll(ui,x=>x.id==='open-drawers').length,0);assert.match(findAll(ui,x=>x.className==='operation-note')[0].textContent,/600 mm wide/);
  }finally{globalThis.document=savedDoc}
+});
+test('room-wide controls reflect actual checked subset and unsupported/moved/skipped counts, no model mutation',async()=>{
+ const doc=globalThis.document;globalThis.document={createElement:t=>new Element(t)};
+ try{
+  let project=newProject('living'),operations={},result=null,calls=[];
+  const ui=mountBatchOperationControls({onBatch:kind=>{calls.push(kind);const next=planBatchCabinetOperations(project,{operations,kind});operations=next.operations;result={...next,kind};ui.setState({operations,result});return result;}});
+  const get=id=>findAll(ui,x=>x.id===id)[0],before=JSON.stringify({project,estimate:estimate(project),bom:bom(project)});
+  ui.setState({project,operations,capabilities:{doors:true,drawers:false}});
+  assert.equal(get('batch-close-all').disabled,true);assert.equal(get('batch-open-drawers').disabled,true);
+  get('batch-open-doors').events.click();await settle();
+  assert.deepEqual(calls,['doors']);assert.equal(get('batch-operation-status').dataset.skippedParts,'3');assert.equal(get('batch-operation-status').dataset.openedParts,'0');assert.equal(get('batch-operation-status').dataset.unsupportedPieces,'4');
+  const rows=findAll(ui,x=>x.dataset.reason==='STATIC_CLEARANCE');assert.equal(rows.length,3);assert.match(rows[0].textContent,/Door 1.*Possible modeled obstruction.*Lounge chair/i);assert.doesNotMatch(rows[0].textContent,/piece-5/);
+  ui.setState({lang:'ar'});assert.match(findAll(ui,x=>x.dataset.reason==='STATIC_CLEARANCE')[0].textContent,/درفة .*عائق محتمل/);assert.equal(calls.length,1);
+  assert.equal(JSON.stringify({project,estimate:estimate(project),bom:bom(project)}),before);
+  project=newProject('kitchen');operations={};ui.setState({lang:'en',project,operations,result:null,capabilities:{doors:true,drawers:true}});
+  get('batch-open-doors').events.click();await settle();assert.equal(get('batch-operation-status').dataset.openedPieces,'6');assert.equal(get('batch-operation-count').dataset.operatedPieces,'6');
+  get('batch-open-drawers').events.click();await settle();assert.equal(get('batch-operation-count').dataset.operatedPieces,'7');assert.equal(get('batch-operation-status').dataset.openedParts,'3');
+  get('batch-close-all').events.click();await settle();assert.equal(get('batch-operation-status').dataset.closedPieces,'7');assert.equal(get('batch-operation-count').dataset.operatedPieces,'0');assert.equal(get('batch-close-all').disabled,true);
+  ui.setState({result:null});assert.equal(get('batch-operation-status').dataset.closedPieces,'0');assert.equal(get('batch-operation-status').textContent,'');
+ }finally{globalThis.document=doc;}
 });

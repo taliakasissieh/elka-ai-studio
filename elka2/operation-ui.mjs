@@ -127,3 +127,80 @@ export function mountOperationControls({project,piece,lang='en',state={},onOpera
  root.setState=(next,warnings)=>{active=normalize(next);providedWarnings=warningCount(warnings);providedIssues=Array.isArray(warnings)?warnings:Array.isArray(warnings?.warnings)?warnings.warnings:null;refresh()};const limitNote=el('p','operation-limit-note',ar?(raw?.noteAr||''):(raw?.note||''));limitNote.hidden=!limitNote.textContent;root.append(fields,limitNote,advisory,issueList,status);refresh();return root;
 }
 export function mountOperationUI(options={}){const wrap=el('div','operation-view-ui');const views=mountViewControls(options),operations=mountOperationControls(options);if(views)wrap.append(views);if(operations)wrap.append(operations);return wrap}
+
+// Room-wide, explicit modeled operation. The caller owns the exact validated
+// operation map; these controls never infer geometry or manufacture warnings.
+export function mountBatchOperationControls({onBatch}={}){
+ if(typeof onBatch!=='function')return null;
+ let lang='en',project=null,operations={},inspectId=null,result=null,busy=false,pieceLabel=null,capabilities=null,unavailable=false;
+ const tr=(en,ar)=>lang==='ar'?ar:en,n=v=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO').format(Number.isFinite(v)?v:0);
+ const root=el('section','batch-operation-controls');root.id='batch-operation-controls';
+ const head=el('div','operation-header'),heading=el('h3','operation-title'),badge=el('span','operation-badge');heading.id='batch-operation-heading';root.setAttribute('aria-labelledby',heading.id);head.append(heading,badge);
+ const count=el('p','batch-operation-count');count.id='batch-operation-count';count.setAttribute('role','status');count.setAttribute('aria-live','polite');
+ const buttons=el('div','batch-operation-buttons'),actions=[['doors','batch-open-doors'],['drawers','batch-open-drawers'],['close','batch-close-all']].map(([kind,id])=>{const b=el('button',kind==='close'?'operation-close':'operation-open');b.type='button';b.id=id;b.dataset.batchOperation=kind;b.setAttribute('aria-describedby','batch-operation-note batch-operation-status');b.addEventListener('click',()=>run(kind));buttons.append(b);return b});
+ const note=el('p','operation-note');note.id='batch-operation-note';
+ const status=el('p','batch-operation-status');status.id='batch-operation-status';status.tabIndex=-1;status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
+ const detail=el('details','batch-operation-skipped');detail.id='batch-operation-skipped';const summary=el('summary'),list=el('ul','batch-operation-list');list.tabIndex=0;detail.append(summary,list);
+ root.append(head,count,buttons,status,detail,note);
+ const lookup=id=>project?.pieces?.find(p=>p.id===id);
+ function name(id,type){
+  const p=lookup(id),entry=CATALOG.find(x=>x.type===(p?.type??type)),base=p&&typeof pieceLabel==='function'?pieceLabel(p):entry?(lang==='ar'?entry.labelAr:entry.label):tr('Furniture','الأثاث');
+  const same=p&&project?.pieces?.filter(x=>x.type===p.type);
+  return same?.length>1?base+' '+n(same.findIndex(x=>x.id===id)+1):base;
+ }
+ function partsText(parts){
+  return (parts??[]).map(part=>{
+   const m=/^(door|drawer)-(\d+)$/.exec(part);
+   if(m)return tr(m[1]==='door'?'Door ':'Drawer ',m[1]==='door'?'درفة ':'درج ')+n(Number(m[2]));
+   const assembly=/^(desk|console|vanity)-drawer-(?:body-)?([012])$/.exec(part);
+   if(assembly)return assembly[1]==='console'?Number(assembly[2])===0?tr('Left drawer','الدرج الأيسر'):tr('Right drawer','الدرج الأيمن'):[tr('Bottom drawer','الدرج السفلي'),tr('Middle drawer','الدرج الأوسط'),tr('Top drawer','الدرج العلوي')][Number(assembly[2])];
+   return tr('Modeled moving front','درفة أو درج متحرك في النموذج');
+  }).join(tr(', ','، '));
+ }
+ function reason(row){
+  const target=row.targetId&&lookup(row.targetId);
+  switch(row.reason){
+   case 'STATIC_CLEARANCE':{
+    const obstacles=[...new Set((row.warnings??[]).map(w=>w.code==='POSSIBLE_ROOM_SWEEP'?tr('room boundary','حدود الغرفة'):w.code==='POSSIBLE_OPENING_SWEEP'?w.targetType==='window'?tr('measured window clearance','خلوص النافذة المقاسة'):tr('measured doorway clearance','خلوص الباب المقاس'):w.targetType==='column'?tr('fixed column','عمود ثابت'):lookup(w.targetId)?name(w.targetId):tr('nearby modeled object','عنصر مصمم مجاور')))];
+    return tr('Possible modeled obstruction','عائق محتمل في النموذج')+(obstacles.length?' · '+obstacles.join(tr(', ','، ')):'');
+   }
+   case 'POSSIBLE_BATCH_SWEEP':return tr('Possible overlap with another moving front','تداخل محتمل مع درفة أو درج متحرك آخر')+(target?' · '+name(target.id):'');
+   case 'SHARED_FRACTION':return tr('Existing partial opening retained; changing its shared travel could conflict','تم الاحتفاظ بالفتح الجزئي الحالي؛ تغيير الحركة المشتركة قد يسبب تعارضاً');
+   case 'SLIDING_ONE_LEAF':return tr('Only one sliding panel moves at a time','تتحرك درفة سحّابة واحدة فقط في كل مرة');
+   case 'BATCH_LIMIT':return tr('Batch size limit; press the same open button again or inspect individually','حدّ حجم المعاينة الجماعية؛ اضغط زر الفتح نفسه مجدداً أو عاين القطعة منفردة');
+   default:return tr('Not opened by the modeled batch check','لم تُفتح ضمن فحص الحركة الجماعية');
+  }
+ }
+ function refresh(){
+  root.dir=lang==='ar'?'rtl':'ltr';heading.textContent=tr('Room-wide inspection','معاينة أثاث الغرفة');badge.textContent=tr('View only','معاينة فقط');
+  const active=Object.values(operations||{}).filter(o=>o?.door>0||o?.drawer>0).length;
+  count.textContent=n(active)+tr(active===1?' piece with modeled fronts open':' pieces with modeled fronts open',' قطع ذات درف أو أدراج مفتوحة')+(inspectId?tr(' · inside inspection active',' · المعاينة الداخلية نشطة'):'');
+  count.dataset.operatedPieces=String(active);
+  actions[0].textContent=tr('Open checked doors','افتح الدرف بعد الفحص');actions[1].textContent=tr('Open checked drawers','افتح الأدراج بعد الفحص');actions[2].textContent=tr('Close all','أغلق الكل');
+  actions[0].disabled=busy||!project||!capabilities?.doors;actions[1].disabled=busy||!project||!capabilities?.drawers;actions[2].disabled=busy||!project||(!active&&!inspectId);
+  note.textContent=tr('Only fronts passing modeled checks open. Prior openings are retained, not newly approved. Up to 20 new pieces per action; press again to continue. Not site or hardware approval. Design, price and history stay unchanged.','تفتح فقط الدرف والأدراج التي تجتاز فحوص النموذج. تبقى المفتوحة مسبقاً دون اعتماد جديد. حتى ٢٠ قطعة جديدة في كل مرة؛ اضغط مجدداً للمتابعة. ليست موافقة على الموقع أو الإكسسوارات. لا تغيير في التصميم أو السعر أو السجل.');
+  if(busy){status.textContent=tr('Checking modeled front movements…','يجري فحص حركة الدرف والأدراج في النموذج…');detail.hidden=true;return;}
+  if(unavailable){status.dataset.error='true';status.textContent=tr('Room-wide inspection unavailable. The design and current view are unchanged.','المعاينة الجماعية غير متاحة. لم يتغيّر التصميم أو العرض الحالي.');detail.hidden=true;return;}
+  status.dataset.error='false';for(const k of ['openedPieces','openedParts','skippedPieces','skippedParts','alreadyPieces','alreadyParts','unsupportedPieces','closedPieces'])status.dataset[k]='0';
+  const s=result?.summary;
+  if(!s){status.textContent='';detail.hidden=true;list.replaceChildren();return;}
+  status.dataset.openedPieces=String(s.openedPieces??0);status.dataset.openedParts=String(s.openedParts??0);status.dataset.skippedPieces=String(s.skippedPieces??0);status.dataset.skippedParts=String(s.skippedParts??0);status.dataset.alreadyPieces=String(s.alreadyPieces??0);status.dataset.alreadyParts=String(s.alreadyParts??0);status.dataset.unsupportedPieces=String(s.unsupportedPieces??0);status.dataset.closedPieces=String(s.closedPieces??0);
+  if(result.kind==='close')status.textContent=n(s.closedPieces)+tr(s.closedPieces===1?' piece closed.':' pieces closed.',' قطع أُغلقت.')+(result.inspectionEnded?tr(' Inside inspection ended.',' انتهت المعاينة الداخلية.'):'');
+  else status.textContent=n(s.openedPieces)+tr(s.openedPieces===1?' piece opened or extended · ':' pieces opened or extended · ',' قطع تم فتحها أو زيادة فتحها · ')+n(s.openedParts)+tr(s.openedParts===1?' front moved · ':' fronts moved · ',' درف أو أدراج تحرّكت · ')+n(s.skippedParts)+tr(s.skippedParts===1?' front skipped · ':' fronts skipped · ',' درف أو أدراج تم تخطيها · ')+n(s.alreadyParts)+tr(' already open · ',' مفتوحة مسبقاً · ')+n(s.unsupportedPieces)+tr(' pieces without the requested movable fronts.',' قطع لا تحتوي على الدرف أو الأدراج المطلوبة.');
+  const skipped=Array.isArray(result.skipped)?result.skipped:[];
+  detail.hidden=!skipped.length;list.setAttribute('aria-label',tr('Skipped operation details','تفاصيل الحركات المتخطاة'));summary.textContent=tr('Skipped fronts and reasons','الدرف والأدراج المتخطاة والأسباب')+' · '+n(s.skippedParts);
+  list.replaceChildren();for(const row of skipped){const li=el('li','',name(row.id,row.type)+' · '+partsText(row.parts)+': '+reason(row));li.dataset.batchSkipped=row.id;li.dataset.reason=row.reason;li.dataset.parts=(row.parts??[]).join(' ');list.append(li);}
+ }
+ async function run(kind){
+  if(busy||!project||!actions.some(b=>b.dataset.batchOperation===kind&&!b.disabled))return;
+  busy=true;unavailable=false;detail.open=false;refresh();
+  try{const next=await onBatch(kind);if(!next?.summary)throw Error('Batch unavailable');result=next;}
+  catch{unavailable=true;result=null;}
+  finally{busy=false;refresh();if(kind==='close'&&actions[2].disabled)status.focus?.({preventScroll:true});}
+ }
+ root.setState=next=>{
+  if('lang'in next)lang=next.lang==='ar'?'ar':'en';if('project'in next)project=next.project;if('operations'in next)operations=next.operations??{};if('inspectId'in next)inspectId=next.inspectId;if('pieceLabel'in next)pieceLabel=next.pieceLabel;if('capabilities'in next)capabilities=next.capabilities;if('result'in next){result=next.result;unavailable=false;if(!result)detail.open=false;}
+  refresh();
+ };
+ refresh();return root;
+}
