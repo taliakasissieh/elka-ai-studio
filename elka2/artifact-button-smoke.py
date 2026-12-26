@@ -43,7 +43,13 @@ def scenario(browser,origin,width,height,fallback=False,out=None,organized=False
         # A missing static import can abort all app startup while static markup
         # still appears intact. Wait for actual JS-mounted UI before interaction.
         page.locator('#elka-brief').wait_for(state='visible',timeout=15000)
-        page.locator('#elka-showroom').wait_for(state='visible',timeout=15000)
+        page.locator('#elka-showroom').wait_for(state='attached',timeout=15000)
+        tap(page.locator('#nav-collections'));assert page.locator('#collections-page').is_visible()
+        assert page.locator('#collections-tab-furniture').get_attribute('aria-selected')=='true'
+        assert page.locator('#collection-catalogue').is_visible()
+        if touch:
+            tap(page.locator('#collections-tab-rooms'));assert page.locator('#elka-showroom').is_visible()
+        tap(page.locator('#nav-discover'));assert not page.locator('#collections-page').is_visible()
         if out:page.screenshot(path=str(out/f'{label}-home.png'))
         tap(page.locator('#nav-projects'));assert page.locator('#nav-projects').get_attribute('aria-current')=='page'
         assert page.locator('#projects-mount').is_visible()

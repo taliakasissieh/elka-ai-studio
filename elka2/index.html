@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="operation-ui.css">
 <link rel="stylesheet" href="designer-panel.css">
 <link rel="stylesheet" href="v15-heritage.css">
+<link rel="stylesheet" href="collections.css">
 </head>
 <body>
 <header class="brandbar">
@@ -27,9 +28,9 @@
     <button type="button" id="nav-collections"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span data-en="Collections" data-ar="المجموعات">Collections</span></button>
     <button type="button" id="nav-projects"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v13H3Z"/><path d="M3 8h18"/></svg><span data-en="Projects" data-ar="مشاريعي">Projects</span></button>
   </nav>
-  <div class="brand-right"><span class="edition" data-en="2.0 · ELKA Heritage · Preview 0.48" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٤٨">2.0 · ELKA Heritage · Preview 0.48</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
+  <div class="brand-right"><span class="edition" data-en="2.0 · ELKA Heritage · Preview 0.49" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٤٩">2.0 · ELKA Heritage · Preview 0.49</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
 </header>
-<div class="atelier-release"><strong data-en="2.0 · ELKA Heritage · Preview 0.48" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٤٨">2.0 · ELKA Heritage · Preview 0.48</strong><span data-en="Original showroom design · Editable room and furniture previews · Illustrative estimates" data-ar="هوية صالة العرض الأصلية · معاينات غرف وأثاث قابلة للتعديل · تقديرات إرشادية">Original showroom design · Editable room and furniture previews · Illustrative estimates</span></div>
+<div class="atelier-release"><strong data-en="2.0 · ELKA Heritage · Preview 0.49" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٤٩">2.0 · ELKA Heritage · Preview 0.49</strong><span data-en="Original showroom design · Editable room and furniture previews · Illustrative estimates" data-ar="هوية صالة العرض الأصلية · معاينات غرف وأثاث قابلة للتعديل · تقديرات إرشادية">Original showroom design · Editable room and furniture previews · Illustrative estimates</span></div>
 <main id="welcome">
   <section class="hero heritage-cover" aria-labelledby="heritage-title">
     <figure class="hero-visual heritage-art" aria-label="Original ELKA AI-generated kitchen inspiration from the previous website">
@@ -60,8 +61,8 @@
       <a href="#collection-bedroom"><img src="assets/heritage/bedroom.webp" loading="lazy" alt=""><span data-en="Bedrooms ↗︎" data-ar="غرف النوم">Bedrooms ↗︎</span></a>
     </div><p class="heritage-provenance" data-en="Original ELKA AI-generated interiors for inspiration. Select a room to see its separate actual editable model and render." data-ar="صور إلكا الداخلية الأصلية مولّدة بالذكاء الاصطناعي للإلهام. اختر غرفة لمشاهدة نموذجها الفعلي المنفصل والقابل للتعديل وعرضه.">Original ELKA AI-generated interiors for inspiration. Select a room to see its separate actual editable model and render.</p>
   </section>
-  <div id="showroom-mount"></div><div id="brief-mount"></div>
-<section class="heritage-materials" id="materials-section"><div class="heritage-section-head"><div><p data-en="02 / MATERIAL LIBRARY" data-ar="٠٢ / مكتبة الخامات">02 / MATERIAL LIBRARY</p><h2 data-en="Grain, stone &amp; texture" data-ar="الخشب والحجر والملمس">Grain, stone &amp; texture</h2></div></div><div class="heritage-swatches">
+  <div id="brief-mount"></div>
+<section class="heritage-materials" id="materials-section"><div class="heritage-section-head"><div><p data-en="02 / MATERIAL LIBRARY" data-ar="٠٢ / مكتبة الخامات">02 / MATERIAL LIBRARY</p><h2 data-en="Grain, stone &amp; texture" data-ar="الخشب والحجر والملمس">Grain, stone &amp; texture</h2></div><a href="#collections-materials" id="home-materials-link" data-en="Explore finishes ↗︎" data-ar="استكشف الخامات">Explore finishes ↗︎</a></div><div class="heritage-swatches">
  <figure><img src="assets/heritage/walnut.jpg" loading="lazy" alt=""><figcaption data-en="Walnut" data-ar="جوز">Walnut</figcaption></figure>
  <figure><img src="assets/heritage/oak.jpg" loading="lazy" alt=""><figcaption data-en="Oak" data-ar="بلوط">Oak</figcaption></figure>
  <figure><img src="assets/heritage/marble.jpg" loading="lazy" alt=""><figcaption data-en="Marble" data-ar="رخام">Marble</figcaption></figure>
@@ -74,6 +75,18 @@
   <section class="category-starts"><h2 data-en="Basic manual room presets" data-ar="قوالب غرف يدوية أساسية">Basic manual room presets</h2><div><button class="outline" data-start="kitchen" data-en="Kitchen" data-ar="مطبخ">Kitchen</button><button class="outline" data-start="wardrobe" data-en="Wardrobe" data-ar="خزانة ملابس">Wardrobe</button><button class="outline" data-start="dining" data-en="Dining room" data-ar="غرفة سفرة">Dining room</button><button class="outline" data-start="bedroom" data-en="Bedroom" data-ar="غرفة نوم">Bedroom</button><button class="outline" data-start="dressing" data-en="Dressing room" data-ar="غرفة ملابس">Dressing room</button><button class="outline" data-start="living" data-en="Living room" data-ar="غرفة معيشة">Living room</button><button class="outline" data-start="office" data-en="Home office" data-ar="مكتب منزلي">Home office</button><button class="outline" data-start="entryway" data-en="Entryway" data-ar="مدخل">Entryway</button></div></section>
 
   <section class="inspiration-editorial"><img src="assets/hero-atelier.webp" alt="Original AI-generated walnut kitchen inspiration" data-alt-en="Original AI-generated walnut kitchen inspiration" data-alt-ar="تصور إلهامي أصلي لمطبخ من الجوز مولّد بالذكاء الاصطناعي" width="1122" height="1402" loading="lazy"><div><p class="eyebrow" data-en="ELKA MATERIAL INSPIRATION" data-ar="إلهام خامات إلكا">ELKA MATERIAL INSPIRATION</p><h2 data-en="Warm timber. Natural stone." data-ar="خشب دافئ. حجر طبيعي.">Warm timber. Natural stone.</h2><p data-en="An original AI-generated mood concept, not a finished project or editable model. Explore the actual editable designs in the collections above." data-ar="تصوّر إلهامي أصلي مولّد بالذكاء الاصطناعي، وليس مشروعاً منفذاً أو نموذجاً قابلاً للتعديل. استكشف التصاميم الفعلية القابلة للتعديل في المجموعات أعلاه.">An original AI-generated mood concept, not a finished project or editable model. Explore the actual editable designs in the collections above.</p></div></section><p id="welcome-status" role="status" aria-live="polite"></p>
+</main>
+<main id="collections-page" hidden data-collection-tab="furniture">
+  <header class="collections-heading"><div><p class="eyebrow" data-en="ELKA.WOODWORKS / COLLECTIONS" data-ar="إلكا للأعمال الخشبية / المجموعات">ELKA.WOODWORKS / COLLECTIONS</p><h1 data-en="Considered furniture." data-ar="أثاث بتصميم مدروس.">Considered furniture.</h1><p data-en="Explore actual room designs, editable components and illustrative finish references." data-ar="استكشف تصاميم الغرف الفعلية وقطع الأثاث القابلة للتعديل ومراجع التشطيبات التوضيحية.">Explore actual room designs, editable components and illustrative finish references.</p></div><button id="collections-return-design" class="outline" type="button" data-en="Return to current design" data-ar="ارجع إلى التصميم الحالي" hidden>Return to current design</button></header>
+  <div id="collections-tabs" class="collections-tabs" role="tablist" aria-label="Collections">
+    <button id="collections-tab-rooms" type="button" role="tab" data-collection-tab="rooms" aria-controls="collections-rooms" aria-selected="false" tabindex="-1" data-en="Rooms" data-ar="الغرف">Rooms</button>
+    <button id="collections-tab-furniture" type="button" role="tab" data-collection-tab="furniture" aria-controls="collections-products" aria-selected="true" tabindex="0" data-en="Furniture" data-ar="الأثاث">Furniture</button>
+    <button id="collections-tab-materials" type="button" role="tab" data-collection-tab="materials" aria-controls="collections-materials" aria-selected="false" tabindex="-1" data-en="Materials" data-ar="الخامات">Materials</button>
+  </div>
+  <p id="collections-status" role="status" aria-live="polite"></p>
+  <section id="collections-rooms" role="tabpanel" aria-labelledby="collections-tab-rooms" hidden><div id="showroom-mount"></div></section>
+  <section id="collections-products" role="tabpanel" aria-labelledby="collections-tab-furniture"></section>
+  <section id="collections-materials" role="tabpanel" aria-labelledby="collections-tab-materials" hidden></section>
 </main>
 <main id="studio" hidden data-workspace-tab="design" data-left-tab="chat" data-workspace-mode="designer">
   <section class="workspace-heading">
