@@ -248,6 +248,7 @@ test('bounded active budget and selected index reach model only as exact priced-
    assert.equal(ctx.designContext.targetBudgetJOD,target);
    assert.equal(ctx.designContext.currentPricedScopeGapJOD,Math.max(0,Math.round((estimate(p).total-target)*100)/100));
    assert.equal(ctx.designContext.selectedComponent,'component-2');assert.equal(ctx.designContext.currentPricedScopeWithinTarget,false);
+   assert.equal(ctx.designContext.finishCostComparison.scope,'selected-component');assert.ok(ctx.designContext.finishCostComparison.options.every(x=>x.components.length===1&&x.components[0]==='component-2'&&x.provisional));
    assert.ok(!JSON.stringify(payload).includes('private-selection-id'));
    assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.equal(j.remaining,2);
    assert.equal(j.review.project.pieces[1].id,p.pieces[1].id);assert.equal(j.review.project.pieces[1].finish,'oak');
@@ -500,5 +501,18 @@ test('authenticated synthetic custom vanity drawer proposal rejects numeric wors
    assert.equal(ok.status,200);assert.equal(j.remaining,1);assert.equal(f.calls.length,2);
    assert.equal(j.review.project.pieces[1].z,1125);assert.equal(projectRevision(p),before);
    assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+ }finally{f.db.close();}
+});
+
+test('optional finish comparison drops whole before quota when actual provider payload exceeds cap',async()=>{
+ const f=fixture();try{
+  const a=await f.consent(await f.login()),base=newProject('wardrobe').pieces[0],p={id:'fixture',name:'Fixture',kind:'custom',room:{w:20000,d:20000,h:3000},pieces:Array.from({length:80},(_,i)=>({...base,id:'fixture-'+i,x:(i%10)*1800,z:Math.floor(i/10)*1800}))},focus={budgetJOD:7000,selectedComponentIndex:0};
+  const prompt='Preserve the measured layout and improve the finish. '.repeat(30).slice(0,1199),previous='Preserve the existing functional storage. '.repeat(30).slice(0,1199),priorRequests=Array(4).fill(previous);
+  const r=await f.req('/api/elka2/proposal',{...body(p),prompt,priorRequests,designContext:focus,clarificationContext:{request:'Keep measured openings and storage. '.repeat(30).slice(0,799),question:'Should the cabinet finish become oak?'}},a);
+  assert.equal(r.status,200);const j=await r.json(),payload=f.calls[0].payload,ctx=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
+  assert.equal(ctx.designContext.finishCostComparison,undefined);assert.equal(ctx.pieces.length,80);assert.equal(ctx.designContext.selectedComponent,'component-1');assert.equal(ctx.designContext.targetBudgetJOD,7000);assert.equal(f.calls.length,1);assert.deepEqual(f.plannerCalls,['/prepare','/resolve']);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);assert.equal(j.remaining,2);assert.deepEqual(j.review.estimate,estimate(j.review.project));
+  const ar='حافظ على القياسات والتخزين الموجود. '.repeat(40).slice(0,1199);
+  const tooLarge=await f.req('/api/elka2/proposal',{...body(p),prompt:ar,priorRequests:Array(4).fill(ar),designContext:focus,clarificationContext:{request:'احتفظ بفتحات الغرفة. '.repeat(50).slice(0,799),question:'هل تفضل تشطيب السنديان؟'}},a);
+  assert.equal(tooLarge.status,400);assert.equal((await tooLarge.json()).code,'invalid_request');assert.equal(f.calls.length,1);assert.deepEqual(f.plannerCalls,['/prepare','/resolve','/prepare']);assert.equal((await (await f.req('/api/elka2/status',undefined,a)).json()).remaining,2);
  }finally{f.db.close();}
 });

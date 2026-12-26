@@ -3,7 +3,8 @@
 // Run after wrangler deploy --dry-run --outdir PATH:
 // ELKA2_WORKER_BUNDLE=PATH/worker-entry.js ELKA2_MINIFLARE=PATH_TO_MINIFLARE_ENTRY node worker-runtime-smoke.mjs
 import assert from 'node:assert/strict';
-import {newProject,validate,estimate,applyEdit} from './model.mjs';
+import {newProject,validate,estimate,applyEdit,bom} from './model.mjs';
+import {planOptions} from './planner.mjs';
 import {projectRevision,approveProposal} from './ai.mjs';
 import {pathToFileURL} from 'node:url';
 import {readFileSync} from 'node:fs';
@@ -14,7 +15,7 @@ const file=basename(scriptPath),worker='local';
 const mf=new Miniflare({telemetry:{enabled:false},workers:[{config:{name:worker,compatibilityDate:'2026-11-01',
  manifest:{mainModule:file,modulesRoot:dirname(scriptPath),modules:{[file]:{type:'esm',contents:readFileSync(scriptPath,'utf8')}}},
  env:{ELKA2_PLANNER:{type:'durable-object',worker,exportName:'ELKA2Planner'},ELKA2_QUOTA:{type:'durable-object',worker,exportName:'ELKA2Quota'},
-  ...Object.fromEntries(Object.entries({ELKA2_ADULT_APPROVED:'false',ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_FREE_PLAN_CONFIRMED:'false',ELKA2_REVIEW_ORIGIN:'https://elka2-ai-review.talia-kasissieh.workers.dev'}).map(([k,value])=>[k,{type:'json',value}]))},
+  ...Object.fromEntries(Object.entries({ELKA2_ADULT_APPROVED:'false',ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_FREE_PLAN_CONFIRMED:'false',ELKA2_QWEN_BENCHMARK_APPROVED:'false',ELKA2_REVIEW_ORIGIN:'https://elka2-ai-review.talia-kasissieh.workers.dev'}).map(([k,value])=>[k,{type:'json',value}]))},
  exports:{ELKA2Planner:{type:'durable-object',storage:'sqlite'},ELKA2Quota:{type:'durable-object',storage:'sqlite'}}},dev:{unsafeRegisterWorker:false}}]});
 try{
  const denied=await mf.dispatchFetch('https://elka2-ai-review.talia-kasissieh.workers.dev/api/elka2/status',{headers:{Origin:'https://elka2-ai-review.talia-kasissieh.workers.dev'}});assert.equal(denied.status,503);assert.equal((await denied.json()).code,'not_configured');
@@ -168,6 +169,30 @@ try{
  const lr=await call('resolve',{...litInput,result:litTool});assert.equal(lr.status,200);const lv=await lr.json(),la=approveProposal(lit,lv.envelope,lv.review);assert.equal(la.project.pieces[0].lighting,'vertical-led');assert.equal(la.project.pieces[0].id,litId);assert.deepEqual(lv.review.estimate,estimate(la.project));assert.equal(lv.review.estimate.unquotedLighting[0].reason,'LED_AND_INSTALLATION_UNQUOTED');
  const removeLit=structuredClone(litTool);removeLit.message.tool_calls[0].function.arguments.edits=[{op:'remove',id:'component-1'}];assert.equal((await call('resolve',{...litInput,result:removeLit})).status,400);
 
+ // Exact current warm island budget comparison through the real local
+ // SQLite Planner Durable Object. No provider call, approval or hidden edit.
+ const budgetKitchen=planOptions({kind:'kitchen',w:5000,d:4000,h:2700,style:'warm',budget:7000}).find(o=>o.id==='island').project;
+ const kitchenSnapshot=JSON.stringify([budgetKitchen,estimate(budgetKitchen),bom(budgetKitchen),projectRevision(budgetKitchen)]);
+ assert.equal(budgetKitchen.pieces.length,16);assert.equal(estimate(budgetKitchen).total,5332.88);
+ const fkInput={project:budgetKitchen,baseRevision:projectRevision(budgetKitchen),scope,designContext:{budgetJOD:7000}};
+ const fkp=await call('prepare',fkInput);assert.equal(fkp.status,200);const fkc=(await fkp.json()).context.designContext.finishCostComparison;
+ assert.equal(fkc.scope,'all-eligible-cabinetry');assert.ok(fkc.exclusions.applianceSupplyExcluded.includes('fridge'));
+ assert.deepEqual(fkc.options.map(o=>[o.targetFinish,o.scope,o.components.length,o.pricedSubtotalJOD,o.savingJOD]),[
+  ['white','same-finish-cabinet-group',11,5170.99,161.89],['sand','same-finish-cabinet-group',11,5251.94,80.94],['oak','all-eligible-cabinetry',3,5132.14,200.74]
+ ]);
+ for(const option of fkc.options){assert.ok(option.provisional&&option.quoteIncomplete&&!option.budgetFitKnown);assert.equal(option.pricedScopeWithinTarget,null);assert.equal(option.pricedScopeGapJOD,0);}
+ const oak=fkc.options.find(o=>o.targetFinish==='oak');assert.deepEqual(oak.components,['component-8','component-15','component-16']);
+ const fkTool={message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:oak.components.map(id=>({op:'update',id,patch:{finish:'oak'}})),explanation:'Use the coordinated natural oak cabinet finish.'}}}]}};
+ const fkr=await call('resolve',{...fkInput,result:fkTool});assert.equal(fkr.status,200);const fkv=await fkr.json();
+ assert.ok(fkv.review.requiresApproval);assert.equal(JSON.stringify([budgetKitchen,estimate(budgetKitchen),bom(budgetKitchen),projectRevision(budgetKitchen)]),kitchenSnapshot);
+ const fka=approveProposal(budgetKitchen,fkv.envelope,fkv.review);assert.equal(estimate(fka.project).total,5132.14);assert.deepEqual(fkv.review.estimate,estimate(fka.project));assert.deepEqual(validate(fka.project),[]);
+ assert.deepEqual(fka.project.room,budgetKitchen.room);assert.ok(fka.project.pieces.every((p,i)=>JSON.stringify(p)===JSON.stringify(oak.components.includes('component-'+(i+1))?{...budgetKitchen.pieces[i],finish:'oak'}:budgetKitchen.pieces[i])));
+ assert.deepEqual(bom(fka.project).panels.map(({finish,...p})=>p),bom(budgetKitchen).panels.map(({finish,...p})=>p));
+ const selectedKitchen={...fkInput,designContext:{budgetJOD:7000,selectedComponentIndex:14}};
+ const fks=await call('prepare',selectedKitchen);assert.equal(fks.status,200);const fksc=(await fks.json()).context.designContext.finishCostComparison;assert.equal(fksc.scope,'selected-component');assert.ok(fksc.options.every(o=>o.components.length===1&&o.components[0]==='component-15'&&o.quoteIncomplete));
+ const mixedKitchen={...fkInput,designContext:{budgetJOD:5232.88}};
+ const fkm=await call('prepare',mixedKitchen);assert.equal(fkm.status,200);const fkmc=(await fkm.json()).context.designContext.finishCostComparison;assert.deepEqual(fkmc.options.map(o=>[o.targetFinish,o.pricedScopeGapJOD]),[['white',0],['sand',19.06],['oak',0]]);
+ console.log('PASS actual local SQLite same-geometry finish comparison 16/5332.88, scoped oak3/5132.14 synthetic approval, selected-only and mixed target; incomplete appliance scope.');
  assert.equal((await call('prepare',{...followup,designContext:{selectedComponentIndex:999}})).status,400);
  assert.equal((await call('prepare',{...input,baseRevision:'stale'})).status,400);
  assert.equal((await stub.fetch('https://planner.internal/prepare')).status,404);

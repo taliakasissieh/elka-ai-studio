@@ -122,6 +122,55 @@ export function validateDesignContext(project,input){
   return {...input};
 }
 const gap=(price,target)=>Math.max(0,Math.round((price-target)*100)/100);
+// Deterministic, read-only demo catalogue comparisons. The public helper
+// calculates its own quote; only the trusted contract builder may reuse one.
+const FINISH_COST_TYPES=new Set(['base','drawer','sink','wall','tall','island','wardrobe','shelving','sideboard','bedside','dresser','display','hob-base','oven-tower','tv','media-wall']);
+const finishKey=v=>typeof v==='string'?v.replace(/^m-/,''):'';
+const cents=v=>Math.round(v*100)/100;
+export function finishCostOptions(project,designContext){
+ return buildFinishCostOptions(project,designContext);
+}
+function buildFinishCostOptions(project,designContext,knownQuote){
+ const focus=validateDesignContext(project,designContext);
+ if(!focus||!own(focus,'budgetJOD')||!Array.isArray(project?.pieces)||!project.pieces.length)return null;
+ const current=knownQuote??estimate(project);
+ const eligible=project.pieces.map((p,i)=>({p,i,finish:finishKey(p.finish)})).filter(({p})=>FINISH_COST_TYPES.has(p.type));
+ const selected=own(focus,'selectedComponentIndex'),pool=selected?eligible.filter(x=>x.i===focus.selectedComponentIndex):eligible;
+ const scope=selected?'selected-component':'all-eligible-cabinetry';
+ if(!pool.length)return null;
+ // These visible or supplied furnishing omissions are not separately quoted,
+ // just as in the manual estimate/voice disclosure. No model authority.
+ const unquotedFurnishing=project.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)||project.kind==='office'&&(p.type==='desk'||p.type==='chair'||p.type==='shelving'&&interiorFor(p)?.front==='open'));
+ const exclusions={
+  applianceSupplyExcluded:[...new Set((current.excludedItems??[]).map(x=>x.type))],
+  unquotedSlidingFronts:!!current.unquotedFronts?.length,
+  unquotedLighting:!!current.unquotedLighting?.length,
+  unquotedFurnishing
+ };
+ const options=[];
+ for(const targetFinish of ['white','sand','oak']){
+  let rows=pool.filter(x=>FINISHES[x.finish]>FINISHES[targetFinish]),candidateScope=scope,candidateSource;
+  // Scope is target-specific: a 14-piece kitchen may have only three walnut
+  // pieces that actually become cheaper in oak. Do not truncate a group.
+  if(rows.length>12){
+   const g=Object.keys(FINISHES).map(f=>({finish:f,rows:rows.filter(x=>x.finish===f)})).filter(g=>g.rows.length&&g.rows.length<=12).sort((a,b)=>b.rows.length-a.rows.length||FINISHES[b.finish]-FINISHES[a.finish])[0];
+   if(!g)continue;rows=g.rows;candidateScope='same-finish-cabinet-group';candidateSource=g.finish;
+  }
+  const indices=new Set(rows.map(x=>x.i));
+  if(!indices.size)continue;
+  const proposal={...project,pieces:project.pieces.map((p,i)=>indices.has(i)?{...p,finish:targetFinish}:p)};
+  const quote=estimate(proposal),components=[...indices].filter(i=>quote.items[i].amount<current.items[i].amount).map(i=>'component-'+(i+1));
+  // Omitting a zero-cent line changes neither the candidate subtotal nor the
+  // exact alias set that needs a material change to realize that saving.
+  const savingJOD=cents(current.total-quote.total);if(!components.length||savingJOD<=0)continue;
+  const quoteIncomplete=!!(quote.unquotedFronts?.length||quote.unquotedLighting?.length||quote.excludedItems?.length||unquotedFurnishing);
+  const pricedSubtotalUnderTarget=quote.total<=focus.budgetJOD;
+  options.push({targetFinish,provisional:true,scope:candidateScope,...(candidateSource?{sourceFinish:candidateSource}:{}),components,pricedSubtotalJOD:quote.total,savingJOD,pricedScopeGapJOD:gap(quote.total,focus.budgetJOD),quoteIncomplete,budgetFitKnown:!quoteIncomplete,pricedScopeWithinTarget:quoteIncomplete?null:pricedSubtotalUnderTarget,pricedSubtotalUnderTarget});
+ }
+ if(!options.length)return null;
+ return {scope,exclusions,options,instruction:'Optional same-geometry priced-scope comparisons only. Precisely the listed aliases have a lower demo line price; all other finishes, dimensions, fittings, worktops, manual lighting, openings and IDs stay unchanged. A same-finish-cabinet-group is a bounded subset, never all cabinets. Do not assume consent or substitute a requested material; choose only if the latest request allows it. Apply exact separate finish update edits only, not layout replacement. These are demo subtotals, never full furnished-room budgets; supply, site work, unquoted hardware, furnishings and installation remain excluded. Recompute proposal quote after all actual edits.'};
+}
+
 
 // Questions are deliberately bounded, plain single questions, not executable
 // operations, links, a substitute quote, or claims of completed work.
@@ -190,6 +239,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
   const currentUnquoted=(currentEstimate.unquotedFronts??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],front:x.front,reason:x.reason}));
   const currentUnquotedLighting=(currentEstimate.unquotedLighting??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],lighting:x.lighting,reason:x.reason}));
   const quoteIncomplete=currentUnquoted.length>0||currentUnquotedLighting.length>0;
+  const finishCostComparison=focus?buildFinishCostOptions(snapshot,focus,currentEstimate):null;
   const unquotedScope={...(currentUnquoted.length?{unquotedSlidingFronts:currentUnquoted}:{}),...(currentUnquotedLighting.length?{unquotedLighting:currentUnquotedLighting}:{})};
   const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm}))},pieces:snapshot.pieces.map((p,i)=>({
     id:ids[i],type:p.type,...(own(p,'lighting')?{lighting:p.lighting}:{}),...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
@@ -199,6 +249,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
         currentPricedScopeWithinTarget:quoteIncomplete?null:currentEstimate.total<=focus.budgetJOD,
         ...(quoteIncomplete?{quoteIncomplete:true,pricedSubtotalUnderTarget:currentEstimate.total<=focus.budgetJOD,...unquotedScope}:{}),
         budgetInstruction:'Active budget is a priced-scope target, not permission to remove functionality or a full furnished-room quotation. Compare actual component estimates and keep the layout unless explicitly authorized. Sliding/front surcharge and manual lighting installation are unquoted; where present, subtotal gap is only a lower bound and budget fit is unknown.'}:{}),
+      ...(finishCostComparison?{finishCostComparison}:{}),
       ...(own(focus,'selectedComponentIndex')?{selectedComponent:'component-'+(focus.selectedComponentIndex+1),
         selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
     }}:{}),

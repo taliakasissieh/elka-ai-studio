@@ -1,0 +1,48 @@
+// Local, read-only, provisional finish comparison. No requests, proposal
+// application or history changes. Recompute only after an explicit click.
+import {finishCostOptions} from './ai-contract.mjs';
+import {CATALOG,estimate} from './model.mjs';
+const LABELS={walnut:['Warm walnut','جوز دافئ'],oak:['Natural oak','سنديان طبيعي'],white:['Ivory','عاجي'],sage:['Sage','أخضر هادئ'],charcoal:['Charcoal','فحمي'],sand:['Sand','رملي']};
+export function createFinishComparison({root=globalThis.document,compare=finishCostOptions}={}){
+ const el=(tag,cls,text)=>{const n=root.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+ const element=el('details','finish-comparison');element.id='finish-comparison';
+ const summary=el('summary'),help=el('p','finish-comparison-note'),actions=el('div','finish-comparison-actions'),room=el('button','outline'),selected=el('button','outline'),result=el('div','finish-comparison-result');
+ room.id='finish-compare-room';selected.id='finish-compare-selected';room.type=selected.type='button';result.id='finish-comparison-result';result.setAttribute('aria-live','polite');result.setAttribute('aria-atomic','true');actions.append(room,selected);element.append(summary,help,actions,result);
+ let ctx={},shown=null,message=null;
+ const ar=()=>ctx.lang==='ar',tr=(en,a)=>ar()?a:en,money=n=>new Intl.NumberFormat(ar()?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n),num=n=>new Intl.NumberFormat(ar()?'ar-JO':'en-JO').format(n),validBudget=()=>Number.isFinite(ctx.budgetJOD)&&ctx.budgetJOD>0&&ctx.budgetJOD<=1e6;
+ const finishName=f=>LABELS[f]?.[ar()?1:0]||tr('Other current finish','تشطيب حالي آخر');
+ const selectedIndex=()=>ctx.project?.pieces?.findIndex(p=>p.id===ctx.selectedId)??-1;
+ function pieceName(alias){
+  const i=Number(alias.slice('component-'.length))-1,p=ctx.project?.pieces?.[i],c=CATALOG.find(c=>c.type===p?.type);if(!c||!p)return alias;
+  const same=ctx.project.pieces.slice(0,i+1).filter(x=>x.type===p.type).length;
+  return (ar()?c.labelAr:c.label)+' '+num(same)+' · '+[p.w,p.h,p.d].map(num).join(' × ')+' '+tr('mm','مم');
+ }
+ function paint(){
+  element.dir=ar()?'rtl':'ltr';summary.textContent=tr('Compare cabinetry finish costs','قارن تكلفة تشطيبات الخزائن');help.textContent=tr('Manual calculator, not AI. Compares only eligible cabinetry finishes; geometry, other materials and the current design stay unchanged.','حاسبة يدوية وليست ذكاءً اصطناعياً. تقارن تشطيبات الخزائن المؤهلة فقط؛ تبقى الهندسة والخامات الأخرى والتصميم الحالي دون تغيير.');
+  room.textContent=tr('Compare cabinetry','قارن الخزائن');selected.textContent=tr('Compare selected piece','قارن القطعة المحددة');room.disabled=!validBudget()||!ctx.project;selected.disabled=room.disabled||selectedIndex()<0;result.replaceChildren();
+  if(!validBudget()){result.append(el('p','finish-comparison-note',tr('Set a budget target above to compare priced alternatives.','حدّد ميزانية مستهدفة أعلاه لمقارنة البدائل المسعّرة.')));return;}
+  if(!shown){result.append(el('p','finish-comparison-note',message==='none'?tr('No lower-cost eligible finish alternative found for this scope. Choose another cabinetry piece or compare cabinetry.','لم يُعثر على تشطيب مؤهل أقل تكلفة ضمن هذا النطاق. اختر قطعة خزائن أخرى أو قارن الخزائن.'):message==='error'?tr('Comparison unavailable; your design is unchanged.','المقارنة غير متاحة؛ لم يتغير التصميم.'):tr('Choose a comparison. Nothing is applied automatically.','اختر المقارنة. لن يُطبّق أي تغيير تلقائياً.')));return;}
+  const {data,total,budget}=shown;
+  const scope=data.scope==='selected-component'?tr('Selected cabinetry piece','قطعة الخزائن المحددة'):tr('Eligible cabinetry in this room','الخزائن المؤهلة في هذه الغرفة');
+  result.append(el('p','finish-comparison-scope',scope),el('p','finish-comparison-current',tr('Current priced subtotal: ','المجموع الجزئي الحالي للعناصر المسعّرة: ')+money(total)),el('p','finish-comparison-note',tr('Target: ','الميزانية المستهدفة: ')+money(budget)));
+  const omitted=[],ex=data.exclusions||{};
+  if(ex.applianceSupplyExcluded?.length)omitted.push(tr('Appliance supply excluded','توريد الأجهزة مستثنى'));
+  if(ex.unquotedSlidingFronts)omitted.push(tr('Sliding track, hardware and front surcharge unquoted','مسار السحب والإكسسوارات وتكلفة الدرف غير مسعّرة'));
+  if(ex.unquotedLighting)omitted.push(tr('LED, driver, wiring and installation unquoted','إضاءة LED والمشغّل والأسلاك والتركيب غير مسعّرة'));
+  if(ex.unquotedFurnishing)omitted.push(tr('Some furnished-room contents unquoted','بعض محتويات الغرفة غير مسعّرة'));
+  if(omitted.length)result.append(el('p','finish-comparison-exclusions',omitted.join(tr(' · ',' · '))));
+  const list=el('div','finish-comparison-list');for(const o of data.options){
+   const card=el('article','finish-comparison-option');card.dataset.finish=o.targetFinish;card.dataset.scope=o.scope;card.dataset.count=String(o.components.length);
+   card.append(el('strong','',finishName(o.targetFinish)));
+   if(o.scope==='same-finish-cabinet-group')card.append(el('p','finish-comparison-note',tr('Only one group currently in ','مجموعة واحدة فقط بتشطيب ')+finishName(o.sourceFinish)+tr('; not all cabinetry.','؛ ليست كل الخزائن.')));
+   card.append(el('p','finish-comparison-note',tr('Cabinetry pieces to change: ','عدد قطع الخزائن المقترح تغييرها: ')+num(o.components.length)),el('p','finish-comparison-amount',tr('Proposed priced subtotal: ','المجموع الجزئي المقترح للعناصر المسعّرة: ')+money(o.pricedSubtotalJOD)),el('p','finish-comparison-saving',tr('Estimated saving on priced items: ','الوفر التقديري في العناصر المسعّرة: ')+money(o.savingJOD)));
+   const over=Math.round((o.pricedSubtotalJOD-budget)*100)/100;card.dataset.budget=over>0?'over':o.quoteIncomplete||!o.budgetFitKnown?'unknown':'within';
+   card.append(el('p','finish-comparison-gap',over>0?tr('Priced subtotal still over target by ','المجموع الجزئي المسعّر ما زال يتجاوز الميزانية بمقدار ')+money(over):o.quoteIncomplete||!o.budgetFitKnown?tr('Priced subtotal does not exceed target; full budget fit cannot be confirmed.','المجموع الجزئي المسعّر لا يتجاوز الميزانية؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.'):tr('Priced items within target by ','العناصر المسعّرة أقل من الميزانية بمقدار ')+money(Math.max(0,-over))));
+   if(o.quoteIncomplete)card.append(el('small','',tr('Additional excluded or unquoted items remain.','تبقى عناصر مستثناة أو غير مسعّرة.')));
+   const details=el('details','finish-comparison-pieces'),names=el('ul','');details.append(el('summary','',tr('Which pieces?','ما القطع؟')));for(const alias of o.components)names.append(el('li','',pieceName(alias)));details.append(names);card.append(details);list.append(card);
+  }result.append(list,el('p','finish-comparison-note',tr('Demonstration prices only. Appliance supply, installation, unquoted options and pictured accessories are not included as applicable. Review finishes in the existing furniture editor if you choose to change them.','أسعار إرشادية فقط. لا تشمل توريد الأجهزة أو التركيب أو الخيارات غير المسعّرة أو الإكسسوارات المعروضة عند الاقتضاء. راجع التشطيبات في محرر الأثاث الحالي إذا اخترت تغييرها.')));
+ }
+ function run(mode){if(!validBudget()||!ctx.project||mode==='selected'&&selectedIndex()<0)return;shown=null;message=null;try{const project=structuredClone(ctx.project),q=ctx.currentQuote??estimate(project),input={budgetJOD:ctx.budgetJOD,...(mode==='selected'?{selectedComponentIndex:selectedIndex()}:{})};const data=compare(project,input);if(data?.options?.length&&Number.isFinite(q.total)){shown={data,total:q.total,budget:ctx.budgetJOD};}else message='none';}catch{message='error';}paint();}
+ room.addEventListener('click',()=>run('room'));selected.addEventListener('click',()=>run('selected'));
+ return {element,update(next={}){const changed=ctx.project!==next.project||ctx.budgetJOD!==next.budgetJOD||ctx.selectedId!==next.selectedId||ctx.currentQuote?.total!==next.currentQuote?.total;if(changed){shown=null;message=null;}ctx=next;paint();}};
+}
