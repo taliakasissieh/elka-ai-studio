@@ -1,7 +1,7 @@
 // ELKA 2.0 PBR concept visualization. Every piece mesh comes from the editable model geometry.
 // Vendored Three.js r180 (MIT); no network calls, photo substitutions, or manufacturing claims.
 import * as THREE from './vendor/three.module.min.js';
-import {geometry,detailGeometry,validatedWalkCapture} from './render.mjs';
+import {geometry,detailGeometry,validatedWalkCapture,validLightingMode} from './render.mjs';
 import {lightingPlan,interiorPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {roomColumnZones} from './room-features.mjs';
@@ -573,7 +573,8 @@ export function photographicCameraPose(project,{width=640,height=440,az=.58,el=.
 // A bounded diffuse irradiance approximation. The real directional shadow
 // still uses measured wall apertures. These wide sources supply soft sky or
 // reflected studio light, not placed fixtures, a new window, or measured lux.
-export function roomIrradianceSources(project,room,camera){
+export function roomIrradianceSources(project,room,camera,lightingMode='day'){
+ const evening=lightingMode==='evening';
  const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm).slice(0,2);
  const sources=[];
  const add=(position,normal,area,strength,tint,kind,id=null)=>sources.push({position,normal:normal.normalize(),area:Math.max(.05,area),strength,tint:new THREE.Color(tint),kind,id});
@@ -583,17 +584,17 @@ export function roomIrradianceSources(project,room,camera){
   const position=f.wall==='north'?new THREE.Vector3(along,y,0):f.wall==='south'?new THREE.Vector3(along,y,room.z):f.wall==='west'?new THREE.Vector3(0,y,along):new THREE.Vector3(room.x,y,along);
   // Keep the sampling center just outside the aperture so it cannot illuminate
   // its own wall plane. The normal is always directed into the measured room.
-  position.addScaledVector(direction,-.025);add(position,direction,area,1.5,0xe8f3ff,'measured-window',f.id);
+  position.addScaledVector(direction,-.025);add(position,direction,area,evening?.22:1.5,evening?0xb1c5df:0xe8f3ff,'measured-window',f.id);
  }
  // The ceiling contributes a broad warm reflected-light field in every room.
  // This is not a virtual opening and doesn't add a priced lamp or any geometry.
- add(new THREE.Vector3(room.x*.52,room.y-.015,room.z*.48),new THREE.Vector3(0,-1,0),room.x*room.z*.60,windows.length?.34:.63,0xfff1df,'ceiling-bounce');
+ add(new THREE.Vector3(room.x*.52,room.y-.015,room.z*.48),new THREE.Vector3(0,-1,0),room.x*room.z*.60,evening?.72:windows.length?.34:.63,evening?0xffd7aa:0xfff1df,'ceiling-bounce');
  if(!windows.length){
   // For an unmeasured room the concept is lit like a studio, with gentle
   // wall bounce from the viewing side. No false daylight direction asserted.
   const px=camera.position.x,pz=camera.position.z,distances=[px,room.x-px,pz,room.z-pz],side=distances.indexOf(Math.min(...distances));
   const normal=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)][side],position=[new THREE.Vector3(.02,room.y*.58,room.z*.50),new THREE.Vector3(room.x-.02,room.y*.58,room.z*.50),new THREE.Vector3(room.x*.50,room.y*.58,.02),new THREE.Vector3(room.x*.50,room.y*.58,room.z-.02)][side];
-  add(position,normal,room.y*(side<2?room.z:room.x)*.55,.40,0xf3f1eb,'wall-bounce');
+  add(position,normal,room.y*(side<2?room.z:room.x)*.55,evening?.43:.40,evening?0xffdbb6:0xf3f1eb,'wall-bounce');
  }
  return sources;
 }
@@ -897,10 +898,18 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
   lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples,detailResolve:'supersampled-area'};return true;
  }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose}={}){
+// Broad warm studio illumination only, not a lighting installation or lux
+// calculation. Real measured-window daylight is deliberately diminished.
+export function eveningLightingProfile({measuredWindow=false,roomView=false,softInterior=false}={}){
+ return {hemisphere:roomView?1.05:1.18,sun:measuredWindow&&roomView?.22:roomView?.82:1.0,fill:roomView?.68:.72,bounce:softInterior?.28:.23,environment:roomView?.37:.40,exposure:roomView?.95:1.01};
+}
+
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail','walk'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
+ if(requestedLighting!==undefined&&!validLightingMode(requestedLighting))throw Error('Invalid concept lighting mode');
+ const evening=requestedLighting==='evening';
  if(view==='walk')walkPose=validatedWalkCapture(project,walkPose,{operations});
  const resources=[];let renderer,canvas,shadow;
  try{
@@ -914,7 +923,9 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const scene=new THREE.Scene();scene.background=new THREE.Color((view==='room'||view==='walk')&&(project.room.features||[]).some(f=>f.type==='window')?'#e5edf1':'#eeeae3');
   // Apply the inexpensive environment only when reflective actual furniture is present.
   const softInterior=['bedroom','living','dressing','wardrobe'].includes(project.kind),roomView=view==='room'||view==='walk';
-  if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=roomView?.49:softInterior?.36:.48;}
+ const hasMeasuredWindow=(project.room.features||[]).some(f=>f.type==='window'),ev=evening?eveningLightingProfile({measuredWindow:hasMeasuredWindow,roomView,softInterior}):null;
+ if(ev){renderer.toneMappingExposure=ev.exposure;scene.background.set(roomView&&hasMeasuredWindow?'#74849a':'#b7aba0');}
+  if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=ev?ev.environment:roomView?.49:softInterior?.36:.48;}
   const {cam,angle,room,inside,walkPose:actualWalkPose,detail,target:detailTarget,span:detailSpan,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId,diningFocus,seatingFocus,walkPose});
   const useRoomField=roomIllumination!==false&&roomView&&inside,measuredDaylight=useRoomField&&(project.room.features||[]).some(f=>f.type==='window');
   const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,furnitureStyling=requestedStyling&&!columnStylingOmitted;
@@ -924,16 +935,16 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
-   scene.background=new THREE.Color(0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
+   scene.background=new THREE.Color(evening?0xb7aba0:0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
   }
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
   if(roomView){
-   const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,map:plaster,roughness:.95,emissive:0xfff8ec,emissiveIntensity:.15});
+   const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,map:plaster,roughness:.95,emissive:0xfff8ec,emissiveIntensity:evening?.08:.15});
    resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
 
   }
-  const hemisphere=new THREE.HemisphereLight(0xfff7ec,0xbeb5a7,useRoomField?(measuredDaylight?.72:softInterior?.74:.80):roomView?(softInterior?.92:1.08):inspectionSources.length?(softInterior?1.10:1.32):softInterior?1.28:1.54);scene.add(hemisphere);
-  const sun=new THREE.DirectionalLight(0xfff1df,useRoomField&&!measuredDaylight?(softInterior?1.62:1.78):roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
+  const hemisphere=new THREE.HemisphereLight(evening?0xffdfbc:0xfff7ec,evening?0xa29183:0xbeb5a7,useRoomField?(measuredDaylight?.72:softInterior?.74:.80):roomView?(softInterior?.92:1.08):inspectionSources.length?(softInterior?1.10:1.32):softInterior?1.28:1.54);scene.add(hemisphere);
+  const sun=new THREE.DirectionalLight(evening?(hasMeasuredWindow&&roomView?0xb8c9e1:0xffd3a1):0xfff1df,useRoomField&&!measuredDaylight?(softInterior?1.62:1.78):roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92),span=detailSpan??(Math.hypot(room.x,room.z)*.72+room.y*.35),target=detailTarget??new THREE.Vector3(room.x/2,room.y*.25,room.z/2);
   const windows=(project.room.features||[]).filter(f=>f.type==='window').sort((a,b)=>b.widthMm*b.heightMm-a.widthMm*a.heightMm),window=windows[0];
   if(window&&!detail){
    const along=(window.offsetMm+window.widthMm/2)/1000,y=(window.sillMm+window.heightMm*.62)*.001;
@@ -945,13 +956,14 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   }else sun.position.copy(target).add(new THREE.Vector3(Math.sin(angle+(roomView?.90:.55))*span,span*(roomView?1.0:1.35),Math.cos(angle+(roomView?.90:.55))*span));
   sun.target.position.copy(target);scene.add(sun,sun.target);sun.castShadow=true;
   shadow=sun.shadow;const shadowSize=width>=1000?2048:1024;shadow.mapSize.set(shadowSize,shadowSize);shadow.camera.left=shadow.camera.bottom=-span;shadow.camera.right=shadow.camera.top=span;shadow.camera.near=.1;shadow.camera.far=span*4;shadow.bias=-.00015;shadow.normalBias=detail?.003:.007;shadow.radius=roomView?7:3;
-  const fill=new THREE.DirectionalLight(0xe9f1ff,useRoomField?(measuredDaylight?.42:.50):roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
-  if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
+  const fill=new THREE.DirectionalLight(evening?0xffddba:0xe9f1ff,useRoomField?(measuredDaylight?.42:.50):roomView?.58:softInterior?.66:.72);fill.position.copy(target).add(roomView?new THREE.Vector3(Math.sin(angle-.70)*span,span*.65,Math.cos(angle-.70)*span):new THREE.Vector3(-span,span*.65,span*.5));scene.add(fill);
+  if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
+  if(softInterior){const bounce=new THREE.DirectionalLight(0xffe6c8,ev?ev.bounce:.23);bounce.position.copy(target).add(new THREE.Vector3(span*.7,-span*.14,-span*.55));scene.add(bounce);}
   let displayDiagnostics={pieces:0,objects:0,books:0,ceramics:0,tableware:0},tableDiagnostics={pieces:0,objects:0,settings:0,coffeeTables:0};
   if(furnitureStyling){const context=addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true,displayStyling:displayStyling!==false,tableStyling:tableStyling!==false},resources);displayDiagnostics=context?.displayStyling??displayDiagnostics;tableDiagnostics=context?.tableStyling??tableDiagnostics;}
-  const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam)):inspectionSources.length?installRoomIrradiance(scene,inspectionSources):null;
+  const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam,requestedLighting)):inspectionSources.length?installRoomIrradiance(scene,inspectionSources):null;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail','walk'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
-  const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?'measured-window-bounce':'studio-bounce'):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
+  const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?(evening?'evening-measured-window-bounce':'measured-window-bounce'):(evening?'evening-studio-bounce':'studio-bounce')):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
   if(restoreRoomField||glassRestores.length||ledRestores.length||mirrorPlanes?.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
   try{
    if(mirrorPlanes?.length)reflectPlanarMirrors(renderer,scene,cam,mirrorPlanes,resources,width,height,mirrorRestores,mirrorDiagnostics);
@@ -964,9 +976,10 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    // concept render. Restore original materials and conventional light levels.
    restoreRoomField?.();mirrorRestores.forEach(restore=>restore());if(mirrorDiagnostics.rendered){mirrorDiagnostics.rendered=0;mirrorDiagnostics.mode='studio-example';}ledRestores.forEach(restore=>restore());glassRestores.forEach(restore=>restore());if(ledDiagnostics.illuminated){ledDiagnostics.illuminated=0;ledDiagnostics.mode='surface-lines-only';}renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
    hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
-   lightingMode='standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
+   if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
+   lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

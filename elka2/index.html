@@ -29,9 +29,9 @@
     <button type="button" id="nav-collections"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span data-en="Collections" data-ar="المجموعات">Collections</span></button>
     <button type="button" id="nav-projects"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 3h9v13H3Z"/><path d="M3 8h18"/></svg><span data-en="Projects" data-ar="مشاريعي">Projects</span></button>
   </nav>
-  <div class="brand-right"><span class="edition" data-en="2.0 · ELKA Heritage · Preview 0.54" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٥٤">2.0 · ELKA Heritage · Preview 0.54</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
+  <div class="brand-right"><span class="edition" data-en="2.0 · ELKA Heritage · Preview 0.56" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٥٦">2.0 · ELKA Heritage · Preview 0.56</span><button id="lang" type="button" class="quiet language" aria-label="Switch language">العربية</button></div>
 </header>
-<div class="atelier-release"><strong data-en="2.0 · ELKA Heritage · Preview 0.54" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٥٤">2.0 · ELKA Heritage · Preview 0.54</strong><span data-en="Original showroom design · Editable room and furniture previews · Illustrative estimates" data-ar="هوية صالة العرض الأصلية · معاينات غرف وأثاث قابلة للتعديل · تقديرات إرشادية">Original showroom design · Editable room and furniture previews · Illustrative estimates</span></div>
+<div class="atelier-release"><strong data-en="2.0 · ELKA Heritage · Preview 0.56" data-ar="٢٫٠ · هوية إلكا · معاينة ٠٫٥٦">2.0 · ELKA Heritage · Preview 0.56</strong><span data-en="Original showroom design · Editable room and furniture previews · Illustrative estimates" data-ar="هوية صالة العرض الأصلية · معاينات غرف وأثاث قابلة للتعديل · تقديرات إرشادية">Original showroom design · Editable room and furniture previews · Illustrative estimates</span></div>
 <main id="welcome">
   <section class="hero heritage-cover" aria-labelledby="heritage-title">
     <figure class="hero-visual heritage-art" aria-label="Original ELKA AI-generated kitchen inspiration from the previous website">
@@ -105,6 +105,7 @@
       <button id="save" class="quiet" type="button" data-en="Save" data-ar="حفظ">Save</button>
       <button id="load" class="quiet" type="button" data-en="Open" data-ar="فتح">Open</button>
       <button id="export" class="quiet" type="button" data-en="Export" data-ar="تصدير">Export</button>
+      <button id="export-technical" class="quiet" type="button" data-en="Technical ZIP (preliminary)" data-ar="ملف تقني ZIP (مبدئي)">Technical ZIP (preliminary)</button>
       <button id="studio-mode" class="quiet" type="button" aria-pressed="true" aria-describedby="studio-mode-note"><span id="studio-mode-label" data-en="Designer mode" data-ar="وضع المصمم">Designer mode</span></button>
       <span id="studio-mode-note" class="sr-only" data-en="Display preference only; does not authorize AI or change the model." data-ar="تفضيل عرض فقط؛ لا يمنح صلاحية للذكاء الاصطناعي ولا يغيّر النموذج.">Display preference only; does not authorize AI or change the model.</span>
     </div>
@@ -132,7 +133,7 @@
       </section>
       <section id="workspace-history-content" class="workspace-left-pane workspace-local-card" role="tabpanel" aria-labelledby="workspace-left-history" hidden>
         <h2 data-en="Design revisions" data-ar="مراجعات التصميم">Design revisions</h2><p data-en="Actual local undo and redo history for this project. Viewing a revision never changes it." data-ar="سجل التراجع والإعادة المحلي الفعلي لهذا المشروع. عرض السجل لا يغيّر التصميم.">Actual local undo and redo history for this project. Viewing a revision never changes it.</p>
-        <div id="workspace-history-summary"></div><div class="workspace-history-actions"><button id="workspace-history-undo" class="outline" type="button" data-en="Undo" data-ar="تراجع">Undo</button><button id="workspace-history-redo" class="outline" type="button" data-en="Redo" data-ar="إعادة">Redo</button></div>
+        <div class="workspace-history-actions"><button id="workspace-history-undo" class="outline" type="button" data-en="Undo" data-ar="تراجع">Undo</button><button id="workspace-history-redo" class="outline" type="button" data-en="Redo" data-ar="إعادة">Redo</button></div><div id="workspace-history-summary"></div>
       </section>
     <section id="workspace-library" class="library-panel workspace-left-pane" role="tabpanel" aria-labelledby="workspace-left-library" hidden>
       <header><p class="eyebrow">01</p><h2 data-en="Furniture & cabinetry" data-ar="الأثاث والخزائن">Furniture &amp; cabinetry</h2><p data-en="Browse editable furniture, seating, storage and cabinetry. Indicative component prices; appliance supply excluded where noted." data-ar="تصفّح الأثاث والمقاعد والتخزين والخزائن القابلة للتعديل. أسعار إرشادية للقطع؛ توريد الأجهزة مستثنى حيث يُذكر.">Browse editable furniture, seating, storage and cabinetry. Indicative component prices; appliance supply excluded where noted.</p></header>
@@ -147,6 +148,10 @@
     <section class="design-panel surface" id="workspace-design" role="tabpanel" aria-labelledby="workspace-tab-design">
       <header class="design-top"><div><p class="eyebrow">02</p><h2 data-en="Design workspace" data-ar="مساحة التصميم">Design workspace</h2></div><div class="view-switch" role="group" aria-label="Design view"><button id="view-plan" type="button" aria-pressed="true" data-en="2D plan" data-ar="مخطط 2D">2D plan</button><button id="view-3d" type="button" aria-pressed="false" data-en="3D view" data-ar="عرض 3D">3D view</button><button id="inspect-selected" type="button" aria-pressed="false" hidden data-en="Inspect inside" data-ar="عاين الداخل">Inspect inside</button><button id="presentation" type="button" data-en="Render room" data-ar="اعرض الغرفة">Render room</button></div></header>
       <div class="viewport-wrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Editable design plan" viewBox="0 0 500 400"></svg><canvas id="viewport" aria-label="Interactive design view" hidden></canvas><span id="front-pick-badge" class="front-pick-badge" aria-hidden="true" hidden data-en="Pick a visible front" data-ar="حدّد درفة أو درجاً ظاهراً">Pick a visible front</span></div>
+      <section id="studio-lighting-controls" class="studio-lighting-controls" role="group" aria-label="Concept lighting" hidden>
+        <div><strong data-en="Concept lighting" data-ar="إضاءة المشهد">Concept lighting</strong><small data-en="View only · not installed fixtures" data-ar="للمعاينة فقط · ليست وحدات إضاءة مركّبة">View only · not installed fixtures</small></div>
+        <div class="studio-lighting-buttons"><button id="lighting-day" data-lighting-mode="day" class="outline" type="button" aria-pressed="true" data-en="Day" data-ar="نهار">Day</button><button id="lighting-evening" data-lighting-mode="evening" class="outline" type="button" aria-pressed="false" data-en="Evening" data-ar="مساء">Evening</button></div>
+      </section>
       <div id="front-pick-mount"></div>
       <div id="batch-operation-mount"></div>
       <section id="walk-panel" class="walk-panel" aria-labelledby="walk-heading" hidden>

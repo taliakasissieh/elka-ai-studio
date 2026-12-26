@@ -176,6 +176,55 @@ function buildFinishCostOptions(project,designContext,knownQuote){
 }
 
 
+// Same-footprint actual worktop demo pricing. The material may change only
+// if explicitly requested/allowed; thickness, cutout and every other
+// component field remain exact. This is guidance, never a model decision.
+export function worktopCostOptions(project,designContext){
+ return buildWorktopCostOptions(project,designContext);
+}
+function buildWorktopCostOptions(project,designContext,knownQuote){
+ const focus=validateDesignContext(project,designContext);
+ if(!focus||!own(focus,'budgetJOD')||!Array.isArray(project?.pieces)||!project.pieces.length)return null;
+ const eligible=project.pieces.map((p,i)=>({p,i,worktop:worktopFor(p)})).filter(x=>x.worktop);
+ const selected=own(focus,'selectedComponentIndex'),pool=selected?eligible.filter(x=>x.i===focus.selectedComponentIndex):eligible;
+ const scope=selected?'selected-component':'all-eligible-worktops';
+ if(!pool.length)return null;
+ const current=knownQuote??estimate(project);
+ const unquotedFurnishing=project.pieces.some(p=>['bed','tv','media-wall'].includes(p.type)||project.kind==='office'&&(p.type==='desk'||p.type==='chair'||p.type==='shelving'&&interiorFor(p)?.front==='open'));
+ const exclusions={
+  applianceSupplyExcluded:[...new Set((current.excludedItems??[]).map(x=>x.type))],
+  unquotedSlidingFronts:!!current.unquotedFronts?.length,
+  unquotedLighting:!!current.unquotedLighting?.length,
+  ...(current.unquotedTableProfiles?.length?{unquotedTableProfiles:true}:{}),
+  ...(current.unquotedSectionalHands?.length?{unquotedSectionalHands:true}:{}),
+  ...(current.unquotedUpholsteryProfiles?.length?{unquotedUpholsteryProfiles:true}:{}),
+  ...(current.unquotedGlazingProfiles?.length?{unquotedGlazingProfiles:true}:{}),
+  unquotedFurnishing
+ };
+ const options=[];
+ // Granite is the highest demo rate; only two genuine lower materials can
+ // save money. Preserve each individual slab thickness; no forced uniformity.
+ for(const targetMaterial of ['laminate','quartz']){
+  let rows=pool.filter(x=>WORKTOP_MATERIALS[x.worktop.material]>WORKTOP_MATERIALS[targetMaterial]),candidateScope=scope,sourceMaterial;
+  if(rows.length>12){
+   const g=Object.keys(WORKTOP_MATERIALS).map(material=>({material,rows:rows.filter(x=>x.worktop.material===material)})).filter(g=>g.rows.length&&g.rows.length<=12).sort((a,b)=>b.rows.length-a.rows.length||WORKTOP_MATERIALS[b.material]-WORKTOP_MATERIALS[a.material])[0];
+   if(!g)continue;rows=g.rows;candidateScope='same-material-worktop-group';sourceMaterial=g.material;
+  }
+  if(!rows.length)continue;
+  const proposed=new Map(rows.map(x=>[x.i,{material:targetMaterial,thicknessMm:x.worktop.thicknessMm}]));
+  const candidate={...project,pieces:project.pieces.map((p,i)=>proposed.has(i)?{...p,worktop:proposed.get(i)}:p)};
+  let quote;try{quote=estimate(candidate);}catch{continue;}
+  const changes=rows.filter(x=>quote.items[x.i].amount<current.items[x.i].amount).map(x=>({component:'component-'+(x.i+1),worktop:proposed.get(x.i)}));
+  const savingJOD=cents(current.total-quote.total);
+  if(!changes.length||savingJOD<=0)continue;
+  const quoteIncomplete=!!(quote.unquotedFronts?.length||quote.unquotedLighting?.length||quote.unquotedTableProfiles?.length||quote.unquotedSectionalHands?.length||quote.unquotedUpholsteryProfiles?.length||quote.unquotedGlazingProfiles?.length||quote.excludedItems?.length||unquotedFurnishing);
+  const pricedSubtotalUnderTarget=quote.total<=focus.budgetJOD;
+  options.push({targetMaterial,provisional:true,scope:candidateScope,...(sourceMaterial?{sourceMaterial}:{}),changes,pricedSubtotalJOD:quote.total,savingJOD,pricedScopeGapJOD:gap(quote.total,focus.budgetJOD),quoteIncomplete,budgetFitKnown:!quoteIncomplete,pricedScopeWithinTarget:quoteIncomplete?null:pricedSubtotalUnderTarget,pricedSubtotalUnderTarget});
+ }
+ if(!options.length)return null;
+ return {scope,exclusions,options,instruction:'Optional exact same-footprint worktop comparisons: apply only the listed component aliases and exact material/thickness pairs through ordinary worktop update edits, if the latest request permits a material substitution. A same-material-worktop-group is a bounded subset, not an entire run; preserve coordinated continuous surfaces unless the user explicitly wants contrast. Never override a requested material or thickness, pretend these are equivalent supplier products, alter slab/cabinet geometry, cutouts, other fittings or layout, or automatically add savings from separate finish comparisons. Reprice all actual edits together. These are provisional demo subtotals only; neither heat/water suitability nor installation, supplier specifications or full budget fit is certified.'};
+}
+
 // Questions are deliberately bounded, plain single questions, not executable
 // operations, links, a substitute quote, or claims of completed work.
 export function validateClarification(question){
@@ -248,6 +297,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
   const currentUnquotedGlazingProfiles=(currentEstimate.unquotedGlazingProfiles??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],glazingProfile:x.glazingProfile,reason:x.reason}));
   const quoteIncomplete=currentUnquoted.length>0||currentUnquotedLighting.length>0||currentUnquotedTableProfiles.length>0||currentUnquotedSectionalHands.length>0||currentUnquotedUpholsteryProfiles.length>0||currentUnquotedGlazingProfiles.length>0;
   const finishCostComparison=focus?buildFinishCostOptions(snapshot,focus,currentEstimate):null;
+  const worktopCostComparison=focus?buildWorktopCostOptions(snapshot,focus,currentEstimate):null;
   const unquotedScope={...(currentUnquoted.length?{unquotedSlidingFronts:currentUnquoted}:{}),...(currentUnquotedLighting.length?{unquotedLighting:currentUnquotedLighting}:{}),...(currentUnquotedTableProfiles.length?{unquotedTableProfiles:currentUnquotedTableProfiles}:{}),...(currentUnquotedSectionalHands.length?{unquotedSectionalHands:currentUnquotedSectionalHands}:{}),...(currentUnquotedUpholsteryProfiles.length?{unquotedUpholsteryProfiles:currentUnquotedUpholsteryProfiles}:{}),...(currentUnquotedGlazingProfiles.length?{unquotedGlazingProfiles:currentUnquotedGlazingProfiles}:{})};
   const context={kind:snapshot.kind,room:{w:snapshot.room.w,d:snapshot.room.d,h:snapshot.room.h,features:(snapshot.room.features||[]).map(({type,wall,offsetMm,widthMm,sillMm,heightMm},i)=>({id:'opening-'+(i+1),type,wall,offsetMm,widthMm,sillMm,heightMm})),...((snapshot.room.columns??[]).length?{columns:snapshot.room.columns.map(({x,z,w,d},i)=>({id:'column-'+(i+1),x,z,w,d}))}:{})},pieces:snapshot.pieces.map((p,i)=>({
     id:ids[i],type:p.type,...(own(p,'lighting')?{lighting:p.lighting}:{}),...(own(p,'tableProfile')?{tableProfile:p.tableProfile}:{}),...(own(p,'sectionalHand')?{sectionalHand:p.sectionalHand}:{}),...(own(p,'upholsteryProfile')?{upholsteryProfile:p.upholsteryProfile}:{}),...(own(p,'glazingProfile')?{glazingProfile:p.glazingProfile}:{}),...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
@@ -258,6 +308,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
         ...(quoteIncomplete?{quoteIncomplete:true,pricedSubtotalUnderTarget:currentEstimate.total<=focus.budgetJOD,...unquotedScope}:{}),
         budgetInstruction:'Active budget is a priced-scope target, not permission to remove functionality or a full furnished-room quotation. Compare actual component estimates and keep the layout unless explicitly authorized. Sliding/front surcharge and manual lighting installation are unquoted; where present, subtotal gap is only a lower bound and budget fit is unknown.'}:{}),
       ...(finishCostComparison?{finishCostComparison}:{}),
+      ...(worktopCostComparison?{worktopCostComparison}:{}),
       ...(own(focus,'selectedComponentIndex')?{selectedComponent:'component-'+(focus.selectedComponentIndex+1),
         selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
     }}:{}),

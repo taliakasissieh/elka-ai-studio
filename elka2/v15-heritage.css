@@ -321,3 +321,37 @@ footer .footer-mark{color:#f1e6d2}
  #studio :is(#workspace-chat,#workspace-design,#workspace-details,#estimate,#select-panel,#finish-comparison){scroll-margin-top:140px}
 }
 @media(max-width:390px){#studio .workspace-tabs button{gap:3px;font-size:11px}#studio .workspace-tabs svg{width:14px;height:14px}}
+
+/* Actual revision comparisons, drawn from canonical snapshots only. */
+#studio .revision-history{min-width:0;margin-block-start:12px}
+#studio .revision-history-count{font-size:13px;font-weight:650;color:#4a3525;margin:5px 0}
+#studio .revision-note{font-size:11px;line-height:1.5;color:#725d49;margin:6px 0;overflow-wrap:anywhere}
+#studio .revision-timeline{display:grid;gap:8px;margin-block:10px}
+#studio .revision-card{min-width:0;border:1px solid #dccfbb;background:#f7f1e6;padding:9px;border-radius:3px}
+#studio .revision-card[data-revision-kind=current]{border-inline-start:3px solid #aa8352;background:#fffaf2}
+#studio .revision-card[data-revision-kind=future]{border-inline-start:3px solid #838c76}
+#studio .revision-card-title{display:flex;justify-content:space-between;align-items:start;gap:6px;min-width:0}
+#studio .revision-card-title strong{font-size:13px;color:#4f3827}
+#studio .revision-card-title span{font-size:11px;color:#756455;white-space:nowrap}
+#studio .revision-summary{font-size:12px;line-height:1.4;color:#635143;margin:5px 0}
+#studio .revision-price{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 7px;font-variant-numeric:tabular-nums}
+#studio .revision-price strong{font-size:15px;color:#503a29}
+#studio .revision-price small{font-size:10px;color:#756455}
+#studio .revision-delta{font-size:11px;font-weight:650;color:#5d5147}
+#studio .revision-delta[data-direction=up]{color:#9c4a33}
+#studio .revision-delta[data-direction=down]{color:#42654d}
+#studio .revision-details{margin-block-start:7px;border-block-start:1px solid #dfd0bb;min-width:0}
+#studio .revision-details summary{cursor:pointer;display:flex;align-items:center;min-height:44px;gap:6px;font-size:12px;font-weight:650;color:#704c30;line-height:1.3}
+#studio .revision-details summary::before{content:'+';flex:0 0 15px;font-size:18px}
+#studio .revision-details[open] summary::before{content:'−'}
+#studio .revision-details summary:focus-visible{outline:2px solid #76503b;outline-offset:2px}
+#studio .revision-card-details{min-width:0}
+#studio .revision-plan{display:block;width:100%;max-height:240px;aspect-ratio:auto;object-fit:contain;background:#fffaf2;border:1px solid #d8c9b5}
+#studio .revision-change-group{padding-block-start:5px}
+#studio .revision-change-group h4{font-size:12px;margin:4px 0;color:#5b402e}
+#studio .revision-items,#studio .revision-fields{list-style:none;padding:0;margin:4px 0;display:grid;gap:4px}
+#studio .revision-item{padding:6px;background:#fcf8f0;border:1px solid #e2d6c5;display:grid;gap:3px;min-width:0}
+#studio .revision-item strong,#studio .revision-field strong{font-size:11px;color:#4d382b}
+#studio .revision-item-description,#studio .revision-field span{font-size:11px;color:#6b5644;line-height:1.45;overflow-wrap:anywhere}
+#studio .revision-field{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:4px 0;border-block-start:1px solid #e2d6c5}
+#studio #workspace-history-content .workspace-history-actions button{min-height:44px;flex:1 1 95px}

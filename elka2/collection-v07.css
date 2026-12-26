@@ -106,3 +106,8 @@
 .showroom-enhance-btn {background:#58432f;border:1px solid #907150;color:#fff0db;min-height:44px;font-size:14px;line-height:1.4;font-weight:600}
 .showroom-enhance-btn:hover{background:#755b40}
 .showroom-enhance-btn[hidden]{display:none!important}
+
+.estimate-box .reader-summary{grid-column:1/-1;min-width:0;border:1px solid #a88b73;padding:0 9px;color:#fbf2e6;background:#483627}
+.estimate-box .reader-summary>summary{min-height:44px;padding:11px 0;cursor:pointer;font-size:13px;line-height:1.45;font-weight:600}
+.estimate-box .reader-summary>summary:focus-visible{outline:2px solid #f3d7ad;outline-offset:3px}
+.estimate-box .reader-summary p{margin:0 0 10px!important;font-size:13px;line-height:1.6;color:#f4e8d8;overflow-wrap:anywhere;white-space:pre-wrap}

@@ -1,0 +1,69 @@
+// Neutral technical review package. All files are derived from the same
+// canonical editable snapshot; never an approved production cut list or
+// native Cabinet Vision import file. No external libraries or network calls.
+import {validate,estimate,bom,bounds} from './model.mjs';
+import {reviewProject} from './review.mjs';
+const STATUS='PRELIMINARY_NOT_FOR_PRODUCTION';
+const encode=s=>new TextEncoder().encode(s);
+const cell=value=>{
+ if(value==null)return '';
+ let s=typeof value==='string'?value:typeof value==='object'?JSON.stringify(value):String(value);
+ // Quoting alone does not prevent spreadsheet formula execution. For textual
+ // cells only, guard unsafe leading characters; exact raw IDs remain in JSON.
+ if(typeof value==='string'&&/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;
+ return '"'+s.replaceAll('"','""')+'"';
+};
+const csv=(header,rows)=>[header,...rows].map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n';
+const json=x=>JSON.stringify(x,null,2)+'\n';
+const crc32=bytes=>{let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;};
+function storedZip(files){
+ const locals=[],central=[];let cursor=0,centralSize=0;
+ const buf=n=>{const bytes=new Uint8Array(n),v=new DataView(bytes.buffer);return {bytes,u16:(i,x)=>v.setUint16(i,x,true),u32:(i,x)=>v.setUint32(i,x,true)};};
+ for(const f of files){
+  const name=encode(f.name),data=encode(f.text),crc=crc32(data);
+  const l=buf(30);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,0x21);l.u32(14,crc);l.u32(18,data.length);l.u32(22,data.length);l.u16(26,name.length);
+  locals.push(l.bytes,name,data);
+  const c=buf(46);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,0x21);c.u32(16,crc);c.u32(20,data.length);c.u32(24,data.length);c.u16(28,name.length);c.u32(42,cursor);
+  central.push(c.bytes,name);centralSize+=46+name.length;cursor+=30+name.length+data.length;
+ }
+ const end=buf(22);end.u32(0,0x06054b50);end.u16(8,files.length);end.u16(10,files.length);end.u32(12,centralSize);end.u32(16,cursor);
+ const out=new Uint8Array(cursor+centralSize+22);let at=0;
+ for(const bytes of [...locals,...central,end.bytes]){out.set(bytes,at);at+=bytes.length;}
+ return out;
+}
+export function buildTechnicalPackage(project,budget=null){
+ if(validate(project).length)throw Error('Valid editable project required');
+ if(budget!==null&&!(Number.isFinite(budget)&&budget>0&&budget<=1000000))throw Error('Invalid budget');
+ const p=structuredClone(project),q=estimate(p),b=bom(p),review=reviewProject(p,budget),lines=new Map(q.items.map(x=>[x.id,x]));
+ const projectData={format:'ELKA-2.0-concept-v1',manufacturingStatus:STATUS,nativeImportVerified:false,project:p,estimate:q,review,bom:b,...(budget===null?{}:{budgetJOD:budget})};
+ const components=csv(['status','id','type','width_mm','depth_mm','height_mm','x_mm','z_mm','elevation_mm','rotation_deg','world_width_mm','world_depth_mm','finish','quantity','reference_amount_JOD','price_scope','unquoted_options'],
+ p.pieces.map(item=>{const line=lines.get(item.id),world=bounds(item),flags=Object.entries(line).filter(([k])=>k.endsWith('PriceStatus')).map(([,v])=>v);return [STATUS,item.id,item.type,item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d,item.finish,1,line.amount,line.priceStatus??'provisional',flags.join('; ')];}));
+ const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json'],
+ b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'']));
+ const room=csv(['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm'],
+ [[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'',''],
+ ...(p.room.features??[]).map(f=>[STATUS,f.type,f.id,f.wall,'','',f.widthMm,'',f.heightMm,f.offsetMm,f.sillMm]),
+ ...(p.room.columns??[]).map(c=>[STATUS,'existing-column',c.id,'',c.x,c.z,c.w,c.d,p.room.h,'',''])]);
+ const checks=csv(['status','source','severity','code','component_id','detail_en','detail_ar'],
+ [...review.checks.map(x=>[STATUS,'design-review',x.severity,x.code,x.pieceId??x.id??'',x.detail,x.detailAr]),
+ ...b.issues.map(x=>[STATUS,'preliminary-bom',x.severity,x.code,x.id,'Factory review required','يلزم تدقيق المصنع'])]);
+ const readme=`ELKA neutral technical review package
+${STATUS}
+NOT A PRODUCTION CUT LIST. NOT A NATIVE CABINET VISION IMPORT.
+Native import verified: false. Factory mappings, actual materials, hardware,
+services, installation tolerances, appliance templates and engineering approval
+are required before manufacturing. No production release or commercial offer.
+Coordinates: mm, x from west, z from north; cabinet width/depth are local,
+world width/depth are cardinal reserved footprints. Column rows are existing
+site geometry, not furniture. Panel rows are preliminary envelopes only.
+Room opening offsets are measured along their named wall.
+Price: provisional demo JOD, excludes site work, appliance supply and
+unverified hardware. See exact exclusions/unquoted options in project.json.
+CSV textual values beginning with spreadsheet formula characters are escaped
+with a leading apostrophe. Exact source text and IDs are in project.json.
+ملف مراجعة مبدئي غير صالح للتصنيع. لا يوجد اعتماد استيراد Cabinet Vision.
+الأسعار إرشادية وليست عرض سعر معتمداً؛ يلزم تدقيق المصنع والمورد.
+`;
+ const files=[{name:'README.txt',text:readme},{name:'project.json',text:json(projectData)},{name:'components.csv',text:components},{name:'panel-envelopes.csv',text:panels},{name:'room-measurements.csv',text:room},{name:'review-checks.csv',text:checks}];
+ return {filename:'elka-technical-review-'+p.id+'.zip',files,bytes:storedZip(files)};
+}

@@ -64,6 +64,15 @@ function fixture(){
        clarification:'Should the island remain in its current position?'
      }}}]}};
    }
+   if(behaviour==='worktop'){
+     const context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
+     const proposed=context.designContext.worktopCostComparison.options.find(x=>x.targetMaterial==='laminate');
+     assert.ok(proposed?.changes.length);
+     return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
+       edits:proposed.changes.map(c=>({op:'update',id:c.component,patch:{worktop:c.worktop}})),
+       explanation:'Use the coordinated worktop material while retaining the room layout.'
+     }}}]}};
+   }
    if(behaviour==='selected'){
      const context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
      return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
@@ -652,4 +661,36 @@ test('measured columns are opaque and immutable across synthetic authenticated P
    assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
   }finally{f.db.close();}
  }
+});
+
+test('optional worktop hints drop before finish hints when full payload would exceed cap',async()=>{
+ for(const [n,expected] of [[65,'finish-only'],[70,'neither'],[75,'reject']]){
+   const f=fixture();try{
+    const a=await f.consent(await f.login()),p={...newProject('custom'),room:{w:20000,d:20000,h:3000},pieces:Array.from({length:n},(_,i)=>({id:'item-'+i,type:'base',x:i%10*1800,z:Math.floor(i/10)*1800,w:800,d:600,h:820,rotation:0,finish:'walnut',worktop:{material:'granite',thicknessMm:30}}))};
+    const prompt='Keep the measured layout and lower the worktop estimate. '.repeat(30).slice(0,1199),b={...body(p),prompt,priorRequests:Array(4).fill(prompt),designContext:{budgetJOD:7000,selectedComponentIndex:0}};
+    const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+    if(expected==='reject'){assert.equal(r.status,400);assert.equal(j.code,'invalid_request');assert.equal(f.calls.length,0);assert.equal((await (await f.req('/api/elka2/status',undefined,a)).json()).remaining,3);continue;}
+    assert.equal(r.status,200);assert.equal(f.calls.length,1);assert.equal(j.remaining,2);
+    const payload=f.calls[0].payload,context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
+    assert.equal(context.designContext.worktopCostComparison,undefined);assert.equal(!!context.designContext.finishCostComparison,expected==='finish-only');
+    assert.equal(context.pieces.length,n);assert.equal(context.designContext.selectedComponent,'component-1');assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);
+   }finally{f.db.close();}
+ }
+});
+
+
+test('actual synthetic authenticated worktop comparison resolves one exact review preserving geometry',async()=>{
+ const f=fixture();try{
+   const a=await f.consent(await f.login()),starter=newProject('kitchen'),id=starter.pieces[0].id,p=applyEdit(starter,{op:'update',id,patch:{worktop:{material:'granite',thicknessMm:40}}});
+   const b={...body(p),prompt:'Reduce selected worktop price without changing slab thickness or layout.',designContext:{budgetJOD:5000,selectedComponentIndex:0}};
+   f.behave('worktop');const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   const row=context.designContext.worktopCostComparison.options.find(x=>x.targetMaterial==='laminate');
+   assert.deepEqual(row.changes,[{component:'component-1',worktop:{material:'laminate',thicknessMm:40}}]);
+   assert.deepEqual(j.review.project.room,p.room);assert.deepEqual(j.review.project.pieces.slice(1),p.pieces.slice(1));
+   assert.equal(j.review.project.pieces[0].id,id);assert.deepEqual(j.review.project.pieces[0].worktop,{material:'laminate',thicknessMm:40});
+   assert.equal(j.review.estimate.total,row.pricedSubtotalJOD);assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+ }finally{f.db.close();}
 });

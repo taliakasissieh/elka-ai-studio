@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,estimate,bom,bounds,validate} from './model.mjs';
+import {reviewProject} from './review.mjs';
+import {COLLECTION_CATALOGUE,collectionConcept} from './collection-catalogue.mjs';
+import {buildTechnicalPackage} from './technical-package.mjs';
+const decode=b=>new TextDecoder().decode(b);
+const parseCsv=s=>s.trimEnd().split('\r\n').map(line=>{
+ const cells=[];let v='',quoted=false;
+ for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(quoted&&line[i+1]==='"'){v+='"';i++;}else quoted=!quoted;}else if(c===','&&!quoted){cells.push(v);v='';}else v+=c;}cells.push(v);return cells;
+});
+function unzipLocal(bytes){
+ const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),files=[];let at=0;
+ while(v.getUint32(at,true)===0x04034b50){
+  const n=v.getUint16(at+26,true),extra=v.getUint16(at+28,true),size=v.getUint32(at+18,true);
+  const name=decode(bytes.slice(at+30,at+30+n)),start=at+30+n+extra,text=decode(bytes.slice(start,start+size));
+  files.push({name,text});at=start+size;
+ }
+ assert.equal(v.getUint32(at,true),0x02014b50);assert.equal(v.getUint32(bytes.length-22,true),0x06054b50);
+ assert.equal(v.getUint16(bytes.length-12,true),files.length);assert.equal(v.getUint32(bytes.length-6,true),at);
+ return files;
+}
+test('all 30 actual defaults and 10 canonical starters export exact detached estimate, BOM, neutral schedules and stored ZIP',()=>{
+ const projects=[...COLLECTION_CATALOGUE.map(c=>collectionConcept(c.type).project),...['kitchen','wardrobe','living','bedroom','dining','entryway','office','dressing','custom','full'].map(newProject)];
+ for(const p of projects){
+  const before=JSON.stringify(p),pkg=buildTechnicalPackage(p,7000),files=new Map(pkg.files.map(f=>[f.name,f.text]));
+  assert.deepEqual(unzipLocal(pkg.bytes),pkg.files);assert.equal(pkg.files.length,6);assert.match(pkg.filename,/\.zip$/);
+  const data=JSON.parse(files.get('project.json'));
+  assert.deepEqual(data.project,p);assert.deepEqual(data.estimate,estimate(p));assert.deepEqual(data.bom,bom(p));assert.deepEqual(data.review,JSON.parse(JSON.stringify(reviewProject(p,7000))));
+  assert.equal(data.nativeImportVerified,false);assert.match(files.get('README.txt'),/NOT A PRODUCTION CUT LIST/);
+  const rows=parseCsv(files.get('components.csv')).slice(1);
+  assert.equal(rows.length,p.pieces.length);
+  for(const [i,r] of rows.entries()){
+   const item=p.pieces[i],world=bounds(item),q=data.estimate.items[i];
+   assert.deepEqual(r.slice(1,3),[item.id,item.type]);assert.deepEqual(r.slice(3,12).map(Number),[item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d]);
+   assert.equal(Number(r[14]),q.amount);assert.equal(r[15],q.priceStatus??'provisional');
+  }
+  const panels=parseCsv(files.get('panel-envelopes.csv')).slice(1);
+  assert.equal(panels.length,data.bom.panels.length);
+  for(const [i,r] of panels.entries()){const b=data.bom.panels[i];assert.deepEqual(r.slice(1,4),[b.id,b.pieceId,b.part]);assert.deepEqual(r.slice(4,8).map(Number),[b.w,b.h,b.thickness,b.qty]);}
+  assert.equal(JSON.stringify(p),before);
+ }
+});
+test('actual measured window, door, existing column and unusual safe ID; spreadsheet protection and exact JSON',()=>{
+ let p=newProject('custom');p=applyEdit(p,{op:'room',patch:{features:[{id:'north-window',type:'window',wall:'north',offsetMm:1500,widthMm:1600,sillMm:950,heightMm:1200},{id:'south-door',type:'door',wall:'south',offsetMm:2000,widthMm:900,sillMm:0,heightMm:2100}],columns:[{id:'site-column',x:2500,z:1500,w:300,d:350}]}});
+ p=applyEdit(p,{op:'add',piece:{id:'-wardrobe',type:'wardrobe',x:0,z:0,finish:'oak',rotation:90,interior:{front:'sliding-mirror',shelves:2,drawers:0,hanging:'long',panelMm:18},lighting:'vertical-led'}});
+ assert.deepEqual(validate(p),[]);
+ const pkg=buildTechnicalPackage(p),files=new Map(pkg.files.map(f=>[f.name,f.text])),d=JSON.parse(files.get('project.json'));
+ assert.deepEqual(d.project,p);assert.equal(d.estimate.unquotedFronts.length,1);assert.equal(d.estimate.unquotedLighting.length,1);
+ assert.equal(parseCsv(files.get('components.csv'))[1][1],"'-wardrobe");assert.equal(d.project.pieces[0].id,'-wardrobe');
+ const rows=parseCsv(files.get('room-measurements.csv'));
+ assert.deepEqual(rows[2].slice(1),['window','north-window','north','','','1600','','1200','1500','950']);
+ assert.deepEqual(rows[3].slice(1),['door','south-door','south','','','900','','2100','2000','0']);
+ assert.deepEqual(rows[4].slice(1),['existing-column','site-column','','2500','1500','300','350','2700','','']);
+ assert.match(files.get('panel-envelopes.csv'),/door-1/);assert.match(files.get('review-checks.csv'),/LIGHTING_ELECTRICAL_TEMPLATE_REQUIRED/);
+ assert.throws(()=>buildTechnicalPackage({}));assert.throws(()=>buildTechnicalPackage(p,-1));
+});

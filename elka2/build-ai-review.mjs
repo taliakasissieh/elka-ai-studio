@@ -11,7 +11,7 @@ const files=['index.html','style.css','collections.css','projects.css','brief.cs
   'brief.mjs','brief-openings.mjs','collections-ui.mjs','collection-catalogue.mjs','cabinet-operation.mjs','batch-operation.mjs','part-operation.mjs','catalog-ui.mjs','designer-panel.mjs','designer-service.mjs',
   'finish-comparison-ui.mjs',
   'interior-accessibility.mjs','interior-ui.mjs','model.mjs','operation-ui.mjs','pbr-materials.mjs','pbr.mjs','planner.mjs',
-  'presentation.mjs','walk-camera.mjs','plan-camera.mjs','plan-movement.mjs','preview.mjs','project-shelf.mjs','projects-ui.mjs','projects-quote.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
+  'presentation.mjs','walk-camera.mjs','plan-camera.mjs','plan-movement.mjs','preview.mjs','project-shelf.mjs','projects-ui.mjs','projects-quote.mjs','technical-package.mjs','revision-history.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
   'showroom.mjs','voice.mjs','worktop-ui.mjs','table-profile-ui.mjs','sectional-hand-ui.mjs','upholstery-profile-ui.mjs','glazing-profile-ui.mjs'];
 const dirs=['assets','vendor'];
 async function checkTree(path){
