@@ -19,3 +19,9 @@
 .column-actions{display:flex;flex-wrap:wrap;gap:8px}.column-status{font-size:12px;line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere}
 .column-status[data-error=true]{color:#a23d2f;font-weight:650}
 .room-columns summary:focus-visible,.room-columns input:focus-visible,.room-columns button:focus-visible{outline:2px solid #6c4c31;outline-offset:2px}
+/* Measured L-room shape: explicit draft preview, not furniture or construction. */
+.room-footprint summary,.room-footprint input,.room-footprint select,.room-footprint button{min-height:44px;min-width:44px}
+.room-footprint .footprint-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.room-footprint .footprint-fields label[hidden]{display:none}
+.footprint-preview{display:block;width:100%;max-height:190px;direction:ltr;margin-block:8px;border:1px solid var(--edge);background:#f2ede4}
+.room-footprint :is(summary,button,input,select):focus-visible{outline:2px solid #6c4c31;outline-offset:2px}

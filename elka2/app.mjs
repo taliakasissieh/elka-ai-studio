@@ -1,3 +1,4 @@
+import {roomOutline} from './room-footprint.mjs';
 import {mountLibraryConfigurator,validateLibraryDraft,configuredPlacementPiece,libraryDraftSummary,libraryDraftPrice} from './library-configure.mjs';
 import {shelfElevationsMm} from './model.mjs';
 import {buildTechnicalPackage} from './technical-package.mjs';
@@ -17,7 +18,7 @@ import { reviewProject } from './review.mjs';
 import {mountInteriorControls} from './interior-ui.mjs';
 import {cabinetInteriorSummary} from './interior-accessibility.mjs';
 import {applyLocalizedAccessibility} from './accessibility.mjs';
-import {mountRoomFeatures,drawRoomFeatures,mountRoomColumns,drawRoomColumns,mountRoomUtilities,drawRoomUtilities} from './room-ui.mjs';
+import {mountRoomFeatures,drawRoomFeatures,mountRoomColumns,drawRoomColumns,mountRoomUtilities,drawRoomUtilities,mountRoomFootprint} from './room-ui.mjs';
 import {mountWorktopControls} from './worktop-ui.mjs';
 import {mountTableProfileControls} from './table-profile-ui.mjs';
 import {mountSectionalHandControls} from './sectional-hand-ui.mjs';
@@ -335,7 +336,7 @@ function choose(id){if(id!==selected){frontChoice=null;frontNotice=null;inspectI
 function drawPlan(){
  cancelPlanDrag();const p=project, plan=$('#plan');const focused=plan.contains(document.activeElement)?document.activeElement.closest('[data-piece]')?.dataset.piece:null;applyPlanCamera();plan.replaceChildren();
  const defs=svg('defs',{}),grid=svg('pattern',{id:'draft-grid',width:100,height:100,patternUnits:'userSpaceOnUse'});grid.append(svg('path',{d:'M100 0H0V100',fill:'none',stroke:'#e5e1d9','stroke-width':2}));defs.append(grid);plan.append(defs);
- plan.append(svg('rect',{x:0,y:0,width:p.room.w,height:p.room.d,fill:'#fbfaf7',stroke:'#6f7469','stroke-width':16}));plan.append(svg('rect',{x:0,y:0,width:p.room.w,height:p.room.d,fill:'url(#draft-grid)','pointer-events':'none'}));
+ if(p.room.notch){const points=roomOutline(p.room).map(q=>q.x+','+q.z).join(' ');plan.append(svg('polygon',{points,fill:'#fbfaf7',stroke:'#6f7469','stroke-width':16,'data-room-outline':'notch'}));plan.append(svg('polygon',{points,fill:'url(#draft-grid)','pointer-events':'none'}));}else{plan.append(svg('rect',{x:0,y:0,width:p.room.w,height:p.room.d,fill:'#fbfaf7',stroke:'#6f7469','stroke-width':16}));plan.append(svg('rect',{x:0,y:0,width:p.room.w,height:p.room.d,fill:'url(#draft-grid)','pointer-events':'none'}));}
  const ordered=[...p.pieces].sort((a,b)=>(a.y||0)-(b.y||0));
  for(const piece of ordered){
  const b=bounds(piece),profile=piece.tableProfile==='rounded'?tableProfilePlan(piece):null,sectional=sectionalHandFor(piece),footprints=sectional?sectionalPlanFootprints(piece):null,upholstery=upholsteryProfilePlan(piece),glazing=glazingProfilePlan(piece);
@@ -842,12 +843,12 @@ function applyMeasuredColumns(columns,candidateId,removed=false){
 }
 function renderRoomOpenings(){
  const mount=$('#room-features-mount');if(!mount)return;
- const wasOpen=mount.querySelector('#room-features')?.open??false,columnOpen=mount.querySelector('#room-columns')?.open??false,utilityOpen=mount.querySelector('#room-utilities')?.open??false;
+ const wasOpen=mount.querySelector('#room-features')?.open??false,columnOpen=mount.querySelector('#room-columns')?.open??false,utilityOpen=mount.querySelector('#room-utilities')?.open??false,footprintOpen=mount.querySelector('#room-footprint')?.open??false;
  const controls=mountRoomFeatures({room:project.room,lang,createId:uid,onApply:feature=>{const features=(project.room.features??[]).filter(f=>f.id!==feature.id).concat(feature);return edit({op:'room',patch:{features}});},onRemove:id=>edit({op:'room',patch:{features:(project.room.features??[]).filter(f=>f.id!==id)}})});controls.open=wasOpen;
  const columnControls=mountRoomColumns({room:project.room,lang,createId:uid,onApply:column=>{const columns=[...(project.room.columns??[])],i=columns.findIndex(c=>c.id===column.id);if(i<0)columns.push(column);else columns[i]=column;return applyMeasuredColumns(columns,column.id);},onRemove:id=>applyMeasuredColumns((project.room.columns??[]).filter(c=>c.id!==id),id,true)});
  columnControls.open=columnOpen;
  const utilities=mountRoomUtilities({room:project.room,lang,createId:uid,onApply:point=>{const records=[...(project.room.utilities??[])],idx=records.findIndex(x=>x.id===point.id);if(idx<0)records.push(point);else records[idx]=point;return edit({op:'room',patch:{utilities:records}});},onRemove:id=>edit({op:'room',patch:{utilities:(project.room.utilities??[]).filter(u=>u.id!==id)}})});
- utilities.open=utilityOpen;mount.replaceChildren(controls,columnControls,utilities);
+ utilities.open=utilityOpen;const footprint=mountRoomFootprint({room:project.room,lang,onApply:notch=>edit({op:'room',patch:{notch}})});footprint.open=footprintOpen;mount.replaceChildren(footprint,controls,columnControls,utilities);
 }
 function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();refreshWorkspaceSummary();renderViews();designerView?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});syncWalkUI();}
 const renderer=createRenderer($('#viewport'),id=>choose(id),{onPartPick:frontPicked,onWalkChange:walkChanged,onViewChange:view=>{if(cameras.has(view)||view==='walk'){cameraMode=view;$('#viewport').dataset.cameraMode=view;if(view!=='walk')$('#workspace-view-controls')?.setCamera?.(view);}}});

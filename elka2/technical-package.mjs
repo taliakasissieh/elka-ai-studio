@@ -1,3 +1,4 @@
+import {roomNotchRect,roomFloorRectangles,roomOutline,roomWallRuns} from './room-footprint.mjs';
 // Neutral technical review package. All files are derived from the same
 // canonical editable snapshot; never an approved production cut list or
 // native Cabinet Vision import file. No external libraries or network calls.
@@ -36,16 +37,27 @@ export function buildTechnicalPackage(project,budget=null){
  if(validate(project).length)throw Error('Valid editable project required');
  if(budget!==null&&!(Number.isFinite(budget)&&budget>0&&budget<=1000000))throw Error('Invalid budget');
  const p=structuredClone(project),q=estimate(p),b=bom(p),review=reviewProject(p,budget),lines=new Map(q.items.map(x=>[x.id,x]));
- const projectData={format:'ELKA-2.0-concept-v1',manufacturingStatus:STATUS,nativeImportVerified:false,project:p,estimate:q,review,bom:b,...(budget===null?{}:{budgetJOD:budget})};
+ const missing=roomNotchRect(p.room),floor=missing?roomFloorRectangles(p.room):null;
+ const footprint=missing?{schema:'elka2-measured-corner-footprint/1',notch:structuredClone(p.room.notch),missingRect:missing,floorRectangles:floor,outline:roomOutline(p.room),wallRuns:roomWallRuns(p.room),netFloorAreaMm2:floor.reduce((sum,r)=>sum+r.w*r.d,0),innerWallOpeningsSupported:false,structuralApproval:false}:null;
+ const projectData={format:'ELKA-2.0-concept-v1',manufacturingStatus:STATUS,nativeImportVerified:false,project:p,estimate:q,review,bom:b,...(footprint?{roomFootprint:footprint}:{}),...(budget===null?{}:{budgetJOD:budget})};
  const components=csv(['status','id','type','width_mm','depth_mm','height_mm','x_mm','z_mm','elevation_mm','rotation_deg','world_width_mm','world_depth_mm','finish','quantity','reference_amount_JOD','price_scope','unquoted_options','custom_shelf_underside_elevations_mm'],
  p.pieces.map(item=>{const line=lines.get(item.id),world=bounds(item),flags=Object.entries(line).filter(([k])=>k.endsWith('PriceStatus')).map(([,v])=>v);return [STATUS,item.id,item.type,item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d,item.finish,1,line.amount,line.priceStatus??'provisional',flags.join('; '),item.shelfHeightsMm?.length?item.shelfHeightsMm:''];}));
  const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json','shelf_underside_elevation_mm'],
  b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'',row.elevationMm??'']));
- const room=csv(['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm','utility_height_from_floor_mm'],
- [[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'','',''],
+ const roomHeader=['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm','utility_height_from_floor_mm'];
+ const roomRows=[[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'','',''],
  ...(p.room.features??[]).map(f=>[STATUS,f.type,f.id,f.wall,'','',f.widthMm,'',f.heightMm,f.offsetMm,f.sillMm,'']),
  ...(p.room.columns??[]).map(c=>[STATUS,'existing-column',c.id,'',c.x,c.z,c.w,c.d,p.room.h,'','','']),
- ...(p.room.utilities??[]).map(u=>{const pt=roomUtilityPosition(p.room,u);return [STATUS,'utility-'+u.type,u.id,u.wall,pt.x,pt.z,'','','',u.offsetMm,'',u.heightMm];})]);
+ ...(p.room.utilities??[]).map(u=>{const pt=roomUtilityPosition(p.room,u);return [STATUS,'utility-'+u.type,u.id,u.wall,pt.x,pt.z,'','','',u.offsetMm,'',u.heightMm];})];
+ if(footprint){
+  roomHeader.push('notch_corner','wall_run_length_mm','run_end_x_mm','run_end_z_mm','inward_normal_x','inward_normal_z','net_usable_floor_area_mm2');
+  roomRows[0].push('','','','','','',footprint.netFloorAreaMm2);
+  for(const row of roomRows.slice(1))row.push('','','','','','','');
+  roomRows.push([STATUS,'measured-missing-corner','','',missing.x,missing.z,missing.w,missing.d,p.room.h,'','','',p.room.notch.corner,'','','','','',footprint.netFloorAreaMm2]);
+  for(const run of footprint.wallRuns)roomRows.push([STATUS,'measured-wall-run',run.id,run.wall,run.x,run.z,'','',p.room.h,run.offsetMm,'','','',run.widthMm,run.x+run.dx*run.widthMm,run.z+run.dz*run.widthMm,run.nx,run.nz,'']);
+ }
+ const room=csv(roomHeader,roomRows);
+
  const checks=csv(['status','source','severity','code','component_id','detail_en','detail_ar'],
  [...review.checks.map(x=>[STATUS,'design-review',x.severity,x.code,x.pieceId??x.id??'',x.detail,x.detailAr]),
  ...b.issues.map(x=>[STATUS,'preliminary-bom',x.severity,x.code,x.id,'Factory review required','يلزم تدقيق المصنع'])]);
@@ -69,7 +81,7 @@ CSV textual values beginning with spreadsheet formula characters are escaped
 with a leading apostrophe. Exact source text and IDs are in project.json.
 ملف مراجعة مبدئي غير صالح للتصنيع. لا يوجد اعتماد استيراد Cabinet Vision.
 الأسعار إرشادية وليست عرض سعر معتمداً؛ يلزم تدقيق المصنع والمورد.
-`;
+${footprint?'Measured missing-corner footprint: the omitted area is outside the room, not a column or priced construction. Six actual wall runs, net usable floor area and exact outline are in project.json. Inner return openings are not supported. Site measurements and structural verification are required; no structural approval.\n':''}`;
  const files=[{name:'README.txt',text:readme},{name:'project.json',text:json(projectData)},{name:'components.csv',text:components},{name:'panel-envelopes.csv',text:panels},{name:'room-measurements.csv',text:room},{name:'review-checks.csv',text:checks}];
  return {filename:'elka-technical-review-'+p.id+'.zip',files,bytes:storedZip(files)};
 }

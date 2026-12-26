@@ -1,3 +1,4 @@
+import {roomOutline} from './room-footprint.mjs';
 // Local Heritage Projects dashboard and printable preliminary quote.
 // Browsing/quoting never mutates the canonical project, creates a revision,
 // sends data, or asserts an approved quotation or supplier order.
@@ -28,7 +29,7 @@ const generalScope=lang=>tr(lang,'Demonstration furniture pricing only. Site wor
 export function projectPlanMini(project,lang='en'){
  const room=project.room,pad=Math.max(room.w,room.d)*.06,stroke=Math.max(room.w,room.d)*.006;
  const plan=svg('svg',{class:'projects-plan',viewBox:[-pad,-pad,room.w+2*pad,room.d+2*pad].join(' '),role:'img','aria-label':tr(lang,'Scaled plan of the current editable measurement model','مخطط بمقياس نسبي للنموذج الحالي القابل للتعديل')});
- plan.id='projects-current-plan';plan.append(svg('rect',{x:0,y:0,width:room.w,height:room.d,fill:'#fffbf4',stroke:'#a48c70','stroke-width':stroke}));
+ plan.id='projects-current-plan';if(room.notch)plan.append(svg('polygon',{points:roomOutline(room).map(q=>q.x+','+q.z).join(' '),fill:'#fffbf4',stroke:'#a48c70','stroke-width':stroke,'data-room-outline':'notch'}));else plan.append(svg('rect',{x:0,y:0,width:room.w,height:room.d,fill:'#fffbf4',stroke:'#a48c70','stroke-width':stroke}));
  for(const p of [...project.pieces].sort((a,b)=>(a.y||0)-(b.y||0))){
   const b=bounds(p),g=svg('g',{'data-project-piece':p.id,'aria-label':labelOf(p,lang)}),paint={fill:upholsteryProfilePlan(p)?.color||colors[String(p.finish).replace(/^m-/,'')]||'#b6a58d',stroke:'#625244','stroke-width':stroke*.6,'fill-opacity':p.y>0?.28:.95,'stroke-dasharray':p.y>0?stroke+' '+stroke*.6:'none'};
   const reserve={x:b.x,y:b.z,width:b.w,height:b.d,fill:'none',stroke:'#ad885b','stroke-width':stroke*.5,'stroke-dasharray':stroke+' '+stroke*.7,'data-reserved-footprint':'true'};

@@ -1,3 +1,4 @@
+import {roomExteriorInterval} from './room-footprint.mjs';
 // Measured architectural openings. Millimetres, x starts on west, z starts on north.
 // Doors are open apertures; swing, lintels, structural and local-code checks need site review.
 export const WALLS=Object.freeze(['north','south','west','east']);
@@ -64,9 +65,9 @@ export function roomColumnZones(room){
 // Partition by measured opening edges; retain only solid cells. Merge adjacent
 // horizontal cells per vertical row, preserving exact cutout area without holes in walls.
 export function wallSegments(room,wall){
- const w=length(room,wall),h=room.h,openings=(room.features??[]).filter(f=>f.wall===wall);
- if(!openings.length)return [{offsetMm:0,widthMm:w,yMm:0,heightMm:h}];
- const xs=[...new Set([0,w,...openings.flatMap(f=>[f.offsetMm,f.offsetMm+f.widthMm])])].sort((a,b)=>a-b);
+ const interval=room.notch?roomExteriorInterval(room,wall):null,start=interval?.startMm??0,w=interval?.endMm??length(room,wall),h=room.h,openings=(room.features??[]).filter(f=>f.wall===wall);
+ if(!openings.length)return [{offsetMm:start,widthMm:w-start,yMm:0,heightMm:h}];
+ const xs=[...new Set([start,w,...openings.flatMap(f=>[f.offsetMm,f.offsetMm+f.widthMm])])].sort((a,b)=>a-b);
  const ys=[...new Set([0,h,...openings.flatMap(f=>[f.sillMm,f.sillMm+f.heightMm])])].sort((a,b)=>a-b);
  const out=[];
  for(let j=0;j<ys.length-1;j++){let start=null;for(let i=0;i<xs.length-1;i++){

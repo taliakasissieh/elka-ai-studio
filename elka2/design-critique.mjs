@@ -38,7 +38,7 @@ function longestPrepRun(pieces){
  return max;
 }
 function roomSignature(room){
- return JSON.stringify([room.w,room.d,room.h,(room.features??[]).map(({id,...f})=>JSON.stringify([f.type,f.wall,f.offsetMm,f.widthMm,f.sillMm??0,f.heightMm])).sort(),(room.columns??[]).map(({x,z,w,d})=>JSON.stringify([x,z,w,d])).sort(),(room.utilities??[]).map(({type,wall,offsetMm,heightMm})=>JSON.stringify([type,wall,offsetMm,heightMm])).sort()]);
+ return JSON.stringify([room.w,room.d,room.h,(room.features??[]).map(({id,...f})=>JSON.stringify([f.type,f.wall,f.offsetMm,f.widthMm,f.sillMm??0,f.heightMm])).sort(),(room.columns??[]).map(({x,z,w,d})=>JSON.stringify([x,z,w,d])).sort(),(room.utilities??[]).map(({type,wall,offsetMm,heightMm})=>JSON.stringify([type,wall,offsetMm,heightMm])).sort(),room.notch?[room.notch.corner,room.notch.w,room.notch.d]:null]);
 }
 function spatialSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation])).sort());}
 function arrangementSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.rotation])).sort());}
@@ -95,6 +95,7 @@ export function critiqueDesign(project,input){
   programme:{metrics,conventionalSignals:(programmeMetrics[project.kind]??[]).map(metric=>({metric,actual:metrics[metric],referenceMinimum:conventionalMinimum[metric]??1,present:metrics[metric]>=(conventionalMinimum[metric]??1)})),note:'Signals describe modeled function only, not completeness for every household or request. Living seating counts furniture units, not person capacity; kitchen preparation span excludes sink/cooktop/dishwasher cuts and does not prove service suitability.'},
   access:{advisoryWarnings:advisory,clearances:gaps,...(dining?{dining}:{}),verifiedConnectedRoute:false},
   ...((project.room.utilities??[]).length?{utilityMarkers:{count:project.room.utilities.length,siteWarnings:review.checks.filter(c=>c.code==='UTILITY_POINT_COVERED'),connectionsVerified:false}}:{}),
+  ...(project.room.notch?{footprint:{shape:'measured-missing-corner',notch:{...project.room.notch},usableFloorAreaMm2:project.room.w*project.room.d-project.room.notch.w*project.room.notch.d,verifiedConnectedRoute:false}}:{}),
   palette:paletteSummary(project.pieces),pricing:quoteScope(project,review.estimate,budgetJOD),aesthetics:{judgment:'human-review-required',score:null},limitations:scopeLimitations};
 }
 // Exact signatures ignore IDs and all presentation-only/finish data. Matching

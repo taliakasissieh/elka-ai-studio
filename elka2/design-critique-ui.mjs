@@ -30,6 +30,7 @@ export function critiqueCopy(comparison,index,lang='en'){
  const bad=c.access.advisoryWarnings.length+(c.access.dining?.tables.reduce((n,t)=>n+t.rearBelowTargetCount,0)??0);
  lines.push(bad?tr(number(bad)+' concept access / operation advisories. Review clearance.','عدد ملاحظات الحركة والتشغيل: '+number(bad)+'. راجع الخلوص.'):tr('No access / operation advisory detected by these checks.','لم تُكتشف ملاحظات للحركة والتشغيل في هذه الفحوص.'));
  if(c.access.dining?.tables.length){const min=c.access.dining.tables.map(t=>t.rearGapMinimumMm).filter(Number.isFinite);if(min.length)lines.push(tr('Smallest dining chair rear gap: ','أصغر خلوص خلف كرسي الطعام: ')+number(Math.min(...min))+tr(' mm (600 mm advisory target).',' مم (هدف إرشادي 600 مم).'));}
+ if(c.footprint)lines.push(tr('Measured L-shaped floor envelope; usable floor area ','غلاف أرضية مقاس بشكل حرف L؛ مساحة الأرضية المتاحة ')+number(c.footprint.usableFloorAreaMm2/1000000)+tr(' m². No certified connected route.',' م². لا يوجد مسار متصل معتمد.'));
  if(c.utilityMarkers)lines.push(tr(number(c.utilityMarkers.count)+' measured utility wall markers. Connections and route availability are not verified.',number(c.utilityMarkers.count)+' نقطة خدمات مقاسة على الجدار؛ التوصيلات والمسارات غير مؤكدة.'));
  const p=c.pricing;
  lines.push(tr('Priced model subtotal: ','مجموع النموذج المسعّر: ')+money(p.pricedSubtotalJOD)+(p.overTargetJOD>0?tr(' · already over target by ',' · يتجاوز الهدف بمقدار ')+money(p.overTargetJOD):''));

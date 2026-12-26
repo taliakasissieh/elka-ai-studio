@@ -276,7 +276,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0)return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -603,6 +603,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       proposal.edits.slice(selected.edits.length).some(e=>!['add','update'].includes(e?.op)))fail('invalid measured layout expansion');
   }
   const explanation=checkExplanation(proposal.explanation);
+  if(project.room.notch&&/\b(?:verified (?:route|pathway|circulation)|certified (?:access|accessible|pathway)|code[- ]compliant|guaranteed clearance|fully accessible)\b|مسار معتمد|مسار مؤكد|مطابق للكود|خلوص مضمون/iu.test(explanation))fail('measured corner footprint is a concept envelope, not a certified path');
   if(project.room.utilities?.length&&/\b(?:connected|verified|certified|service[- ]ready|installation[- ]ready|active supply|adequate capacity|available supply|routing completed|safe connection[s]?)\b|تم توصيل|متصل بالخدمة|تم التحقق|معتمد|جاهز للتركيب|توريد متاح|سعة كافية/iu.test(explanation))
     fail('measured utilities are wall markers only; no verified service, connection or routing claims');
   // Validate *all* edit shapes before invoking the domain engine even once.
@@ -653,6 +654,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(canonical(candidate.room.features??[])!==canonical(project.room.features??[]))fail('measured room openings changed');
     if(own(candidate.room,'columns')!==own(project.room,'columns')||canonical(candidate.room.columns??[])!==canonical(project.room.columns??[]))fail('measured room columns changed');
   if(own(candidate.room,'utilities')!==own(project.room,'utilities')||canonical(candidate.room.utilities??[])!==canonical(project.room.utilities??[]))fail('measured room utilities changed');
+  if(own(candidate.room,'notch')!==own(project.room,'notch')||canonical(candidate.room.notch??null)!==canonical(project.room.notch??null))fail('measured room notch changed');
   }
   // A selected fitting-specific macro is a real design choice, not merely
   // a marketing label. Refinements cannot silently violate its advertised
@@ -671,6 +673,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   }
   if(own(candidate.room,'columns')!==own(project.room,'columns')||canonical(candidate.room.columns??[])!==canonical(project.room.columns??[]))fail('measured room columns changed');
   if(own(candidate.room,'utilities')!==own(project.room,'utilities')||canonical(candidate.room.utilities??[])!==canonical(project.room.utilities??[]))fail('measured room utilities changed');
+  if(own(candidate.room,'notch')!==own(project.room,'notch')||canonical(candidate.room.notch??null)!==canonical(project.room.notch??null))fail('measured room notch changed');
   validateManualLightingPreservation(project,candidate);
   validateManualTableProfilePreservation(project,candidate);
   validateManualSectionalHandPreservation(project,candidate);

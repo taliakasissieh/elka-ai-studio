@@ -121,6 +121,7 @@ async function plannerCall(env,operation,input){
         (!input.scope.allowRoomChange&&['w','d','h'].some(k=>r.project.room?.[k]!==input.project.room?.[k]))||JSON.stringify(r.project.room?.features??[])!==JSON.stringify(input.project.room?.features??[])||
         own(r.project.room??{},'columns')!==own(input.project.room??{},'columns')||JSON.stringify(r.project.room?.columns??[])!==JSON.stringify(input.project.room?.columns??[])||
         own(r.project.room??{},'utilities')!==own(input.project.room??{},'utilities')||JSON.stringify(r.project.room?.utilities??[])!==JSON.stringify(input.project.room?.utilities??[])||
+        own(r.project.room??{},'notch')!==own(input.project.room??{},'notch')||JSON.stringify(r.project.room?.notch??null)!==JSON.stringify(input.project.room?.notch??null)||
         JSON.stringify(r.layout??null)!==JSON.stringify(e.layout??null)||
         r.editCount!==e.edits.length||r.explanation!==e.explanation||r.estimate?.provisional!==true||!Number.isFinite(r.estimate.total))throw safeError('planner_unavailable');
       validateSlidingQuote(r.project,r.estimate);
@@ -149,8 +150,8 @@ async function plannerCall(env,operation,input){
          own(e,'layout')&&input.project.pieces.some(p=>typeof p.glazingProfile==='string'&&p.glazingProfile!=='standard')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'shelfHeightsMm')||x.op==='update'&&own(x.patch??{},'shelfHeightsMm'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.shelfHeightsMm?.length)||
-         e.edits.some(x=>x.op==='room'&&(own(x.patch??{},'columns')||own(x.patch??{},'utilities')))||
-         own(e,'layout')&&((input.project.room?.columns??[]).length>0||(input.project.room?.utilities??[]).length>0))throw safeError('planner_unavailable');
+         e.edits.some(x=>x.op==='room'&&(own(x.patch??{},'columns')||own(x.patch??{},'utilities')||own(x.patch??{},'notch')))||
+         own(e,'layout')&&((input.project.room?.columns??[]).length>0||(input.project.room?.utilities??[]).length>0||own(input.project.room??{},'notch')))throw safeError('planner_unavailable');
     }
     return value;
   }catch(e){

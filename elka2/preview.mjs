@@ -38,7 +38,8 @@ async function renderNow(project,options={}){
    const displayStyling=Number.isInteger(info.displayStyling?.pieces)&&info.displayStyling.pieces>0;
    const tableStyling=Number.isInteger(info.tableStyling?.pieces)&&info.tableStyling.pieces>0;
    const columnStylingOmitted=view==='room'&&opts.styled!==false&&!opts.inspectId&&info.columnStylingOmitted===true&&!!project.room.columns?.length;
-   return {dataURL,...lighting,quality:'enhanced',view,actualView,...(view==='walk'?{walkPose:{...opts.walkPose}}:{}),diningFocus,seatingFocus,optics,storageStyling,displayStyling,tableStyling,columnStylingOmitted,materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:!columnStylingOmitted&&view==='room'&&opts.styled!==false&&!opts.inspectId&&!Object.values(opts.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&project.pieces.length>0};
+   const notchStylingOmitted=view==='room'&&opts.styled!==false&&!opts.inspectId&&info.notchStylingOmitted===true&&!!project.room.notch;
+   return {dataURL,...lighting,quality:'enhanced',view,actualView,...(view==='walk'?{walkPose:{...opts.walkPose}}:{}),diningFocus,seatingFocus,optics,storageStyling,displayStyling,tableStyling,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:!columnStylingOmitted&&!notchStylingOmitted&&view==='room'&&opts.styled!==false&&!opts.inspectId&&!Object.values(opts.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&project.pieces.length>0};
  }catch{
    // Always fall back to the model itself. The fallback is a cutaway preview,
    // not a photograph or an eye-level camera, and the UI labels it accordingly.

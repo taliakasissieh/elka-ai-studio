@@ -1,3 +1,4 @@
+import {NOTCH_CORNERS,roomOutline,validateRoomFootprint} from './room-footprint.mjs';
 import {WALLS,featureZone,UTILITY_TYPES,roomUtilityPosition} from './room-features.mjs';
 const text={north:['North / back','الشمال / الخلف'],south:['South / front','الجنوب / الأمام'],west:['West / left','الغرب / اليسار'],east:['East / right','الشرق / اليمين'],door:['Door opening','فتحة باب'],window:['Window','نافذة']};
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
@@ -148,4 +149,40 @@ export function drawRoomUtilities(plan,room,svg,lang){
   const text=svg('text',{x:x+inwardX*95,y:z+inwardZ*115,'font-size':65,'text-anchor':inwardX===1?'start':inwardX===-1?'end':'middle',fill:color,stroke:'#fffaf2','stroke-width':10,'paint-order':'stroke','pointer-events':'none'});
   text.textContent=name+' · '+y+' '+tr(lang,'mm','مم');g.append(text);const title=svg('title',{});title.textContent=name+' · '+label(lang,u.wall)+' · '+u.offsetMm+' / '+y+' '+tr(lang,'mm','مم');g.append(title);plan.append(g);
  }
+}
+
+// One measured missing exterior corner, not a column or a furniture item.
+export function mountRoomFootprint({room,lang,onApply}){
+ const t=(en,ar)=>tr(lang,en,ar),corners={'north-west':['North-west · top left','شمال غرب · أعلى اليسار'],'north-east':['North-east · top right','شمال شرق · أعلى اليمين'],'south-west':['South-west · bottom left','جنوب غرب · أسفل اليسار'],'south-east':['South-east · bottom right','جنوب شرق · أسفل اليمين']};
+ const details=make('details',{id:'room-footprint',class:'room-features room-footprint'});
+ details.append(make('summary',{},t('Measured room shape','شكل الغرفة المقاس')+' · '+(room.notch?t('L-shaped','على شكل L'):t('Rectangular','مستطيل'))));
+ const body=make('div',{class:'room-feature-body'}),form=make('form',{id:'room-footprint-form'}),fields=make('div',{class:'room-feature-fields footprint-fields'});
+ body.append(make('p',{},t('Use the full bounding width and depth above, then enter the one missing outside corner. Directions follow the physical plan, even in Arabic. This records existing measured architecture only, not construction or furniture cost.','استخدم العرض والعمق الكليين أعلاه، ثم أدخل قياسات الزاوية الخارجية الناقصة. الاتجاهات تتبع المخطط الفعلي حتى في العربية. يمثل ذلك قياسات الموقع فقط، وليس أعمال إنشاء أو تكلفة أثاث.')));
+ function field(id,caption,node){const l=make('label',{for:id});node.id=id;l.append(make('span',{},caption),node);fields.append(l);return node;}
+ const shape=field('footprint-shape',t('Room shape','شكل الغرفة'),make('select'));
+ shape.append(make('option',{value:'rectangle'},t('Rectangle','مستطيل')),make('option',{value:'notch'},t('L-shaped · missing corner','على شكل L · زاوية ناقصة')));
+ const corner=field('footprint-corner',t('Missing corner','الزاوية الناقصة'),make('select'));
+ for(const v of NOTCH_CORNERS)corner.append(make('option',{value:v},t(...corners[v])));
+ const number=(id,caption,max)=>field(id,caption,make('input',{type:'number',inputmode:'numeric',min:100,max:Math.max(100,max),step:1}));
+ const w=number('footprint-w',t('Missing width (mm)','عرض الجزء الناقص (مم)'),room.w-1000),d=number('footprint-d',t('Missing depth (mm)','عمق الجزء الناقص (مم)'),room.d-1000);
+ shape.value=room.notch?'notch':'rectangle';corner.value=room.notch?.corner??'north-west';w.value=room.notch?.w??'';d.value=room.notch?.d??'';
+ const ns='http://www.w3.org/2000/svg',svg=(tag,attrs)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;}; 
+ const preview=svg('svg',{id:'footprint-preview',viewBox:[-100,-100,room.w+200,room.d+200].join(' '),role:'img','aria-label':t('Draft measured room shape, north is up','مسودة شكل الغرفة المقاس، الشمال في الأعلى'),class:'footprint-preview'});
+ const status=make('p',{id:'footprint-status',class:'column-status',role:'status','aria-live':'polite'});
+ const apply=make('button',{type:'submit',id:'footprint-apply',class:'primary'},t('Apply measured shape','طبّق الشكل المقاس'));
+ const msg=(en,ar,error=false)=>{status.textContent=t(en,ar);status.dataset.error=String(error)};
+ const draft=()=>shape.value==='rectangle'?null:{corner:corner.value,w:Number(w.value),d:Number(d.value)};
+ const roomDraft=n=>{const r={...room};if(n===null)delete r.notch;else r.notch=n;return r;};
+ const validDraft=n=>n===null||w.value.trim()!==''&&d.value.trim()!==''&&!validateRoomFootprint(roomDraft(n)).length;
+ function sync(){
+  const active=shape.value==='notch';for(const f of [corner,w,d]){f.disabled=!active;f.closest('label').hidden=!active;}
+  const n=draft(),valid=validDraft(n),r=valid?roomDraft(n):room;
+  preview.replaceChildren(svg('rect',{x:0,y:0,width:room.w,height:room.d,fill:'#ece5d9',stroke:'#b8ab99','stroke-dasharray':'50 30','stroke-width':10}),svg('polygon',{points:roomOutline(r).map(p=>p.x+','+p.z).join(' '),fill:'#fbfaf7',stroke:'#6d553f','stroke-width':24,'data-footprint-draft':valid?'true':'false'}));
+  apply.disabled=!valid;
+  if(valid)msg('Preview only. Apply to change the editable room.','معاينة فقط. طبّق لتغيير شكل الغرفة القابل للتعديل.');
+  else msg('Enter both missing dimensions (at least 100 mm), leaving at least 1000 mm on each remaining arm. Existing wall markers and openings must remain on measured walls.','أدخل قياسي الجزء الناقص (١٠٠ مم على الأقل)، مع بقاء ١٠٠٠ مم على الأقل لكل ذراع. يجب أن تبقى الفتحات والعلامات على الجدران المقاسة.',true);
+ }
+ for(const f of [shape,corner,w,d])f.addEventListener('input',sync);
+ form.addEventListener('submit',e=>{e.preventDefault();const n=draft();if(!validDraft(n))return;if(onApply(n)!==true)msg('Shape not applied. Check furniture, fixed columns, openings and utility markers against the measured missing corner. The design is unchanged.','لم يُطبّق الشكل. تحقق من الأثاث والأعمدة الثابتة والفتحات وعلامات الخدمات بالنسبة للزاوية الناقصة. لم يتغيّر التصميم.',true);else msg('Measured room shape saved in this design.','تم تطبيق شكل الغرفة المقاس في التصميم.');});
+ form.append(fields,preview,apply,status);body.append(form);details.append(body);sync();return details;
 }

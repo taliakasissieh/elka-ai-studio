@@ -2,6 +2,7 @@ import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConcept
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {resolveOperablePart} from './part-operation.mjs';
 import {wallSegments,roomColumnZones} from './room-features.mjs';
+import {roomNotchRect,roomFloorRectangles,roomWallRuns} from './room-footprint.mjs';
 import {initialWalkPose,moveWalkPose,walkPoseValid} from './walk-camera.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
@@ -284,16 +285,30 @@ export function geometry(project,selected,az,options={}){
    const ca=Math.cos(theta),sa=Math.sin(theta),tr=(rad,a)=>{const x=cx+rad*Math.cos(a),z=cz+rad*Math.sin(a);return [tx+x*ca+z*sa,cy,tz-x*sa+z*ca];},N=32;
    for(let i=0;i<N;i++){const a=i*Math.PI*2/N,b=(i+1)*Math.PI*2/N;out.push({vs:[tr(r,a),tr(r,b),tr(r-th,b),tr(r-th,a)],n:[0,1,0],c,id,material:0,part});}
  };
- box(W/2,-45,D/2,W,85,D,floor,null,0,0,0,3);
- // Slim plank joints: subtle and non-interactive; floor shadows are dimension-derived contact approximations.
- for(let x=280;x<W;x+=280){box(x,-2,D/2,2,1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)box(x-140,-2,z,278,1,2,tint(floor,.92));}
+ const notch=roomNotchRect(r),floorRects=notch?roomFloorRectangles(r):null;
+ if(!notch){
+  box(W/2,-45,D/2,W,85,D,floor,null,0,0,0,3);
+  // Preserve the previous rectangular floor mesh byte-for-byte.
+  for(let x=280;x<W;x+=280){box(x,-2,D/2,2,1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)box(x-140,-2,z,278,1,2,tint(floor,.92));}
+ }else{
+  for(const a of floorRects)box(a.x+a.w/2,-45,a.z+a.d/2,a.w,85,a.d,floor,null,0,0,0,3,'room-floor');
+  const joint=(x0,z0,x1,z1,c)=>{for(const a of floorRects){const lx=Math.max(x0,a.x),lz=Math.max(z0,a.z),hx=Math.min(x1,a.x+a.w),hz=Math.min(z1,a.z+a.d);if(hx>lx&&hz>lz)box((lx+hx)/2,-2,(lz+hz)/2,hx-lx,1,hz-lz,c,null,0,0,0,0,'room-floor-joint');}};
+  for(let x=280;x<W;x+=280){joint(x-1,0,x+1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)joint(x-279,z-1,x-1,z+1,tint(floor,.92));}
+ }
  const vertical=Math.cos(az)>0?'north':'south',horizontal=Math.sin(az)>0?'west':'east';
  const walls=options.fullWalls?['north','south','west','east']:[vertical,horizontal];
- if(options.walkCeiling===true)box(W/2,H+35,D/2,W,70,D,wall,null,0,0,0,0,'room-ceiling');
+ if(options.walkCeiling===true){if(notch){for(const a of floorRects)box(a.x+a.w/2,H+35,a.z+a.d/2,a.w,70,a.d,wall,null,0,0,0,0,'room-ceiling');}else box(W/2,H+35,D/2,W,70,D,wall,null,0,0,0,0,'room-ceiling');}
  for(const side of walls)for(const seg of wallSegments(r,side)){
    const {offsetMm,widthMm,yMm,heightMm}=seg,cy=yMm+heightMm/2,along=offsetMm+widthMm/2;
    if(side==='north'||side==='south')box(along,cy,side==='north'?-36:D+36,widthMm,heightMm,70,wall,null,0,0,0,0,'room-wall-'+side);
    else box(side==='west'?-36:W+36,cy,along,70,heightMm,widthMm,tint(wall,.98),null,0,0,0,0,'room-wall-'+side);
+ }
+ // The missing corner has real inward-facing boundary walls, not a
+ // fictitious column occupying a rectangular room. Cutaway visibility uses
+ // the same inward-wall direction as the outer wall set.
+ if(notch)for(const run of roomWallRuns(r).filter(a=>a.id.startsWith('notch-')&&walls.includes(a.wall))){
+  const x=run.x+run.dx*run.widthMm/2-run.nx*36,z=run.z+run.dz*run.widthMm/2-run.nz*36;
+  box(x,H/2,z,run.dx?run.widthMm:70,H,run.dz?run.widthMm:70,run.dz?tint(wall,.98):wall,null,0,0,0,0,'room-wall-'+run.id);
  }
  // Measured site openings, not purchasable furniture. Solid wallSegments above are unmodified.
  // Frames and glazing fit strictly inside the measured gross aperture; profiles, clear passage
@@ -367,7 +382,10 @@ export function geometry(project,selected,az,options={}){
     }else tagged(part,x,y,z+dz,pw,ph,pd,color,wm);
    }
   };
-  if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
+  if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;
+   if(!notch)box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));
+   else for(const a of floorRects){const lx=Math.max(a.x,tx-(fw+off)/2),lz=Math.max(a.z,tz-(fd+off)/2),hx=Math.min(a.x+a.w,tx+(fw+off)/2),hz=Math.min(a.z+a.d,tz+(fd+off)/2);if(hx>lx&&hz>lz)box((lx+hx)/2,-1.5+(6-i)*.13,(lz+hz)/2,hx-lx,.10,hz-lz,tint(floor,.80+i*.022));}
+  }}
 
   const stageWardrobe=()=>{
    if(options.styledFurniture!==true||options.wardrobeStyling===false||options.focusId!=null||options.inspectId||!['dressing','wardrobe'].includes(project.kind)||stagedWardrobes>=4||Object.values(options.operations||{}).some(s=>s?.door>0||s?.drawer>0))return;
@@ -885,8 +903,9 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  }
  function eyeProjection(r,ww,hh,span){
   const items=project.pieces||[],bs=items.map(p=>{const sw=p.rotation%180!==0,Y=p.y??(p.type==='wall'?1450:0);return {x:p.x,z:p.z,w:sw?p.d:p.w,d:sw?p.w:p.d,y:Y,h:p.h};});
-  const columns=roomColumnZones(r);
-  const tx=bs.length?(Math.min(...bs.map(b=>b.x))+Math.max(...bs.map(b=>b.x+b.w)))/2:r.w/2,tz=bs.length?(Math.min(...bs.map(b=>b.z))+Math.max(...bs.map(b=>b.z+b.d)))/2:r.d/2;
+  const notch=roomNotchRect(r),columns=[...roomColumnZones(r),...(notch?[{...notch,y:0,h:r.h}]:[])];
+  let tx=bs.length?(Math.min(...bs.map(b=>b.x))+Math.max(...bs.map(b=>b.x+b.w)))/2:r.w/2,tz=bs.length?(Math.min(...bs.map(b=>b.z))+Math.max(...bs.map(b=>b.z+b.d)))/2:r.d/2;
+  if(notch&&tx>=notch.x&&tx<=notch.x+notch.w&&tz>=notch.z&&tz<=notch.z+notch.d){const a=roomFloorRectangles(r).sort((a,b)=>b.w*b.d-a.w*a.d)[0];tx=a.x+a.w/2;tz=a.z+a.d/2;}
   const eyeY=Math.min(1550,r.h*.76),ty=clamp((bs.length?Math.max(...bs.map(b=>b.y+b.h))*.46:r.h*.45)+Math.tan(el)*850,500,r.h*.87);
   const dx=Math.sin(az),dz=Math.cos(az),margin=180,limits=[];
   if(dx>.00001)limits.push((r.w-margin-tx)/dx);else if(dx<-.00001)limits.push((margin-tx)/dx);
@@ -946,7 +965,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const extent=v=>Math.max(...corners.map(p=>component(p,v)))-Math.min(...corners.map(p=>component(p,v))),mid=v=>(Math.max(...corners.map(p=>component(p,v)))+Math.min(...corners.map(p=>component(p,v))))/2;
   const scale=Math.min(ww*.89/extent(right),hh*.89/extent(up))*zoom,rx=mid(right),uy=mid(up);
   const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
-  const walking=camera==='walk'&&!!walkPose,eye=walking?walkProjection(ww,hh,span):camera==='eye'?eyeProjection(r,ww,hh,span):null;lastEye=eye?{position:eye.eye.slice(),inside:eye.eye[0]>=0&&eye.eye[0]<=r.w&&eye.eye[2]>=0&&eye.eye[2]<=r.d}:null;
+  const walking=camera==='walk'&&!!walkPose,eye=walking?walkProjection(ww,hh,span):camera==='eye'?eyeProjection(r,ww,hh,span):null;const notch=roomNotchRect(r);lastEye=eye?{position:eye.eye.slice(),inside:eye.eye[0]>=0&&eye.eye[0]<=r.w&&eye.eye[2]>=0&&eye.eye[2]<=r.d&&(!notch||eye.eye[0]<notch.x||eye.eye[0]>notch.x+notch.w||eye.eye[2]<notch.z||eye.eye[2]>notch.z+notch.d)}:null;
   projected=(detail?detail.faces:geometry(project,selected,az,walking?{...viewOptions,fullWalls:true,walkCeiling:true}:viewOptions)).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).flatMap(f=>walking?eye.clipFace(f):[f]).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:conceptLightingColor(f.c,f.n,f.material,lightingMode)})).filter(f=>f.p.every(Boolean));
   if(gl){gl.viewport(0,0,ww,hh);if(lightingMode==='evening')gl.clearColor(.69,.68,.66,1);else gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
    const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?conceptLightingColor(f.c,f.vn[i],f.material,lightingMode):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]),f.material===5&&f.glazing?-f.glazing.opacity:f.grip||0);}

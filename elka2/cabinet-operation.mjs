@@ -1,3 +1,4 @@
+import {roomNotchRect} from './room-footprint.mjs';
 // Concept view-only cabinet operation. Derived from the canonical interior or shared conceptual assembly plan.
 // Hinge axes and drawer travel are illustrative; no manufacturing/hardware safety certification.
 import {interiorPlan,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bounds,SLIDING_FRONTS} from './model.mjs';
@@ -96,7 +97,7 @@ export function cabinetOperationClearance(project,pieceId,state={}){
  const piece=project?.pieces?.find(p=>p.id===pieceId),plan=cabinetOperationPlan(piece,state),warnings=[];
  if(!piece||!plan.supported)return {...plan,warnings,approximate:true};
  const ip=interiorPlan(piece)??deskConceptPlan(piece)??consoleConceptPlan(piece)??vanityConceptPlan(piece),Y=piece.y??(piece.type==='wall'?1450:0),seen=new Map(),f=frame(piece);
- const columns=roomColumnZones(project.room),openings=(project.room.features??[]).map(o=>({...featureZone(project.room,o,o.type==='door'?Math.min(o.widthMm,900):100),id:o.id,type:o.type,y:o.sillMm,h:o.heightMm}));
+ const notch=roomNotchRect(project.room),columns=roomColumnZones(project.room),openings=(project.room.features??[]).map(o=>({...featureZone(project.room,o,o.type==='door'?Math.min(o.widthMm,900):100),id:o.id,type:o.type,y:o.sillMm,h:o.heightMm}));
  // Axis-aligned conceptual assembly translations can report how much requested movement
  // remains after first contact; this permits exact worsening comparisons.
  function obstructedTravel(box,t,target=null){
@@ -108,13 +109,14 @@ export function cabinetOperationClearance(project,pieceId,state={}){
  function warning(code,part,targetId=null,targetType=null,travel){
   const key=code+'|'+part+'|'+targetId;
   if(seen.has(key)){if(Number.isFinite(travel)){const row=seen.get(key);row.obstructedTravelMm=Math.max(row.obstructedTravelMm??0,travel);}return;}
-  const row={code,part,targetId,...(targetType?{targetType}:{}),...(Number.isFinite(travel)?{obstructedTravelMm:travel}:{}),severity:'warning',detail:code==='POSSIBLE_ROOM_SWEEP'?'Moving front or drawer may cross room boundaries.':code==='POSSIBLE_OPENING_SWEEP'?'Moving front or drawer may enter the measured '+targetType+' clearance zone '+targetId+'.':'Moving front or drawer may meet '+targetId+'.',detailAr:code==='POSSIBLE_ROOM_SWEEP'?'قد تتجاوز حركة الدرفة أو الدرج حدود الغرفة.':code==='POSSIBLE_OPENING_SWEEP'?'قد تدخل حركة الدرفة أو الدرج في منطقة خلوص الفتحة المقاسة '+targetId+'.':'قد تصطدم حركة الدرفة أو الدرج بالعنصر '+targetId+'.'};
+  const row={code,part,targetId,...(targetType?{targetType}:{}),...(Number.isFinite(travel)?{obstructedTravelMm:travel}:{}),severity:'warning',detail:targetType==='outside-room'?'Moving front or drawer may cross the measured missing-corner boundary.':code==='POSSIBLE_ROOM_SWEEP'?'Moving front or drawer may cross room boundaries.':code==='POSSIBLE_OPENING_SWEEP'?'Moving front or drawer may enter the measured '+targetType+' clearance zone '+targetId+'.':'Moving front or drawer may meet '+targetId+'.',detailAr:targetType==='outside-room'?'قد تتجاوز حركة الدرفة أو الدرج حدود الزاوية المقاسة غير الموجودة.':code==='POSSIBLE_ROOM_SWEEP'?'قد تتجاوز حركة الدرفة أو الدرج حدود الغرفة.':code==='POSSIBLE_OPENING_SWEEP'?'قد تدخل حركة الدرفة أو الدرج في منطقة خلوص الفتحة المقاسة '+targetId+'.':'قد تصطدم حركة الدرفة أو الدرج بالعنصر '+targetId+'.'};
   seen.set(key,row);warnings.push(row);
  }
  for(const box of ip.boxes){
   const t=plan.transforms[box.part];if(!t)continue;
   const a=sweptBounds(f,box,t),part=plan.drawers.find(d=>d.frontPart===box.part)?.part??box.part,lo=Y+box.y-box.h/2,hi=Y+box.y+box.h/2;
   if(a.x<-.001||a.z<-.001||a.x+a.w>project.room.w+.001||a.z+a.d>project.room.d+.001)warning('POSSIBLE_ROOM_SWEEP',part,null,null,obstructedTravel(box,t));
+  if(notch&&overlap(a,notch)&&sweepMayOverlap(f,box,t,notch))warning('POSSIBLE_ROOM_SWEEP',part,'@missing-corner','outside-room',obstructedTravel(box,t,notch));
   for(const other of project.pieces){
    if(other.id===pieceId)continue;const y=other.y??(other.type==='wall'?1450:0);
    if(lo<y+other.h&&y<hi&&overlap(a,bounds(other))&&sweepMayOverlap(f,box,t,bounds(other)))warning('POSSIBLE_NEIGHBOR_SWEEP',part,other.id,null,obstructedTravel(box,t,bounds(other)));

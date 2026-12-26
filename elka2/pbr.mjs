@@ -5,6 +5,7 @@ import {geometry,detailGeometry,validatedWalkCapture,validLightingMode} from './
 import {lightingPlan,interiorPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {roomColumnZones} from './room-features.mjs';
+import {roomNotchRect,roomFloorRectangles,roomWallRuns} from './room-footprint.mjs';
 import {addArchitecturalStyling} from './architectural-scene.mjs';
 import {materialMapKey,materialMapImage} from './pbr-materials.mjs';
 export {preloadMaterialMaps,loadedMaterialMaps} from './pbr-materials.mjs';
@@ -126,6 +127,10 @@ function cameraFor(project,aspect,az,el,view,options={}){
   // Full-height columns obstruct the camera and sight rays, but are never
   // targets, furniture context, seating, or priced pieces.
   for(const c of roomColumnZones(r))obstacles.push({site:true,p:{type:'site-column',id:c.id,w:c.w,d:c.d,h:c.h},lo:new THREE.Vector3(c.x/1000,0,c.z/1000),hi:new THREE.Vector3((c.x+c.w)/1000,c.h/1000,(c.z+c.d)/1000)});
+  // Missing volume is an exclusion for camera placement and sight rays,
+  // never a rendered/quoted obstruction. Actual boundary walls are the mesh.
+  const notch=roomNotchRect(r);
+  if(notch)obstacles.push({site:true,p:{type:'site-notch',id:null,w:notch.w,d:notch.d,h:r.h},lo:new THREE.Vector3(notch.x/1000,0,notch.z/1000),hi:new THREE.Vector3((notch.x+notch.w)/1000,room.y,(notch.z+notch.d)/1000)});
   const target=bb.isEmpty()?new THREE.Vector3(room.x*.5,1.2,room.z*.5):bb.getCenter(new THREE.Vector3());
   target.y=clamp(target.y,.8,Math.min(1.45,room.y*.60));
   if(project.kind==='kitchen'&&room.x>=3.8&&room.z>=3.6)target.y=Math.max(.95,target.y-.12);
@@ -135,6 +140,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   if(hero&&project.kind==='bedroom'){const c=centerOf(hero);target.x=target.x*.68+c.x*.32;target.z=target.z*.68+c.z*.32;}
   if(hero&&media){const c=centerOf(hero).multiplyScalar(.78).addScaledVector(centerOf(media),.22);target.x=target.x*.42+c.x*.58;target.z=target.z*.42+c.z*.58;}
 
+  if(notch&&target.x*1000>=notch.x&&target.x*1000<=notch.x+notch.w&&target.z*1000>=notch.z&&target.z*1000<=notch.z+notch.d){const a=roomFloorRectangles(r).sort((a,b)=>b.w*b.d-a.w*a.d)[0];target.x=(a.x+a.w/2)/1000;target.z=(a.z+a.d/2)/1000;}
   const eyeY=Math.min(1.55,room.y*.76),dir=new THREE.Vector3(Math.sin(az),0,Math.cos(az)),edge=.16;
   // Rank clear camera locations by visibility of model surfaces, not only distance from their centre.
   // Front-face and occlusion checks use the current bounding envelopes and rotations.
@@ -487,6 +493,9 @@ function cameraFor(project,aspect,az,el,view,options={}){
   for(const x of [edge,room.x*.20,room.x*.50,room.x*.80,room.x-edge])for(const z of [edge,room.z*.20,room.z*.50,room.z*.80,room.z-edge]){
    if(Math.min(x,room.x-x,z,room.z-z)<=.24)addCandidate(x,z);
   }
+  if(notch)for(const run of roomWallRuns(r).filter(a=>a.id.startsWith('notch-')))for(const u of [.25,.5,.75]){
+   addCandidate((run.x+run.dx*run.widthMm*u)/1000+run.nx*.24,(run.z+run.dz*run.widthMm*u)/1000+run.nz*.24);
+  }
   // A measured doorway is a naturally useful standing position for the actual room.
   // Sample the middle and shoulders, still rejecting furniture collisions and severe crop.
   if(project.kind==='living'&&hero)for(const x of [.28,.5,.72])for(const z of [.28,.5,.72])addCandidate(room.x*x,room.z*z,0,.10);
@@ -523,7 +532,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
    const q=new THREE.Vector3(x,y,z).sub(pos),depth=q.dot(forward);if(depth>.25)required=Math.max(required,Math.abs(q.dot(up))/depth,Math.abs(q.dot(right))/depth/aspect);
   }
   const fov=clamp(THREE.MathUtils.radToDeg(2*Math.atan(required*1.11)),49,measured||immersive||roomyKitchen?82:76),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
-  cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room,inside:pos.x>=0&&pos.x<=room.x&&pos.z>=0&&pos.z<=room.z};
+  cam.position.copy(pos);cam.lookAt(target);return {cam,angle,room,inside:pos.x>=0&&pos.x<=room.x&&pos.z>=0&&pos.z<=room.z&&(!notch||pos.x*1000<notch.x||pos.x*1000>notch.x+notch.w||pos.z*1000<notch.z||pos.z*1000>notch.z+notch.d)};
  }
  let elevation=el,angle=az;
  if(view==='front'){angle=0;elevation=0;}
@@ -588,13 +597,15 @@ export function roomIrradianceSources(project,room,camera,lightingMode='day'){
  }
  // The ceiling contributes a broad warm reflected-light field in every room.
  // This is not a virtual opening and doesn't add a priced lamp or any geometry.
- add(new THREE.Vector3(room.x*.52,room.y-.015,room.z*.48),new THREE.Vector3(0,-1,0),room.x*room.z*.60,evening?.72:windows.length?.34:.63,evening?0xffd7aa:0xfff1df,'ceiling-bounce');
+ const notch=roomNotchRect(project.room),floorRects=notch?roomFloorRectangles(project.room):null,ceilingRect=floorRects?.slice().sort((a,b)=>b.w*b.d-a.w*a.d)[0];
+ add(new THREE.Vector3(ceilingRect?(ceilingRect.x+ceilingRect.w*.52)/1000:room.x*.52,room.y-.015,ceilingRect?(ceilingRect.z+ceilingRect.d*.48)/1000:room.z*.48),new THREE.Vector3(0,-1,0),ceilingRect?floorRects.reduce((a,r)=>a+r.w*r.d,0)*.60/1e6:room.x*room.z*.60,evening?.72:windows.length?.34:.63,evening?0xffd7aa:0xfff1df,'ceiling-bounce');
  if(!windows.length){
   // For an unmeasured room the concept is lit like a studio, with gentle
   // wall bounce from the viewing side. No false daylight direction asserted.
   const px=camera.position.x,pz=camera.position.z,distances=[px,room.x-px,pz,room.z-pz],side=distances.indexOf(Math.min(...distances));
   const normal=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)][side],position=[new THREE.Vector3(.02,room.y*.58,room.z*.50),new THREE.Vector3(room.x-.02,room.y*.58,room.z*.50),new THREE.Vector3(room.x*.50,room.y*.58,.02),new THREE.Vector3(room.x*.50,room.y*.58,room.z-.02)][side];
-  add(position,normal,room.y*(side<2?room.z:room.x)*.55,evening?.43:.40,evening?0xffdbb6:0xf3f1eb,'wall-bounce');
+  if(notch){const run=roomWallRuns(project.room).map(r=>{const x=(r.x+r.dx*r.widthMm/2)/1000,z=(r.z+r.dz*r.widthMm/2)/1000;return {r,x,z,distance:Math.hypot(px-x,pz-z)};}).sort((a,b)=>a.distance-b.distance)[0];add(new THREE.Vector3(run.x+run.r.nx*.02,room.y*.58,run.z+run.r.nz*.02),new THREE.Vector3(run.r.nx,0,run.r.nz),room.y*run.r.widthMm*.55/1000,evening?.43:.40,evening?0xffdbb6:0xf3f1eb,'wall-bounce');}
+  else add(position,normal,room.y*(side<2?room.z:room.x)*.55,evening?.43:.40,evening?0xffdbb6:0xf3f1eb,'wall-bounce');
  }
  return sources;
 }
@@ -731,6 +742,7 @@ function groundingMap(project,room,faces,operations){
  layer(plan.underbody.filter(f=>f.heightMm>180),150,.22);
  layer(plan.underbody.filter(f=>f.heightMm<=180),115,.34);
  layer(plan.contacts,95,.38);layer(plan.contacts,28,.68);
+ const notch=roomNotchRect(project.room);if(notch){c.fillStyle='black';c.fillRect(notch.x/project.room.w*width,notch.z/project.room.d*height,notch.w/project.room.w*width,notch.d/project.room.d*height);}
  return {canvas:cv,plan,width,height};
 }
 
@@ -806,8 +818,12 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
  if(!detail&&groundingShadows){
   const result=groundingMap(project,room,actualFaces,operations||{});
   Object.assign(groundingDiagnostics??{},{mode:result.canvas?'geometry-polygons':'no-grounded-contacts',contactFaces:result.plan.contacts.length,underbodyFaces:result.plan.underbody.length,groundedPieces:result.plan.groundedPieces,mapWidth:result.width,mapHeight:result.height});
-  if(result.canvas){const geo=new THREE.PlaneGeometry(room.x,room.z),map=new THREE.CanvasTexture(result.canvas),mat=new THREE.MeshBasicMaterial({color:0x3c3027,alphaMap:map,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});map.flipY=true;resources.push(geo,map,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(room.x/2,.004,room.z/2);ground.renderOrder=3;scene.add(ground);}
- }else if(contacts.length&&!detail){
+  if(result.canvas){const map=new THREE.CanvasTexture(result.canvas),mat=new THREE.MeshBasicMaterial({color:0x3c3027,alphaMap:map,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});map.flipY=true;resources.push(map,mat);
+   const notch=roomNotchRect(project.room);
+   if(notch){for(const a of roomFloorRectangles(project.room)){const geo=new THREE.PlaneGeometry(a.w/1000,a.d/1000),uv=geo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,(a.x+uv.getX(i)*a.w)/project.room.w,1-(a.z+(1-uv.getY(i))*a.d)/project.room.d);resources.push(geo);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set((a.x+a.w/2)/1000,.004,(a.z+a.d/2)/1000);ground.renderOrder=3;scene.add(ground);}}
+   else{const geo=new THREE.PlaneGeometry(room.x,room.z);resources.push(geo);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(room.x/2,.004,room.z/2);ground.renderOrder=3;scene.add(ground);}
+  }
+ }else if(contacts.length&&!detail&&!roomNotchRect(project.room)){
   // One room-space ambient contact map; shadows follow actual low mesh faces, not
   // a cabinet's broad bounding rectangle. This also receives layered rug styling.
   const cv=document.createElement('canvas');cv.width=512;cv.height=512;const c=cv.getContext('2d');
@@ -975,7 +991,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=ev?ev.environment:roomView?.49:softInterior?.36:.48;}
   const {cam,angle,room,inside,walkPose:actualWalkPose,detail,target:detailTarget,span:detailSpan,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId,diningFocus,seatingFocus,walkPose});
   const useRoomField=roomIllumination!==false&&roomView&&inside,measuredDaylight=useRoomField&&(project.room.features||[]).some(f=>f.type==='window');
-  const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,furnitureStyling=requestedStyling&&!columnStylingOmitted;
+  const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,notchStylingOmitted=requestedStyling&&!!roomNotchRect(project.room),furnitureStyling=requestedStyling&&!columnStylingOmitted&&!notchStylingOmitted;
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
   const groundingDiagnostics={},glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
@@ -987,7 +1003,9 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   // In the eye-level interior, show the actual room ceiling at its canonical height; cutaway views remain open.
   if(roomView){
    const cg=new THREE.PlaneGeometry(room.x,room.z),cm=new THREE.MeshStandardMaterial({color:0xf5f0e8,map:plaster,roughness:.95,emissive:0xfff8ec,emissiveIntensity:evening?.08:.15});
-   resources.push(cg,cm);const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);
+   resources.push(cg,cm);const notch=roomNotchRect(project.room);
+   if(notch){for(const a of roomFloorRectangles(project.room)){const geo=new THREE.PlaneGeometry(a.w/1000,a.d/1000);resources.push(geo);const ceiling=new THREE.Mesh(geo,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set((a.x+a.w/2)/1000,room.y,(a.z+a.d/2)/1000);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);}}
+   else{const ceiling=new THREE.Mesh(cg,cm);ceiling.rotation.x=Math.PI/2;ceiling.position.set(room.x/2,room.y,room.z/2);ceiling.castShadow=!!(inside&&(project.room.features||[]).some(f=>f.type==='window'));scene.add(ceiling);}
 
   }
   const hemisphere=new THREE.HemisphereLight(evening?0xffdfbc:0xfff7ec,evening?0xa29183:0xbeb5a7,useRoomField?(measuredDaylight?.72:softInterior?.74:.80):roomView?(softInterior?.92:1.08):inspectionSources.length?(softInterior?1.10:1.32):softInterior?1.28:1.54);scene.add(hemisphere);
@@ -1026,7 +1044,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
    lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

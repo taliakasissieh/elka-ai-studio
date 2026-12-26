@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -748,3 +748,33 @@ const utilityReset=applyEdit(utilityProject,{op:'room',patch:{utilities:[]}});
 assert.deepEqual(utilityReset,laundryProject);
 assert.equal(designSpeechSummary(utilityReset,{estimate:estimate(utilityReset)}),laundryEn);
 console.log('PASS: actual measured utility points by type and exact bilingual count, unchanged quote/BOM, existing laundry exclusions, invalid records suppressed, absent summary unchanged, local JOD/fils and privacy.');
+
+
+// L-shaped measured outline: exact geometry (even non-round mm²), not
+// occupied area, certified clear circulation, or a structural assessment.
+const notchedLaundry=applyEdit(utilityProject,{op:'room',patch:{notch:{corner:'south-east',w:1251,d:703}}});
+const notchedQuote=estimate(notchedLaundry),notchedEn=designSpeechSummary(notchedLaundry,{estimate:notchedQuote}),notchedAr=designSpeechSummary(notchedLaundry,{lang:'ar-JO',estimate:notchedQuote});
+assert.deepEqual(notchedQuote,utilityQuote);
+assert.match(notchedEn,/Measured L-shaped room outline. Missing south-east corner: width 1251 millimetres, depth 703 millimetres/);
+assert.match(notchedEn,/Net modeled floor area, before deducting columns and furniture: 8.570547 square metres/);
+assert.match(notchedEn,/not structural or verified accessibility approval/);
+assert.match(notchedEn,/Recorded existing measured utility points: 5/);
+assert.match(notchedEn,/Tumble dryer space allowances: 1/);
+assert.match(notchedEn,/Illustrative priced subtotal/);
+assert.match(notchedAr,/الزاوية المستقطعة: الجنوبية الشرقية، العرض ١٢٥١ مليمتر والعمق ٧٠٣ مليمتر/);
+assert.match(notchedAr,/مساحة الأرضية الصافية حسب المخطط، قبل خصم الأعمدة والأثاث: ٨٫٥٧٠٥٤٧ متر مربع/);
+assert.match(notchedAr,/ليس اعتماداً إنشائياً أو تأكيداً لسهولة الوصول والحركة/);
+assert.match(notchedAr,/نقاط الخدمات القائمة المقاسة والمسجّلة: ٥/);
+assert.match(notchedAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.equal(measuredFootprintNote(utilityProject.room),'');
+assert.equal(measuredFootprintNote({...utilityProject.room,notch:{corner:'south-east',w:3400,d:703}}),'');
+for(const [corner,arabic] of [['north-west','الشمالية الغربية'],['north-east','الشمالية الشرقية'],['south-west','الجنوبية الغربية'],['south-east','الجنوبية الشرقية']]){
+ const r={w:5000,d:4000,h:2700,notch:{corner,w:1000,d:1000}};
+ assert.ok(measuredFootprintNote(r).includes('Missing '+corner+' corner'));
+ assert.ok(measuredFootprintNote(r,'ar-JO').includes(arabic));
+ assert.match(measuredFootprintNote(r),/19 square metres/);
+}
+const resetNotch=applyEdit(notchedLaundry,{op:'room',patch:{notch:null}});
+assert.deepEqual(resetNotch,utilityProject);
+assert.equal(designSpeechSummary(resetNotch,{estimate:estimate(resetNotch)}),utilityEn);
+console.log('PASS: measured L-shaped room missing-corner dimensions, exact localized net modeled floor area, all four physical corners, site/accessibility caveat, unchanged quote and prior utility/laundry warnings, rectangle reset.');

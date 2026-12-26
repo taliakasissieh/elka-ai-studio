@@ -66,3 +66,16 @@ test('custom shelf elevations preserved exactly in every technical schedule and 
  assert.equal(d.estimate.total,baseline);assert.deepEqual(d.estimate.unquotedShelfPositions,[{id:'ward',type:'wardrobe',shelfHeightsMm:[300,700,1300],reason:'CUSTOM_SHELF_POSITION_MACHINING_UNQUOTED'}]);
  assert.match(files.get('README.txt'),/support verification are unquoted/);assert.match(files.get('review-checks.csv'),/UNQUOTED_SHELF_POSITIONS/);assert.match(files.get('review-checks.csv'),/BUDGET_INCOMPLETE/);
 });
+test('measured concave room adds exact six wall runs and usable floor area, never manufactured or priced',()=>{
+ const base=newProject('custom'),p=applyEdit(base,{op:'room',patch:{notch:{corner:'north-west',w:1300,d:1600}}});
+ const pkg=buildTechnicalPackage(p),files=new Map(pkg.files.map(f=>[f.name,f.text])),d=JSON.parse(files.get('project.json'));
+ assert.deepEqual(d.project,p);assert.equal(d.roomFootprint.netFloorAreaMm2,17920000);assert.equal(d.roomFootprint.wallRuns.length,6);assert.equal(d.roomFootprint.outline.length,6);
+ assert.equal(d.roomFootprint.structuralApproval,false);assert.equal(d.roomFootprint.innerWallOpeningsSupported,false);
+ assert.deepEqual(d.estimate,estimate(base));assert.deepEqual(d.bom,bom(base));
+ const rows=parseCsv(files.get('room-measurements.csv')),headers=rows[0],records=rows.slice(1).map(row=>Object.fromEntries(headers.map((h,i)=>[h,row[i]])));
+ const missing=records.find(r=>r.kind==='measured-missing-corner');
+ assert.equal(missing.notch_corner,'north-west');assert.deepEqual([missing.width_mm,missing.depth_mm,missing.net_usable_floor_area_mm2].map(Number),[1300,1600,17920000]);
+ const runs=records.filter(r=>r.kind==='measured-wall-run');assert.equal(runs.length,6);
+ for(const run of runs){const model=d.roomFootprint.wallRuns.find(x=>x.id===run.id);assert.deepEqual([run.x_mm,run.z_mm,run.wall_run_length_mm,run.run_end_x_mm,run.run_end_z_mm,run.inward_normal_x,run.inward_normal_z].map(Number),[model.x,model.z,model.widthMm,model.x+model.dx*model.widthMm,model.z+model.dz*model.widthMm,model.nx,model.nz]);}
+ assert.match(files.get('README.txt'),/no structural approval/);assert.match(files.get('review-checks.csv'),/MEASURED_CORNER_NOTCH/);
+});

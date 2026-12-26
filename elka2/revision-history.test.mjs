@@ -63,3 +63,11 @@ test('measured utility markers compare additions, removals and exact type, wall,
  const timeline=revisionTimeline(b,[a],[c]);assert.equal(revisionDifference(timeline[2].before,timeline[2].project).utilities.modified.length,1);
  assert.deepEqual(revisionDifference(null,a).utilities,{added:[],removed:[],modified:[]});assert.equal(revisionDifference(a,b).utilities.added.length,2);
 });
+
+test('exact measured missing-corner shape comparison has no furniture price change',()=>{
+ const a=newProject('custom'),b=applyEdit(a,{op:'room',patch:{notch:{corner:'north-west',w:1300,d:1200}}});
+ const c=applyEdit(b,{op:'room',patch:{notch:{corner:'south-east',w:1000,d:1400}}});
+ assert.deepEqual(revisionDifference(a,b).room,[{key:'roomShape',before:'rectangle',after:'notched'},{key:'notchCorner',before:null,after:'north-west'},{key:'notchW',before:null,after:1300},{key:'notchD',before:null,after:1200}]);
+ assert.deepEqual(revisionDifference(b,c).room,[{key:'notchCorner',before:'north-west',after:'south-east'},{key:'notchW',before:1300,after:1000},{key:'notchD',before:1200,after:1400}]);
+ assert.equal(revisionDifference(b,c).delta,0);assert.deepEqual(estimate(b),estimate(c));assert.deepEqual(bom(b),bom(c));assert.deepEqual(applyEdit(c,{op:'room',patch:{notch:null}}),a);
+});

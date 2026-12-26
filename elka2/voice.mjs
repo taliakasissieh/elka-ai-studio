@@ -6,6 +6,7 @@
 import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns, validateRoomUtilities } from './room-features.mjs';
+import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
 import { reviewProject } from './review.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
@@ -293,6 +294,18 @@ export function measuredUtilityNote(room,lang='en',pieces=[]){
   return ar?`نقاط الخدمات القائمة المقاسة والمسجّلة: ${n.format(utilities.length)}؛ ${counts}. هي نقاط مرجعية للموقع فقط؛ لا تؤكد جاهزية الخدمات للتشغيل أو مسارات التمديدات. يلزم التحقق في الموقع؛ أعمال الخدمات والتركيب ليست ضمن تقدير الأثاث.`:
     `Recorded existing measured utility points: ${n.format(utilities.length)}; ${counts}. Site reference points only, not verified functioning services or installation routes. Verify on site; utility work and installation are excluded from the furniture estimate.`;
 }
+// Net model floor area is the measured outline, before any columns or
+// furniture/access routes. It is not a structural or accessibility approval.
+export function measuredFootprintNote(room,lang='en',pieces=[]){
+  if(!room?.notch||![room.w,room.d].every(v=>Number.isSafeInteger(v)&&v>0)||validateRoomFootprint(room,pieces).length)return '';
+  const notch=roomNotchRect(room);if(!notch)return '';
+  const area=roomFloorRectangles(room).reduce((sum,r)=>sum+r.w*r.d,0);
+  if(!Number.isSafeInteger(area)||area<=0)return '';
+  const ar=localeFor(lang)==='ar-JO',locale=ar?'ar-JO':'en-JO',n=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:0}),a=new Intl.NumberFormat(locale,{useGrouping:false,maximumFractionDigits:6});
+  const corners={'north-west':'الشمالية الغربية','north-east':'الشمالية الشرقية','south-west':'الجنوبية الغربية','south-east':'الجنوبية الشرقية'};
+  return ar?`مخطط الغرفة المقاس على شكل حرف L. الزاوية المستقطعة: ${corners[room.notch.corner]}، العرض ${n.format(notch.w)} مليمتر والعمق ${n.format(notch.d)} مليمتر. مساحة الأرضية الصافية حسب المخطط، قبل خصم الأعمدة والأثاث: ${a.format(area/1e6)} متر مربع. يلزم التحقق من الموقع؛ ليس اعتماداً إنشائياً أو تأكيداً لسهولة الوصول والحركة.`:
+    `Measured L-shaped room outline. Missing ${room.notch.corner} corner: width ${n.format(notch.w)} millimetres, depth ${n.format(notch.d)} millimetres. Net modeled floor area, before deducting columns and furniture: ${a.format(area/1e6)} square metres. Verify on site; this is not structural or verified accessibility approval.`;
+}
 // A compact accessible description of the current authoritative model.
 // Exclude project names, IDs, notes, user input and other potential personal data.
 export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
@@ -302,6 +315,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const n = new Intl.NumberFormat(ar ? 'ar-JO' : 'en-JO', { maximumFractionDigits: 0, useGrouping: false });
   const count = n.format(pieces.length), [w,d,h] = [room.w,room.d,room.h].map(value=>n.format(value));
   let text = ar ? `${kind}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. عدد القطع القابلة للتعديل: ${count}.` : `${kind}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Editable pieces: ${count}.`;
+  const footprintNote=measuredFootprintNote(room,lang,pieces);if(footprintNote)text += ' '+footprintNote;
   text += actualInventory(pieces,lang,n);
   const deskNote=deskDrawerViewNote(project,lang);if(deskNote)text += ' '+deskNote;
   const consoleNote=consoleDrawerViewNote(project,lang);if(consoleNote)text += ' '+consoleNote;

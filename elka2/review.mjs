@@ -1,3 +1,4 @@
+import {roomNotchRect,roomFloorRectangles} from './room-footprint.mjs';
 import { bounds, validate, estimate, hasUnquotedOptions, deskConceptPlan } from './model.mjs';
 import {featureZone,roomColumnZones,roomUtilityCoverage} from './room-features.mjs';
 import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
@@ -39,6 +40,16 @@ export function reviewProject(project,budget,site={}){
   for(const u of room.utilities)for(const covered of roomUtilityCoverage(room,u))add('warning','UTILITY_POINT_COVERED',u.id+' is located on measured '+covered.type+' '+covered.id+'. Verify the site measurement before specifying services.',u.id+' تقع على '+covered.type+' '+covered.id+' المقاس. تحقّق من قياس الموقع قبل تحديد الخدمات.',{utilityId:u.id,nearestId:covered.id,targetType:covered.type});
  }
  if(zones.length)add('info','MEASURED_COLUMNS',zones.length+' measured full-height column(s) are existing site obstructions, not quoted furniture. Verify dimensions and structural conditions onsite.',zones.length+' عمود مقاس بارتفاع الغرفة يمثل عوائق قائمة في الموقع، وليس أثاثاً مسعّراً. تحقق من الأبعاد والحالة الإنشائية ميدانياً.');
+ const notch=roomNotchRect(room);
+ if(notch){
+  const area=roomFloorRectangles(room).reduce((sum,r)=>sum+r.w*r.d,0);
+  limitations[0]='Measured missing-corner concept room only. Existing exterior openings are checked; inner return openings are not supported. Confirm structural conditions, dimensions, services and local requirements onsite.';
+  add('info','MEASURED_CORNER_NOTCH','Measured '+room.notch.corner+' missing corner '+notch.w+' × '+notch.d+' mm. Usable floor area '+(area/1e6)+' m². Not a column, supplied construction or structural approval. Inner return wall openings are not supported.','زاوية '+room.notch.corner+' مقاسة غير موجودة بمقاس '+notch.w+' × '+notch.d+' مم. مساحة الأرضية القابلة للاستخدام '+(area/1e6)+' م². ليست عموداً أو أعمال إنشاء أو اعتماداً إنشائياً. الفتحات على الجدران الداخلية للزاوية غير مدعومة.',{netFloorAreaMm2:area});
+  // The missing area is outside the room, not a modeled column. Use its
+  // boundary only for actual directional access measurements.
+  zones.push({...notch,id:'@missing-corner',y:0,h:room.h,physical:true,outsideRoom:true});
+ }
+
  if(raw!==undefined&&(!Array.isArray(raw)||raw.length>100))add('warning','INVALID_SITE_DATA','Review obstacle list is invalid; no obstacle zones were accepted.','قائمة العوائق الميدانية غير صالحة؛ لم تُعتمد مناطق عوائق.');
  else if(Array.isArray(raw))for(const [i,o] of raw.entries()){if(!o||![o.x,o.z,o.y??0].every(v=>isInt(v))||![o.w,o.d,o.h].every(v=>isInt(v,1))||o.x+o.w>room.w||o.z+o.d>room.d||(o.y??0)+o.h>room.h){add('warning','INVALID_SITE_ZONE','Obstacle zone '+(i+1)+' is outside the room or invalid.','منطقة العائق '+(i+1)+' خارج الغرفة أو غير صالحة.');continue;}zones.push({physical:true,id:'site-'+(i+1),x:o.x,z:o.z,w:o.w,d:o.d,y:o.y??0,h:o.h});}
  if(room.features?.length){

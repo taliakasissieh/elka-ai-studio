@@ -23,6 +23,15 @@ function fixture(){
       if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
       }
+      if(plannerBehaviour==='strip-notch'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.project.room.notch;return Response.json(data);
+      }
+      if(plannerBehaviour==='alter-notch'&&path==='/resolve'&&response.ok){
+        const data=await response.json();data.review.project.room.notch.w+=10;return Response.json(data);
+      }
+      if(plannerBehaviour==='forge-notch-edit'&&path==='/resolve'&&response.ok){
+        const data=await response.json();data.envelope.edits[0]={op:'room',patch:{notch:null}};return Response.json(data);
+      }
       if(plannerBehaviour==='strip-utilities'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.project.room.utilities;return Response.json(data);
       }
@@ -683,6 +692,22 @@ test('measured utility markers are opaque and immutable across synthetic authent
    assert.equal(context.layoutCandidates,undefined);assert.deepEqual(context.room.utilities,[{id:'utility-1',type:'water',wall:'north',offsetMm:1400,heightMm:500}]);
    assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-utility-server'));
    assert.deepEqual(j.review.project.room.utilities,p.room.utilities);assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+   f.plannerBehave(behaviour);const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
+   assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
+  }finally{f.db.close();}
+ }
+});
+test('measured L-notch is immutable across synthetic authenticated Planner response',async()=>{
+ for(const behaviour of ['strip-notch','alter-notch','forge-notch-edit']){
+  const f=fixture();try{
+   const a=await f.consent(await f.login()),p=applyEdit({...newProject('custom'),pieces:[],room:{w:5000,d:4000,h:2700,notch:{corner:'north-west',w:1000,d:1000}}},{op:'add',piece:{id:'notch-safe-base',type:'base',x:1200,z:0,w:800,d:600,h:820,rotation:0,finish:'walnut'}});
+   const b={...body(p),scope:{allowRoomChange:true,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+   f.behave('selected');const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.layoutCandidates,undefined);assert.deepEqual(context.room.notch,p.room.notch);
+   assert.deepEqual(j.review.project.room.notch,p.room.notch);assert.deepEqual(j.review.estimate,estimate(j.review.project));
    assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
    f.plannerBehave(behaviour);const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
    assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
