@@ -568,7 +568,8 @@ function installCabinetLed(material,sources){
  material.customProgramCacheKey=()=>key+'|elka-cabinet-led-v1';material.needsUpdate=true;
  return ()=>{material.onBeforeCompile=previous;material.customProgramCacheKey=previousKey;material.needsUpdate=true;};
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null){
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true){
+ const styledPieceIds=new Set(),styledGarments=new Set(),styledStacks=new Set();
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const requested=project.pieces.filter(p=>(!detail||detail.faces.some(f=>f.id===p.id))&&lightingPlan(p)?.segments.length),visible=requested.filter(p=>cabinetLightingVisible(p,operations,inspectId)),lit=new Map((ledIllumination?visible.slice(0,6):[]).map(p=>[p.id,cabinetLedSources(p)]));
   Object.assign(ledDiagnostics,{requested:requested.length,visible:visible.length,illuminated:lit.size,mode:lit.size?'surface-lines+local-diffuse':requested.length?'surface-lines-only':'not-requested'});
@@ -596,8 +597,9 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(ledSources?.length)ledRestores.push(installCabinetLed(m,ledSources));
   resources.push(m);return m;
  };
- for(const f of detail?.faces??geometry(project,null,angle,{inspectId,fullWalls,operations,styledFurniture})){
+ for(const f of detail?.faces??geometry(project,null,angle,{inspectId,fullWalls,operations,styledFurniture,wardrobeStyling})){
   if(!f.vs?.every(v=>v.every(Number.isFinite)))continue;
+  if(f.part?.startsWith('wardrobe-style-')){styledPieceIds.add(f.id);if(f.part.startsWith('wardrobe-style-garment-'))styledGarments.add(f.id+'|'+f.part);if(f.part.startsWith('wardrobe-style-folded-'))styledStacks.add(f.id+'|'+f.part);}
   const fixture=f.id!==null&&f.id!==undefined;
   if(!fixture&&f.material===0&&f.vs.every(v=>v[1]<=0&&v[1]>-20))continue;
   const kind=!fixture&&f.material===0?7:f.material;
@@ -627,6 +629,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
    if(maxX-minX>.012&&maxZ-minZ>.012)contacts.push({minX,maxX,minZ,maxZ});
   }
  }
+ Object.assign(wardrobeDiagnostics,{pieces:styledPieceIds.size,garments:styledGarments.size,foldedStacks:styledStacks.size});
  for(const g of groups.values()){
   if(!g.pos.length)continue;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.pos,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(g.norm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(g.shade,3));if(g.edges)geo.setAttribute('aPanelEdge',new THREE.Float32BufferAttribute(g.edges,4));resources.push(geo);
   const mesh=new THREE.Mesh(geo,g.mat);mesh.castShadow=!!g.casts;mesh.receiveShadow=true;scene.add(mesh);if(g.mirror)mirrorPlanes.push({...g.mirror,mesh});
@@ -769,7 +772,7 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
   lastRenderInfo={ambientOcclusion:'geometry-depth',sampleCount:12,targetWidth:w,targetHeight:h,aoWidth:aoW,aoHeight:aoH,msaaSamples:target.samples,detailResolve:'supersampled-area'};return true;
  }catch{return false;}finally{renderer.debug.onShaderError=debug;renderer.setRenderTarget(prior);for(const r of resources)r.dispose();}
 }
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -791,8 +794,8 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const furnitureStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0);
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
-  const glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes);
+  const glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,view==='room'&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
@@ -836,7 +839,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
    lightingMode='standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},cabinetLighting:{...ledDiagnostics}};
+  lastRenderInfo={...lastRenderInfo,roomIllumination:lightingMode,glassOptics:glassMode,reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},cabinetLighting:{...ledDiagnostics}};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

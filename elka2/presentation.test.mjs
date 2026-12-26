@@ -161,3 +161,19 @@ assert.match(opticalStage.children[1].textContent,/Simplified views reduce refle
 assert.doesNotMatch(opticalStage.children[1].textContent,/reflect the actual model/);
 assert.equal(opticalStage.attrs['data-preview-optics'],'');opticalModal.close();
 console.log('PASS verified optics metadata, canonical default glazing, bilingual and fallback-safe disclosure.');
+
+// Styling disclosure must reflect the actual rendered storage contents, never
+// merely a requested style. Pure, detail and concept remain truthful.
+let storageResult={quality:'enhanced',styled:true,storageStyling:true};
+const storageModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',...storageResult})});
+lang='en';assert.equal(await storageModal.show(opticsProject,'Storage styling'),true);
+let storageStage=root.body.children.at(-1).children[1];
+assert.equal(storageStage.attrs['data-storage-styling'],'true');assert.match(storageStage.children[1].textContent,/not editable products, are excluded from the estimate and BOM, and are not proof of storage capacity/);
+lang='ar';storageModal.setLanguage();assert.match(storageStage.children[1].textContent,/ولا تثبت سعة التخزين/);storageModal.close();
+lang='en';storageResult={quality:'enhanced',styled:false,storageStyling:true};
+assert.equal(await storageModal.show(opticsProject,'Pure'),true);assert.equal(storageStage.attrs['data-storage-styling'],'false');assert.doesNotMatch(storageStage.children[1].textContent,/proof of storage capacity/);storageModal.close();
+storageResult={quality:'concept',styled:true,storageStyling:true};
+assert.equal(await storageModal.show(opticsProject,'Concept'),true);assert.equal(storageStage.attrs['data-storage-styling'],'false');assert.doesNotMatch(storageStage.children[1].textContent,/proof of storage capacity/);storageModal.close();
+storageResult={quality:'enhanced',styled:true,storageStyling:false};
+assert.equal(await storageModal.show(opticsProject,'No contents'),true);assert.equal(storageStage.attrs['data-storage-styling'],'false');storageModal.close();
+console.log('PASS actual wardrobe styling disclosure, pure and fallback suppression, EN/AR.');

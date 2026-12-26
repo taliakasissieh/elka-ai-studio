@@ -9,8 +9,57 @@ const tint=(c,v)=>c.map(q=>clamp(q*v,0,1)), norm=v=>{const l=Math.hypot(...v)||1
 const faces=[[0,3,2,1],[4,5,6,7],[0,4,7,3],[1,2,6,5],[0,1,5,4],[3,7,6,2]];
 const normals=[[0,0,-1],[0,0,1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
 const floor=rgb('#d7c8b6'), wall=rgb('#f0ebe4'), steel=rgb('#a99c84'), dark=rgb('#393430'), top=rgb('#eee9df');
+// Optional wardrobe display styling. Derive every prop from actual free
+// interior cavities and the existing hanging rail, never from an assumed
+// cabinet SKU, drawer opening, or external photograph. These props are not
+// modeled stock, cut-list panels, hanger hardware, or installed/sold textiles.
+export function wardrobeStylingPlan(piece){
+ const ip=interiorPlan(piece);
+ if(!ip||ip.issues?.length||!['wardrobe','shelving','display'].includes(piece.type)||!['open','glass'].includes(ip.config.front))return {garments:[],stacks:[]};
+ const boxes=ip.boxes,by=name=>boxes.find(b=>b.part===name),left=by('side-left'),right=by('side-right'),back=by('back'),bottom=by('bottom'),top=by('top');
+ if(!left||!right||!back||!bottom||!top)return {garments:[],stacks:[]};
+ const x0=left.x+left.w/2+18,x1=right.x-right.w/2-18,z0=back.z+back.d/2+18,z1=Math.min(left.z+left.d/2,...boxes.filter(b=>b.material==='front'||b.material==='glass').map(b=>b.z-b.d/2))-18;
+ const floorY=bottom.y+bottom.h/2,ceilY=top.y-top.h/2,drawTop=Math.max(floorY,...boxes.filter(b=>/^drawer-/.test(b.part)).map(b=>b.y+b.h/2)),shelves=boxes.filter(b=>/^shelf-\d+$/.test(b.part)).sort((a,b)=>a.y-b.y);
+ const palette=['#e4dac6','#b8a38e','#777b69','#c9b9a9','#555653','#e9e3d8'],garments=[],stacks=[];
+ for(const rail of ip.rails||[]){
+  const lo=Math.max(drawTop,...shelves.filter(s=>s.y+s.h/2<rail.y).map(s=>s.y+s.h/2)),hi=Math.min(ceilY,...shelves.filter(s=>s.y-s.h/2>rail.y).map(s=>s.y-s.h/2)),width=Math.min(rail.w-64,x1-x0-10),span=Math.min(410,(Math.min(rail.z-z0,z1-rail.z))*2-12),available=rail.y-lo-115;
+  if(width<120||span<275||available<345||hi-rail.y<24)continue;
+  const count=Math.min(7,Math.max(1,Math.floor(width/132))),spacing=Math.min(140,width/count),thickness=Math.min(48,spacing*.60);
+  for(let i=0;i<count;i++){
+   const x=rail.x+(i-(count-1)/2)*spacing;if(x-thickness/2<x0||x+thickness/2>x1)continue;
+   const length=Math.min(available,ip.config.hanging==='long'?[1120,960,1240,1050,1160,1000,1220][i%7]:[670,570,735,610,690,630,720][i%7]);
+   if(length<345)continue;
+   const yaw=i%3===0?.12:i%3===1?-.08:.06,xExtent=thickness/2+span/2*Math.abs(Math.sin(yaw));if(x-xExtent<x0||x+xExtent>x1)continue;
+   garments.push({x,z:rail.z,railY:rail.y,railDiameter:rail.diameter,span,thickness,length,yaw,xExtent,color:palette[i%palette.length],floorY:lo,ceilY:hi});
+  }
+ }
+ const supports=[...(ip.rails?.length||drawTop>floorY+1?[]:[bottom]),...shelves];
+ // Select a restrained number of real, separate shelf cavities. A stack
+ // sits on the actual shelf top (not a fictional vertical grid).
+ const cavities=[];
+ for(const [si,s] of supports.entries()){
+  const y=s.y+s.h/2,next=Math.min(ceilY,...shelves.filter(b=>b.y-b.h/2>y+.01).map(b=>b.y-b.h/2));
+  if(y<drawTop-.01||next-y<132||ip.rails.some(r=>r.y>y&&r.y<next))continue;
+  const ax0=Math.max(x0,s.x-s.w/2+25),ax1=Math.min(x1,s.x+s.w/2-25),az0=Math.max(z0,s.z-s.d/2+25),az1=Math.min(z1,s.z+s.d/2-25),availW=ax1-ax0,availD=az1-az0;
+  if(availW<170||availD<135)continue;
+  cavities.push({si,s,y,next,ax0,ax1,az0,az1,availW,availD});
+ }
+ // Spread a handful of stacks across lower/middle/upper actual shelves,
+ // preserving negative space instead of filling every lowest opening.
+ const chosen=cavities.length>5?Array.from({length:5},(_,i)=>cavities[Math.round(i*(cavities.length-1)/4)]):cavities;
+ for(const {si,s,y,next,ax0,ax1,az0,az1,availW,availD} of chosen){
+  const count=availW>630&&chosen.length<=3&&stacks.length<4?2:1,sw=Math.min(300,availW/(count===2?2.45:1.42)),sd=Math.min(310,availD*.77),lh=Math.min(43,(next-y-20)/3),layers=next-y>190?3:2;
+  for(let i=0;i<count;i++){
+   if(stacks.length>=5)break;const cx=(ax0+ax1)/2+(i-(count-1)/2)*(sw+30),cz=(az0+az1)/2+Math.min(18,(availD-sd)/3);
+   if(cx-sw/2<ax0||cx+sw/2>ax1||cz-sd/2<az0||cz+sd/2>az1)continue;
+   stacks.push({x:cx,z:cz,y,w:sw,d:sd,layerH:lh,layers,colors:Array.from({length:layers},(_,j)=>palette[(si+i+j+1)%palette.length]),shelfPart:s.part,ceilY:next});
+  }
+ }
+ return {garments,stacks};
+}
 export function geometry(project,selected,az,options={}){
  const out=[],r=project.room, W=r.w,D=r.d,H=r.h;
+ let stagedWardrobes=0;
  const box=(cx,cy,cz,w,h,d,c,id=null,theta=0,tx=0,tz=0,material=0,part=null,grip=0)=>{
    if(![cx,cy,cz,w,h,d].every(Number.isFinite)||Math.min(w,h,d)<=0)return;
    const ca=Math.cos(theta),sa=Math.sin(theta),transform=([x,y,z])=>[tx+x*ca+z*sa,y,tz-x*sa+z*ca];
@@ -255,6 +304,38 @@ export function geometry(project,selected,az,options={}){
   };
   if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));}}
 
+  const stageWardrobe=()=>{
+   if(options.styledFurniture!==true||options.wardrobeStyling===false||options.focusId!=null||options.inspectId||!['dressing','wardrobe'].includes(project.kind)||stagedWardrobes>=4||Object.values(options.operations||{}).some(s=>s?.door>0||s?.drawer>0))return;
+   const props=wardrobeStylingPlan(p);if(!props.garments.length&&!props.stacks.length)return;stagedWardrobes++;
+   const ca=Math.cos(theta),sa=Math.sin(theta),tr=([x,y,z])=>[tx+x*ca+z*sa,Y+y,tz-x*sa+z*ca],rn=([x,y,z])=>norm([x*ca+z*sa,y,-x*sa+z*ca]);
+   const sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+   const emit=(points,n,normals,c,part,material)=>{out.push({vs:points.map(tr),n:rn(n),vn:normals?.map(rn),c,id,material,part});};
+   // Small shaped hanger hooks/shoulders follow the existing exact rail.
+   // Their rods are presentation props and not selected supplier hardware.
+   const tube=(path,r,c,part)=>{
+    const N=8;
+    for(let k=0;k<path.length-1;k++){const a=path[k],b=path[k+1],axis=norm(sub(b,a)),u=[1,0,0],v=norm(cross(axis,u)),rad=i=>{const t=i*Math.PI*2/N;return u.map((q,j)=>q*Math.cos(t)+v[j]*Math.sin(t));},pt=(p,i)=>p.map((q,j)=>q+r*rad(i)[j]);
+     for(let i=0;i<N;i++){const j=i+1,nn=norm(rad(i).map((v,k)=>v+rad(j)[k]));emit([pt(a,i),pt(a,j),pt(b,j),pt(b,i)],nn,[rad(i),rad(j),rad(j),rad(i)],c,part,0);}
+    }
+   };
+   for(const [i,g] of props.garments.entries()){
+    const x=g.x,z=g.z,y=g.railY,span=g.span,th=g.thickness,hook='wardrobe-style-hanger-'+i,garment='wardrobe-style-garment-'+i,R=g.railDiameter/2+2.5,hookPoints=[];
+    for(let j=0;j<=10;j++){const a=-Math.PI*.40+Math.PI*1.40*j/10;hookPoints.push([x,y+R*Math.cos(a),z+R*Math.sin(a)]);}
+    hookPoints.push([x,y-43,z]);tube(hookPoints,2.4,rgb('#b3a68f'),hook);
+    // A small alternating natural swivel keeps garments from reading as
+    // identical flat strips while the hook stays aligned with the real rod.
+    const co=Math.cos(g.yaw),si=Math.sin(g.yaw),twist=([a,b,c])=>[x+(a-x)*co+(c-z)*si,b,z-(a-x)*si+(c-z)*co],twistN=([a,b,c])=>[a*co+c*si,b,-a*si+c*co];
+    tube([[x,y-43,z],[x,y-104,z-span*.45]].map(twist),3.6,rgb('#b7a58b'),hook);tube([[x,y-43,z],[x,y-104,z+span*.45]].map(twist),3.6,rgb('#b7a58b'),hook);
+    const color=rgb(g.color),N=12,profiles=[[0,.23],[.055,.47],[.14,.49],[.26,.36],[.52,.39],[.78,.40],[1,.43]],rings=[];
+    for(const [u,width] of profiles){const cy=y-66-g.length*u,pts=[],ns=[];for(let j=0;j<N;j++){const a=j*Math.PI*2/N,fold=.87+.10*Math.sin(5*u+a*3+i*.72),xx=Math.cos(a)*th*.5*fold,zz=Math.sin(a)*span*width;pts.push(twist([x+xx,cy,z+zz]));ns.push(twistN(norm([Math.cos(a),.04*Math.sin(u*7+a),Math.sin(a)*.22])));}rings.push({pts,ns});}
+    for(let k=0;k<rings.length-1;k++)for(let j=0;j<N;j++){const m=(j+1)%N,a=rings[k],b=rings[k+1],v=[a.pts[j],a.pts[m],b.pts[m],b.pts[j]],nn=norm(cross(sub(v[1],v[0]),sub(v[2],v[0]))),outward=a.ns[j];if(dot(nn,outward)<0)nn=nn.map(q=>-q);emit(v,nn,[a.ns[j],a.ns[m],b.ns[m],b.ns[j]],color,garment,4);}
+    for(const [k,sign] of [[0,1],[rings.length-1,-1]]){const ring=rings[k],cy=ring.pts[0][1],n=[0,sign,0];for(let j=0;j<N;j++)emit([[x,cy,z],ring.pts[j],ring.pts[(j+1)%N],ring.pts[(j+1)%N]],n,[n,n,n,n],color,garment,4);}
+   }
+   for(const [i,s] of props.stacks.entries())for(let j=0;j<s.layers;j++){
+    const shift=(j%2===0?1:-1)*Math.min(4,s.w*.016),scale=1-j*.055;
+    soft(s.x+shift,s.y+s.layerH*(j+.5),s.z,s.w*scale,s.layerH,s.d*scale,rgb(s.colors[j]),Math.min(10,s.layerH*.23),'wardrobe-style-folded-'+i);
+   }
+  };
   const plan=interiorPlan(p),worktop=worktopPlan(p);
   for(const t of worktop?.boxes||[]){const col=finish(t.finish),mat=t.material==='stone'?(t.finish==='granite'?8:2):9;box(t.x,Y+t.y,t.z,t.w,t.h,t.d,col,id,theta,tx,tz,mat,t.part);}
   if(plan){
@@ -295,6 +376,7 @@ export function geometry(project,selected,az,options={}){
     }else box(x,Y+y,z,pw,ph,pd,col,id,theta,tx,tz,code,part,grip);
    }
    for(const r of plan.rails||[])rail(r,steel,id,theta,tx,tz,Y);
+   stageWardrobe();
    // Canonical requested LED placement intent, visual surface only. One zero-
    // thickness quad per exact existing gable segment, never an electrical part.
    const light=lightingPlan(p);if(light){
