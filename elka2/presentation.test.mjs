@@ -364,3 +364,30 @@ lang='ar';columnModal.setLanguage();assert.match(columnNotes.textContent,/تم �
 lang='en';columnDialog.children[2].children[0].checked=false;columnDialog.children[2].children[0].events.change();await new Promise(r=>setTimeout(r,0));assert.equal(columnStage.attrs['data-column-styling-omitted'],'false');assert.doesNotMatch(columnNotes.textContent,/Optional room styling was withheld/);columnModal.close();
 columnRenderResult={quality:'concept',actualView:'perspective',styled:false,columnStylingOmitted:true};assert.equal(await columnModal.show(fixedColumnProject,'Fallback'),true);assert.equal(columnStage.attrs['data-column-styling-omitted'],'false');assert.doesNotMatch(columnNotes.textContent,/Optional room styling was withheld/);columnModal.close();
 console.log('PASS actual omitted column styling metadata bilingual, pure and concept fallback suppression.');
+
+// Exact Walk capture is opt-in, uses the same pose and actual aspect, never
+// accepts a generic camera or an inferred 'walk' success from the request.
+const walkPose={x:1510,y:1550,z:2790,yaw:.31,pitch:-.12};
+const walkFrame={width:373,height:302};
+const walkDetails={existing:true,returnMode:'3d',initialView:'walk',walkPose,walkFrame,operations:{'cabinet-1':{door:.5,drawer:0}}};
+let walkResult='enhanced',walkCalls=[],walkEdits=[];
+const walkModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:(model,opts)=>{
+ walkCalls.push({model,opts});
+ if(opts.view!=='walk')return {dataURL:'data:image/png;base64,abc=',quality:'concept',actualView:opts.view};
+ return {dataURL:'data:image/png;base64,abc=',quality:walkResult==='concept'?'concept':'enhanced',view:'walk',actualView:walkResult==='generic'?'room':'walk',walkPose:walkResult==='mismatch'?{...opts.walkPose,x:opts.walkPose.x+1}:walkResult==='missing'?undefined:{...opts.walkPose},styled:false};
+},onEdit:(...args)=>walkEdits.push(args)});
+const wd=root.body.children.at(-1),ws=wd.children[1],wa=wd.children[3].children[0],we=wd.children[3].children[2],wSave=wd.children[3].children[3];
+lang='en';source.focus();assert.equal(await walkModal.show(dp,'Walk capture',walkDetails),true);
+assert.equal(walkCalls.length,1);assert.deepEqual(walkCalls[0].opts.walkPose,walkPose);assert.notEqual(walkCalls[0].opts.walkPose,walkPose);assert.equal(walkCalls[0].opts.width,1112);assert.equal(walkCalls[0].opts.height,900);assert.equal(walkCalls[0].opts.styled,false);assert.deepEqual(walkCalls[0].opts.operations,walkDetails.operations);
+assert.equal(wa.children[6].attrs['aria-pressed'],'true');assert.equal(wa.children[6].hidden,false);assert.equal(ws.attrs['data-actual-view'],'walk');assert.deepEqual(JSON.parse(ws.attrs['data-walk-pose']),walkPose);assert.match(ws.children[1].textContent,/Captured the same standing position/);assert.equal(wd.children[2].hidden,true);assert.equal(wSave.disabled,false);
+lang='ar';walkModal.setLanguage();assert.equal(wd.dir,'rtl');assert.match(ws.children[1].textContent,/تم التقاط نقطة الوقوف/);assert.equal(we.textContent,'العودة إلى التجوّل');
+lang='en';walkResult='concept';wd.children[3].children[1].children[1].click();await new Promise(r=>setTimeout(r,0));
+assert.equal(walkCalls.at(-1).opts.width,692);assert.equal(walkCalls.at(-1).opts.height,560);assert.match(ws.children[1].textContent,/Exact viewpoint retained in the simplified local 3D render/);assert.equal(ws.attrs['data-preview-quality'],'concept');
+wa.children[1].click();await new Promise(r=>setTimeout(r,0));assert.equal(ws.attrs['data-walk-pose'],'');assert.equal(walkCalls.at(-1).opts.walkPose,undefined);assert.equal(ws.attrs['data-actual-view'],'perspective');
+wa.children[6].click();await new Promise(r=>setTimeout(r,0));assert.equal(ws.attrs['data-actual-view'],'walk');assert.deepEqual(walkCalls.at(-1).opts.walkPose,walkPose);we.click();assert.deepEqual(walkEdits[0],[dp,walkDetails]);
+for(const bad of ['generic','mismatch','missing']){
+ walkResult=bad;assert.equal(await walkModal.show(dp,'Unavailable',walkDetails),false);assert.equal(ws.attrs['data-actual-view'],'');assert.equal(ws.attrs['data-walk-pose'],'');assert.equal(ws.children[0].children[0].hidden,true);assert.equal(wSave.disabled,true);assert.match(ws.children[1].textContent,/No substitute image is shown/);walkModal.close();
+}
+assert.equal(await walkModal.show(dp,'Invalid pose',{...walkDetails,walkPose:null}),false);
+assert.equal(await walkModal.show(dp,'Normal design'),true);assert.equal(wa.children[6].hidden,true);walkModal.close();
+console.log('PASS: exact captured walkthrough pose, aspects, operation state, EN/AR, same-pose fallback, normal cameras, strict rejection and no implicit edits.');

@@ -370,3 +370,6 @@ footer p{flex:1;margin:0}
  .walk-pad button:is([data-walk-action=right],[data-walk-action=turn-right]){grid-column:3;grid-row:1}
  .walk-pad button:is([data-walk-action=back],[data-walk-action=look-down]){grid-column:2;grid-row:2}
 }
+/* Exact viewpoint capture is a primary, explicit action in Walk mode. */
+.walk-actions #walk-capture{flex-basis:100%;background:#5a3823;color:#fff;border-color:#5a3823;font-weight:600}
+.walk-actions #walk-capture:not(:disabled):hover{background:#704a31}
