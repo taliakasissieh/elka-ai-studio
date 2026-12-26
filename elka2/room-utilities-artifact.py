@@ -50,6 +50,7 @@ def run(b,origin):
   # Invalid duplicate marker rejected without project/history changes.
   fill(p,'electrical','west',2200,125);tap(p,p.locator('#utility-apply'));assert c.save(p)==snap
   # Actual download, CRC/JSON and exact measured utility CSV coordinates.
+  if p.locator('#workspace-more-tools summary').is_visible() and not p.locator('#workspace-more-tools').evaluate('e=>e.open'):p.locator('#workspace-more-tools summary').click()
   pane(p,'design');button=p.locator('#export-technical')
   with p.expect_download(timeout=90000) as info:tap(p,button)
   target=OUT/'utility-technical.zip';info.value.save_as(str(target))

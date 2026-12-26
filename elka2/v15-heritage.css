@@ -410,3 +410,22 @@ footer .footer-mark{color:#f1e6d2}
 .checkpoint-preview-body .projects-plan{display:block;width:100%;max-height:300px;background:#fffaf2;border:1px solid #d8c9b5;margin:8px 0}
 .checkpoint-preview-price{display:block;font-size:20px;color:#5a3823}
 #studio .revision-checkpoints button:focus-visible,#studio .revision-checkpoints input:focus-visible,.checkpoint-preview-dialog button:focus-visible{outline:2px solid #76503b;outline-offset:2px}
+/* Responsive project tool grouping. Existing desktop actions retain their
+   exact position/order; only compact workspaces gain an expandable group. */
+#studio .workspace-more-tools,#studio .workspace-more-actions{display:contents}
+#studio .workspace-more-tools > summary{display:none}
+@media(max-width:1179px){
+ #studio .workspace-actions{display:grid;grid-template-columns:minmax(0,1.55fr) repeat(4,minmax(0,1fr));gap:5px;width:100%;align-items:start}
+ #studio #studio-library,#studio #studio-mode{grid-column:span 1}
+ #studio .workspace-actions > button{min-height:44px;min-width:0;align-self:stretch}
+ #studio .workspace-more-tools{display:block;min-width:0}
+ #studio .workspace-more-tools > summary{list-style:none;display:flex;min-height:44px;box-sizing:border-box;align-items:center;justify-content:center;gap:4px;padding:5px 3px;border:1px solid #b99d78;color:#fff8ed;text-align:center;font-size:11px;font-weight:650;line-height:1.2;overflow-wrap:anywhere;cursor:pointer}
+ #studio .workspace-more-tools > summary::-webkit-details-marker{display:none}
+ #studio .workspace-more-tools > summary:focus-visible{outline:2px solid #b08d5b;outline-offset:-3px}
+ #studio .workspace-more-tools[open]{grid-column:1/-1;border:1px solid #b99d78;background:#493221;padding:5px}
+ #studio .workspace-more-tools[open] > summary{justify-content:space-between;padding-inline:10px;border:0}
+ #studio .workspace-more-tools[open] .workspace-more-chevron{transform:rotate(180deg)}
+ #studio .workspace-more-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ #studio .workspace-more-tools:not([open]) .workspace-more-actions{display:none}
+ #studio .workspace-more-actions button{min-width:0;width:100%;min-height:44px;white-space:normal}
+}

@@ -41,6 +41,7 @@ def run(b,origin):
   pc,note=capture('push-closed');assert pc!=sc and 'Handleless appearance is conceptual' in note
   open_door(qp);po,note=capture('push-open',True);assert po!=pc
   w.frame(p,'push-open-native');tap(p,p.locator('#batch-close-all'));assert c.save(p)==push
+  if p.locator('#workspace-more-tools summary').is_visible() and not p.locator('#workspace-more-tools').evaluate('e=>e.open'):p.locator('#workspace-more-tools summary').click()
   with p.expect_download(timeout=90000) as download:tap(p,p.locator('#export-technical'))
   zip_path=OUT/'handleless-technical.zip';download.value.save_as(str(zip_path))
   with zipfile.ZipFile(zip_path) as z:

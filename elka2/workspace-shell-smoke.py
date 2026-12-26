@@ -72,9 +72,12 @@ def run(browser,width,height,lang):
  page.locator('#workspace-return-design').click()
  page.locator('#view-3d').click();assert page.locator('#viewport').is_visible()
  assert page.evaluate("window.canvasNode===document.querySelector('#viewport')&&window.planNode===document.querySelector('#plan')")
+ if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.locator('#studio-mode').click();assert page.locator('#studio').get_attribute('data-workspace-mode')=='customer'
  page.locator('#view-plan').click();assert not page.locator('#workspace-precision').evaluate('(e)=>e.open')
+ if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.locator('#studio-mode').click();assert page.locator('#workspace-precision').evaluate('(e)=>e.open')
+ if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.locator('#studio-mode').click()
  page.locator('#view-3d').click()
  assert page.evaluate('()=>document.documentElement.scrollWidth<=innerWidth')

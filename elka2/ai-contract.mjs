@@ -3,6 +3,7 @@
 import {CATALOG,FINISHES,validate,estimate,bounds,interiorFor,SLIDING_FRONTS,WORKTOP_TYPES,WORKTOP_MATERIALS,worktopFor} from './model.mjs';
 import {projectRevision,validateProposal,INTERIOR_TYPES,prepareLayoutValidation} from './ai.mjs';
 import {reviewProject,REVIEW_THRESHOLDS,OFFICE_ERGONOMIC_LIMITS} from './review.mjs';
+import {wallMountingDimensions} from './wall-mounting.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import {roomNotchRect} from './room-footprint.mjs';
 
@@ -355,6 +356,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     return [{component:ids[i],side:p.doorHinge,localPivotXmm:leaf.pivotX,localPivotZmm:leaf.pivotZ,warnings}];
   });
   const deskDrawerConcepts=conceptDrawers('desk'),consoleDrawerConcepts=conceptDrawers('console'),vanityDrawerConcepts=conceptDrawers('vanity');
+  const wallMounts=snapshot.pieces.flatMap((p,i)=>{if(p.type!=='wall')return [];const r=wallMountingDimensions(snapshot.room,p,snapshot.pieces);return [{component:ids[i],rearSide:r.rearSide,rearWidthMm:r.rearWidthMm,contactMm:r.contactMm,nearestRearGapMm:r.nearestRearRun?.gapMm??null,nearestBelowGapMm:r.nearestBelow?.gapMm??null,lowerMm:r.lowerMm,upperMm:r.upperMm,structuralApproval:false,installationQuoted:false}];});
   const currentEstimate=actualRoomReview?.estimate??estimate(snapshot);
   const currentUnquoted=(currentEstimate.unquotedFronts??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],front:x.front,reason:x.reason}));
   const currentUnquotedLighting=(currentEstimate.unquotedLighting??[]).map(x=>({component:ids[snapshot.pieces.findIndex(p=>p.id===x.id)],lighting:x.lighting,reason:x.reason}));
@@ -385,6 +387,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
         selectionInstruction:'The selected component is current visual focus, not new permission. Resolve this/it/selected unit references to that exact alias when appropriate; preserve other components unless the latest request explicitly asks to change them.'}:{})
     }}:{}),
     currentDesign:{...designSummary(snapshot.kind,snapshot.pieces,snapshot.room),
+      ...(wallMounts.length?{wallMounts,wallMountingInstruction:'Measured rear-edge contact only, not structural support or installation approval. Preserve or improve existing shortfalls; no newly floating wall cabinet, and maintain the 450 mm concept workspace gap above furniture beneath. Actual anchorage, backing and installation require qualified site verification.'}:{}),
       ...(manualHingeOperations.length?{manualHingeOperations}:{}),
       ...(deskDrawerConcepts.length?{deskDrawerConcepts,deskDrawerInstruction:'Integral desk drawer travel is a fixed concept envelope, not editable hardware or certified construction. Do not add interior fields to a desk; preserve or improve actual sweep clearance against furniture, measured openings and room boundaries.'}:{}),
       ...(vanityDrawerConcepts.length?{vanityDrawerConcepts,vanityDrawerInstruction:'Vanity drawers are fixed concept envelopes; deck/mirror stay fixed. No unsupported interior fields; preserve or improve sweep clearance. حافظ على خلوص الأدراج.'}:{}),

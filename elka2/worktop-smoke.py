@@ -104,6 +104,7 @@ def run(browser,origin):
         assert page.locator('#worktop-material').input_value()=='laminate'
         assert any('\u0600'<=c<='\u06ff' for c in page.locator('#worktop-controls').inner_text())
         click(page,page.locator('#lang'))
+        if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
         with page.expect_download() as event:click(page,page.locator('#export'))
         packet=json.loads(pathlib.Path(event.value.path()).read_text())
         assert packet['project']==sink_saved['project'] and packet['estimate']==s['quote'] and packet['bom']==s['bom']

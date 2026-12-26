@@ -62,6 +62,7 @@ def run(b,origin):
   line=p.locator('[data-quote-line='+json.dumps(ident)+']');en=line.inner_text()
   assert '300, 700, 1300' in en and 'unquoted' in en.lower(),en
   tap(p,p.locator('#projects-quote-close'));tap(p,p.locator('#projects-current-open'))
+  if p.locator('#workspace-more-tools summary').is_visible() and not p.locator('#workspace-more-tools').evaluate('e=>e.open'):p.locator('#workspace-more-tools summary').click()
   pane(p,'design');button=p.locator('#export-technical')
   with p.expect_download(timeout=90000) as download:tap(p,button)
   path=OUT/'custom-shelves.zip';download.value.save_as(str(path))

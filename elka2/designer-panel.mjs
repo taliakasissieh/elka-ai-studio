@@ -169,18 +169,18 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     openDesign.textContent=t('Open design tools','افتح أدوات التصميم');openDesign.hidden=typeof onOpenDesign!=='function'||routes.some(([key])=>key==='design');
   }
   function addMessage(role,text,source='local'){
-    const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);const audio=replyReader?.add({role,text,source});if(audio)row.append(audio.element);conversation.append(row);messages.push({row,who,role,source,audio});
+    const row=el('div','designer-message designer-'+role),who=el('span','designer-message-role'),body=el('p','designer-message-text',String(text));row.append(who,body);const audio=replyReader?.add({role,text,source});if(audio)row.append(audio.element);conversation.append(row);messages.push({row,who,role,source,audio});audio?.announceNew();
     if(messages.length>12){const old=messages.shift();old.audio?.remove();old.row.remove();}
     if(typeof conversation.scrollTo==='function')conversation.scrollTo({top:conversation.scrollHeight,behavior:'auto'});
   }
   function clearConversation(){replyReader?.clear();messages=[];conversation.replaceChildren();history=[];clarification=null;advisoryContext=null;}
-  const dictation=dictationOptions?mountDictation({getLanguage:lang,isAvailable:()=>!disposed&&!busy()&&!pending&&!clarification&&!!projectOf(getProject)&&dictationOptions.isVisible()===true,beforeStart:()=>{replyReader?.stop();return dictationOptions.beforeStart()===true;},onUse:text=>{const merged=[prompt.value.trim(),text].filter(Boolean).join('\n');if(merged.length>800)return false;return rootEl.setDraftText(merged);}}):null;
+  const dictation=dictationOptions?mountDictation({getLanguage:lang,isAvailable:()=>!disposed&&!busy()&&!pending&&!clarification&&!!projectOf(getProject)&&dictationOptions.isVisible()===true,beforeStart:()=>{replyReader?.interrupt();return dictationOptions.beforeStart()===true;},onUse:text=>{const merged=[prompt.value.trim(),text].filter(Boolean).join('\n');if(merged.length>800)return false;return rootEl.setDraftText(merged);}}):null;
   if(dictation)prompt.after(dictation.element);
   const replyReader=replyOptions?createReplyReader({root,getLanguage:lang,testOnly,isAuthorized:()=>authorized(),isVisible:()=>!disposed&&replyOptions.isVisible()===true,beforeRead:()=>{dictation?.stop();return replyOptions.beforeRead()===true;}}):null;
   if(replyReader)conversation.after(replyReader.element);
   function paint(){
     if(disposed)return;
-    dictation?.update(JSON.stringify([knownRevision,knownContext]));replyReader?.update(JSON.stringify([knownRevision,knownContext,mode,notice]));
+    dictation?.update(JSON.stringify([knownRevision,knownContext]));replyReader?.update(JSON.stringify([knownRevision,knownContext]));
     rootEl.dir=ar(lang())?'rtl':'ltr';
     eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('ELKA · DESIGN STUDIO','إلكا · استوديو التصميم');
     title.textContent=t('ELKA AI Designer','مصمّم إلكا الذكي');
@@ -290,7 +290,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const text=String(prompt.value||'').trim();if(!text||text.length>800){notice='invalid_request';paint();return false;}
     const p=projectOf(getProject),rev=revisionOf(p);if(!rev){notice='no_project';paint();return false;}
     const context=snapshotDesignContext(p,getDesignContext),previousClarification=clarification?copy(clarification):null;
-    const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';addMessage('user',text);prompt.value='';paint();
+    const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';replyReader?.interrupt();addMessage('user',text);prompt.value='';paint();
     try{
       const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true,...(Object.keys(context).length?{designContext:context}:{}),...(previousClarification?{clarificationContext:previousClarification}:advisoryContext?{advisoryContext:copy(advisoryContext)}:{})},{signal:controller.signal});
       if(disposed||n!==ticket)return false;
@@ -325,7 +325,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(['stale_revision','stale_context','auth_required','consent_required'].includes(notice))clarification=null;if(!quotaKnown||!['invalid_request','stale_revision','stale_context','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
     finally{if(n===ticket)controller=null;}
   }
-  function stopWaiting(){if(mode!=='requesting')return false;invalidate();serverStatus=null;clarification=null;clearProposal();mode='idle';notice='stopped';paint();return true;}
+  function stopWaiting(){if(mode!=='requesting')return false;replyReader?.stop();invalidate();serverStatus=null;clarification=null;clearProposal();mode='idle';notice='stopped';paint();return true;}
   async function openPreview(){
     syncProject();if(!pending||busy()||typeof onPreview!=='function')return false;const n=ticket,snapshot=pending;
     mode='rendering';notice='rendering';paint();
@@ -344,9 +344,9 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       paint();return changed;
     }catch{if(disposed)return false;mode='idle';clearProposal();notice='apply_failed';paint();return false;}
   }
-  function discardReview(){if(!pending||mode==='applying')return false;invalidate();clearProposal();mode='idle';notice='cancelled';paint();return true;}
+  function discardReview(){if(!pending||mode==='applying')return false;replyReader?.stop();invalidate();clearProposal();mode='idle';notice='cancelled';paint();return true;}
   function cancelPendingRequest(){if(mode==='requesting')return stopWaiting();if(mode==='checking'){invalidate();serverStatus=null;mode='idle';notice='initial';paint();return true;}return false;}
-  function discardClarification(){if(!clarification||busy())return false;clarification=null;notice='clarification_cancelled';paint();return true;}
+  function discardClarification(){if(!clarification||busy())return false;replyReader?.stop();clarification=null;notice='clarification_cancelled';paint();return true;}
   function cancelPanel(){const cancelled=cancelPendingRequest()||discardReview();if(cancelled){clarification=null;paint();return true;}return discardClarification();}
   openDesign.addEventListener('click',()=>{if(typeof onOpenDesign==='function'&&projectOf(getProject))onOpenDesign();});
   for(const route of routeButtons)route.button.addEventListener('click',async()=>{
@@ -366,7 +366,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const draft=text.trim().slice(0,800);if(!draft)return false;
     prompt.value=draft;notice='draft_local';paint();return true;
   };
-  rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=()=>{replyReader?.stop();dictation?.stop({clear:true});return cancelPanel();};rootEl.stopDictation=()=>{replyReader?.stop();dictation?.stop();};rootEl.stopReply=()=>replyReader?.stop();rootEl.refreshDictation=()=>{dictation?.update(JSON.stringify([knownRevision,knownContext]));replyReader?.update(JSON.stringify([knownRevision,knownContext,mode,notice]));};
+  rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=()=>{replyReader?.stop();dictation?.stop({clear:true});return cancelPanel();};rootEl.stopDictation=()=>{replyReader?.stop();dictation?.stop();};rootEl.stopReply=()=>replyReader?.stop();rootEl.refreshDictation=()=>{dictation?.update(JSON.stringify([knownRevision,knownContext]));replyReader?.update(JSON.stringify([knownRevision,knownContext]));};
   rootEl.dispose=()=>{if(disposed)return;disposed=true;replyReader?.dispose();dictation?.dispose();invalidate();clearProposal();clearConversation();};
   syncProject();return rootEl;
 }

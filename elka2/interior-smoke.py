@@ -155,6 +155,7 @@ def scenario(browser,origin):
         assert any('\u0600'<=ch<='\u06ff' for ch in page.locator('#interior-controls').inner_text())
         click(page,page.locator('#lang'));assert page.locator('html').get_attribute('dir')=='ltr'
         # Export exact project, provisional quote and BOM: no production-ready claim.
+        if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
         with page.expect_download() as event:click(page,page.locator('#export'))
         download=event.value;packet=json.loads(pathlib.Path(download.path()).read_text())
         assert packet['project']==glazed['project'] and packet['estimate']==data_glass['quote'] and packet['bom']==data_glass['bom']

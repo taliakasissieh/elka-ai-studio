@@ -1,3 +1,4 @@
+import {wallMountingDimensions} from './wall-mounting.mjs';
 import {roomNotchRect,roomFloorRectangles} from './room-footprint.mjs';
 import { bounds, validate, estimate, hasUnquotedOptions, deskConceptPlan } from './model.mjs';
 import {featureZone,roomColumnZones,roomUtilityCoverage} from './room-features.mjs';
@@ -57,6 +58,7 @@ export function reviewProject(project,budget,site={}){
   add('info','MEASURED_OPENINGS',n+' measured opening(s) checked against current furniture; door access zone reserved, swing, frame/glazing and structural details require site review. Opening supply is not quoted.',n+' فتحة مقاسة تم التحقق من عدم تعارضها مع الأثاث؛ تم حجز مساحة الدخول، وتحتاج حركة الباب والإطارات والزجاج والتفاصيل الإنشائية إلى مراجعة ميدانية. توريد الفتحات غير مسعّر.');
   for(const f of room.features.filter(f=>f.type==='door'))zones.push({...featureZone(room,f,Math.min(f.widthMm,900)),id:f.id,y:0,h:f.heightMm,reservedDoor:true});
  }
+ if(pieces.some(p=>p.type==='wall'))add('info','WALL_MOUNTING_SITE_REVIEW','Wall cabinet elevations are measured concept geometry only. Wall backing, anchors, hardware, load and installation require qualified site/supplier review; installation is unquoted.','ارتفاعات الخزائن العلوية هندسة تصورية مقاسة فقط. يلزم التحقق المختص من الجدار والمثبتات والإكسسوارات والأحمال والتركيب؛ التركيب غير مسعّر.');
  const office=project.kind==='office',deskChairs=new Map(),pairedChairs=new Map();
  if(office)for(const desk of pieces.filter(p=>p.type==='desk')){
   const candidates=pieces.map(chair=>({chair,gap:chairAtDesk(desk,chair)})).filter(c=>c.gap!==null).sort((a,b)=>a.gap-b.gap||a.chair.id.localeCompare(b.chair.id));
@@ -66,7 +68,7 @@ export function reviewProject(project,budget,site={}){
  for(const p of pieces){const b=bounds(p),y=elevation(p);
  for(const o of zones)if(overlapXZ(b,o)&&overlap1(y,p.h,o.y,o.h))add('error','SITE_ZONE_COLLISION',p.id+' overlaps measured reserved zone '+o.id+'.',p.id+' يتداخل مع منطقة العائق المقاسة '+o.id+'.',{pieceId:p.id,nearestId:o.id});
  const gap=room.h-y-p.h;if(gap<REVIEW_THRESHOLDS.ceilingGapMm&&(p.type==='wall'||p.type==='tall'||p.type==='wardrobe'||p.type==='shelving'))add('warning','CEILING_GAP',p.id+' has only '+gap+' mm to the ceiling; verify scribing and installation tolerance.',p.id+' لديه فراغ '+gap+' ملم فقط للسقف؛ تحقق من سماحية التركيب.',{pieceId:p.id,valueMm:gap,thresholdMm:REVIEW_THRESHOLDS.ceilingGapMm});
- if(p.type==='wall'){const beneath=pieces.filter(q=>q.id!==p.id&&elevation(q)+q.h<=y&&overlapXZ(b,bounds(q)));if(beneath.length){const gap=Math.min(...beneath.map(q=>y-elevation(q)-q.h));if(gap<REVIEW_THRESHOLDS.upperGapMm)add('warning','UPPER_WORKSPACE_GAP',p.id+' has only '+gap+' mm above the nearest underlying furniture; check intended use.',p.id+' لديه فراغ '+gap+' ملم فوق الأثاث تحته؛ تحقق من الاستخدام.',{pieceId:p.id,valueMm:gap,thresholdMm:REVIEW_THRESHOLDS.upperGapMm});}}
+ if(p.type==='wall'){const mount=wallMountingDimensions(room,p,pieces);if(mount.status!=='rear-edge-aligned')add('warning','WALL_REAR_ALIGNMENT',p.id+' rear edge aligns with '+mount.contactMm+' of '+mount.rearWidthMm+' mm of measured wall run. Review intended mounting position; no structural approval.',p.id+' يتطابق ظهرها مع '+mount.contactMm+' من '+mount.rearWidthMm+' مم من الجدار المقاس. راجع موضع التركيب؛ لا يوجد اعتماد إنشائي.',{pieceId:p.id,valueMm:mount.contactMm,thresholdMm:mount.rearWidthMm,direction:mount.rearSide});const beneath=pieces.filter(q=>q.id!==p.id&&elevation(q)+q.h<=y&&overlapXZ(b,bounds(q)));if(beneath.length){const gap=Math.min(...beneath.map(q=>y-elevation(q)-q.h));if(gap<REVIEW_THRESHOLDS.upperGapMm)add('warning','UPPER_WORKSPACE_GAP',p.id+' has only '+gap+' mm above the nearest underlying furniture; check intended use.',p.id+' لديه فراغ '+gap+' ملم فوق الأثاث تحته؛ تحقق من الاستخدام.',{pieceId:p.id,valueMm:gap,thresholdMm:REVIEW_THRESHOLDS.upperGapMm});}}
  // Actual furniture access checks after any manual or AI edit. These are advisory
  // straight-line clearances, not a certification of a connected accessible path.
  const livingStorage=project.kind==='living'&&['media-wall','tv','display','sideboard','console'].includes(p.type);

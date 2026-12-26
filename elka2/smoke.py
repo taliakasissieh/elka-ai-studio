@@ -119,7 +119,9 @@ def workspace(browser,origin,kind):
         assert 'provisional' in page.locator('#estimate').inner_text().lower()
         page.reload(wait_until='domcontentloaded')
         if page.locator('#resume-project').is_visible():page.locator('#resume-project').click()
-        elif page.locator('#load').is_visible():page.locator('#load').click()
+        elif page.locator('#studio').is_visible():
+            if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
+            page.locator('#load').click()
         page.locator('#view-plan').click()
         page.locator('#plan').wait_for(state='visible')
         assert new in ids(page),'Saved piece missing after reload'

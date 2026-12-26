@@ -42,6 +42,10 @@ def run(b,origin):
   disclosure=p.locator('#notch-layout-comparison').inner_text();assert ('دون ذكاء اصطناعي مباشر' if AR else 'No live AI') in disclosure
   expected=p.evaluate("""async v=>{const {planNotchedOptions}=await import('/notch-planner.mjs');return planNotchedOptions({kind:'kitchen',style:v.style,...(v.measured?{budget:7000}:{}),...v.room})}""",dict(room=room,style=style,measured=MEASURED))
   assert len(expected)==cards.count()
+  mounts=p.evaluate("""async opts=>{const {wallMountingDimensions}=await import('/wall-mounting.mjs');return opts.flatMap(o=>o.project.pieces.filter(x=>x.type==='wall').map(x=>wallMountingDimensions(o.project.room,x,o.project.pieces)))}""",expected)
+  assert all(x['status']=='rear-edge-aligned' and x['contactMm']==x['rearWidthMm'] for x in mounts),mounts
+  if not MEASURED:assert [x['estimate']['total'] for x in expected]==[5760.34,4627.8,2972.45]
+
   opts=cards.evaluate_all("els=>els.map(x=>x.dataset.notchLayout)");assert opts==[x['id'] for x in expected]
   choice=expected[0]
   assert choice['review']['kitchenCompleteness']['completeCore']==(not MEASURED)

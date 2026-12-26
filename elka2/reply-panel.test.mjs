@@ -31,3 +31,20 @@ visible=true;panel.refreshDictation();await audio.click();lang='ar';panel.setLan
 assert.equal(speaks,3);assert.equal(requests,1);
 panel.dispose();
 console.log('PASS actual designer panel fixture response is not read automatically, explicit audio keeps source label/transcript and model request count, mute/unmute/visibility/language stop without mic.');
+
+// New replies only after explicit, session-only opt-in. The actual panel
+// validates the fixture before announcing; request mode changes do not
+// clear opt-in, but invalidated context/cancel does.
+lang='en';visible=true;let autoRequests=0;
+const beforeAuto=speaks;
+const autoPanel=mountDesignerPanel({root,getProject:()=>p,getLanguage:()=>lang,testOnly:true,service:{status:service.status,proposal:async()=>{autoRequests++;return service.proposal();}},replyOptions:{isVisible:()=>visible,beforeRead:()=>true}});
+await autoPanel.refreshStatus();
+const toggle=by(autoPanel,'reply-auto');assert.equal(toggle.attrs['aria-pressed'],'false');
+await toggle.click();assert.equal(toggle.attrs['aria-pressed'],'true');assert.equal(speaks,beforeAuto);
+by(autoPanel,'designer-prompt').value='Change finish';await by(autoPanel,'designer-form').submit();
+assert.equal(autoRequests,1);assert.equal(speaks,beforeAuto+1);assert.match(latest.text,/Synthetic design fixture/);
+assert.equal(toggle.attrs['aria-pressed'],'true');
+await by(autoPanel,'designer-discard').click();assert.equal(toggle.attrs['aria-pressed'],'false');
+assert.equal(speaks,beforeAuto+1);
+autoPanel.dispose();
+console.log('PASS actual panel opt-in before first validated fixture proposal, no historical/automatic send, explicit discard resets and stops reply audio.');

@@ -48,6 +48,7 @@ def run(b,origin):
   ro,note=capture('right-open',True);assert ro!=rc and ro!=lo
   assert w.changed(rightclosed,w.frame(p,'right-open-native'));tap(p,p.locator('#batch-close-all'));assert c.save(p)==right
   # Actual technical ZIP, its canonical hinge row and exact SVG drawing.
+  if p.locator('#workspace-more-tools summary').is_visible() and not p.locator('#workspace-more-tools').evaluate('e=>e.open'):p.locator('#workspace-more-tools summary').click()
   with p.expect_download(timeout=90000) as download:tap(p,p.locator('#export-technical'))
   zip_path=OUT/'right-hinge-technical.zip';download.value.save_as(str(zip_path))
   with zipfile.ZipFile(zip_path) as z:

@@ -24,6 +24,7 @@ def run(browser,width,height,lang):
  if lang=='ar':page.locator('#lang').click()
  page.locator('[data-start=custom]').click();page.locator('#studio-library').click();page.locator('#catalog [data-add=wardrobe]').click();page.locator('#quick-place').click();page.locator('#save').click()
  snapshot=page.evaluate("JSON.parse(localStorage.getItem('elka2.project.v1'))");piece=snapshot['project']['pieces'][0]
+ if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.locator('#drawing-package-open').click();dialog=page.locator('#drawing-package-dialog');assert dialog.is_visible()
  assert not page.locator('#drawing-package-include-selected').is_checked()
  for include in [False,True]:
@@ -43,6 +44,7 @@ def run(browser,width,height,lang):
  assert page.locator('#drawing-package-open').evaluate('e=>e===document.activeElement')
  assert page.evaluate("JSON.parse(localStorage.getItem('elka2.project.v1'))")==snapshot
  # Original technical ZIP remains a separate actual action.
+ if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  with page.expect_download() as event:page.locator('#export-technical').click()
  with zipfile.ZipFile(event.value.path()) as z:assert z.testzip() is None and 'project.json' in z.namelist()
  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

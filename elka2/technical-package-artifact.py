@@ -14,6 +14,7 @@ def run(b,origin):
   snap=c.save(p);q=snap['project'];assert q['room']['columns'][0]['w']==300 and snap['budget']==7000
   expected=p.evaluate("""async q=>{const m=await import('/model.mjs'),r=await import('/review.mjs');return {estimate:m.estimate(q),bom:m.bom(q),review:r.reviewProject(q,7000)}}""",q)
   # Real export from visible button, no direct invocation of export function.
+  if p.locator('#workspace-more-tools summary').is_visible() and not p.locator('#workspace-more-tools').evaluate('e=>e.open'):p.locator('#workspace-more-tools summary').click()
   button=p.locator('#export-technical')
   if not button.is_visible() and not p.locator('#workspace-design').is_visible():tap(p,p.locator('#workspace-tab-design'))
   with p.expect_download(timeout=90000) as info:tap(p,button)

@@ -113,6 +113,7 @@ function fixture(){
        explanation:'Use the coordinated worktop material while retaining the room layout.'
      }}}]}};
    }
+   if(behaviour==='wall-detach'||behaviour==='wall-lower')return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-2',patch:behaviour==='wall-detach'?{z:100}:{y:1200}}],explanation:'Adjust the cabinet placement.'}}}]}};
    if(behaviour==='selected'){
      const context=JSON.parse(payload.messages[0].content.split('\nMeasured design: ')[1]);
      return {message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{
@@ -853,3 +854,5 @@ test('custom rail server review preserves exact position and rejects tampering',
 });
 
 test('qualitative advisory uses one synthetic reserved attempt and bounded follow-up without mutation',async()=>{const f=fixture();try{const a=await f.consent(await f.login()),p=newProject('kitchen'),b=body(p),rev=projectRevision(p);f.behave('advisory');const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200);assert.equal(j.source,'fixture');assert.equal(j.remaining,2);assert.equal(j.proposal,undefined);assert.equal(j.review,undefined);assert.equal(projectRevision(p),rev);assert.equal(f.calls.length,1);const next=await f.req('/api/elka2/proposal',{...b,advisoryContext:{request:'Why oak?',answer:j.advisory.answer}},a);assert.equal(next.status,200);assert.equal(JSON.parse(f.calls[1].payload.messages[1].content).priorAdvisory.answer,j.advisory.answer);assert.equal(f.calls.length,2);}finally{f.db.close();}});
+
+test('authenticated wall mounting fixtures reject floating upper or reduced workspace gap, preserve exact safe finish',async()=>{for(const behaviour of ['wall-detach','wall-lower']){const f=fixture();try{const a=await f.consent(await f.login());let p={...newProject('custom'),pieces:[]};p=applyEdit(p,{op:'add',piece:{id:'base-private',type:'base',x:1000,z:0,w:600,d:600,h:820,rotation:0,finish:'oak'}});p=applyEdit(p,{op:'add',piece:{id:'wall-private',type:'wall',x:1000,z:0,w:600,d:320,y:1450,h:700,rotation:0,finish:'walnut'}});const b={...body(p),designContext:{budgetJOD:7000,selectedComponentIndex:1}};f.behave('selected');let r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200);assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.equal(j.review.project.pieces[1].z,0);assert.ok(!JSON.stringify(f.calls[0].payload).includes('wall-private'));f.behave(behaviour);r=await f.req('/api/elka2/proposal',b,a);j=await r.json();assert.equal(r.status,502);assert.equal(j.remaining,1);assert.equal(j.proposal,undefined);}finally{f.db.close();}}});

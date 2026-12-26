@@ -30,6 +30,7 @@ def run(browser,width,height,lang):
  page.locator('#utility-offsetMm').fill('1500');page.locator('#utility-heightMm').fill('400');page.locator('#utility-apply').click()
  page.locator('#studio-library').click();page.locator('#catalog [data-add=chair]').click();page.locator('#quick-place').click();page.locator('#save').click()
  snapshot=page.evaluate("JSON.parse(localStorage.getItem('elka2.project.v1'))")
+ if page.locator('#workspace-more-tools summary').is_visible() and not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.locator('#room-elevation-open').click()
  dialog=page.locator('#room-elevation-dialog');assert dialog.is_visible()
  assert dialog.locator('#room-elevation-wall option').count()==4

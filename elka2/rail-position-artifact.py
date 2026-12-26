@@ -78,6 +78,7 @@ def run(b,origin):
   line=p.locator('[data-quote-line='+json.dumps(ident)+']');en=line.inner_text()
   assert '1700' in en and 'unquoted' in en.lower(),en
   tap(p,p.locator('#projects-quote-close'));tap(p,p.locator('#projects-current-open'));pane(p,'design')
+  if p.locator('#workspace-more-tools summary').is_visible() and not p.locator('#workspace-more-tools').evaluate('e=>e.open'):p.locator('#workspace-more-tools summary').click()
   with p.expect_download(timeout=90000) as download:tap(p,p.locator('#export-technical'))
   zp=OUT/'rail-1700.zip';download.value.save_as(str(zp))
   with zipfile.ZipFile(zp) as z:

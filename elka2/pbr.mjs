@@ -2,7 +2,7 @@
 // Vendored Three.js r180 (MIT); no network calls, photo substitutions, or manufacturing claims.
 import * as THREE from './vendor/three.module.min.js';
 import {geometry,detailGeometry,validatedWalkCapture,validLightingMode} from './render.mjs';
-import {lightingPlan,interiorPlan} from './model.mjs';
+import {lightingPlan,interiorPlan,worktopPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {roomColumnZones} from './room-features.mjs';
 import {roomNotchRect,roomFloorRectangles,roomWallRuns} from './room-footprint.mjs';
@@ -59,6 +59,45 @@ function materialSurface(kind,key){
   out.data[i]=out.data[i+1]=out.data[i+2]=luminance;out.data[i+3]=255;
  }c.putImageData(out,0,0);textureImages.set(id,cv);return cv;
 }
+// Illustrative polished quartz surface. Fine existing local mineral noise
+// stays underneath restrained warm-neutral, continuously flowing veins.
+// This is a visual material approximation, never a supplier/grade claim.
+export function quartzVeinSample(u,v,luma=239){
+ const t=TAU,warp=.100*Math.sin(t*(v*2-u))+.034*Math.sin(t*(u*3+v*5))+.013*Math.sin(t*(u*11-v*7));
+ const ridge=Math.abs(Math.sin(t*(u+v+warp))),fine=Math.exp(-Math.pow(ridge/.063,2)),halo=Math.pow(Math.max(0,1-ridge/.26),2);
+ const branchRidge=Math.abs(Math.sin(t*(u+v+warp+.065*Math.sin(t*(u-v))+.025*Math.sin(t*(u*5-v*3))))),branch=Math.exp(-Math.pow(branchRidge/.046,2))*(.5+.5*Math.sin(t*(u*2+v)))*.7;
+ const mineral=clamp(244+(luma-239)*.56-fine*23-halo*5-branch*12,188,255),warm=clamp(fine+halo*.22+branch*.55,0,1);
+ return {rgb:[clamp(mineral+2*warm,0,255),clamp(mineral-.8*warm,0,255),clamp(mineral-4*warm,0,255)],roughness:clamp(218+(luma-239)*.48-warm*13,188,235)};
+}
+// Continuous local slab UV mapping across the canonical sink/hob cutout boxes.
+// Use a 2.2m repeat span in each local direction and the actual component
+// centre/rotation. Edges wrap from the exact top surface, not world coordinates.
+export function quartzSlabUV(piece,face,vertex){
+ const theta=(piece.rotation||0)*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta),turned=piece.rotation===90||piece.rotation===270,tx=piece.x+(turned?piece.d:piece.w)/2,tz=piece.z+(turned?piece.w:piece.d)/2;
+ let x=(vertex[0]-tx)*ca-(vertex[2]-tz)*sa,z=(vertex[0]-tx)*sa+(vertex[2]-tz)*ca;
+ const nx=face.n[0]*ca-face.n[2]*sa,nz=face.n[0]*sa+face.n[2]*ca,drop=(piece.y??0)+piece.h-vertex[1];
+ if(Math.abs(face.n[1])<.5){x+=nx*drop;z+=nz*drop;}
+ let seed=2166136261;for(const ch of String(piece.id)){seed=Math.imul(seed^ch.charCodeAt(0),16777619);}
+ return [x/2200+(seed>>>0)/4294967296,z/2200+(Math.imul(seed,2048144789)>>>0)/4294967296];
+}
+export function quartzSlabParts(project){
+ const parts=new Map();for(const piece of project.pieces||[]){const wp=worktopPlan(piece);if(wp?.config?.material==='quartz')parts.set(piece.id,new Set(wp.boxes.filter(b=>b.material==='stone'&&b.finish==='quartz').map(b=>b.part)));}return parts;
+}
+function veinedQuartzSurface(){
+ const key='quartz-veined-concept-v1';if(textureImages.has(key))return textureImages.get(key);
+ const size=512,albedo=document.createElement('canvas'),rough=document.createElement('canvas');albedo.width=albedo.height=rough.width=rough.height=size;
+ const c=albedo.getContext('2d'),r=rough.getContext('2d'),source=materialMapImage('quartz')||surfaceImage(2);c.drawImage(source,0,0,size,size);
+ const data=c.getImageData(0,0,size,size),roughData=r.createImageData(size,size);
+ for(let y=0,i=0;y<size;y++)for(let x=0;x<size;x++,i+=4){
+  const out=quartzVeinSample(x/size,y/size,data.data[i]);data.data[i]=out.rgb[0];data.data[i+1]=out.rgb[1];data.data[i+2]=out.rgb[2];
+  roughData.data[i]=roughData.data[i+1]=roughData.data[i+2]=out.roughness;roughData.data[i+3]=255;
+ }
+ c.putImageData(data,0,0);r.putImageData(roughData,0,0);const pair={albedo,rough};textureImages.set(key,pair);return pair;
+}
+function quartzTexture(role){
+ const pair=veinedQuartzSurface(),t=new THREE.CanvasTexture(pair[role]);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=role==='albedo'?THREE.SRGBColorSpace:THREE.NoColorSpace;t.anisotropy=role==='albedo'?8:4;t.needsUpdate=true;return t;
+}
+
 function roughnessTexture(kind,key){
  const cache='roughness-'+kind+'-'+(key||'procedural');let cv=textureImages.get(cache);
  if(!cv){cv=document.createElement('canvas');cv.width=cv.height=256;const c=cv.getContext('2d');c.drawImage(materialSurface(kind,key),0,0,256,256);const im=c.getImageData(0,0,256,256);
@@ -781,20 +820,22 @@ export function timberGrainLayout(project,faces){
  return {uv,parts:parts.size,faces:faceParts.size};
 }
 
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true,glazingDiagnostics,groundingShadows=true,groundingDiagnostics,materialGrain=true,grainDiagnostics,tailoredUpholstery=true){
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true,glazingDiagnostics,groundingShadows=true,groundingDiagnostics,materialGrain=true,grainDiagnostics,tailoredUpholstery=true,quartzVeining=true,quartzDiagnostics){
  const styledPieceIds=new Set(),styledGarments=new Set(),styledStacks=new Set(),glazedPieces=new Set(),glazedPanes=new Map();
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const requested=project.pieces.filter(p=>(!detail||detail.faces.some(f=>f.id===p.id))&&lightingPlan(p)?.segments.length),visible=requested.filter(p=>cabinetLightingVisible(p,operations,inspectId)),lit=new Map((ledIllumination?visible.slice(0,6):[]).map(p=>[p.id,cabinetLedSources(p)]));
   Object.assign(ledDiagnostics,{requested:requested.length,visible:visible.length,illuminated:lit.size,mode:lit.size?'surface-lines+local-diffuse':requested.length?'surface-lines-only':'not-requested'});
+ const quartzParts=quartzVeining&&!detail?quartzSlabParts(project):new Map(),quartzPieces=new Set();let quartzFaces=0;
+ const quartzFor=role=>{const cacheKey='quartz-veined-'+role;if(!tex.has(cacheKey)){const t=quartzTexture(role);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const mapFor=(kind,key=materialMapKey(kind))=>{const cacheKey=kind+'|'+(key||'procedural');if(!tex.has(cacheKey)){const t=texture(kind,key);tex.set(cacheKey,t);resources.push(t);}return tex.get(cacheKey);};
  const roughFor=(kind,key)=>{const cacheKey=kind+'|'+(key||'procedural');if(!roughTex.has(cacheKey)){const t=roughnessTexture(kind,key);roughTex.set(cacheKey,t);resources.push(t);}return roughTex.get(cacheKey);};
- const materialFor=(f,kind,edge,mapKey,grip,ledSources)=>{
+ const materialFor=(f,kind,edge,mapKey,grip,ledSources,veinedQuartz)=>{
   if(kind===16){const lightMaterial=new THREE.MeshBasicMaterial({color:0xfff0c5,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});resources.push(lightMaterial);return lightMaterial;}
-  const map=kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14&&kind!==15?mapFor(kind,mapKey):null;
+  const map=veinedQuartz?quartzFor('albedo'):kind>0&&kind!==5&&kind!==6&&kind!==10&&kind!==12&&kind!==13&&kind!==14&&kind!==15?mapFor(kind,mapKey):null;
   const baseColor=new THREE.Color().setRGB(...f.c,THREE.SRGBColorSpace),c=baseColor.clone(),roughness=({1:.43,2:.25,3:.68,4:.84,5:.15,6:.27,7:.95,8:.24,9:.52,10:.07,11:.28,12:.16,13:.10,14:.69,15:.045})[kind]??.68;
   const customPane=kind===5?f.glazing:null;let clearPane=kind===5&&glassOptics&&!customPane;if(clearPane)c.lerp(new THREE.Color('#e2eae7'),.42);
   // Visual surface properties only. No hardware/finish SKU or manufacturing specification inferred.
-  const m=new THREE.MeshStandardMaterial({color:c,map,roughness:customPane?.roughness??(clearPane?.095:roughness),roughnessMap:[1,2,8].includes(kind)?roughFor(kind,mapKey):null,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?(customPane?.opacity??(clearPane?.14:.31)):1,depthWrite:kind!==5&&kind!==13,envMap:kind===15||kind===10?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.65:kind===10?1.45:kind===5?(customPane?(customPane.treatment==='frosted'?.41:.55):(clearPane?.82:.55)):kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:map,bumpScale:kind===4?.0016:kind===1?.00055:kind===3?.0004:kind===2?.00012:0,vertexColors:true});
+  const m=new THREE.MeshStandardMaterial({color:c,map,roughness:customPane?.roughness??(clearPane?.095:roughness),roughnessMap:veinedQuartz?quartzFor('rough'):[1,2,8].includes(kind)?roughFor(kind,mapKey):null,metalness:kind===15?1:kind===10?.91:kind===11?.72:kind===6?.65:kind===12?.12:0,transparent:kind===5||kind===13,opacity:kind===13?.17:kind===5?(customPane?.opacity??(clearPane?.14:.31)):1,depthWrite:kind!==5&&kind!==13,envMap:kind===15||kind===10?(mirrorMap||scene.environment):null,envMapIntensity:kind===15?1.65:kind===10?1.45:kind===5?(customPane?(customPane.treatment==='frosted'?.41:.55):(clearPane?.82:.55)):kind===11?.85:kind===12?.82:kind===13?.68:.55,bumpMap:veinedQuartz?mapFor(kind,mapKey):map,bumpScale:veinedQuartz?.00006:kind===4?.0016:kind===1?.00055:kind===3?.0004:kind===2?.00012:0,vertexColors:true});
   if(clearPane)glassRestores.push(()=>{clearPane=false;m.opacity=.31;m.roughness=.15;m.color.copy(baseColor);m.envMapIntensity=.55;m.needsUpdate=true;});
   if(edge){
    // Millimetre-scaled shading cue, not a manufactured bevel or hardware part.
@@ -822,10 +863,11 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   const kind=!fixture&&f.material===0?7:f.material;
   // Separate translucent pieces so Three can sort overlapping glass panels by their own bounds.
   const wallCast=/^site-column-/.test(f.part||'')||(windowLight&&kind!==13&&/^(room-wall-|site-window-|site-door-)/.test(f.part||'')),piece=pieceById.get(f.id),mapKey=materialMapKey(kind,piece,f.part);
+  const veinedQuartz=kind===2&&quartzParts.get(f.id)?.has(f.part);if(veinedQuartz){quartzPieces.add(f.id);quartzFaces++;}
   const loaded=!!materialMapImage(mapKey),ledSources=lit.has(f.id)&&interiorLedFace(f,piece)?lit.get(f.id):null;
   const mirrorTheta=f.theta??(piece?.rotation||0)*Math.PI/180,mirrorNormal=new THREE.Vector3(Math.sin(mirrorTheta),0,Math.cos(mirrorTheta)),mirrorFront=!!mirrorPlanes&&(kind===10||kind===15)&&new THREE.Vector3(...f.n).dot(mirrorNormal)>.999;
-  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+'|'+(f.grip||0)+(ledSources?'|led:'+f.id:'')+(mirrorFront?'|mirror-plane:'+f.id+'|'+f.part:'');
-  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5&&kind!==13&&kind!==16)||wallCast,mirror:mirrorFront?{normal:mirrorNormal,point:new THREE.Vector3(...f.vs[0].map(v=>v/1000)),id:f.id,part:f.part}:null,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0,ledSources)};groups.set(key,g);}
+  const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+(veinedQuartz?'|veined-quartz':'')+'|'+(f.grip||0)+(ledSources?'|led:'+f.id:'')+(mirrorFront?'|mirror-plane:'+f.id+'|'+f.part:'');
+  let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,casts:(fixture&&kind!==5&&kind!==13&&kind!==16)||wallCast,mirror:mirrorFront?{normal:mirrorNormal,point:new THREE.Vector3(...f.vs[0].map(v=>v/1000)),id:f.id,part:f.part}:null,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0,ledSources,veinedQuartz)};groups.set(key,g);}
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
@@ -834,7 +876,8 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
     const theta=f.theta??(piece?.rotation||0)*Math.PI/180,ca=Math.cos(theta),sa=Math.sin(theta),lx=x*ca-z*sa,lz=x*sa+z*ca,lnx=n.x*ca-n.z*sa,lnz=n.x*sa+n.z*ca;
     const density=loaded&&kind===4?3.2:loaded&&kind===7?1.0:1.25,verticalDensity=loaded&&kind===4?3.2:loaded&&kind===7?1.0:.62;
     const grainUV=grain?.uv(f,v);
-    if(grainUV)g.uv.push(...grainUV);
+    if(veinedQuartz)g.uv.push(...quartzSlabUV(piece,f,v));
+    else if(grainUV)g.uv.push(...grainUV);
     else if(Math.abs(n.y)>.6)g.uv.push(lx*(kind===3?.95:kind===4?density:1.2),lz*(kind===3?.40:kind===4?density:1.2));else if(Math.abs(lnx)>Math.abs(lnz))g.uv.push(lz*density,y*verticalDensity);else g.uv.push(lx*density,y*verticalDensity);
     // A restrained baked room-corner ambient gradient helps surfaces meet the room naturally.
     // All coordinates are from actual geometry; no additional physical parts.
@@ -848,6 +891,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
    if(maxX-minX>.012&&maxZ-minZ>.012)contacts.push({minX,maxX,minZ,maxZ});
   }
  }
+ if(quartzDiagnostics)Object.assign(quartzDiagnostics,{mode:quartzPieces.size?'continuous-local-quartz':'not-applicable',pieces:quartzPieces.size,faces:quartzFaces});
  Object.assign(wardrobeDiagnostics,{pieces:styledPieceIds.size,garments:styledGarments.size,foldedStacks:styledStacks.size});
  if(glazingDiagnostics)Object.assign(glazingDiagnostics,{pieces:glazedPieces.size,panes:glazedPanes.size,bronzeSmoked:[...glazedPanes.values()].filter(p=>p==='bronze-smoked').length,softFrosted:[...glazedPanes.values()].filter(p=>p==='soft-frosted').length});
  for(const g of groups.values()){
@@ -1006,7 +1050,7 @@ export function eveningLightingProfile({measuredWindow=false,roomView=false,soft
  return {hemisphere:roomView?1.05:1.18,sun:measuredWindow&&roomView?.22:roomView?.82:1.0,fill:roomView?.68:.72,bounce:softInterior?.28:.23,environment:roomView?.37:.40,exposure:roomView?.95:1.01};
 }
 
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail','walk'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -1033,8 +1077,8 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,notchStylingOmitted=requestedStyling&&!!roomNotchRect(project.room),furnitureStyling=requestedStyling&&!columnStylingOmitted&&!notchStylingOmitted;
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
-  const grainDiagnostics={},groundingDiagnostics={},glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics,groundingShadows!==false,groundingDiagnostics,materialGrain!==false,grainDiagnostics,tailoredUpholstery!==false);
+  const quartzDiagnostics={},grainDiagnostics={},groundingDiagnostics={},glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics,groundingShadows!==false,groundingDiagnostics,materialGrain!==false,grainDiagnostics,tailoredUpholstery!==false,quartzVeining!==false,quartzDiagnostics);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(evening?0xb7aba0:0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
@@ -1083,7 +1127,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
    lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

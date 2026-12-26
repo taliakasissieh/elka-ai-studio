@@ -792,6 +792,12 @@ function laundryOptions(brief){
    item('washer-space',0,0),item('dryer-space',600,0),item('sink',1200,0),item('wall',1200,0),
    item('base',0,b.d-600,{rotation:180}),item('drawer',600,b.d-600,{rotation:180}),item('tall',1400,b.d-600,{rotation:180})
   ],makeReview('parallel')));
+  // Actual third topology, not a rotation: preserve a contiguous perpendicular
+  // folding bank while the utility appliances remain floor-standing allowances.
+  if(b.w>=3300&&b.d>=2500&&b.h>=2200)candidates.push(build(b,'laundry-corner','L-shaped utility and folding room','غرفة غسيل وطي على شكل L','Separate washing and drying allowances beside the sink, tall utility storage and a perpendicular folding surface with drawers.','حيزا الغسالة والنشافة بجانب الحوض، وتخزين طويل وسطح طي متعامد مع أدراج.',[
+   item('washer-space',0,0),item('dryer-space',600,0),item('sink',1200,0),item('tall',2100,0),item('wall',1200,0),
+   item('base',b.w-600,900,{rotation:270,accent:true}),item('drawer',b.w-600,1500,{rotation:270,accent:true})
+  ],makeReview('corner')));
   for(const o of candidates.filter(Boolean)){
    const c=orientCandidate(o,brief,angle);if(!c)continue;
    const r=rows(c.project);if(!r.every(x=>x.meetsPlanningMinimum))continue;

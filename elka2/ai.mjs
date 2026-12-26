@@ -3,6 +3,7 @@
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
 import {planOptions} from './planner.mjs';
+import {wallMountingDimensions} from './wall-mounting.mjs';
 import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds, doorHingeFor, handleSystemFor, railHeightFor } from './model.mjs';
@@ -389,6 +390,7 @@ export function layoutCandidates(project){
   // same immutable internal component array; no per-variant expansion.
   const geometryFor=({option,storageIntent,frontPreference},index)=>{
     if(project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
+    try{validateWallMounting(project,option.project,true);}catch{return [];}
     const componentAliases=option.project.pieces.map((piece,i)=>{
       const copy={...piece};
       if(INTERIOR_TYPES.includes(copy.type))copy.interior=interiorFor(copy);
@@ -629,6 +631,18 @@ function conceptDrawerOperationIssues(project,type){
   }
   return result;
 }
+// Exact measured rear-edge alignment and workspace gap on any elevated
+// wall cabinet. A geometric check is never structural/installation approval.
+function validateWallMounting(original,candidate,selected){
+ if(!candidate.pieces.some(p=>p.type==='wall'))return;
+ const rows=p=>new Map(p.pieces.filter(x=>x.type==='wall').map(x=>{const r=wallMountingDimensions(p.room,x,p.pieces);return [x.id,{rear:r.rearWidthMm-r.contactMm,gap:r.nearestRearRun?.gapMm??Infinity,upper:r.nearestBelow?Math.max(0,REVIEW_THRESHOLDS.upperGapMm-r.nearestBelow.gapMm):0}];}));
+ const before=selected?new Map():rows(original);
+ for(const [id,after] of rows(candidate)){
+  const old=before.get(id)??{rear:0,gap:0,upper:0};
+  if(after.rear>old.rear||after.rear>0&&after.rear===old.rear&&after.gap>old.gap)fail('wall cabinet rear alignment would be unsupported or worsened; preserve measured wall contact');
+  if(after.upper>old.upper)fail('wall cabinet upper workspace gap would be obstructed or worsened');
+ }
+}
 function validateConceptDrawerOperation(original,candidate,selected){
   const types=['desk','console','vanity'].filter(type=>candidate.pieces.some(p=>p.type===type));
   if(!types.length)return;
@@ -757,6 +771,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateManualHandleSystemPreservation(project,candidate);
   validateManualRailPositionPreservation(project,candidate);
   validateHingeOperation(project,candidate);
+  validateWallMounting(project,candidate,selected);
   validateConceptDrawerOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
   validateLivingAccess(project,candidate,selected);

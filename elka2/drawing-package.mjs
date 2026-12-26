@@ -1,3 +1,4 @@
+import {wallMountingDimensions} from './wall-mounting.mjs';
 // Separate measured drawing review bundle. All views share one validated snapshot.
 // No production drawings, supplier approval, CAD import, or printing-scale promise.
 import {validate,bounds,estimate,bom} from './model.mjs';
@@ -58,7 +59,7 @@ export function buildDrawingPackage(project,{lang='en',componentIds=[]}={}){
  if(!Array.isArray(componentIds)||componentIds.length>DRAWING_PACKAGE_LIMITS.components||new Set(componentIds).size!==componentIds.length||componentIds.some(id=>typeof id!=='string'||!project.pieces.some(p=>p.id===id)))throw Error('Select up to 12 distinct existing components');
  const p=structuredClone(project),data=planData(p,lang),files=[],enc=new TextEncoder();let size=0;
  const add=(name,text)=>{size+=enc.encode(text).length+name.length*2+76;if(size+22>DRAWING_PACKAGE_LIMITS.bytes)throw Error('Drawing package exceeds 16 MiB; select fewer components or a smaller room');files.push({name,text});};
- const manifest={format:'ELKA-drawing-review/1',language:lang,manufacturingStatus:STATUS,nativeImportVerified:false,scale:'scale-to-fit-not-print-scale',projection:'depth-sorted-approximation-not-hidden-line-CAD',project:p,estimate:estimate(p),bom:bom(p),measurements:data,drawings:[]};
+ const manifest={format:'ELKA-drawing-review/1',language:lang,manufacturingStatus:STATUS,nativeImportVerified:false,scale:'scale-to-fit-not-print-scale',projection:'depth-sorted-approximation-not-hidden-line-CAD',project:p,estimate:estimate(p),bom:bom(p),measurements:data,wallMounting:p.pieces.filter(x=>x.type==='wall').map(x=>wallMountingDimensions(p.room,x,p.pieces)),drawings:[]};
  add('plan.svg',planSVG(data,lang));manifest.drawings.push({file:'plan.svg',view:'reserved-footprint-plan'});
  for(const wall of ['north','south','west','east']){const result=buildRoomElevation(p,{wall,lang}),file='elevation-'+wall+'.svg';add(file,result.svg);manifest.drawings.push({file,view:'room-elevation',wall,dimensions:result.dimensions,wallRuns:result.wallRuns,openings:result.openings,utilities:result.utilities});}
  for(const [i,id] of componentIds.entries()){const piece=p.pieces.find(x=>x.id===id),n=String(i+1).padStart(2,'0');for(const view of ['closed',...(supportsComponentInteriorDrawing(piece)?['inside']:[])]){const result=buildComponentDrawing(p,id,{view,lang}),file='component-'+n+'-'+view+'.svg';add(file,result.svg);manifest.drawings.push({file,view:'component-'+view,componentId:id,dimensions:result.dimensions});}}
@@ -72,7 +73,8 @@ approximation, not certified hidden-line CAD. The floor plan shows conservative
 reserved footprints, with elevated units dashed; no door swing or services routing.
 Exact dimensions, measured wall runs/openings/columns/utility markers and component
 IDs in measurements.json. Selected components only have detailed orthographic views;
-interior drawings included where actual cabinet plans support them.
+interior drawings included where actual cabinet plans support them. Wall mounting measurements
+are rear-edge geometry only, not backing or anchor verification; installation is unquoted.
 Site measurements, margins, access, appliance templates, attachment, drilling, hardware,
 services, and engineering/factory verification required. No structural or installation
 approval. Price/BOM reference in JSON remains provisional, not an approved quotation.
