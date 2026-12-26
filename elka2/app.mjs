@@ -33,6 +33,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 const LANG='elka2.lang.v1';
 let projectShelf;try{projectShelf=createProjectShelf(localStorage)}catch{projectShelf=createProjectShelf(null)}
 let operations=Object.create(null),cameraMode='orbit',designerView=null;
+let walkState={active:false,blocked:false,reason:null,pose:null};
 let moveMode=false,planDrag=null,ignorePlanClickUntil=0,alignment=null;
 let groupIds=new Set(),groupPreview=null,groupListRef=null,groupListLang=null;
 // Pure transient 2D viewing state, never persisted in a project or history.
@@ -68,7 +69,7 @@ function syncWorkspaceShell(){
 }
 function showWorkspace(tab,{left=null,scroll=false,focus=false}={}){
  if(!['chat','design','details'].includes(tab))return false;
- if(tab!=='design'&&compactWorkspace())cancelPlanDrag();
+ if(tab!=='design'&&compactWorkspace()){cancelPlanDrag();endWalk();}
  if(compactWorkspace()&&workspaceTab==='details'&&tab!=='details')reader.stop();
  workspaceTab=tab;if(left&&Object.hasOwn(workspaceNodes,left))leftTab=left;syncWorkspaceShell();
  if(tab==='design'&&project&&!$('#studio').hidden)requestAnimationFrame(()=>{if(designVisible())renderViews()});
@@ -126,7 +127,47 @@ $('#studio-mode').addEventListener('click',()=>{workspaceMode=workspaceMode==='d
 const current=()=>project?.pieces.find(p=>p.id===selected);
 function titleFor(p){return ((p?.type==='wardrobe'&&['sliding','sliding-mirror'].includes(interiorFor(p)?.front)||sectionalHandFor(p)==='right'||!!upholsteryProfilePlan(p)?.color||!!glazingProfilePlan(p)?.color)?pieceDisplayLabel(p,lang):label(CATALOG.find(x=>x.type===p.type)))||p.type}
 const cameras=new Set(['orbit','eye','front','top','left','right','back']);
-function clearOperationView(resetCamera=false){operations=Object.create(null);inspectId=null;if(resetCamera)cameraMode='orbit';}
+const walkActions={
+ forward:['Move forward','تحرّك إلى الأمام'],back:['Move backward','تحرّك إلى الخلف'],left:['Step left','تحرّك يساراً'],right:['Step right','تحرّك يميناً'],
+ 'turn-left':['Turn left','استدر يساراً'],'turn-right':['Turn right','استدر يميناً'],'look-up':['Look up','انظر إلى الأعلى'],'look-down':['Look down','انظر إلى الأسفل']
+};
+function syncWalkUI(){
+ const panel=$('#walk-panel'),toggle=$('#walk-toggle'),controls=$('#walk-controls'),message=$('#walk-status'),canvas=$('#viewport');
+ if(!panel||!toggle)return;
+ const active=!!walkState.active;
+ panel.hidden=!project||mode!=='3d';panel.dataset.walkActive=String(active);toggle.setAttribute('aria-pressed',String(active));
+ toggle.dataset.en=active?'Exit walk':'Start walk';toggle.dataset.ar=active?'اخرج من التجوّل':'ابدأ التجوّل';toggle.textContent=tr(toggle.dataset.en,toggle.dataset.ar);
+ controls.hidden=!active;$('#view-controls-mount').hidden=active;
+ for(const b of $$('[data-walk-action]')){const text=walkActions[b.dataset.walkAction];if(text)b.setAttribute('aria-label',tr(...text));b.disabled=!active;}
+ $('#walk-reset').disabled=!active;$('#walk-focus').disabled=!active;
+ let text='';
+ if(walkState.reason==='no-clear-position')text=tr('No clear standing position in this modeled room. Walk mode was not started.','لا توجد نقطة وقوف خالية في الغرفة المصممة. لم يبدأ التجوّل.');
+ else if(walkState.reason==='unavailable')text=tr('Interactive walkthrough is unavailable. The current view is unchanged.','التجوّل التفاعلي غير متاح. لم يتغيّر العرض الحالي.');
+ else if(walkState.reason==='project-changed')text=tr('Walk mode ended because the modeled room changed.','انتهى التجوّل لأن الغرفة المصممة تغيّرت.');
+ else if(active&&walkState.blocked)text=tr('Movement blocked by modeled furniture, a column or a room boundary. Try another direction.','أُوقفت الحركة بسبب أثاث أو عمود أو حدّ الغرفة في النموذج. جرّب اتجاهاً آخر.');
+ else if(active)text=tr('Walk mode active · viewpoint only.','التجوّل نشط · للمعاينة فقط.');
+ if(message.textContent!==text)message.textContent=text;message.dataset.blocked=String(!!walkState.blocked||!!(walkState.reason&&!active));
+ const wasActive=canvas.dataset.walkActive==='true';canvas.dataset.walkActive=String(active);
+ for(const k of ['x','y','z','yaw','pitch']){const name='walk'+k[0].toUpperCase()+k.slice(1);if(active&&Number.isFinite(walkState.pose?.[k]))canvas.dataset[name]=String(walkState.pose[k]);else delete canvas.dataset[name];}
+ if(active){canvas.setAttribute('aria-label',tr('Interactive walkthrough of the modeled room. W A S D and arrows move or turn, drag to look, Home resets walking position, Escape exits.','تجوّل تفاعلي في الغرفة المصممة. W A S D والأسهم للتحرّك أو الاستدارة، اسحب للنظر، Home لإعادة نقطة الوقوف، وEscape للخروج.'));canvas.setAttribute('aria-keyshortcuts','W A S D ArrowUp ArrowDown ArrowLeft ArrowRight Home Escape');}
+ else if(wasActive)applyLocalizedAccessibility({lang,project,selected,titleFor});
+}
+function walkChanged(state){walkState={active:state?.active===true,blocked:state?.blocked===true,reason:state?.reason??null,pose:state?.pose??null};syncWalkUI();}
+function endWalk({clear=true}={}){
+ if(walkState.active||cameraMode==='walk')renderer?.exitWalk?.();
+ if(clear){walkState={active:false,blocked:false,reason:null,pose:null};syncWalkUI();}
+}
+function startWalk(){
+ if(!project||mode!=='3d'||!designVisible()||renderer.backend==='unavailable'||typeof renderer.enterWalk!=='function'){walkChanged({reason:'unavailable'});return false;}
+ // Renderer owns view pose, collision checks and return to the exact prior camera.
+ renderer.render(project,selected,viewOptions());
+ const ok=renderer.enterWalk();
+ const state=renderer.getWalkState?.();
+ if(state)walkChanged(state);else if(!ok)walkChanged({reason:'unavailable'});
+ if(ok&&walkState.active){$('#viewport').focus({preventScroll:true});return true;}
+ return false;
+}
+function clearOperationView(resetCamera=false){endWalk();operations=Object.create(null);inspectId=null;if(resetCamera)cameraMode='orbit';}
 const activeOperation=id=>Object.hasOwn(operations,id)?operations[id]:{door:0,drawer:0};
 const viewOptions=()=>({inspectId,operations,camera:cameraMode});
 function setCabinetOperation(id,next){
@@ -136,12 +177,12 @@ function setCabinetOperation(id,next){
  for(const [key,parts]of [['doorParts',capabilities.doors],['drawerParts',capabilities.drawers]])if(Array.isArray(next?.[key]))state[key]=[...new Set(next[key].filter(id=>parts.some(p=>p.part===id)))];
  if(state.drawerParts?.length===0)state.drawer=0;if(state.doorParts?.length===0)state.door=0;
  if(capabilities.doorMode==='sliding'){const requested=state.doorParts??[capabilities.doors[0]?.part];state.doorParts=requested.filter(id=>capabilities.doors.some(p=>p.part===id)).slice(0,1);if(!state.doorParts.length)state.door=0;state.drawer=0;delete state.drawerParts;}
- if(state.door||state.drawer)operations[id]=state;else delete operations[id];
+ endWalk();if(state.door||state.drawer)operations[id]=state;else delete operations[id];
  inspectId=null;$('#interior-inspect')?.setAttribute('aria-pressed','false');pendingAdd=null;mode='3d';const review=cabinetOperationClearance(project,id,state);
  renderViews();status('Furniture operation is view-only. Design, estimate and manufacturing data are unchanged.','حركة الأثاث للعرض فقط. لا تغيير في التصميم أو التقدير أو بيانات التصنيع.');
  return {state,warnings:review.warnings};
 }
-function setCamera(view){if(!cameras.has(view))return false;cameraMode=view;mode='3d';pendingAdd=null;renderer.setView?.(view);renderViews();return true;}
+function setCamera(view){if(!cameras.has(view))return false;endWalk();cameraMode=view;mode='3d';pendingAdd=null;renderer.setView?.(view);renderViews();return true;}
 function refreshPieceSelect(){
  const list=$('#piece-select'),count=$('#piece-select-count');if(!list||!project)return;
  list.replaceChildren(make('option',{value:''},tr('Choose from this room','اختر من هذه الغرفة')));
@@ -153,7 +194,7 @@ function refreshPieceSelect(){
 $('#piece-select')?.addEventListener('change',e=>{const id=e.target.value;choose(project?.pieces.some(p=>p.id===id)?id:null)});
 function renderOperationUI(){
  const views=$('#view-controls-mount'),controls=$('#operation-controls-mount'),p=current();
- if(views){const control=mountViewControls({lang,camera:cameraMode,onCamera:setCamera,onReset:()=>{cameraMode='orbit';renderer.reset();renderer.setView?.('orbit');renderViews();return true;}});views.replaceChildren(control);}
+ if(views){const control=mountViewControls({lang,camera:cameraMode,onCamera:setCamera,onReset:()=>{endWalk();cameraMode='orbit';renderer.reset();renderer.setView?.('orbit');renderViews();return true;}});views.replaceChildren(control);}
  if(controls){const state=p?activeOperation(p.id):{door:0,drawer:0},capabilities=p?cabinetOperationPlan(p):{supported:false,doors:[],drawers:[]};
   const element=mountOperationControls({project,piece:p,lang,state,capabilities,operationClearance:cabinetOperationClearance,pieceLabel:p?titleFor(p):'',onOperation:(id,next)=>p?setCabinetOperation(id,next):{state,warnings:[]}});
   controls.replaceChildren(...(element?[element]:[]));
@@ -557,7 +598,7 @@ function renderProperties(){const box=$('#select-panel'),p=current();box.replace
    return edit({op:'update',id:p.id,patch:{interior:spec,...extra,...(spec.front!=='glass'&&p.glazingProfile==='standard'?{glazingProfile:'standard'}:{})}});
  },onInspect:next=>{
    if(current()?.id!==p.id)return false;
-   if(next)delete operations[p.id];inspectId=next?p.id:null;mode='3d';showWorkspace('design',{scroll:compactWorkspace()});renderOperationUI();renderViews();
+   endWalk();if(next)delete operations[p.id];inspectId=next?p.id:null;mode='3d';showWorkspace('design',{scroll:compactWorkspace()});renderOperationUI();renderViews();
    status(next?'Inside view only. Design and estimate unchanged.':'Exterior view restored.',next?'معاينة الداخل فقط. لم يتغير التصميم أو التقدير.':'تمت استعادة عرض الواجهة.');
    return true;
  }});
@@ -602,7 +643,7 @@ function renderBudgetTarget(q){
 }
 $('#studio-budget-form').addEventListener('submit',e=>{e.preventDefault();if(!project)return;const input=$('#studio-budget'),raw=input.value.trim(),n=raw===''?null:Number(raw);if(n!==null&&(!validBudget(n)||!input.reportValidity())){status('Budget must be between 0.01 and 1,000,000 JOD.','يجب أن تكون الميزانية بين ٠٫٠١ ومليون دينار.',true);return;}if(n===activeBudget)return;activeBudget=n;dirty=true;budgetFieldKey=null;renderBudgetTarget(estimate(project));renderReview();refreshWorkspaceSummary();designerView?.refresh?.();status('Budget target updated. Furniture and geometry are unchanged.','تم تحديث الميزانية المستهدفة. الأثاث والهندسة لم يتغيرا.');});
 function renderQuote(){const q=estimate(project),e=$('#estimate'),furnishing=unquotedFurnishingNote(project,lang);$('#studio-estimate-total').textContent=money(q.total);$('#studio-estimate-link').dataset.incomplete=String(hasUnquotedOptions(q)||!!furnishing||!!q.excludedItems?.length);renderBudgetTarget(q);e.replaceChildren();e.append(make('strong',{class:'estimate-value'},money(q.total)),make('p',{class:'muted'},(hasUnquotedOptions(q)||!!furnishing||!!q.excludedItems?.length)?tr('Incomplete provisional priced reference • not an ELKA quotation','مرجع سعري مبدئي غير مكتمل • ليس عرض سعر معتمداً'):tr('Provisional furniture estimate • not an ELKA quotation','تقدير الأثاث المبدئي • ليس عرض سعر معتمداً')));if(q.excludedItems?.length)e.append(make('p',{class:'muted','data-appliances-excluded':'true'},tr('Appliance supply is excluded. Lines marked cabinet-only or worktop-only cover only that furniture or surface.','توريد الأجهزة غير مشمول. الأسعار المبيّنة للخزانة أو سطح العمل فقط لا تشمل الجهاز.')));if(q.unquotedFronts?.length)e.append(make('p',{class:'muted','data-unquoted-fronts':'true'},tr('Sliding track, hardware and front finish/mirror surcharge require a separate supplier quotation. The shown amount is only a baseline reference, not the total price.','تتطلب تكلفة مسار السحب والإكسسوارات وتشطيب الدرف أو المرايا عرض سعر منفصلاً من المورد. المبلغ المعروض مرجع أساسي فقط وليس السعر الإجمالي.')));if(q.unquotedLighting?.length)e.append(make('p',{class:'muted','data-unquoted-lighting':'true'},tr('Requested vertical cabinet lighting is illustrative. LED, driver, wiring and installation require a separate supplier quote and staff review; shown amount is not the total price.','إضاءة الخزانة العمودية المطلوبة توضيحية. تحتاج إضاءة LED والمشغّل والأسلاك والتركيب إلى عرض سعر منفصل ومراجعة مختصة؛ المبلغ المعروض ليس السعر الإجمالي.')));if(q.unquotedTableProfiles?.length)e.append(make('p',{class:'muted','data-unquoted-table-profiles':'true'},unquotedTableProfileNote(project,lang)));if(q.unquotedSectionalHands?.length)e.append(make('p',{class:'muted','data-unquoted-sectional-hands':'true'},unquotedSectionalHandNote(project,lang)));if(q.unquotedUpholsteryProfiles?.length)e.append(make('p',{class:'muted','data-unquoted-upholstery-profiles':'true'},unquotedUpholsteryProfileNote(project,lang)));if(q.unquotedGlazingProfiles?.length)e.append(make('p',{class:'muted','data-unquoted-glazing-profiles':'true'},unquotedGlazingProfileNote(project,lang)));if(furnishing)e.append(make('p',{class:'muted','data-unquoted-furnishings':'true'},furnishing));const dl=make('div',{class:'price-lines'});for(const i of q.items){const p=project.pieces.find(p=>p.id===i.id);if(!p)continue;const row=make('div',{class:'price-row'});const amount=i.priceStatus==='excluded'?tr('Supply excluded','التوريد غير مشمول'):money(i.amount)+(i.frontPriceStatus==='unquoted-sliding-front'?tr(' · reference only; front surcharge unquoted',' · مرجع فقط؛ تكلفة الدرف غير مسعّرة'):'')+(i.lightingPriceStatus==='unquoted-integrated-lighting'?tr(' · lighting unquoted',' · الإضاءة غير مسعّرة'):'')+(i.tableProfilePriceStatus==='unquoted-rounded-table-profile'?tr(' · reference only; rounded fabrication unquoted',' · مرجع فقط؛ تصنيع السطح المستدير غير مسعّر'):'')+(i.sectionalHandPriceStatus==='unquoted-sectional-hand'?tr(' · reference only; right-hand configuration unquoted',' · مرجع فقط؛ تكوين الامتداد الأيمن غير مسعّر'):'')+(i.upholsteryProfilePriceStatus==='unquoted-upholstery-profile'?tr(' · reference only; custom upholstery unquoted',' · مرجع فقط؛ التنجيد المخصص غير مسعّر'):'')+(i.glazingProfilePriceStatus==='unquoted-glazing-profile'?tr(' · reference only; custom glass treatment unquoted',' · مرجع فقط؛ معالجة الزجاج المخصصة غير مسعّرة'):'')+(i.priceStatus==='cabinet-only'?tr(' · cabinet',' · الخزانة فقط'):i.priceStatus==='worktop-only'?tr(' · worktop only',' · سطح العمل فقط'):'');row.append(make('span',{},titleFor(p)),make('b',{},amount));dl.append(row)}e.append(dl);e.nextElementSibling?.classList.contains('reader-controls')&&e.nextElementSibling.remove();e.after(readerControls());refreshReader()}
-function renderViews(){syncWorkspaceShell();$('#workspace-precision').hidden=mode!=='plan';syncPlanMove();syncPlanCameraControls();syncAlignment();syncGroup();const renderDetail=$('#render-selected-detail'),caption=$('#detail-render-caption'),p=current();
+function renderViews(){if(mode!=='3d')endWalk();syncWorkspaceShell();syncWalkUI();$('#workspace-precision').hidden=mode!=='plan';syncPlanMove();syncPlanCameraControls();syncAlignment();syncGroup();const renderDetail=$('#render-selected-detail'),caption=$('#detail-render-caption'),p=current();
  if(renderDetail)renderDetail.disabled=!p;
  if(caption){const state=p?activeOperation(p.id):null,parts=[];if(state?.door>0){const n=Array.isArray(state.doorParts)?state.doorParts.length:cabinetOperationPlan(p).doors.length;parts.push(cabinetOperationPlan(p).doorMode==='sliding'?tr('One sliding panel · '+Math.round(state.door*100)+'% travel','درفة سحّابة واحدة · '+Math.round(state.door*100)+'٪ من الحركة'):tr(n+' '+(n===1?'door':'doors')+' '+Math.round(state.door*100)+'% open',n+' درفة مفتوحة '+Math.round(state.door*100)+'٪'));}if(state?.drawer>0){const n=Array.isArray(state.drawerParts)?state.drawerParts.length:cabinetOperationPlan(p).drawers.length;parts.push(tr(n+' '+(n===1?'drawer':'drawers')+' '+Math.round(state.drawer*100)+'% open',n+' درج مفتوح '+Math.round(state.drawer*100)+'٪'));}caption.textContent=p?titleFor(p)+' · '+(parts.length?parts.join(tr(', ','، ')):inspectId===p.id?tr('inside inspection','فحص الداخل'):tr('selected furniture','الأثاث المحدد')):tr('Select furniture in the model or plan to see its close-up.','اختر أثاثاً في النموذج أو المخطط لعرض تفاصيله.');}
  const renderActions=$('#workspace-render-actions');renderActions?.setAttribute('aria-label',tr('Render current design','عرض التصميم الحالي'));
@@ -626,15 +667,19 @@ function renderRoomOpenings(){
  const columnControls=mountRoomColumns({room:project.room,lang,createId:uid,onApply:column=>{const columns=[...(project.room.columns??[])],i=columns.findIndex(c=>c.id===column.id);if(i<0)columns.push(column);else columns[i]=column;return applyMeasuredColumns(columns,column.id);},onRemove:id=>applyMeasuredColumns((project.room.columns??[]).filter(c=>c.id!==id),id,true)});
  columnControls.open=columnOpen;mount.replaceChildren(controls,columnControls);
 }
-function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();refreshWorkspaceSummary();renderViews();designerView?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});}
-const renderer=createRenderer($('#viewport'),id=>choose(id),{onViewChange:view=>{if(cameras.has(view)){cameraMode=view;$('#viewport').dataset.cameraMode=view;$('#workspace-view-controls')?.setCamera?.(view);}}});
+function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();refreshWorkspaceSummary();renderViews();designerView?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});syncWalkUI();}
+const renderer=createRenderer($('#viewport'),id=>choose(id),{onWalkChange:walkChanged,onViewChange:view=>{if(cameras.has(view)||view==='walk'){cameraMode=view;$('#viewport').dataset.cameraMode=view;if(view!=='walk')$('#workspace-view-controls')?.setCamera?.(view);}}});
+$('#walk-toggle').addEventListener('click',()=>{if(walkState.active){endWalk();$('#walk-toggle').focus({preventScroll:true});}else startWalk();});
+$('#walk-reset').addEventListener('click',()=>{if(!walkState.active)return;renderer.resetWalk?.();const state=renderer.getWalkState?.();if(state)walkChanged(state);});
+$('#walk-focus').addEventListener('click',()=>{if(walkState.active)$('#viewport').focus({preventScroll:true});});
+for(const button of $$('[data-walk-action]'))button.addEventListener('click',()=>{if(!walkState.active)return;const state=renderer.walkStep?.(button.dataset.walkAction);if(state)walkChanged(state);});
 for(const b of $$('[data-start]'))b.addEventListener('click',()=>boot(b.dataset.start));
 $('#home').addEventListener('click',()=>{stopPlanMove();reader.stop();clearOperationView(true);designerView?.cancel?.();collectionFurniture?.close?.();projectsView?.close?.();$('#studio').hidden=true;$('#collections-page').hidden=true;$('#projects-page').hidden=true;$('#welcome').hidden=false;$('#continue-project').hidden=!project;pendingAdd=null;markNav('discover');renderProjectShelf()});
 $('#continue-project').addEventListener('click',()=>{if(!project)return;$('#welcome').hidden=true;$('#collections-page').hidden=true;$('#projects-page').hidden=true;$('#studio').hidden=false;showWorkspace('design');render();markNav('designer');status('Current project continued.','تمت متابعة المشروع الحالي.');});
 $('#lang').addEventListener('click',()=>{reader.stop();lang=lang==='en'?'ar':'en';if(!alignment)clearAlignment();translate();briefView?.setLanguage?.(lang);showroomView?.setLanguage?.(lang);collectionFurniture?.setLanguage?.(lang);collectionMaterials?.setLanguage?.(lang);projectsView?.setLanguage?.(lang);$('#collections-tabs')?.setAttribute('aria-label',tr('Collections','المجموعات'));presentationView?.setLanguage?.(lang);designerView?.setLanguage?.(lang);render();renderProjectShelf();status('Language changed.','تم تغيير اللغة.')});
 $('#inspect-selected').addEventListener('click',()=>$('#interior-inspect')?.click());
 $('#view-plan').addEventListener('click',()=>{mode='plan';renderViews()});
-$('#view-3d').addEventListener('click',()=>{mode='3d';pendingAdd=null;renderViews()});
+$('#view-3d').addEventListener('click',()=>{endWalk();mode='3d';pendingAdd=null;renderViews()});
 $('#search').addEventListener('input',renderCatalog);
 $('#catalog-category').addEventListener('change',renderCatalog);
 $('#undo').addEventListener('click',()=>travel(history,future));
@@ -655,7 +700,7 @@ function duplicateSavedProject(id){
  catch{status('Could not duplicate this saved project.','تعذّر نسخ هذا المشروع المحفوظ.',true);}return false;
 }
 function openProjects(){
- if(!$('#studio').hidden){stopPlanMove();reader.stop();pendingAdd=null;/* Keep current model, selection, history, budget and consultant state. */}
+ if(!$('#studio').hidden){endWalk();stopPlanMove();reader.stop();pendingAdd=null;/* Keep current model, selection, history, budget and consultant state. */}
  collectionFurniture?.close?.();$('#studio').hidden=true;$('#welcome').hidden=true;$('#collections-page').hidden=true;$('#projects-page').hidden=false;$('#projects-status').textContent='';
  markNav('projects');renderProjectShelf();window.scrollTo({top:0,behavior:'auto'});return true;
 }
@@ -670,7 +715,7 @@ function syncCollectionTab(tab){
 }
 function openCollections(tab='furniture',roomKind=null){
  if(!Object.hasOwn(collectionPanels,tab))return false;
- if(!$('#studio').hidden){stopPlanMove();reader.stop();pendingAdd=null;/* Pending consultant drafts remain in memory; no project revision or model call. */}
+ if(!$('#studio').hidden){endWalk();stopPlanMove();reader.stop();pendingAdd=null;/* Pending consultant drafts remain in memory; no project revision or model call. */}
  projectsView?.close?.();$('#studio').hidden=true;$('#welcome').hidden=true;$('#projects-page').hidden=true;$('#collections-page').hidden=false;$('#collections-return-design').hidden=!project;$('#collections-status').textContent='';syncCollectionTab(tab);markNav('collections');
  if(roomKind&&tab==='rooms')requestAnimationFrame(()=>$('#collection-'+roomKind)?.scrollIntoView({block:'start',behavior:'auto'}));
  else window.scrollTo({top:0,behavior:'auto'});return true;
@@ -687,12 +732,12 @@ $('#collections-return-design').addEventListener('click',()=>{if(!project)return
 function openBrief(kind=null){showWelcome();if(kind){const input=$('#brief-kind');if(input&&[...input.options].some(o=>o.value===kind)){input.value=kind;input.dispatchEvent(new Event('change',{bubbles:true}));}}markNav('designer');scrollToSection('#brief-mount');$('#brief-kind')?.focus({preventScroll:true});}
 $('#save').addEventListener('click',save);$('#load').addEventListener('click',load);
 $('#export').addEventListener('click',()=>{if(!project)return;const data={format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project,estimate:estimate(project),review:reviewProject(project,activeBudget),bom:bom(project)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=make('a',{href:url,download:'elka-concept-'+project.id+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Concept package exported. Factory review required.','تم تصدير ملف التصميم المبدئي. يلزم تدقيق المصنع.')});
-document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden)return;if(e.key==='Escape'&&$('#plan-group-controls')?.open&&groupUsable()){e.preventDefault();resetGroup(true);return;}if(e.key==='Escape'&&alignment){e.preventDefault();clearAlignment();alignmentStatus('Alignment preview cancelled. Design unchanged.','تم إلغاء معاينة المحاذاة. لم يتغيّر التصميم.');return;}if(e.key==='Escape'&&moveMode){e.preventDefault();if(cancelPlanDrag()){planMoveHint('Movement cancelled. Design unchanged.','تم إلغاء النقل. لم يتغيّر التصميم.');}else stopPlanMove();return;}if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'){pendingAdd=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
-window.addEventListener('resize',()=>{if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&readerState==='speaking')reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
+document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||e.defaultPrevented)return;if(e.key==='Escape'&&walkState.active){e.preventDefault();endWalk();$('#walk-toggle').focus({preventScroll:true});return;}if(e.key==='Escape'&&$('#plan-group-controls')?.open&&groupUsable()){e.preventDefault();resetGroup(true);return;}if(e.key==='Escape'&&alignment){e.preventDefault();clearAlignment();alignmentStatus('Alignment preview cancelled. Design unchanged.','تم إلغاء معاينة المحاذاة. لم يتغيّر التصميم.');return;}if(e.key==='Escape'&&moveMode){e.preventDefault();if(cancelPlanDrag()){planMoveHint('Movement cancelled. Design unchanged.','تم إلغاء النقل. لم يتغيّر التصميم.');}else stopPlanMove();return;}if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'){pendingAdd=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
+window.addEventListener('resize',()=>{if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&readerState==='speaking')reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
 translate();
 presentationView=mountPresentation({renderPreview,getLanguage:()=>lang,onEdit:(next,details)=>{if(details?.aiDraft){showWorkspace('chat',{left:'chat',scroll:true});return;}if(details?.existing){if(project?.id===next.id){mode=details.returnMode==='plan'?'plan':'3d';showWorkspace('design');renderViews();(mode==='plan'?$('#view-plan'):$('#view-3d'))?.focus({preventScroll:true})}return;}if(mayReplace())openProject(next,Number.isFinite(details?.budget)?details.budget:null,details?.draftNote??'');}});
 function renderCurrentDesign(initialView='room'){
- if(!project)return;cancelPlanDrag();const p=current();if(initialView==='detail'&&!p)return;const entry=p?CATALOG.find(x=>x.type===p.type):null;
+ if(!project)return;endWalk();cancelPlanDrag();const p=current();if(initialView==='detail'&&!p)return;const entry=p?CATALOG.find(x=>x.type===p.type):null;
  presentationView.show(project,project.name,{existing:true,returnMode:mode,inspectId,operations:clone(operations),selectedId:p?.id??null,initialView,selectedLabel:entry?(p.type==='wardrobe'&&['sliding','sliding-mirror'].includes(interiorFor(p)?.front)?{en:pieceDisplayLabel(p,'en'),ar:pieceDisplayLabel(p,'ar')}:{en:entry.label,ar:entry.labelAr}):null});
 }
 $('#presentation').addEventListener('click',()=>renderCurrentDesign());

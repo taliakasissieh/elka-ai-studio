@@ -1,6 +1,7 @@
 import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {wallSegments,roomColumnZones} from './room-features.mjs';
+import {initialWalkPose,moveWalkPose,walkPoseValid} from './walk-camera.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 const colors={walnut:'#795037',oak:'#bf9568','light oak':'#d5bb93',white:'#e6e2db',black:'#333433',charcoal:'#333433',sand:'#d6bd9b',cream:'#e3d5bd',sage:'#9ba696',grey:'#96999a',gray:'#96999a',ash:'#b3a894',marble:'#e7e6e1',quartz:'#e5e0d6',granite:'#79756c',laminate:'#b8a98c'};
@@ -287,6 +288,7 @@ export function geometry(project,selected,az,options={}){
  for(let x=280;x<W;x+=280){box(x,-2,D/2,2,1,D,tint(floor,.91));for(let z=850+(x/280%3)*330;z<D;z+=1250)box(x-140,-2,z,278,1,2,tint(floor,.92));}
  const vertical=Math.cos(az)>0?'north':'south',horizontal=Math.sin(az)>0?'west':'east';
  const walls=options.fullWalls?['north','south','west','east']:[vertical,horizontal];
+ if(options.walkCeiling===true)box(W/2,H+35,D/2,W,70,D,wall,null,0,0,0,0,'room-ceiling');
  for(const side of walls)for(const seg of wallSegments(r,side)){
    const {offsetMm,widthMm,yMm,heightMm}=seg,cy=yMm+heightMm/2,along=offsetMm+widthMm/2;
    if(side==='north'||side==='south')box(along,cy,side==='north'?-36:D+36,widthMm,heightMm,70,wall,null,0,0,0,0,'room-wall-'+side);
@@ -743,7 +745,7 @@ export function defaultNativeOrbit(project){
 }
 
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[],lastEye=null;
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[],lastEye=null,walkPose=null,walkExtra=[],walkPrevious=null,walkStatus={active:false,blocked:false,reason:null,pose:null};
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
@@ -769,8 +771,37 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Interactive 3D design. Arrow keys orbit, plus/minus zoom, Home resets, Enter cycles furniture selection.');canvas.style.touchAction='none';
  const schedule=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(()=>{frame=0;draw();})};
  const CAMERA_KEYS=new Set(['orbit','eye','front','top','left','right','back']);
+ const normalLabel='Interactive 3D design. Arrow keys orbit, plus/minus zoom, Home resets, Enter cycles furniture selection.';
+ const walkLabel='Interactive first-person room view. Drag to look; W/S or up/down move; A/D strafe; left/right turn; Home returns to starting point.';
+ const getWalkState=()=>({...walkStatus,pose:walkStatus.pose?{...walkStatus.pose}:null});
+ function reportWalk(blocked=false,reason=null){walkStatus={active:camera==='walk'&&!!walkPose,blocked,reason,pose:walkPose?{...walkPose}:null};options.onWalkChange?.(getWalkState());return getWalkState();}
+ // Include actual currently operated geometry protruding beyond the canonical
+ // piece bounds. It is view-only and cached per project/operation update.
+ function updateWalkObstacles(){
+  walkExtra=[];const active=Object.entries(viewOptions.operations||{}).filter(([id,o])=>o?.door>0||o?.drawer>0).map(([id])=>id);if(!active.length||!project)return;
+  const boxes=new Map();for(const f of geometry(project,null,0,{operations:viewOptions.operations})){if(!active.includes(f.id))continue;let b=boxes.get(f.id);if(!b){b={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};boxes.set(f.id,b);}for(const v of f.vs)for(let i=0;i<3;i++){b.lo[i]=Math.min(b.lo[i],v[i]);b.hi[i]=Math.max(b.hi[i],v[i]);}}
+  walkExtra=[...boxes.values()].map(({lo,hi})=>({x:lo[0],y:lo[1],z:lo[2],w:hi[0]-lo[0],h:hi[1]-lo[1],d:hi[2]-lo[2]}));
+ }
+ function enterWalk(){
+  if(camera==='walk'&&walkPose)return true;
+  if(!project||options.preview||viewOptions.focusId!=null){reportWalk(true,'no-clear-position');return false;}
+  updateWalkObstacles();const start=initialWalkPose(project,{extraObstacles:walkExtra});if(!start){reportWalk(true,'no-clear-position');return false;}
+  walkPrevious={camera,requestedCamera,az,el,zoom,pan:pan.slice()};walkPose=start;requestedCamera=camera='walk';
+  canvas.setAttribute('aria-label',walkLabel);reportWalk();options.onViewChange?.('walk');schedule();return true;
+ }
+ function exitWalk(reason=null){
+  if(camera!=='walk')return false;
+  const prior=walkPrevious;walkPose=null;walkPrevious=null;walkExtra=[];
+  if(prior){({camera,requestedCamera,az,el,zoom,pan}=prior);}else applyView('orbit',true);
+  canvas.setAttribute('aria-label',normalLabel);reportWalk(!!reason,reason);options.onViewChange?.(camera);schedule();return true;
+ }
+ function resetWalk(){if(camera!=='walk')return false;updateWalkObstacles();const start=initialWalkPose(project,{extraObstacles:walkExtra});if(!start){exitWalk('no-clear-position');return false;}walkPose=start;reportWalk();schedule();return true;}
+ function walkMotion(motion){if(camera!=='walk'||!walkPose)return getWalkState();const result=moveWalkPose(project,walkPose,{...motion,extraObstacles:walkExtra});walkPose=result.pose;reportWalk(result.blocked,result.reason);if(result.changed)schedule();return getWalkState();}
+ const walkStep=direction=>{const step={forward:{forwardMm:200},back:{forwardMm:-200},left:{strafeMm:-200},right:{strafeMm:200},'turn-left':{yawDelta:.15},'turn-right':{yawDelta:-.15},'look-up':{pitchDelta:.10},'look-down':{pitchDelta:-.10}}[direction];return step?walkMotion(step):getWalkState();};
  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
  function applyView(key,force=false){
+  if(key==='walk'){enterWalk();return;}
+  if(camera==='walk'&&CAMERA_KEYS.has(key)){walkPose=null;walkPrevious=null;walkExtra=[];canvas.setAttribute('aria-label',normalLabel);camera=key;reportWalk();}
   if(!CAMERA_KEYS.has(key)||(!force&&requestedCamera===key))return;
   requestedCamera=key;camera=key;zoom=1;pan=[0,0];
   if(key==='orbit'){const initial=options.preview?{az:.58,el:.47}:defaultNativeOrbit(project);az=options.az??initial.az;el=options.el??initial.el;}
@@ -806,6 +837,26 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const focal=hh/(2*clamp(required*1.10,.50,.90))*zoom,near=45,px=ww/Math.max(1,canvas.getBoundingClientRect().width),py=hh/Math.max(1,canvas.getBoundingClientRect().height);
   return {eye,forward,projectPoint(v){const q=v.map((x,i)=>x-eye[i]),depth=dot(q,forward);if(depth<=near)return null;return [ww/2+focal*dot(q,right)/depth+pan[0]*px,hh/2-focal*dot(q,up)/depth+pan[1]*py,span*(2*near/depth-1)];}};
  }
+ // A genuine standing camera needs continuous floor/walls when a polygon
+ // straddles its near plane. Clip in world coordinates, preserving attributes.
+ function walkProjection(ww,hh,span){
+  const {x,y,z,yaw,pitch}=walkPose,eye=[x,y,z],forward=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)],right=norm(cross(forward,[0,1,0])),up=norm(cross(right,forward)),near=45,focal=hh/(2*Math.tan(Math.PI*62/360));
+  const depth=v=>dot(v.map((q,i)=>q-eye[i]),forward);
+  const projectPoint=v=>{const q=v.map((a,i)=>a-eye[i]),d=dot(q,forward);return [ww/2+focal*dot(q,right)/d,hh/2-focal*dot(q,up)/d,span*(2*near/d-1)];};
+  const clipFace=f=>{
+   const depths=f.vs.map(depth);if(depths.every(d=>d>=near))return [f];if(depths.every(d=>d<near))return [];
+   const output=[];
+   // Split original quads into the same triangles as the ordinary renderer.
+   for(const ids of [[0,1,2],[0,2,3]]){
+    let poly=ids.map(i=>({v:f.vs[i],n:f.vn?.[i],e:f.edge?.[i]}));const clipped=[];
+    for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=depth(a.v)-near,db=depth(b.v)-near;
+     if(da>=0)clipped.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db),mix=(x,y)=>x&&y?x.map((v,j)=>v+(y[j]-v)*t):undefined;const n=mix(a.n,b.n);clipped.push({v:mix(a.v,b.v),n:n?norm(n):undefined,e:mix(a.e,b.e)});}}
+    for(let i=1;i+1<clipped.length;i++){const a=[clipped[0],clipped[i],clipped[i+1],clipped[i+1]];output.push({...f,vs:a.map(p=>p.v),vn:f.vn?a.map(p=>p.n):undefined,edge:f.edge?a.map(p=>p.e):null});}
+   }
+   return output;
+  };
+  return {eye,forward,projectPoint,clipFace};
+ }
  function draw(){
   if(!project||disposed)return;
   const rect=canvas.getBoundingClientRect(),ratio=Math.min(options.pixelRatio??(devicePixelRatio||1),2,Math.sqrt(3200000/Math.max(1,rect.width*rect.height))),ww=Math.max(1,Math.round(rect.width*ratio)),hh=Math.max(1,Math.round(rect.height*ratio));
@@ -821,8 +872,8 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   const extent=v=>Math.max(...corners.map(p=>component(p,v)))-Math.min(...corners.map(p=>component(p,v))),mid=v=>(Math.max(...corners.map(p=>component(p,v)))+Math.min(...corners.map(p=>component(p,v))))/2;
   const scale=Math.min(ww*.89/extent(right),hh*.89/extent(up))*zoom,rx=mid(right),uy=mid(up);
   const projectPoint=v=>{const a=v.map((x,i)=>x-center[i]);return [ww/2+(component(a,right)-rx)*scale+pan[0]*ratio,hh/2-(component(a,up)-uy)*scale+pan[1]*ratio,dot(a,cam)];};
-  const eye=camera==='eye'?eyeProjection(r,ww,hh,span):null;lastEye=eye?{position:eye.eye.slice(),inside:eye.eye[0]>=0&&eye.eye[0]<=r.w&&eye.eye[2]>=0&&eye.eye[2]<=r.d}:null;
-  projected=(detail?detail.faces:geometry(project,selected,az,viewOptions)).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))})).filter(f=>f.p.every(Boolean));
+  const walking=camera==='walk'&&!!walkPose,eye=walking?walkProjection(ww,hh,span):camera==='eye'?eyeProjection(r,ww,hh,span):null;lastEye=eye?{position:eye.eye.slice(),inside:eye.eye[0]>=0&&eye.eye[0]<=r.w&&eye.eye[2]>=0&&eye.eye[2]<=r.d}:null;
+  projected=(detail?detail.faces:geometry(project,selected,az,walking?{...viewOptions,fullWalls:true,walkCeiling:true}:viewOptions)).filter(f=>{if(!perspective&&!eye)return dot(f.n,cam)>.00001;const mid=f.vs[0].map((_,i)=>f.vs.reduce((sum,v)=>sum+v[i],0)/f.vs.length);return dot(f.n,(eye?eye.eye:center.map((v,i)=>v+cam[i]*cameraDistance)).map((v,i)=>v-mid[i]))>.00001}).flatMap(f=>walking?eye.clipFace(f):[f]).map(f=>({...f,p:f.vs.map(eye?eye.projectPoint:projectPoint),color:tint(f.c,.70+.30*Math.max(0,dot(f.n,norm([.5,1,.6]))))})).filter(f=>f.p.every(Boolean));
   if(gl){gl.viewport(0,0,ww,hh);gl.clearColor(.945,.934,.91,1);gl.clearDepth(1);gl.enable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);
    const paint=polys=>{const verts=[];for(const f of polys)for(const i of [0,1,2,0,2,3]){const [x,y,z]=f.p[i];verts.push(x/ww*2-1,1-y/hh*2,-z/span,...(f.vn?.[i]?tint(f.c,.70+.30*Math.max(0,dot(f.vn[i],norm([.5,1,.6])))):f.color),...f.vs[i].map(q=>q/1000),f.material,...(f.edge?.[i]??[0,0,0,0]),f.material===5&&f.glazing?-f.glazing.opacity:f.grip||0);}
     gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(col);gl.enableVertexAttribArray(matAttr);gl.enableVertexAttribArray(edgeAttr);gl.enableVertexAttribArray(gripAttr);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,60,0);gl.vertexAttribPointer(col,3,gl.FLOAT,false,60,12);gl.vertexAttribPointer(matAttr,4,gl.FLOAT,false,60,24);gl.vertexAttribPointer(edgeAttr,4,gl.FLOAT,false,60,40);gl.vertexAttribPointer(gripAttr,1,gl.FLOAT,false,60,56);gl.drawArrays(gl.TRIANGLES,0,verts.length/15);};
@@ -837,16 +888,17 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  const coords=e=>[e.clientX,e.clientY];
  listen(canvas,'pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2)return;canvas.setPointerCapture?.(e.pointerId);points.set(e.pointerId,coords(e));if(points.size===1){moved=false;origin=coords(e);}else{moved=true;const [a,b]=[...points.values()];lastPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
  listen(canvas,'pointermove',e=>{if(!points.has(e.pointerId))return;const old=points.get(e.pointerId),now=coords(e),dx=now[0]-old[0],dy=now[1]-old[1];points.set(e.pointerId,now);if(origin&&Math.hypot(now[0]-origin[0],now[1]-origin[1])>4)moved=true;if(!moved)return;
+  if(camera==='walk'){if(points.size>=2){const [a,b]=[...points.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(lastPinch>0&&d>0)walkMotion({forwardMm:clamp((d-lastPinch)*4,-200,200)});lastPinch=d;}else walkMotion({yawDelta:clamp(dx*.005,-.3,.3),pitchDelta:clamp(-dy*.004,-.3,.3)});return;}
   if(points.size>=2){const [a,b]=[...points.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(lastPinch>0&&d>0)zoom=clamp(zoom*d/lastPinch,.45,4);lastPinch=d;pan[0]+=dx/2;pan[1]+=dy/2;}else if(e.shiftKey||e.buttons===2||e.buttons===4){pan[0]+=dx;pan[1]+=dy;}else{if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}az+=dx*.008;el=clamp(el+dy*.006,camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}schedule();
  });
  const end=e=>{if(!points.has(e.pointerId))return;if(e.type==='pointerup'&&!moved&&points.size===1)choose(e.clientX,e.clientY);points.delete(e.pointerId);if(points.size===0){lastPinch=0;origin=null;}};
  listen(canvas,'pointerup',end);listen(canvas,'pointercancel',end);listen(canvas,'lostpointercapture',end);listen(canvas,'contextmenu',e=>e.preventDefault());
- listen(canvas,'wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.0015),.45,4);schedule();},{passive:false});
- function reset(){applyView('orbit',true);options.onViewChange?.('orbit');schedule();}
- listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
+ listen(canvas,'wheel',e=>{e.preventDefault();if(camera==='walk'){walkMotion({forwardMm:clamp(-e.deltaY*1.5,-250,250)});return;}zoom=clamp(zoom*Math.exp(-e.deltaY*.0015),.45,4);schedule();},{passive:false});
+ function reset(){if(camera==='walk'){resetWalk();return;}applyView('orbit',true);options.onViewChange?.('orbit');schedule();}
+ listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(camera==='walk'){if(e.metaKey||e.ctrlKey||e.altKey)return;const action={ArrowUp:'forward',w:'forward',W:'forward',ArrowDown:'back',s:'back',S:'back',a:'left',A:'left',d:'right',D:'right',ArrowLeft:'turn-left',ArrowRight:'turn-right',PageUp:'look-up',PageDown:'look-down','+':'forward','=':'forward','-':'back'}[k];if(action){e.preventDefault();walkStep(action);return;}if(k==='Escape'){e.preventDefault();exitWalk();return;}}if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
  applyView(options.camera||'orbit',true);
- return {render(p,s,opts={}){const fresh=project===null||project.id!==p.id;project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(fresh&&!options.preview&&(opts.camera??requestedCamera)==='orbit')applyView('orbit',true);else if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};schedule();},getView:()=>camera,getCameraPose:()=>({camera,az,el,zoom,pan:pan.slice()}),getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+ return {render(p,s,opts={}){const fresh=project===null||project.id!==p.id;project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(camera==='walk'){if(fresh){exitWalk('project-changed');}else{updateWalkObstacles();if(!walkPoseValid(project,walkPose,{extraObstacles:walkExtra}))exitWalk('no-clear-position');else if(opts.camera&&opts.camera!=='walk')applyView(opts.camera);}}else if(fresh&&!options.preview&&(opts.camera??requestedCamera)==='orbit')applyView('orbit',true);else if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};if(camera==='walk'){updateWalkObstacles();if(!walkPoseValid(project,walkPose,{extraObstacles:walkExtra}))exitWalk('no-clear-position');}schedule();},enterWalk,exitWalk:()=>exitWalk(),resetWalk,walkStep,getWalkState,getView:()=>camera,getCameraPose:()=>({camera,az,el,zoom,pan:pan.slice()}),getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
 }
 
 // The proposed-design preview draws the identical editable object, not an AI-generated image.

@@ -338,3 +338,35 @@ footer p{flex:1;margin:0}
 .glazing-profile-swatch[data-glazing-profile=bronze-smoked] .glazing-profile-pane{opacity:.65}
 .glazing-profile-swatch[data-glazing-profile=soft-frosted] .glazing-profile-pane{opacity:.92;backdrop-filter:blur(5px)}
 .glazing-profile-front-note{padding:8px;background:#f6e4ce;color:#734621;border-inline-start:2px solid #b07a39;font-size:12px;line-height:1.5}
+
+/* Heritage walkthrough: physical directions stay fixed even in RTL. */
+#studio .walk-panel{padding:10px 13px;background:#f6efe5;color:#3b2e23;min-width:0;border-block-end:1px solid #d8caba}
+.walk-panel[hidden],.walk-panel [hidden]{display:none!important}
+.walk-header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.walk-header>div{min-width:0;display:grid;gap:3px}
+.walk-header strong{font-size:14px}.walk-header small{font-size:11px;color:#6f5a48}
+.walk-panel button{min-height:44px;min-width:44px;white-space:normal}
+.walk-header button{flex:0 0 auto;max-width:48%}
+.walk-header button[aria-pressed=true]{background:#5a3823;border-color:#5a3823;color:white}
+.walk-pads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:8px;direction:ltr}
+.walk-pad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;border:1px solid #d7c6b3;min-width:0;padding:6px;margin:0;border-radius:4px}
+.walk-pad legend{font-size:12px;font-weight:600;padding-inline:3px}
+[dir=rtl] .walk-pad legend{direction:rtl}
+.walk-pad button{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 2px;background:#fffaf2;border-color:#cbb8a3;color:#4b3829;line-height:1.12;gap:2px;touch-action:manipulation}
+.walk-pad button span{font-size:19px;line-height:1}.walk-pad button small{font-size:10px;text-align:center}
+[dir=rtl] .walk-pad button small{direction:rtl}
+.walk-pad button:active{background:#e5d8c6}.walk-pad button:focus-visible,.walk-panel button:focus-visible{outline:2px solid #5a3823;outline-offset:2px}
+.walk-actions{display:flex;flex-wrap:wrap;gap:6px}.walk-actions button{flex:1 1 135px;font-size:12px}
+#walk-help,#walk-status{font-size:12px;line-height:1.45;margin:7px 0 0;overflow-wrap:anywhere}
+#walk-status:empty{display:none}#walk-status[data-blocked=true]{color:#873c27;font-weight:600}
+@media(max-width:560px){#studio .walk-panel{padding:9px 10px}.walk-pad{padding:5px;gap:3px}.walk-pads{gap:6px}.walk-pad button small{font-size:9px}}
+/* A real physical D-pad layout, with forward/back and look up/down centered. */
+.walk-pad button:is([data-walk-action=forward],[data-walk-action=back],[data-walk-action=look-up],[data-walk-action=look-down]){grid-column:1/-1}
+/* Fit movement and orientation beneath the live image on normal phones/tablets. */
+@media(min-width:370px){
+ .walk-pad{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .walk-pad button:is([data-walk-action=forward],[data-walk-action=look-up]){grid-column:2;grid-row:1}
+ .walk-pad button:is([data-walk-action=left],[data-walk-action=turn-left]){grid-column:1;grid-row:1}
+ .walk-pad button:is([data-walk-action=right],[data-walk-action=turn-right]){grid-column:3;grid-row:1}
+ .walk-pad button:is([data-walk-action=back],[data-walk-action=look-down]){grid-column:2;grid-row:2}
+}
