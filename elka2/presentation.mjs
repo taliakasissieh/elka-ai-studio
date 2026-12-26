@@ -150,7 +150,7 @@ export function mountPresentation({root=globalThis.document,renderPreview,getLan
     lightingButtons.forEach((b,i)=>{b.textContent=i?tr(lang,'Evening','مساء'):tr(lang,'Day','نهار');b.setAttribute('aria-pressed',String(lightingMode===(i?'evening':'day')));b.disabled=state==='loading';});
     qualities.setAttribute('aria-label',tr(lang,'Preview resolution','دقة المعاينة'));
     qualityButtons.forEach((b,i)=>{b.textContent=tr(lang,tiers[i].en,tiers[i].ar);b.setAttribute('aria-pressed',String(i===tierIndex));b.disabled=state==='loading';});
-    edit.textContent=current.details?.aiDraft?tr(lang,'Return to proposal review','العودة إلى مراجعة الاقتراح'):hasWalk()?tr(lang,'Return to walkthrough','العودة إلى التجوّل'):current.details?.existing?tr(lang,'Return to editable studio','العودة إلى الاستوديو القابل للتعديل'):tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
+    edit.textContent=current.details?.notchDraft?tr(lang,'Return to layout comparison','العودة إلى مقارنة التقسيمات'):current.details?.aiDraft?tr(lang,'Return to proposal review','العودة إلى مراجعة الاقتراح'):hasWalk()?tr(lang,'Return to walkthrough','العودة إلى التجوّل'):current.details?.existing?tr(lang,'Return to editable studio','العودة إلى الاستوديو القابل للتعديل'):tr(lang,'Open editable design','افتح التصميم القابل للتعديل');
     saveRender.textContent=tr(lang,'Save render','حفظ صورة العرض');saveRender.setAttribute('aria-describedby',id+'-save-status');saveRender.disabled=state!=='ready'||image.hidden;
     styleText.textContent=tr(lang,'Show optional presentation styling (not included in the furniture estimate)','عرض تنسيق المشهد الاختياري (غير مشمول في تقدير الأثاث)');
     styling.hidden=renderView()!=='room'||!!current.details?.inspectId;
