@@ -571,3 +571,30 @@ await byClass(shelfPanel,'designer-preview').click();await byClass(shelfPanel,'d
 assert.equal(customShelfApplied,1);assert.deepEqual(customShelfPanelProject.pieces[0].shelfHeightsMm,[300,815,1700]);
 assert.notEqual(projectRevision(customShelfPanelProject),shelfPanelRev);
 console.log('PASS: custom shelf elevations remain exact through fixture-only finish preview and explicit approval, bilingual current/proposed priced subtotal and incomplete budget warning.');
+
+// Custom right hinge only: fixture-only unrelated finish edit must retain
+// the actual hinge and its incomplete quote until explicitly applied.
+let hingePanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',w:600,d:600,h:900,x:500,z:500,rotation:90,finish:'walnut',doorHinge:'right'}}),hingePanelLang='en',hingePanelApplied=0;
+const hingePanelRev=projectRevision(hingePanelProject);
+const hingePanel=mountDesignerPanel({root:doc,getProject:()=>hingePanelProject,getLanguage:()=>hingePanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:hingePanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(hingePanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].doorHinge,'right');return true;},
+ onApply:(proposal,review)=>{hingePanelApplied++;hingePanelProject=approveProposal(hingePanelProject,proposal,review).project;return true;}});
+assert.match(byClass(hingePanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(hingePanel,'designer-current-warning').textContent,/right when facing the cabinet front/);
+await hingePanel.refreshStatus();byClass(hingePanel,'designer-prompt').value='Change selected finish';await byClass(hingePanel,'designer-form').submit();
+assert.equal(projectRevision(hingePanelProject),hingePanelRev);
+assert.equal(byClass(hingePanel,'designer-review').hidden,false);
+assert.match(byClass(hingePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(hingePanel,'designer-review-note').textContent,/Actual hinge hardware, drilling and fitting are unquoted/);
+assert.match(byClass(hingePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(hingePanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+hingePanelLang='ar';hingePanel.setLanguage();
+assert.match(byClass(hingePanel,'designer-current-warning').textContent,/بمفصلات على اليمين عند مواجهة واجهة الخزانة/);
+assert.match(byClass(hingePanel,'designer-review-note').textContent,/المفصلات والملحقات الفعلية والتخريم والتركيب الخاص غير مسعّرة/);
+assert.match(byClass(hingePanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(hingePanel,'designer-preview').click();await byClass(hingePanel,'designer-apply').click();
+assert.equal(hingePanelApplied,1);assert.equal(hingePanelProject.pieces[0].doorHinge,'right');
+assert.notEqual(projectRevision(hingePanelProject),hingePanelRev);
+console.log('PASS: actual custom right hinge preserved during fixture-only finish preview and explicit approval, bilingual current/proposed subtotal and budget uncertainty.');

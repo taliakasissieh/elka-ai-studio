@@ -42,8 +42,9 @@ export function buildTechnicalPackage(project,budget=null){
  const projectData={format:'ELKA-2.0-concept-v1',manufacturingStatus:STATUS,nativeImportVerified:false,project:p,estimate:q,review,bom:b,...(footprint?{roomFootprint:footprint}:{}),...(budget===null?{}:{budgetJOD:budget})};
  const components=csv(['status','id','type','width_mm','depth_mm','height_mm','x_mm','z_mm','elevation_mm','rotation_deg','world_width_mm','world_depth_mm','finish','quantity','reference_amount_JOD','price_scope','unquoted_options','custom_shelf_underside_elevations_mm'],
  p.pieces.map(item=>{const line=lines.get(item.id),world=bounds(item),flags=Object.entries(line).filter(([k])=>k.endsWith('PriceStatus')).map(([,v])=>v);return [STATUS,item.id,item.type,item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d,item.finish,1,line.amount,line.priceStatus??'provisional',flags.join('; '),item.shelfHeightsMm?.length?item.shelfHeightsMm:''];}));
- const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json','shelf_underside_elevation_mm'],
- b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'',row.elevationMm??'']));
+ const customHinges=b.panels.some(row=>row.hingeSide);
+ const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json','shelf_underside_elevation_mm',...(customHinges?['hinge_side_concept']:[])],
+ b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'',row.elevationMm??'',...(customHinges?[row.hingeSide??'']:[])]));
  const roomHeader=['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm','utility_height_from_floor_mm'];
  const roomRows=[[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'','',''],
  ...(p.room.features??[]).map(f=>[STATUS,f.type,f.id,f.wall,'','',f.widthMm,'',f.heightMm,f.offsetMm,f.sillMm,'']),
@@ -82,6 +83,7 @@ with a leading apostrophe. Exact source text and IDs are in project.json.
 ملف مراجعة مبدئي غير صالح للتصنيع. لا يوجد اعتماد استيراد Cabinet Vision.
 الأسعار إرشادية وليست عرض سعر معتمداً؛ يلزم تدقيق المصنع والمورد.
 ${footprint?'Measured missing-corner footprint: the omitted area is outside the room, not a column or priced construction. Six actual wall runs, net usable floor area and exact outline are in project.json. Inner return openings are not supported. Site measurements and structural verification are required; no structural approval.\n':''}`;
- const files=[{name:'README.txt',text:readme},{name:'project.json',text:json(projectData)},{name:'components.csv',text:components},{name:'panel-envelopes.csv',text:panels},{name:'room-measurements.csv',text:room},{name:'review-checks.csv',text:checks}];
+ const hingeNote=customHinges?'Custom hinge side is a visual operation/boring intent only; hardware and fitting unquoted, factory verification required.\n':'';
+ const files=[{name:'README.txt',text:readme+hingeNote},{name:'project.json',text:json(projectData)},{name:'components.csv',text:components},{name:'panel-envelopes.csv',text:panels},{name:'room-measurements.csv',text:room},{name:'review-checks.csv',text:checks}];
  return {filename:'elka-technical-review-'+p.id+'.zip',files,bytes:storedZip(files)};
 }

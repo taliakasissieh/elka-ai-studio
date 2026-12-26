@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,validate} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,validate} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {resolveOperablePart} from './part-operation.mjs';
 import {wallSegments,roomColumnZones} from './room-features.mjs';
@@ -427,14 +427,16 @@ export function geometry(project,selected,az,options={}){
    const movement=state?cabinetOperationPlan(p,state).transforms:{};
    // Legacy view-only removal remains for saved UI compatibility, but a supplied real operation
    // state always renders the actual closed or moved front.
-   const inspect=options.inspectId===id&&!state,glazing=glazingProfilePlan(p);
+   const inspect=options.inspectId===id&&!state,glazing=glazingProfilePlan(p),hinge=doorHingeFor(p);
    for(const boxPlan of plan.boxes||[]){
     const {part,x,y,z,w:pw,h:ph,d:pd,material,finish:pf}=boxPlan;
     // View-only inspection removes fronts without changing the underlying config, price or BOM.
     if(inspect&&(/^door-/.test(part)||/^drawer-front-/.test(part)))continue;
     const glass=material==='glass',mirror=material==='mirror',sliding=['sliding','sliding-mirror'].includes(plan.config?.front),customGlass=glass&&glazing?.color?glazing:null,faceStart=out.length,col=glass?rgb(customGlass?.color??'#a5bdb7'):mirror?rgb('#d0d7d6'):material==='drawer'?tint(finish(pf||p.finish),.88):finish(pf||p.finish);
     const code=glass?5:mirror?15:material==='stone'?2:/walnut|oak|ash/.test(String(pf||p.finish))?1:0;
-    const op=movement?.[part],grip=glass||mirror||sliding?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(Number(part.split('-')[1])%2?2:3):0;
+    // Reverse the existing surface-only grip cue for the single-leaf hinge.
+    // Glass and sliding fronts still have no grip cue; no hardware geometry is added.
+    const op=movement?.[part],grip=glass||mirror||sliding?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(hinge==='right'||Number(part.split('-')[1])%2===0?3:2):0;
     if(op?.kind==='rotate'&&Math.abs(op.angleRadians)>1e-9){
       const a=op.angleRadians,ca=Math.cos(a),sa=Math.sin(a),dx=x-op.pivotX,dz=z-op.pivotZ;
       const lx=op.pivotX+dx*ca+dz*sa,lz=op.pivotZ-dx*sa+dz*ca,ct=Math.cos(theta),st=Math.sin(theta);
@@ -763,7 +765,9 @@ export function geometry(project,selected,az,options={}){
 // Isolated component presentation intentionally excludes other pieces and room architecture.
 export function detailGeometry(project,{focusId,operations,inspectId}={}){
  const p=project.pieces.find(p=>p.id===focusId);if(!p)throw Error('Selected furniture required for detail preview');
- const op=operations?.[focusId],az=(p.rotation||0)*Math.PI/180+(op?.door>.01?.38:.34),el=op?.drawer>.01?.31:.19;
+ // For an operated right-hinged leaf, view its interior from the
+ // opposite side of the hinge. Closed and legacy detail cameras stay unchanged.
+ const op=operations?.[focusId],rightOpen=doorHingeFor(p)==='right'&&op?.door>.01&&!!cabinetOperationPlan(p,op).transforms['door-1'],az=(p.rotation||0)*Math.PI/180+(rightOpen?-.38:op?.door>.01?.38:.34),el=op?.drawer>.01?.31:.19;
  const faces=geometry(project,null,az,{focusId,operations,inspectId,styledFurniture:false}),vertices=faces.flatMap(f=>f.vs);
  if(!vertices.length)throw Error('Selected furniture has no renderable geometry');
  const min=[0,1,2].map(i=>Math.min(...vertices.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...vertices.map(v=>v[i])));

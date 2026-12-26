@@ -3,7 +3,7 @@
 import {validate,estimate,interiorFor,hasUnquotedOptions} from './model.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 
-const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions'];
+const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges'];
 const money=n=>Math.round(n*100)/100;
 const validBudget=n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1000000;
 const copy=x=>structuredClone(x);
@@ -47,7 +47,7 @@ export function buildProjectsQuote(project,budget=null){
   const p=pieces.get(item.id);
   return {id:p.id,type:p.type,label:pieceDisplayLabel(p,'en'),labelAr:pieceDisplayLabel(p,'ar'),quantity:1,
    dimensions:{w:p.w,d:p.d,h:p.h},finish:p.finish,
-   ...(p.shelfHeightsMm?.length?{shelfHeightsMm:copy(p.shelfHeightsMm)}:{}),
+   ...(p.shelfHeightsMm?.length?{shelfHeightsMm:copy(p.shelfHeightsMm)}:{}),...(p.doorHinge==='right'?{doorHinge:'right'}:{}),
    amount:item.amount,priceStatus:item.priceStatus??'provisional',
    excludedItems:exclusions.filter(x=>x.id===p.id),
    unquotedOptions:unquotedOptions.filter(x=>x.id===p.id),

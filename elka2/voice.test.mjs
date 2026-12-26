@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -778,3 +778,36 @@ const resetNotch=applyEdit(notchedLaundry,{op:'room',patch:{notch:null}});
 assert.deepEqual(resetNotch,utilityProject);
 assert.equal(designSpeechSummary(resetNotch,{estimate:estimate(resetNotch)}),utilityEn);
 console.log('PASS: measured L-shaped room missing-corner dimensions, exact localized net modeled floor area, all four physical corners, site/accessibility caveat, unchanged quote and prior utility/laundry warnings, rectangle reset.');
+
+
+// Actual custom right hinge of eligible single hinged/glass leaf: local
+// direction is relative to cabinet front, not room rotation or RTL.
+let hingeVoice=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'private-hinge',w:600,d:600,h:900,x:500,z:500,rotation:90,interior:{front:'hinged',shelves:1,drawers:0,hanging:'none'}}});
+const hingeVoiceBase=structuredClone(hingeVoice),hingeVoiceQ0=estimate(hingeVoice);
+assert.equal(unquotedDoorHingeNote(hingeVoice),'');
+hingeVoice=applyEdit(hingeVoice,{op:'update',id:'private-hinge',patch:{doorHinge:'right'}});
+const hingeVoiceQ=estimate(hingeVoice),hingeVoiceEn=designSpeechSummary(hingeVoice,{estimate:hingeVoiceQ}),hingeVoiceAr=designSpeechSummary(hingeVoice,{lang:'ar-JO',estimate:hingeVoiceQ});
+assert.equal(hingeVoiceQ0.total,hingeVoiceQ.total);
+assert.equal(hingeVoiceQ.items[0].doorHingePriceStatus,'unquoted-door-hardware-configuration');
+assert.deepEqual(hingeVoiceQ.unquotedDoorHinges,[{id:'private-hinge',type:'base',doorHinge:'right',reason:'CUSTOM_DOOR_HARDWARE_CONFIGURATION_UNQUOTED'}]);
+assert.match(hingeVoiceEn,/Single doors hinged on the right when facing the cabinet front/);
+assert.match(hingeVoiceEn,/Actual hinge hardware, drilling and fitting are unquoted/);
+assert.match(hingeVoiceEn,/Illustrative priced subtotal/);
+assert.match(hingeVoiceEn,/Full budget fit cannot be confirmed/);
+assert.match(hingeVoiceAr,/أبواب مفردة بمفصلات على اليمين عند مواجهة واجهة الخزانة/);
+assert.match(hingeVoiceAr,/المفصلات والملحقات الفعلية والتخريم والتركيب الخاص غير مسعّرة/);
+assert.match(hingeVoiceAr,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+assert.match(hingeVoiceAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(hingeVoiceEn+hingeVoiceAr,/private-hinge/);
+assert.match(designSpeechSummary(hingeVoice,{estimate:1250.25}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(hingeVoice,{lang:'ar-JO',estimate:1250.25}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+for(const rotation of [0,90,180,270])for(const front of ['hinged','glass']){
+ const rotated=applyEdit(hingeVoice,{op:'update',id:'private-hinge',patch:{rotation,interior:{front}}});
+ assert.match(unquotedDoorHingeNote(rotated),/right when facing the cabinet front/);
+}
+assert.equal(unquotedDoorHingeNote({pieces:[{...hingeVoice.pieces[0],w:1200}]}),'');
+assert.equal(unquotedDoorHingeNote({pieces:[{...hingeVoice.pieces[0],interior:{front:'open'}}]}),'');
+hingeVoice=applyEdit(hingeVoice,{op:'update',id:'private-hinge',patch:{doorHinge:'left'}});
+assert.deepEqual(hingeVoice,hingeVoiceBase);
+assert.equal(designSpeechSummary(hingeVoice,{estimate:estimate(hingeVoice)}),designSpeechSummary(hingeVoiceBase,{estimate:hingeVoiceQ0}));
+console.log('PASS: actual right hinge single leaf, all cardinal rotations and glass/hinged fronts, bilingual incomplete quote/JOD/fils, invalid unsupported suppressed and default left reset unchanged.');

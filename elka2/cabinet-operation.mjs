@@ -1,7 +1,7 @@
 import {roomNotchRect} from './room-footprint.mjs';
 // Concept view-only cabinet operation. Derived from the canonical interior or shared conceptual assembly plan.
 // Hinge axes and drawer travel are illustrative; no manufacturing/hardware safety certification.
-import {interiorPlan,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bounds,SLIDING_FRONTS} from './model.mjs';
+import {interiorPlan,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bounds,SLIDING_FRONTS,doorHingeFor} from './model.mjs';
 import {featureZone,roomColumnZones} from './room-features.mjs';
 const fraction=n=>Number.isFinite(n)?Math.max(0,Math.min(1,n)):0;
 const selected=(parts,part)=>parts===undefined||Array.isArray(parts)&&parts.includes(part);
@@ -22,7 +22,7 @@ export function cabinetOperationPlan(piece,state={}){
   for(let i=0;i<leaf.length;i++){const b=leaf[i],other=leaf[1-i],maxSlideMm=other.x-b.x;doors.push({part:b.part,mechanism:'sliding',track:b.track,maxSlideMm});
    const amount=b.part===selectedDoorPart?fraction(state?.door):0;if(amount)transforms[b.part]={kind:'slide',dx:maxSlideMm*amount};}
  }else for(let i=0;i<leaf.length;i++){
-  const b=leaf[i],hinge=i%2?'right':'left',dir=hinge==='left'?-1:1;
+  const b=leaf[i],hinge=leaf.length===1?(doorHingeFor(piece)??'left'):i%2?'right':'left',dir=hinge==='left'?-1:1;
   const d={part:b.part,hinge,pivotX:b.x+dir*b.w/2,pivotZ:b.z+b.d/2,maxAngleRadians:dir*Math.PI/2};
   doors.push(d);
   const amount=selected(state?.doorParts,b.part)?fraction(state?.door):0;
