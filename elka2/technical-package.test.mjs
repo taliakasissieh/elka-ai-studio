@@ -55,3 +55,14 @@ test('actual measured window, door, existing column and unusual safe ID; spreads
  assert.match(files.get('panel-envelopes.csv'),/door-1/);assert.match(files.get('review-checks.csv'),/LIGHTING_ELECTRICAL_TEMPLATE_REQUIRED/);
  assert.throws(()=>buildTechnicalPackage({}));assert.throws(()=>buildTechnicalPackage(p,-1));
 });
+test('custom shelf elevations preserved exactly in every technical schedule and incomplete estimate',()=>{
+ let p=newProject('custom');p=applyEdit(p,{op:'add',piece:{id:'ward',type:'wardrobe',x:1000,z:1000,finish:'oak',interior:{front:'open',shelves:3,drawers:0,hanging:'none',panelMm:18}}});
+ const baseline=estimate(p).total;
+ p=applyEdit(p,{op:'update',id:'ward',patch:{shelfHeightsMm:[300,700,1300]}});
+ const pkg=buildTechnicalPackage(p,7000),files=new Map(pkg.files.map(f=>[f.name,f.text])),d=JSON.parse(files.get('project.json'));
+ const components=parseCsv(files.get('components.csv')),panels=parseCsv(files.get('panel-envelopes.csv'));
+ assert.equal(components[0].at(-1),'custom_shelf_underside_elevations_mm');assert.equal(components[1].at(-1),'[300,700,1300]');
+ assert.equal(panels[0].at(-1),'shelf_underside_elevation_mm');assert.deepEqual(panels.slice(1).filter(r=>/^shelf-/.test(r[3])).map(r=>Number(r.at(-1))),[300,700,1300]);
+ assert.equal(d.estimate.total,baseline);assert.deepEqual(d.estimate.unquotedShelfPositions,[{id:'ward',type:'wardrobe',shelfHeightsMm:[300,700,1300],reason:'CUSTOM_SHELF_POSITION_MACHINING_UNQUOTED'}]);
+ assert.match(files.get('README.txt'),/support verification are unquoted/);assert.match(files.get('review-checks.csv'),/UNQUOTED_SHELF_POSITIONS/);assert.match(files.get('review-checks.csv'),/BUDGET_INCOMPLETE/);
+});

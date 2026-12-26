@@ -355,3 +355,31 @@ footer .footer-mark{color:#f1e6d2}
 #studio .revision-item-description,#studio .revision-field span{font-size:11px;color:#6b5644;line-height:1.45;overflow-wrap:anywhere}
 #studio .revision-field{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:4px 0;border-block-start:1px solid #e2d6c5}
 #studio #workspace-history-content .workspace-history-actions button{min-height:44px;flex:1 1 95px}
+
+/* Optional professional pre-placement configuration, original walnut/cream. */
+#studio .library-config-toggle-row{margin:8px 0;display:grid;gap:4px}
+#studio #catalog-configure-toggle{min-height:44px;white-space:normal;font-size:12px}
+#studio #catalog-configure-toggle[aria-pressed=true]{background:#5a3823;color:#fff;border-color:#5a3823}
+#studio #catalog-configure-note{margin:0;line-height:1.4}
+#studio .configured-placement-panel{display:flex;align-items:start;justify-content:space-between;gap:8px;padding:11px 12px;background:#f6efe5;border-block:1px solid #d8caba;color:#4b3628;min-width:0}
+#studio .configured-placement-panel[hidden]{display:none!important}
+#studio .configured-placement-panel>div{min-width:0;display:grid;gap:4px}
+#studio .configured-placement-panel p{font-size:12px;line-height:1.45;margin:0;overflow-wrap:anywhere}
+#studio .configured-placement-panel small{font-size:11px;color:#725d49;line-height:1.4}
+#studio .configured-placement-panel button{min-height:44px;max-width:42%;white-space:normal;font-size:12px}
+.library-config-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:min(90dvh,760px);overflow:auto;margin:auto;padding:18px;border:1px solid #bda487;background:#f8f2e8;color:#493423;box-shadow:0 14px 50px #3a281c55;border-radius:5px}
+.library-config-dialog::backdrop{background:#332419aa}
+.library-config-header{display:flex;justify-content:space-between;align-items:start;gap:10px;border-block-end:1px solid #d8caba;padding-block-end:8px}
+.library-config-header h2{font-size:23px;line-height:1.15;margin:3px 0;font-weight:500}
+.library-config-dialog button{min-height:44px;white-space:normal}
+.library-config-note,.library-config-status,.library-config-footprint{font-size:12px;line-height:1.45;color:#6a5645;margin:8px 0;overflow-wrap:anywhere}
+.library-config-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.library-config-field{display:grid;gap:4px;min-width:0;font-size:12px;font-weight:600}
+.library-config-field[hidden]{display:none!important}
+.library-config-field input,.library-config-field select{min-height:44px;width:100%;min-width:0;box-sizing:border-box;font-size:16px;background:#fffaf2;color:#433222;border:1px solid #cdbb9f;border-radius:3px}
+.library-config-price{display:grid;gap:3px;padding:9px 11px;background:#5a3823;color:#fff8eb;border-radius:3px}
+.library-config-price small{font-size:11px;color:#eed6b9}.library-config-price strong{font-size:21px;font-variant-numeric:tabular-nums}
+.library-config-status[data-error=true]{color:#963f2b;font-weight:600}
+.library-config-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block-start:9px}
+.library-config-dialog button:focus-visible,.library-config-dialog input:focus-visible,.library-config-dialog select:focus-visible{outline:2px solid #76503b;outline-offset:2px}
+@media(max-width:480px){.library-config-dialog{padding:12px}.library-config-header h2{font-size:20px}.library-config-field input,.library-config-field select{font-size:16px}.library-config-actions button{font-size:12px}}

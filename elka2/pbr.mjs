@@ -692,7 +692,49 @@ function installCabinetLed(material,sources){
  material.customProgramCacheKey=()=>key+'|elka-cabinet-led-v1';material.needsUpdate=true;
  return ()=>{material.onBeforeCompile=previous;material.customProgramCacheKey=previousKey;material.needsUpdate=true;};
 }
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true,glazingDiagnostics){
+// Grounding field derives from the actual downward-facing furniture mesh,
+// not full rectangular catalogue footprints. No priced parts or lamps added.
+export function groundingContactPlan(project,faces,operations={}){
+ const grounded=new Set(),contacts=[],lowUndersides=[],pieces=new Map(project.pieces.map(p=>[p.id,p])),moved=new Map();
+ for(const p of project.pieces)if(operations[p.id])moved.set(p.id,new Set(Object.keys(cabinetOperationPlan(p,operations[p.id]).transforms)));
+ for(const f of faces){
+  const p=pieces.get(f.id);if(!p||(p.y??(p.type==='wall'?1450:0))!==0||f.n?.[1]>=-.85||f.part?.startsWith('wardrobe-style-')||moved.get(f.id)?.has(f.part))continue;
+  const ys=f.vs.map(v=>v[1]),lo=Math.min(...ys),hi=Math.max(...ys);
+  if(lo<-.1||hi>420||hi-lo>18)continue;
+  // Project actual polygon (triangles may repeat their final vertex).
+  const polygon=f.vs.map(v=>[v[0],v[2]]).filter((v,i,a)=>!i||Math.hypot(v[0]-a[i-1][0],v[1]-a[i-1][1])>1e-6);
+  if(polygon.length<3||polygon.some(([x,z])=>x<-.1||z<-.1||x>project.room.w+.1||z>project.room.d+.1))continue;
+  let area=0;for(let i=0;i<polygon.length;i++){const a=polygon[i],b=polygon[(i+1)%polygon.length];area+=a[0]*b[1]-b[0]*a[1];}
+  if(Math.abs(area)<32)continue;
+  // Same winding allows overlapping cap triangles to union in a single
+  // canvas path, avoiding dark accumulation per tessellation triangle.
+  if(area<0)polygon.reverse();
+  const item={id:f.id,part:f.part??null,heightMm:hi,polygon};
+  if(hi<=40){contacts.push(item);grounded.add(f.id);}else lowUndersides.push(item);
+ }
+ return {contacts,underbody:lowUndersides.filter(f=>grounded.has(f.id)),groundedPieces:grounded.size};
+}
+function groundingMap(project,room,faces,operations){
+ const plan=groundingContactPlan(project,faces,operations),pxPerM=Math.min(160,768/Math.max(room.x,room.z)),width=Math.max(32,Math.round(room.x*pxPerM)),height=Math.max(32,Math.round(room.z*pxPerM));
+ if(!plan.contacts.length)return {canvas:null,plan,width,height};
+ const cv=document.createElement('canvas');cv.width=width;cv.height=height;const c=cv.getContext('2d');
+ if(!c)return {canvas:null,plan,width,height};
+ c.fillStyle='black';c.fillRect(0,0,width,height);c.fillStyle='white';
+ const layer=(items,blurMm,alpha)=>{
+  if(!items.length)return;
+  c.save();c.globalAlpha=alpha;c.shadowColor='white';c.shadowBlur=Math.max(1,blurMm*pxPerM/1000);c.beginPath();
+  for(const item of items){const poly=item.polygon;c.moveTo(poly[0][0]/project.room.w*width,poly[0][1]/project.room.d*height);for(const [x,z] of poly.slice(1))c.lineTo(x/project.room.w*width,z/project.room.d*height);c.closePath();}
+  c.fill();c.restore();
+ };
+ // A soft low-body envelope on the actual floor beneath supported furniture,
+ // then broad and near contact from real feet/plinths. All radii are world mm.
+ layer(plan.underbody.filter(f=>f.heightMm>180),150,.22);
+ layer(plan.underbody.filter(f=>f.heightMm<=180),115,.34);
+ layer(plan.contacts,95,.38);layer(plan.contacts,28,.68);
+ return {canvas:cv,plan,width,height};
+}
+
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true,glazingDiagnostics,groundingShadows=true,groundingDiagnostics){
  const styledPieceIds=new Set(),styledGarments=new Set(),styledStacks=new Set(),glazedPieces=new Set(),glazedPanes=new Map();
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
  const requested=project.pieces.filter(p=>(!detail||detail.faces.some(f=>f.id===p.id))&&lightingPlan(p)?.segments.length),visible=requested.filter(p=>cabinetLightingVisible(p,operations,inspectId)),lit=new Map((ledIllumination?visible.slice(0,6):[]).map(p=>[p.id,cabinetLedSources(p)]));
@@ -721,7 +763,8 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(ledSources?.length)ledRestores.push(installCabinetLed(m,ledSources));
   resources.push(m);return m;
  };
- for(const f of detail?.faces??geometry(project,null,angle,{inspectId,fullWalls,operations,styledFurniture,wardrobeStyling})){
+ const actualFaces=detail?.faces??geometry(project,null,angle,{inspectId,fullWalls,operations,styledFurniture,wardrobeStyling});
+ for(const f of actualFaces){
   if(!f.vs?.every(v=>v.every(Number.isFinite)))continue;
   if(f.part?.startsWith('wardrobe-style-')){styledPieceIds.add(f.id);if(f.part.startsWith('wardrobe-style-garment-'))styledGarments.add(f.id+'|'+f.part);if(f.part.startsWith('wardrobe-style-folded-'))styledStacks.add(f.id+'|'+f.part);}
   if(f.material===5&&f.glazing){glazedPieces.add(f.id);glazedPanes.set(f.id+'|'+f.part,f.glazing.profile);}
@@ -760,7 +803,11 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(!g.pos.length)continue;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.pos,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(g.norm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(g.shade,3));if(g.edges)geo.setAttribute('aPanelEdge',new THREE.Float32BufferAttribute(g.edges,4));resources.push(geo);
   const mesh=new THREE.Mesh(geo,g.mat);mesh.castShadow=!!g.casts;mesh.receiveShadow=true;scene.add(mesh);if(g.mirror)mirrorPlanes.push({...g.mirror,mesh});
  }
- if(contacts.length&&!detail){
+ if(!detail&&groundingShadows){
+  const result=groundingMap(project,room,actualFaces,operations||{});
+  Object.assign(groundingDiagnostics??{},{mode:result.canvas?'geometry-polygons':'no-grounded-contacts',contactFaces:result.plan.contacts.length,underbodyFaces:result.plan.underbody.length,groundedPieces:result.plan.groundedPieces,mapWidth:result.width,mapHeight:result.height});
+  if(result.canvas){const geo=new THREE.PlaneGeometry(room.x,room.z),map=new THREE.CanvasTexture(result.canvas),mat=new THREE.MeshBasicMaterial({color:0x3c3027,alphaMap:map,transparent:true,opacity:.65,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});map.flipY=true;resources.push(geo,map,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(room.x/2,.004,room.z/2);ground.renderOrder=3;scene.add(ground);}
+ }else if(contacts.length&&!detail){
   // One room-space ambient contact map; shadows follow actual low mesh faces, not
   // a cabinet's broad bounding rectangle. This also receives layered rug styling.
   const cv=document.createElement('canvas');cv.width=512;cv.height=512;const c=cv.getContext('2d');
@@ -904,7 +951,7 @@ export function eveningLightingProfile({measuredWindow=false,roomView=false,soft
  return {hemisphere:roomView?1.05:1.18,sun:measuredWindow&&roomView?.22:roomView?.82:1.0,fill:roomView?.68:.72,bounce:softInterior?.28:.23,environment:roomView?.37:.40,exposure:roomView?.95:1.01};
 }
 
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail','walk'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -931,8 +978,8 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,furnitureStyling=requestedStyling&&!columnStylingOmitted;
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
-  const glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics);
+  const groundingDiagnostics={},glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics,groundingShadows!==false,groundingDiagnostics);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(evening?0xb7aba0:0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
@@ -979,7 +1026,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
    lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

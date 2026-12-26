@@ -1,6 +1,7 @@
 // Catalogue illustrations are schematic type icons, not marketing photographs or
 // room previews. A component's editable model is still placed by the canonical app.
-const NS='http://www.w3.org/2000/svg';
+import {COLLECTION_CATALOGUE} from './collection-catalogue.mjs';
+const NS='http://www.w3.org/2000/svg',canonicalPrices=new Map(COLLECTION_CATALOGUE.map(c=>[c.type,c]));
 const descriptions={
  base:['Lower storage with worktop','تخزين سفلي مع سطح عمل'],drawer:['Drawer storage with worktop','تخزين أدراج مع سطح عمل'],sink:['Sink cabinet envelope','حيز خزانة الحوض'],wall:['Elevated wall storage','تخزين علوي'],tall:['Full-height pantry storage','تخزين مونة كامل الارتفاع'],island:['Freestanding kitchen work surface','جزيرة وسطح عمل مستقل'],
  wardrobe:['Configurable hanging and shelves','تعليق ورفوف قابلة للتعديل'],shelving:['Open shelving display','عرض رفوف مفتوحة'],desk:['Workstation with storage','مكتب مع تخزين'],sideboard:['Dining storage and serving surface','تخزين سفرة وسطح تقديم'],tv:['Media storage; screen excluded','تخزين تلفاز؛ الشاشة مستثناة'],bedside:['Compact bedside storage','تخزين جانبي للسرير'],bed:['Bed platform and headboard concept','تصور سرير ولوح رأس'],
@@ -52,14 +53,25 @@ function iconFor(c){
  }
  return s;
 }
+// Exact provisional reference for the same default oak model the studio
+// places. No raw rate, invented supplier quote, or numeric price for excluded supply.
+export function catalogPriceReference(type,lang='en'){
+ const ar=lang==='ar',tr=(en,arabic)=>ar?arabic:en,e=canonicalPrices.get(type);
+ if(!e||!Number.isFinite(e.amount))return {text:tr('Estimate unavailable','التقدير غير متاح'),scope:'',amount:null,priceStatus:'unavailable',defaultFinish:null};
+ if(e.priceStatus==='excluded')return {text:tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
+ const text=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(e.amount);
+ const label=tr('Default oak · provisional estimate','سنديان طبيعي افتراضي · تقدير مبدئي');
+ return {text,scope:label+(e.incomplete?' · '+tr(e.scopeNote,e.scopeNoteAr):''),amount:e.amount,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
+}
 export function catalogCardContent(c,lang='en'){
  const ar=lang==='ar',tr=(en,arabic)=>ar?arabic:en,wrap=document.createDocumentFragment(),thumb=document.createElement('span'),meta=document.createElement('span');
  thumb.className='catalog-thumbnail catalog-schematic';thumb.setAttribute('aria-hidden','true');thumb.append(iconFor(c));meta.className='catalog-meta';
  const title=document.createElement('strong');title.textContent=ar?(c.labelAr||c.label):c.label;
  const desc=document.createElement('span');desc.className='catalog-description';const d=descriptions[c.type];desc.textContent=d?tr(...d):tr('Editable component','قطعة قابلة للتعديل');
  const dims=document.createElement('small');dims.className='catalog-dims';dims.dir='ltr';dims.textContent=[c.w,c.d,c.h].join(' × ')+' mm';
- const price=document.createElement('span');price.className='catalog-base-price';
- if(c.priceStatus==='excluded'){price.textContent=tr('Supply excluded','توريد الجهاز مستثنى');}
- else if(Number.isFinite(c.rate)){price.textContent=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',maximumFractionDigits:0}).format(c.rate)+' · '+(c.priceStatus==='cabinet-only'?tr('Cabinet only','الخزانة فقط'):c.priceStatus==='worktop-only'?tr('Worktop only','سطح العمل فقط'):tr('Indicative','إرشادي'));}
- meta.append(title,desc,dims,price);wrap.append(thumb,meta);return wrap;
+ const reference=catalogPriceReference(c.type,lang),price=document.createElement('span');price.className='catalog-base-price';price.textContent=reference.text;
+ price.dataset.amount=reference.amount==null?'':String(reference.amount);price.dataset.priceStatus=reference.priceStatus;price.dataset.defaultFinish=reference.defaultFinish??'';
+ meta.append(title,desc,dims,price);
+ if(reference.scope){const scope=document.createElement('span');scope.className='catalog-description catalog-price-scope';scope.textContent=reference.scope;meta.append(scope);}
+ wrap.append(thumb,meta);return wrap;
 }

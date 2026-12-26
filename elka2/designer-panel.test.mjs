@@ -544,3 +544,30 @@ assert.equal(byClass(pendingNavPanel,'designer-review').hidden,false);assert.equ
 assert.equal(projectRevision(localProject),localRevision);
 console.log('PASS: explicit Heritage local navigation is bilingual, capability-gated, no service/quota/chat effects, preserves pending review.');
 }
+
+// Custom shelf elevation alone must make the priced scope incomplete.
+// Fixture-only finish proposal: no live AI call, preview/apply explicit.
+let customShelfPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',id:'private-shelf-panel',w:1200,d:600,h:2400,x:500,z:500,rotation:0,finish:'walnut',interior:{front:'hinged',shelves:3,drawers:0,hanging:'none'},shelfHeightsMm:[300,815,1700]}}),customShelfPanelLang='en',customShelfApplied=0;
+const shelfPanelRev=projectRevision(customShelfPanelProject);
+const shelfPanel=mountDesignerPanel({root:doc,getProject:()=>customShelfPanelProject,getLanguage:()=>customShelfPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:customShelfPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(customShelfPanelProject,2)},
+ onPreview:async candidate=>{assert.deepEqual(candidate.pieces[0].shelfHeightsMm,[300,815,1700]);return true;},
+ onApply:(proposal,review)=>{customShelfApplied++;customShelfPanelProject=approveProposal(customShelfPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(shelfPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(shelfPanel,'designer-current-warning').textContent,/300 millimetres, 815 millimetres, 1700 millimetres/);
+await shelfPanel.refreshStatus();byClass(shelfPanel,'designer-prompt').value='Change selected finish';await byClass(shelfPanel,'designer-form').submit();
+assert.equal(projectRevision(customShelfPanelProject),shelfPanelRev);
+assert.equal(byClass(shelfPanel,'designer-review').hidden,false);
+assert.match(byClass(shelfPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(shelfPanel,'designer-review-note').textContent,/Custom drilling, attachments and shelf supports are unquoted/);
+assert.match(byClass(shelfPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(shelfPanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+customShelfPanelLang='ar';shelfPanel.setLanguage();
+assert.match(byClass(shelfPanel,'designer-current-warning').textContent,/٣٠٠ مليمتر، ٨١٥ مليمتر، ١٧٠٠ مليمتر/);
+assert.match(byClass(shelfPanel,'designer-review-note').textContent,/أعمال التخريم والتثبيت ودعامات الرفوف المخصصة غير مسعّرة/);
+assert.match(byClass(shelfPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(shelfPanel,'designer-preview').click();await byClass(shelfPanel,'designer-apply').click();
+assert.equal(customShelfApplied,1);assert.deepEqual(customShelfPanelProject.pieces[0].shelfHeightsMm,[300,815,1700]);
+assert.notEqual(projectRevision(customShelfPanelProject),shelfPanelRev);
+console.log('PASS: custom shelf elevations remain exact through fixture-only finish preview and explicit approval, bilingual current/proposed priced subtotal and incomplete budget warning.');

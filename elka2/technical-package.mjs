@@ -36,10 +36,10 @@ export function buildTechnicalPackage(project,budget=null){
  if(budget!==null&&!(Number.isFinite(budget)&&budget>0&&budget<=1000000))throw Error('Invalid budget');
  const p=structuredClone(project),q=estimate(p),b=bom(p),review=reviewProject(p,budget),lines=new Map(q.items.map(x=>[x.id,x]));
  const projectData={format:'ELKA-2.0-concept-v1',manufacturingStatus:STATUS,nativeImportVerified:false,project:p,estimate:q,review,bom:b,...(budget===null?{}:{budgetJOD:budget})};
- const components=csv(['status','id','type','width_mm','depth_mm','height_mm','x_mm','z_mm','elevation_mm','rotation_deg','world_width_mm','world_depth_mm','finish','quantity','reference_amount_JOD','price_scope','unquoted_options'],
- p.pieces.map(item=>{const line=lines.get(item.id),world=bounds(item),flags=Object.entries(line).filter(([k])=>k.endsWith('PriceStatus')).map(([,v])=>v);return [STATUS,item.id,item.type,item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d,item.finish,1,line.amount,line.priceStatus??'provisional',flags.join('; ')];}));
- const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json'],
- b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'']));
+ const components=csv(['status','id','type','width_mm','depth_mm','height_mm','x_mm','z_mm','elevation_mm','rotation_deg','world_width_mm','world_depth_mm','finish','quantity','reference_amount_JOD','price_scope','unquoted_options','custom_shelf_underside_elevations_mm'],
+ p.pieces.map(item=>{const line=lines.get(item.id),world=bounds(item),flags=Object.entries(line).filter(([k])=>k.endsWith('PriceStatus')).map(([,v])=>v);return [STATUS,item.id,item.type,item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d,item.finish,1,line.amount,line.priceStatus??'provisional',flags.join('; '),item.shelfHeightsMm?.length?item.shelfHeightsMm:''];}));
+ const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json','shelf_underside_elevation_mm'],
+ b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'',row.elevationMm??'']));
  const room=csv(['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm'],
  [[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'',''],
  ...(p.room.features??[]).map(f=>[STATUS,f.type,f.id,f.wall,'','',f.widthMm,'',f.heightMm,f.offsetMm,f.sillMm]),
@@ -55,7 +55,9 @@ services, installation tolerances, appliance templates and engineering approval
 are required before manufacturing. No production release or commercial offer.
 Coordinates: mm, x from west, z from north; cabinet width/depth are local,
 world width/depth are cardinal reserved footprints. Column rows are existing
-site geometry, not furniture. Panel rows are preliminary envelopes only.
+site geometry, not furniture. Panel rows are preliminary envelopes only. Custom wardrobe shelf elevation is
+from cabinet floor to the underside of the shelf. Custom drilling, attachment
+and support verification are unquoted and require factory review.
 Room opening offsets are measured along their named wall.
 Price: provisional demo JOD, excludes site work, appliance supply and
 unverified hardware. See exact exclusions/unquoted options in project.json.

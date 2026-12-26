@@ -43,3 +43,8 @@ test('unquoted configuration is honestly flagged despite a zero priced delta',()
  const d=revisionDifference(a,b);
  assert.equal(d.pricedScopeIncomplete,true);assert.equal(d.beforeScopeIncomplete,false);assert.equal(d.delta,0);assert.deepEqual(d.pieces.modified[0].changes,[{key:'upholsteryProfile',before:'standard',after:'linen-ivory'}]);
 });
+
+test('custom wardrobe shelf elevations compare exact canonical underside heights and incomplete quote without a fabricated delta',()=>{
+ const p=add(newProject('custom'),{type:'wardrobe',id:'ward',w:1200,d:600,h:2400,x:300,z:300,finish:'walnut',interior:{front:'open',shelves:2,drawers:0,hanging:'none',panelMm:18}});
+ const q=upd(p,'ward',{shelfHeightsMm:[300,1000]});const d=revisionDifference(p,q);assert.equal(d.delta,0);assert.equal(d.pricedScopeIncomplete,true);const heights=d.pieces.modified[0].changes.find(x=>x.key==='shelfHeightsMm');assert.deepEqual(heights.after,[300,1000]);assert.notDeepEqual(heights.before,heights.after);
+});

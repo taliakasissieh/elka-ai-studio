@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor, deskConceptPlan } from './model.mjs';
+import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns } from './room-features.mjs';
 import { reviewProject } from './review.mjs';
@@ -151,6 +151,21 @@ export function unquotedGlazingProfileNote(project,lang='en'){
   const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[...counts].map(([label,count])=>label+': '+n.format(count)).join(ar?'، ':', ');
   return (ar?'خيارات مظهر الزجاج: ':'Visual glazing choices: ')+names+'. '+(ar?'التقدير يعتمد على السعر الأساسي للزجاج القياسي. تكلفة الزجاج المختار وتشطيبه وملحقاته غير مسعّرة، ويلزم التحقق من عينات الزجاج وسماكته ومواصفاته وتسعيره بشكل منفصل لدى المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'The estimate uses the standard glazing baseline. Selected glass, finish and hardware costs are unquoted. Actual glass samples, thickness and supplier specifications require review and separate supplier and factory pricing. Full budget fit cannot be confirmed.');
 }
+// Only actual, validated custom wardrobe shelf elevations are described.
+// Heights are measured from the cabinet base to the shelf underside,
+// not from an invented plinth, and never include component identifiers.
+export function unquotedShelfPositionNote(project,lang='en'){
+  const ar=localeFor(lang)==='ar-JO', elevations=[];
+  for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
+    if(p?.type!=='wardrobe'||!Array.isArray(p.shelfHeightsMm)||!p.shelfHeightsMm.length)continue;
+    try{const heights=shelfElevationsMm(p);if(heights?.length===p.shelfHeightsMm.length)elevations.push(heights);}catch{}
+  }
+  if(!elevations.length)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const list=elevations.map((heights,i)=>ar?`خزانة مخصصة ${n.format(i+1)}: ${heights.map(v=>n.format(v)+' مليمتر').join('، ')}`:`Custom wardrobe ${n.format(i+1)}: ${heights.map(v=>n.format(v)+' millimetres').join(', ')}`).join(ar?'؛ ':'; ');
+  return ar?`ارتفاعات الرفوف المخصصة من قاعدة الخزانة إلى أسفل كل رف: ${list}. التقدير يعتمد على العدد الأساسي للألواح. أعمال التخريم والتثبيت ودعامات الرفوف المخصصة غير مسعّرة، ويلزم التحقق والتسعير من المصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Custom shelf elevations from the cabinet base to each shelf underside: ${list}. The estimate uses the baseline panel count. Custom drilling, attachments and shelf supports are unquoted and require factory verification and pricing. Full budget fit cannot be confirmed.`;
+}
 // Bed linens are illustrative staging and media screens are excluded by the
 // catalogue. Neither should silently be described as a priced room package.
 export function unquotedFurnishingNote(project,lang='en'){
@@ -272,7 +287,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -287,6 +302,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(sectionalNote)text += ' '+sectionalNote;
   if(upholsteryNote)text += ' '+upholsteryNote;
   if(glazingNote)text += ' '+glazingNote;
+  if(shelfPositionNote)text += ' '+shelfPositionNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

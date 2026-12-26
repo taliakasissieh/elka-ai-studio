@@ -1,0 +1,23 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {newProject,applyEdit,estimate,bom,interiorFor} from './model.mjs';
+import {proposalContract,finishCostOptions} from './ai-contract.mjs';
+import {approveProposal,projectRevision,validateShelfPositionQuote,validateManualShelfHeightsPreservation} from './ai.mjs';
+const fixture=()=>applyEdit({...newProject('wardrobe'),pieces:[]},{op:'add',piece:{type:'wardrobe',id:'private-shelf',w:1000,d:600,h:2400,x:400,z:400,rotation:0,finish:'walnut',interior:{front:'open',shelves:2,drawers:0,hanging:'none',panelMm:18},shelfHeightsMm:[300,1000]}});
+const tool=(edits,explanation='A coordinated timber finish preserves the selected wardrobe.')=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation}}}]}});
+test('custom shelf elevations are exact manual-only data and unquoted machining survives AI finish updates',()=>{
+ const p=fixture(),id=p.pieces[0].id,budget={budgetJOD:5000,selectedComponentIndex:0},revision=projectRevision(p),c=proposalContract(p,{allowRemove:true},budget);
+ assert.equal(c.context.layoutCandidates,undefined);assert.deepEqual(c.context.pieces[0].shelfHeightsMm,[300,1000]);assert.ok(!JSON.stringify(c.context).includes(id));
+ assert.equal(c.context.designContext.currentPricedScopeWithinTarget,null);assert.equal(c.context.currentDesign.quoteIncomplete,true);
+ assert.deepEqual(c.context.currentDesign.unquotedShelfPositions,[{component:'component-1',shelfHeightsMm:[300,1000],reason:'CUSTOM_SHELF_POSITION_MACHINING_UNQUOTED'}]);
+ assert.equal(c.tool.function.parameters.properties.edits.items.properties.patch.properties.shelfHeightsMm,undefined);
+ const costs=finishCostOptions(p,budget);assert.equal(costs.exclusions.unquotedShelfPositions,true);assert.ok(costs.options.every(o=>!o.budgetFitKnown&&o.pricedScopeWithinTarget===null));
+ const r=c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),p),q=approveProposal(p,r.envelope,r.review).project;
+ assert.equal(q.pieces[0].id,id);assert.deepEqual(q.pieces[0].shelfHeightsMm,[300,1000]);assert.deepEqual(estimate(q),r.review.estimate);
+ const eq=estimate(q);assert.deepEqual(eq.unquotedShelfPositions,estimate(p).unquotedShelfPositions);assert.deepEqual(bom(q).pieces[0].shelfHeightsMm,[300,1000]);
+ delete eq.unquotedShelfPositions;assert.throws(()=>validateShelfPositionQuote(q,eq),/shelf position quote/);
+ for(const edits of [[{op:'remove',id:'component-1'}],[{op:'update',id:'component-1',patch:{shelfHeightsMm:[]}}],[{op:'update',id:'component-1',patch:{interior:{...interiorFor(p.pieces[0]),shelves:1}}}]])assert.throws(()=>c.read(tool(edits),p));
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}],'The design fits your budget.'),p),/shelf positions/);
+ const altered=structuredClone(p);altered.pieces[0].shelfHeightsMm=[400,1000];assert.throws(()=>validateManualShelfHeightsPreservation(p,altered),/manual shelf elevations/);
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),altered),/changed/);
+ assert.equal(projectRevision(p),revision);assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<48000);
+});

@@ -92,3 +92,9 @@ test('local measured room quote preserves exact saved geometry and current revis
  assert.equal(buildProjectsQuote(snapshot.project,snapshot.budget).revision,original);
  assert.deepEqual(buildProjectsQuote(snapshot.project,snapshot.budget),q);
 });
+test('custom shelf exact heights and unquoted machining remain explicit with unchanged panel-count reference',()=>{
+ let p=newProject('custom');p=applyEdit(p,{op:'add',piece:{id:'ward',type:'wardrobe',x:1000,z:1000,finish:'oak',interior:{front:'open',shelves:3,drawers:0,hanging:'none',panelMm:18}}});
+ const base=buildProjectsQuote(p,7000);p=applyEdit(p,{op:'update',id:'ward',patch:{shelfHeightsMm:[300,700,1300]}});
+ const q=buildProjectsQuote(p,7000);assert.equal(q.total,base.total);assert.equal(q.scopeIncomplete,true);assert.equal(q.budget.fullStatus,'unknown');
+ assert.deepEqual(q.lines[0].shelfHeightsMm,[300,700,1300]);assert.deepEqual(q.lines[0].unquotedOptions,[{id:'ward',type:'wardrobe',shelfHeightsMm:[300,700,1300],reason:'CUSTOM_SHELF_POSITION_MACHINING_UNQUOTED'}]);assert.match(q.note,/machining, attachment and support verification are not included/);
+});

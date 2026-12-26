@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, measuredColumnNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, measuredColumnNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -649,3 +649,36 @@ const legacyEn=designSpeechSummary(legacyColumnFree,{estimate:estimate(legacyCol
 assert.doesNotMatch(legacyEn,/Recorded existing room columns/);
 assert.match(legacyEn,/Recorded measured openings: doors 1, windows 1/);
 console.log('PASS: actual column-aware deterministic kitchen option with door/window/appliance exclusions, accurate bilingual counts/JOD/fils, copy and manual edit preserve measured notes, legacy absent unchanged.');
+
+
+// Actual custom wardrobe shelf underside elevations: preserve exact heights,
+// per-piece grouping, baseline amount, localized numbers and price caveat.
+let customShelves=newProject('custom');
+customShelves=applyEdit(customShelves,{op:'add',piece:{type:'wardrobe',id:'private-custom-shelf-one',x:0,z:0,w:1200,d:600,h:2400,interior:{front:'sliding-mirror',shelves:3,drawers:0,hanging:'none'},lighting:'vertical-led'}});
+customShelves=applyEdit(customShelves,{op:'add',piece:{type:'wardrobe',id:'private-custom-shelf-two',x:1200,z:0,w:1200,d:600,h:2400,interior:{front:'hinged',shelves:2,drawers:0,hanging:'none'}}});
+const shelfBaseline=estimate(customShelves),shelfOriginal=structuredClone(customShelves);
+assert.equal(unquotedShelfPositionNote(customShelves),'');
+customShelves=applyEdit(customShelves,{op:'update',id:'private-custom-shelf-one',patch:{shelfHeightsMm:[300,815,1700]}});
+customShelves=applyEdit(customShelves,{op:'update',id:'private-custom-shelf-two',patch:{shelfHeightsMm:[475,1380]}});
+const customShelfQuote=estimate(customShelves),shelfEn=designSpeechSummary(customShelves,{estimate:customShelfQuote}),shelfAr=designSpeechSummary(customShelves,{lang:'ar-JO',estimate:customShelfQuote});
+assert.equal(customShelfQuote.total,shelfBaseline.total);
+assert.deepEqual(customShelfQuote.unquotedShelfPositions.map(x=>x.shelfHeightsMm),[[300,815,1700],[475,1380]]);
+assert.ok(customShelfQuote.items.every(x=>x.shelfPositionPriceStatus==='unquoted-shelf-position-machining'));
+assert.match(shelfEn,/from the cabinet base to each shelf underside: Custom wardrobe 1: 300 millimetres, 815 millimetres, 1700 millimetres; Custom wardrobe 2: 475 millimetres, 1380 millimetres/);
+assert.match(shelfEn,/Custom drilling, attachments and shelf supports are unquoted/);
+assert.match(shelfEn,/Illustrative priced subtotal/);
+assert.match(shelfEn,/Full budget fit cannot be confirmed/);
+assert.match(shelfEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(shelfEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(shelfAr,/من قاعدة الخزانة إلى أسفل كل رف: خزانة مخصصة ١: ٣٠٠ مليمتر، ٨١٥ مليمتر، ١٧٠٠ مليمتر؛ خزانة مخصصة ٢: ٤٧٥ مليمتر، ١٣٨٠ مليمتر/);
+assert.match(shelfAr,/أعمال التخريم والتثبيت ودعامات الرفوف المخصصة غير مسعّرة/);
+assert.match(shelfAr,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+assert.doesNotMatch(shelfEn+shelfAr,/private-custom-shelf/);
+assert.equal(unquotedShelfPositionNote({pieces:[{...customShelves.pieces[0],shelfHeightsMm:[300,315,500]}]}),'');
+assert.match(designSpeechSummary(customShelves,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(customShelves,{lang:'ar-JO',estimate:{total:1250.25}}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+for(const p of customShelves.pieces)customShelves=applyEdit(customShelves,{op:'update',id:p.id,patch:{shelfHeightsMm:[]}});
+assert.equal(unquotedShelfPositionNote(customShelves),'');
+assert.deepEqual(customShelves,shelfOriginal);
+assert.equal(designSpeechSummary(customShelves,{estimate:estimate(customShelves)}),designSpeechSummary(shelfOriginal,{estimate:shelfBaseline}));
+console.log('PASS: exact validated custom wardrobe shelf heights per unit, bilingual quote exclusions and combined sliding/LED cautions, reset preserves legacy transcript and JOD/fils.');
