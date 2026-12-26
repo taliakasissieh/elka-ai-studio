@@ -206,6 +206,27 @@ export function validateManualShelfHeightsPreservation(original,result){
      result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'shelfHeightsMm')!==own(p,'shelfHeightsMm')||canonical(before.shelfHeightsMm??[])!==canonical(p.shelfHeightsMm??[]):own(p,'shelfHeightsMm');}))
     fail('manual shelf elevations must be preserved; reset elevations manually first');
 }
+const manualDrawerOpenings=p=>Array.isArray(p.drawerOpeningHeightsMm)&&p.drawerOpeningHeightsMm.length>0;
+export function validateDrawerOpeningQuote(project,quote){
+  const expected=project.pieces.filter(manualDrawerOpenings),details=quote.unquotedDrawerOpeningHeights??[];
+  if(!Array.isArray(details)||details.length!==expected.length||!Array.isArray(quote.items))fail('invalid drawer opening quote scope');
+  const records=new Map(details.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==details.length||lines.size!==quote.items.length)fail('duplicate drawer opening quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted drawer openings');
+    shape(detail,['id','type','drawerOpeningHeightsMm','reason']);
+    if(detail.type!==p.type||canonical(detail.drawerOpeningHeightsMm)!==canonical(p.drawerOpeningHeightsMm)||detail.reason!=='CUSTOM_DRAWER_OPENING_CONFIGURATION_UNQUOTED'||line.type!==p.type||
+       canonical(line.drawerOpeningHeightsMm)!==canonical(p.drawerOpeningHeightsMm)||line.drawerOpeningPriceStatus!=='unquoted-custom-drawer-openings')fail('invalid drawer opening quote scope');
+  }
+  if(quote.items.some(x=>(own(x,'drawerOpeningPriceStatus')||own(x,'drawerOpeningHeightsMm'))&&!ids.has(x.id)))fail('invalid drawer opening quote scope');
+}
+export function validateManualDrawerOpeningPreservation(original,result){
+  const prior=new Map(original.pieces.map(p=>[p.id,p])),after=new Map(result.pieces.map(p=>[p.id,p]));
+  if(original.pieces.some(p=>manualDrawerOpenings(p)&&canonical(after.get(p.id)?.drawerOpeningHeightsMm??[])!==canonical(p.drawerOpeningHeightsMm))||
+     result.pieces.some(p=>{const before=prior.get(p.id);return before?own(before,'drawerOpeningHeightsMm')!==own(p,'drawerOpeningHeightsMm')||canonical(before.drawerOpeningHeightsMm??[])!==canonical(p.drawerOpeningHeightsMm??[]):own(p,'drawerOpeningHeightsMm');}))
+    fail('manual drawer openings must be preserved; reset drawer openings manually first');
+}
 // Appliance envelopes are never priced appliances. The internal planner
 // review must retain the exact zero-priced supply exclusions.
 export function validateLaundryQuote(project,quote){
@@ -359,7 +380,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||project.pieces.some(manualDoorHinge)||project.pieces.some(manualHandleSystem)||project.pieces.some(manualRailPosition)||project.pieces.some(manualShelfThickness)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||project.pieces.some(manualDrawerOpenings)||project.pieces.some(manualDoorHinge)||project.pieces.some(manualHandleSystem)||project.pieces.some(manualRailPosition)||project.pieces.some(manualShelfThickness)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -740,6 +761,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualRailPosition(p)))fail('manual rail position must be preserved; reset rail height manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualHandleSystem(p)))fail('manual handle system must be preserved; reset hardware appearance manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualDoorHinge(p)))fail('manual door hinge side must be preserved; reset hinge manually first');
+    if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualDrawerOpenings(p)))fail('manual drawer openings must be preserved; reset drawer openings manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualShelfHeights(p)))fail('manual shelf elevations must be preserved; reset elevations manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualGlazing(p)))fail('manual glazing profile must be preserved; reset non-standard glazing manually first');
     if(edit.op==='update'&&own(edit.patch,'interior')&&candidate.pieces.some(p=>p.id===edit.id&&own(p,'glazingProfile'))&&edit.patch.interior.front!=='glass')fail('manual glazing profile requires a glass front; reset the profile manually first');
@@ -786,6 +808,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateManualUpholsteryProfilePreservation(project,candidate);
   validateManualGlazingProfilePreservation(project,candidate);
   validateManualShelfHeightsPreservation(project,candidate);
+  validateManualDrawerOpeningPreservation(project,candidate);
   validateManualDoorHingePreservation(project,candidate);
   validateManualHandleSystemPreservation(project,candidate);
   validateManualRailPositionPreservation(project,candidate);
@@ -808,6 +831,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateUpholsteryProfileQuote(candidate,calculated);
   validateGlazingProfileQuote(candidate,calculated);
   validateShelfPositionQuote(candidate,calculated);
+  validateDrawerOpeningQuote(candidate,calculated);
   validateDoorHingeQuote(candidate,calculated);
   validateHandleSystemQuote(candidate,calculated);
   validateRailPositionQuote(candidate,calculated);
@@ -816,8 +840,8 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||calculated.unquotedDoorHinges?.length||calculated.unquotedHandleSystems?.length||calculated.unquotedRailPositions?.length||calculated.unquotedShelfThicknesses?.length||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':calculated.unquotedShelfThicknesses?.length?'unquoted shelf thickness requires design-only explanation without price or budget claims':calculated.unquotedRailPositions?.length?'unquoted rail support requires design-only explanation without price or budget claims':calculated.unquotedHandleSystems?.length?'unquoted push-to-open hardware requires design-only explanation without price or budget claims':calculated.unquotedDoorHinges?.length?'unquoted door hinge hardware requires design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||calculated.unquotedDoorHinges?.length||calculated.unquotedHandleSystems?.length||calculated.unquotedRailPositions?.length||calculated.unquotedShelfThicknesses?.length||calculated.unquotedDrawerOpeningHeights?.length||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedDrawerOpeningHeights?.length?'unquoted drawer openings require design-only explanation without price or budget claims':calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':calculated.unquotedShelfThicknesses?.length?'unquoted shelf thickness requires design-only explanation without price or budget claims':calculated.unquotedRailPositions?.length?'unquoted rail support requires design-only explanation without price or budget claims':calculated.unquotedHandleSystems?.length?'unquoted push-to-open hardware requires design-only explanation without price or budget claims':calculated.unquotedDoorHinges?.length?'unquoted door hinge hardware requires design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor } from './model.mjs';
+import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, drawerOpeningHeightsFor, hasUnquotedOptions, estimate as modelEstimate } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns, validateRoomUtilities, validateRoomFeatures, featureWorldSpan } from './room-features.mjs';
 import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
@@ -214,6 +214,19 @@ export function unquotedShelfThicknessNote(project,lang='en'){
   return ar?`سماكات الرفوف المخصصة: ${names}. لا تتغيّر سماكة ألواح هيكل الخزانة. التقدير يعتمد على السعر الأساسي للرفوف بسماكة ١٨ مليمتر. تكلفة المواد وتلبيس الحواف والتخريم والتشغيل والدعامات غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Custom shelf thicknesses: ${names}. Cabinet carcass thickness is unchanged. The estimate uses the standard 18 millimetre shelf baseline. Material, edging, machining and supports are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
 }
+// Exact custom drawer-bank opening heights from bottom to top. These
+// are openings, not drawer box internal dimensions or approved runners.
+export function unquotedDrawerOpeningNote(project,lang='en'){
+  const ar=localeFor(lang)==='ar-JO',entries=[],n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
+    if(!Array.isArray(p?.drawerOpeningHeightsMm)||!p.drawerOpeningHeightsMm.length)continue;
+    try{const heights=drawerOpeningHeightsFor(p);if(heights?.length===p.drawerOpeningHeightsMm.length)entries.push({label:pieceDisplayLabel(p,lang),heights});}catch{}
+  }
+  if(!entries.length)return '';
+  const list=entries.map(({label,heights},i)=>ar?`${label} ${n.format(i+1)}: ${heights.map(v=>n.format(v)+' مليمتر').join('، ')}`:`${label} ${n.format(i+1)}: ${heights.map(v=>n.format(v)+' millimetres').join(', ')}`).join(ar?'؛ ':'; ');
+  return ar?`ارتفاعات فتحات الأدراج المخصصة من الأسفل إلى الأعلى: ${list}. الارتفاع الإجمالي لمجموعة الأدراج والمرجع السعري الأساسي لم يتغيرا. سكك الأدراج والتشغيل والدعامات الخاصة غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Custom drawer opening heights from bottom to top: ${list}. Total drawer-bank height and baseline price are unchanged. Actual drawer runners, machining and supports are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
+}
 // Laundry machines are editable space envelopes, not priced appliance
 // purchases or installation/services. Count the actual model, even when a
 // caller supplies only the numeric subtotal rather than full quote metadata.
@@ -372,9 +385,28 @@ export function measuredFootprintNote(room,lang='en',pieces=[]){
   return ar?`مخطط الغرفة المقاس على شكل حرف L. الزاوية المستقطعة: ${corners[room.notch.corner]}، العرض ${n.format(notch.w)} مليمتر والعمق ${n.format(notch.d)} مليمتر. مساحة الأرضية الصافية حسب المخطط، قبل خصم الأعمدة والأثاث: ${a.format(area/1e6)} متر مربع. يلزم التحقق من الموقع؛ ليس اعتماداً إنشائياً أو تأكيداً لسهولة الوصول والحركة.`:
     `Measured L-shaped room outline. Missing ${room.notch.corner} corner: width ${n.format(notch.w)} millimetres, depth ${n.format(notch.d)} millimetres. Net modeled floor area, before deducting columns and furniture: ${a.format(area/1e6)} square metres. Verify on site; this is not structural or verified accessibility approval.`;
 }
+// Exact integer fils comparison; no rounded dinar or binary float gaps.
+// Only compare the known demonstration priced scope, never a final budget.
+function exactMilli(value){
+  const milli=Math.round(value*1000);
+  return typeof value==='number'&&Number.isFinite(value)&&value>=0&&Number.isSafeInteger(milli)&&Math.abs(value-milli/1000)<1e-8?milli:null;
+}
+export function designBudgetNote(project,{lang='en',estimate,budgetJOD,incomplete=false}={}){
+  if(typeof budgetJOD!=='number'||budgetJOD<=0||budgetJOD>1000000)return '';
+  const target=exactMilli(budgetJOD);if(target===null)return '';
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const money=m=>{const d=Math.floor(m/1000),f=m%1000;return ar?n.format(d)+' دينار أردني'+(f?' و'+n.format(f)+' فلس':''):n.format(d)+' Jordanian dinars'+(f?' and '+n.format(f)+' fils':'');};
+  const prefix=ar?`الميزانية المستهدفة: ${money(target)}.`:`Target budget: ${money(target)}.`;
+  const subtotal=exactMilli(typeof estimate==='number'?estimate:estimate?.total);
+  if(subtotal===null)return prefix+(ar?' لا تتوفر مقارنة سعرية موثوقة.':' No reliable priced comparison is available.');
+  let modelScopeUnknown=true;try{const q=modelEstimate(project);modelScopeUnknown=!!q.excludedItems?.length||hasUnquotedOptions(q)||!!unquotedFurnishingNote(project,lang);}catch{}
+  const unknown=incomplete||!!estimate?.excludedItems?.length||hasUnquotedOptions(estimate)||modelScopeUnknown;
+  const gap=subtotal-target,comparison=gap>0?(ar?` العناصر المسعّرة تتجاوز الهدف بمقدار ${money(gap)}.`:` Priced scope exceeds the target by ${money(gap)}.`):gap<0?(ar?` العناصر المسعّرة أقل من الهدف بمقدار ${money(-gap)}.`:` Priced scope is below the target by ${money(-gap)}.`):(ar?' العناصر المسعّرة تساوي الهدف تماماً.':' Priced scope equals the target exactly.');
+  return prefix+comparison+(unknown?(ar?' توجد تكاليف غير مسعّرة؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':' Unquoted costs remain; full budget fit cannot be confirmed.'):(ar?' هذه مقارنة إرشادية للأثاث المسعّر فقط؛ وليست عرض سعر نهائياً أو تأكيداً للتكلفة الإجمالية.':' This is an illustrative priced-furniture comparison only, not a final quotation or confirmation of total cost.'));
+}
 // A compact accessible description of the current authoritative model.
 // Exclude project names, IDs, notes, user input and other potential personal data.
-export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
+export function designSpeechSummary(project, { lang = 'en', estimate, budgetJOD } = {}) {
   const ar = localeFor(lang) === 'ar-JO', room = project?.room, pieces = project?.pieces;
   if (!room || !Array.isArray(pieces) || ![room.w, room.d, room.h].every(n => Number.isSafeInteger(n) && n > 0)) return '';
   const kind = designKindLabel(project.kind,lang);
@@ -392,7 +424,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const returnOpeningNote=measuredReturnOpeningNote(room,lang,pieces);if(returnOpeningNote)text += ' '+returnOpeningNote;
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),drawerOpeningNote=unquotedDrawerOpeningNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote||drawerOpeningNote||estimate?.excludedItems?.length||hasUnquotedOptions(estimate)||pieces.some(p=>CATALOG.some(c=>c.type===p?.type&&c.priceStatus)));
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -400,6 +432,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
     if (ar) text += ` ${incomplete?'المجموع الجزئي الإرشادي للعناصر المسعّرة':'التقدير الإرشادي'}: ${n.format(dinar)} دينار أردني${fils ? ' و' + n.format(fils) + ' فلس' : ''}. ليس عرض سعر نهائياً.`;
     else text += ` ${incomplete?'Illustrative priced subtotal':'Illustrative estimate'}: ${n.format(dinar)} Jordanian dinars${fils ? ' and ' + n.format(fils) + ' fils' : ''}. Not a final quotation.`;
   } else text += ar ? ' لا يوجد تقدير إرشادي متاح.' : ' No illustrative estimate is available.';
+  const budgetNote=designBudgetNote(project,{lang,estimate,budgetJOD,incomplete});if(budgetNote)text += ' '+budgetNote;
   if(slidingNote)text += ' '+slidingNote;
   if(lightingNote)text += ' '+lightingNote;
   if(furnishingNote)text += ' '+furnishingNote;
@@ -412,6 +445,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(handleSystemNote)text += ' '+handleSystemNote;
   if(railPositionNote)text += ' '+railPositionNote;
   if(shelfThicknessNote)text += ' '+shelfThicknessNote;
+  if(drawerOpeningNote)text += ' '+drawerOpeningNote;
   if(laundryNote)text += ' '+laundryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){

@@ -24,7 +24,7 @@ export function createProjectShelf(storage){
  }
  function save(data){
   requireStorage();const next=snapshot(data),records=list(),id=next.project.id;
-  if(records.length>=MAX_PROJECTS&&!records.some(x=>x.id===id))throw Error('Project shelf is full; export a project before creating another saved room');
+  if(records.length>=MAX_PROJECTS&&!records.some(x=>x.id===id))throw Object.assign(Error('Project shelf is full; export a copy and remove a saved project before creating another saved room'),{code:'SHELF_FULL'});
   // Save legacy-only snapshots before replacing quick resume. If quota is
   // insufficient, stop without overwriting the sole copy of a different room.
   const prior=getLegacy();if(prior&&prior.project.id!==id&&!storage.getItem(PREFIX+prior.project.id)){
@@ -43,5 +43,23 @@ export function createProjectShelf(storage){
   const source=data.project;const p={...source,id:newId,name:(source.name+suffix).slice(0,100)};if(validate(p).length||p.id===source.id)throw Error('Invalid duplicate project');
   return {project:p,history:[],future:[],...(data.budget?{budget:data.budget}:{})};
  }
- return Object.freeze({list,save,load,duplicate});
+ // Delete only the explicitly selected saved copy. Remove its stale quick
+ // resume first: if the authoritative shelf removal fails, that design is
+ // still recoverable in Projects. Never clear other saves or named checkpoints.
+ function remove(id){
+  requireStorage();
+  if(typeof id!=='string'||!list().some(x=>x.id===id))throw Error('No valid saved project');
+  if(typeof storage.removeItem!=='function')throw Error('Local storage removal unavailable');
+  if(getLegacy(false)?.project.id===id){
+   storage.removeItem(LEGACY_PROJECT_KEY);
+   if(storage.getItem(LEGACY_PROJECT_KEY)!==null)throw Error('Quick resume removal failed');
+  }
+  const key=PREFIX+id;
+  if(storage.getItem(key)!==null){
+   storage.removeItem(key);
+   if(storage.getItem(key)!==null)throw Error('Saved project removal failed');
+  }
+  return true;
+ }
+ return Object.freeze({list,save,load,duplicate,remove});
 }

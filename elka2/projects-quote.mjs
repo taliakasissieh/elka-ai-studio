@@ -3,7 +3,7 @@
 import {validate,estimate,interiorFor,hasUnquotedOptions} from './model.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 
-const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges','unquotedHandleSystems','unquotedRailPositions','unquotedShelfThicknesses'];
+const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges','unquotedHandleSystems','unquotedRailPositions','unquotedShelfThicknesses','unquotedDrawerOpeningHeights'];
 const money=n=>Math.round(n*100)/100;
 const validBudget=n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1000000;
 const copy=x=>structuredClone(x);
@@ -48,6 +48,7 @@ export function buildProjectsQuote(project,budget=null){
   return {id:p.id,type:p.type,label:pieceDisplayLabel(p,'en'),labelAr:pieceDisplayLabel(p,'ar'),quantity:1,
    dimensions:{w:p.w,d:p.d,h:p.h},finish:p.finish,
    ...(p.shelfHeightsMm?.length?{shelfHeightsMm:copy(p.shelfHeightsMm)}:{}),...(p.doorHinge==='right'?{doorHinge:'right'}:{}),...(p.handleSystem==='push-to-open'?{handleSystem:'push-to-open'}:{}),...(Object.hasOwn(p,'railHeightMm')?{railHeightMm:p.railHeightMm}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:p.shelfThicknessMm}:{}),
+   ...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:copy(p.drawerOpeningHeightsMm)}:{}),
    amount:item.amount,priceStatus:item.priceStatus??'provisional',
    excludedItems:exclusions.filter(x=>x.id===p.id),
    unquotedOptions:unquotedOptions.filter(x=>x.id===p.id),
@@ -66,4 +67,25 @@ export function buildProjectsQuote(project,budget=null){
    gapJOD:delta===null?null:Math.max(0,delta),remainingJOD:delta===null?null:Math.max(0,-delta)},
   note:q.note,manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION'
  };
+}
+
+
+// Stable machine-readable preliminary quotation. All user-originated strings
+// are spreadsheet-safe text, never executable formulae. Numeric columns are
+// exact priced-reference amounts; excluded supply has no invented amount.
+const quoteCsvColumns=['row_type','revision','project','status','currency','component_id','component_type','label_en','label_ar','quantity','width_mm','depth_mm','height_mm','finish','price_status','priced_amount_jod','scope_codes','shelf_undersides_mm','shelf_thickness_mm','rail_center_mm','drawer_opening_heights_mm','total_priced_reference_jod','budget_target_jod','priced_scope_status','full_budget_status','gap_jod','remaining_jod','manufacturing_status','scope_note'];
+function quoteCsvText(value){
+ let s=value==null?'':String(value);
+ if(/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(s))s="'"+s;
+ return '"'+s.replaceAll('"','""')+'"';
+}
+const decimal=n=>Number.isFinite(n)?n.toFixed(2):'';
+export function projectsQuoteCsv(q){
+ if(q?.schema!=='elka2-provisional-quotation/1'||q.status!=='PROVISIONAL_NOT_AN_OFFER'||!Array.isArray(q.lines))throw Error('Preliminary quotation required');
+ const record=(type,fields)=>quoteCsvColumns.map(k=>quoteCsvText(k==='row_type'?type:fields[k])).join(',');
+ const meta={revision:q.revisionLabel,project:q.projectName,status:q.status,currency:q.currency,manufacturing_status:q.manufacturingStatus};
+ const codes=rows=>[...new Set(rows.map(x=>x.reason))].join('; ');
+ const summary=record('summary',{...meta,scope_codes:codes([...q.excludedItems,...q.unquotedOptions,...q.furnishingExclusions]),total_priced_reference_jod:decimal(q.total),budget_target_jod:decimal(q.budget.targetJOD),priced_scope_status:q.budget.pricedScopeStatus,full_budget_status:q.budget.fullStatus,scope_note:q.note,gap_jod:decimal(q.budget.gapJOD),remaining_jod:decimal(q.budget.remainingJOD)});
+ const lines=q.lines.map(row=>record('component',{...meta,component_id:row.id,component_type:row.type,label_en:row.label,label_ar:row.labelAr,quantity:row.quantity,width_mm:row.dimensions.w,depth_mm:row.dimensions.d,height_mm:row.dimensions.h,finish:row.finish,price_status:row.priceStatus,priced_amount_jod:row.priceStatus==='excluded'?'':decimal(row.amount),scope_codes:codes([...row.excludedItems,...row.unquotedOptions,...row.furnishingExclusions]),shelf_undersides_mm:row.shelfHeightsMm?.join(';'),shelf_thickness_mm:row.shelfThicknessMm,rail_center_mm:row.railHeightMm,drawer_opening_heights_mm:row.drawerOpeningHeightsMm?.join(';')}));
+ return '\uFEFF'+[quoteCsvColumns.map(quoteCsvText).join(','),summary,...lines].join('\r\n')+'\r\n';
 }

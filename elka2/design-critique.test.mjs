@@ -1,7 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {critiqueDesign,compareDesigns} from './design-critique.mjs';
 import {planOptions} from './planner.mjs';
-import {estimate,newProject,applyEdit,validate,bom} from './model.mjs';
+import {estimate,newProject,applyEdit,validate,bom,drawerOpeningHeightsFor} from './model.mjs';
 import {projectRevision} from './ai.mjs';
 const plans=(kind,w,d)=>planOptions({kind,w,d,h:2700,style:'luxury'});
 test('actual kitchen layout alternatives report full measurable programme and priced scope, without trusting candidate metadata',()=>{
@@ -69,4 +69,13 @@ test('references on a measured inner return are part of exact site identity for 
  const moved=structuredClone(same);moved.room.features[0].offsetMm=300;
  assert.deepEqual(validate(moved),[]);
  assert.equal(compareDesigns([{id:'base',project:base},{id:'moved',project:moved}]).pairs[0].distinction,'not-comparable');
+});
+
+test('a genuine altered drawer opening is an exact same-layout physical configuration, not new spatial plan',()=>{
+ let p=newProject('custom');p=applyEdit(p,{op:'add',piece:{id:'test-drawer',type:'drawer',x:0,z:0,finish:'oak'}});
+ const original=p.pieces[0],openings=drawerOpeningHeightsFor(original).slice();openings[0]-=20;openings[1]+=20;
+ const q=applyEdit(p,{op:'update',id:original.id,patch:{drawerOpeningHeightsMm:openings}});
+ const r=compareDesigns([{id:'a',project:p},{id:'b',project:q}]);
+ assert.equal(r.pairs[0].distinction,'same-layout-different-configuration');
+ assert.equal(r.pairs[0].distinctSpatialPlan,false);
 });

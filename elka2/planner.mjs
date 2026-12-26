@@ -210,7 +210,57 @@ function kitchen(b,all=false){
   if(valid.length<3&&economical)valid.push(economical);
   return valid.slice(0,3);
 }
-function wardrobe(b){
+const roomyWardrobeEligible=b=>b.kind==='wardrobe'&&b.style!=='luxury'&&b.w>=4000&&b.d>=3000&&b.h>=2300;
+function wardrobeRows(p){
+ const actual=p.pieces.map(c=>clearancesForFront(p,c,{0:'south',90:'east',180:'north',270:'west'}[c.rotation],c.type==='wardrobe'?900:800));
+ const r=reviewProject(p);
+ return actual.every(x=>x?.meetsPlanningMinimum)&&!r.counts.errors&&!r.checks.some(c=>c.severity==='warning'&&c.code!=='UNQUOTED_SLIDING_FRONTS')?actual:null;
+}
+function roomyWardrobe(b){
+ const intent=b.storageIntent||'balanced',h=Math.min(2600,b.h-80),front=b.frontPreference??(intent==='hanging-shelves'?'open':'hinged');
+ const tower=(x,z,w,hanging,rotation=0,accent=false)=>cabinet(item('wardrobe',x,z,{w,h,rotation,accent}),{
+  front,hanging,shelves:hanging==='long'?1:2,drawers:b.frontPreference||intent==='hanging-shelves'?0:intent==='drawer-rich'?(hanging==='long'?1:3):interiorFor(item('wardrobe',x,z)).drawers
+ });
+ const n=Math.max(2,Math.min(4,Math.floor((b.w-100-900)/1200))),shelfW=900;
+ const bayW=Math.min(1700,Math.floor((b.w-100-shelfW)/n/50)*50),start=Math.floor((b.w-(n*bayW+shelfW))/2);
+ let x=start;const bank=[];
+ for(let i=0;i<n;i++){
+  bank.push(tower(x,0,bayW,i%2?'short':'long',0,i%2===1));x+=bayW;
+  if(i===0){bank.push(cabinet(item('shelving',x,0,{w:shelfW,d:450,h,accent:true}),{front:'open',drawers:0,shelves:6}));x+=shelfW;}
+ }
+ const side=tower(0,1550,Math.min(1700,Math.floor((b.d-1650)/50)*50),'short',90,true);
+ const opposite=[tower(start,b.d-600,bayW,'short',180,true),tower(start+bayW+shelfW,b.d-600,bayW,'long',180)];
+ const make=(id,label,ar,desc,descAr,pieces,topology)=>pieces.some(c=>!c)?null:build(b,id,label,ar,desc,descAr,pieces,p=>{
+  const rows=wardrobeRows(p),m=storageMetrics(p);
+  if(!rows||!m.longHanging||!m.shortHanging||!m.shelves||(intent==='hanging-shelves'&&m.drawers)||(intent==='drawer-rich'&&!m.drawers))return null;
+  return {topology,clearances:rows,storageIntent:intent,roomyWardrobe:true,...(b.frontPreference?{frontPreference:b.frontPreference}:{})};
+ });
+ const out=[
+  make('linear','Full-width wardrobe gallery','جدار خزائن ممتد','Aligned measured long and short hanging bays frame dedicated open folded-storage shelves.','وحدات تعليق طويلة وقصيرة متراصة بعروض مقاسة تحيط برفوف مفتوحة للملابس المطوية.',bank,'single-wall'),
+  make('corner','L-shaped wardrobe gallery','خزائن ملابس على شكل L','The full storage wall gains a perpendicular short-hanging bank, with measured clearances in front of each cabinet.','جدار تخزين ممتد مع وحدة تعليق قصيرة متعامدة ومسافات وصول مقاسة أمام كل خزانة.',[...bank,side],'L-shape'),
+  make('double','Double-sided wardrobe gallery','خزائن ملابس على جدارين','Separate opposing long and short hanging banks add real storage while retaining clear directional working space.','صفا تعليق طويل وقصير متقابلان يضيفان تخزيناً فعلياً مع مسافات عمل اتجاهية واضحة.',[...bank,...opposite],'opposing-banks')
+ ].filter(Boolean);
+ if(b.frontPreference)for(const o of out){
+  const mirror=b.frontPreference==='sliding-mirror';o.label+=mirror?' · Mirrored sliding fronts':' · Sliding timber fronts';o.labelAr+=mirror?' · درف سحّابة مرايا':' · درف خشبية سحّابة';o.project.name=o.label.slice(0,100);
+  o.description+=' Sliding track, mechanism and front finish surcharge are unquoted; priced subtotal is not the full price.';o.descriptionAr+=' تكلفة المسار والآلية وتشطيب الدرف غير مسعّرة؛ السعر المرجعي ليس الإجمالي.';
+ }
+ return out;
+}
+function wardrobe(b,_all=false,forceLegacy=false){
+ if(!roomyWardrobeEligible(b)||forceLegacy)return legacyWardrobe(b);
+ const rich=roomyWardrobe(b);
+ if(!rich.length||b.budget!==undefined&&!rich.some(o=>o.estimate.total<=b.budget)){
+  const simple=legacyWardrobe(b).filter(o=>wardrobeRows(o.project)).sort((a,b)=>a.estimate.total-b.estimate.total)[0];
+  if(simple&&(!rich.length||simple.estimate.total<Math.min(...rich.map(o=>o.estimate.total)))){
+   simple.id='simpler-'+simple.id;simple.label+=' · simpler priced alternative';simple.labelAr+=' · بديل أقل تكلفة';simple.project.name=simple.label.slice(0,100);
+   simple.review.clearances=wardrobeRows(simple.project);simple.review.simplerPricedAlternative=true;
+   const different=rich.filter(o=>o.review.topology!==simple.review.topology).slice(0,2);
+   return simple.estimate.total<=(b.budget??Infinity)?[simple,...different]:[...different,simple];
+  }
+ }
+ return rich;
+}
+function legacyWardrobe(b){
   if(b.w<1200||b.d<1600||b.h<1900)return [];
   const premium=b.kind==='dressing'&&b.style==='luxury'&&b.w>=3300&&b.h>=2200;
   const h=premium?Math.min(2600,b.h-80):Math.min(2400,b.h-50),intent=b.storageIntent||'balanced';
@@ -766,7 +816,7 @@ function columnReviewRows(candidate,brief,premium=false){
 }
 function planColumnOptions(brief,planners,finish){
  const all=[],sourceBrief={...brief};delete sourceBrief.features;delete sourceBrief.columns;
- const premium=({bedroom:premiumBedroomEligible,living:premiumLivingEligible,office:premiumOfficeEligible,entryway:premiumEntrywayEligible})[brief.kind],wantsPremium=!!premium?.(brief);
+ const premium=({bedroom:premiumBedroomEligible,living:premiumLivingEligible,office:premiumOfficeEligible,entryway:premiumEntrywayEligible,wardrobe:roomyWardrobeEligible})[brief.kind],wantsPremium=!!premium?.(brief);
  const run=(fallback=false)=>{
   for(const angle of [0,90,180,270]){
    const source={...sourceBrief,...(angle%180?{w:brief.d,d:brief.w}:{})};
@@ -785,7 +835,7 @@ function planColumnOptions(brief,planners,finish){
    }
   }
  };
- run();if(wantsPremium&&all.length<3)run(true);
+ run();if(wantsPremium&&(all.length<3||brief.kind==='wardrobe'&&new Set(all.map(o=>o.review.topology)).size<3))run(true);
  const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):brief.budget&&!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0);
  all.sort(order);
  if(brief.kind==='kitchen'){const galley=all.find(o=>o.review.topology==='galley'&&o.review.kitchenCompleteness.completeCore);if(galley&&(brief.budget===undefined||galley.review.withinBudget)){const plus=measuredGalleyIsland(galley,brief);if(plus&&(brief.budget===undefined||plus.review.withinBudget)){const rows=columnReviewRows(plus,brief);if(rows){plus.review.clearances=rows;all.push(plus);all.sort(order);}}}const ranked=budgetKitchenOrder(all,brief);all.splice(0,all.length,...ranked);}
@@ -836,7 +886,7 @@ export function planOptions(brief){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:hasUnquotedOptions(o.estimate)?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
   if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
@@ -850,7 +900,7 @@ export function planOptions(brief){
    return finish(candidates);
   }
   let all=[];
-  const premiumBedroomMeasured=premiumBedroomEligible(brief),premiumLivingMeasured=premiumLivingEligible(brief),premiumOfficeMeasured=premiumOfficeEligible(brief),premiumEntryMeasured=premiumEntrywayEligible(brief),premiumMeasured=premiumBedroomMeasured||premiumLivingMeasured||premiumOfficeMeasured||premiumEntryMeasured;
+  const premiumBedroomMeasured=premiumBedroomEligible(brief),premiumLivingMeasured=premiumLivingEligible(brief),premiumOfficeMeasured=premiumOfficeEligible(brief),premiumEntryMeasured=premiumEntrywayEligible(brief),roomyWardrobeMeasured=roomyWardrobeEligible(brief),premiumMeasured=premiumBedroomMeasured||premiumLivingMeasured||premiumOfficeMeasured||premiumEntryMeasured||roomyWardrobeMeasured;
   // Recheck actual clearances and advisory cabinet operation in the measured
   // orientation, not merely the unrotated template. Never silently present
   // a blocked large luxury bedroom as a clean option.
@@ -863,11 +913,12 @@ export function planOptions(brief){
    for(const angle of [0,90,180,270]){
     const {features,...source}=brief;
     if(angle===90||angle===270){source.w=brief.d;source.d=brief.w;}
-    if(premiumMeasured&&!fallback&&!(premiumBedroomMeasured?premiumBedroomEligible(source):premiumLivingMeasured?premiumLivingEligible(source):premiumOfficeMeasured?premiumOfficeEligible(source):premiumEntrywayEligible(source)))continue;
-    for(const o of fallback?(premiumBedroomMeasured?bedroom(source,true,true):premiumLivingMeasured?living(source,true,true):premiumOfficeMeasured?office(source,true,true):entryway(source,true,true)):planners[brief.kind](source,true)){
+    if(premiumMeasured&&!fallback&&!(premiumBedroomMeasured?premiumBedroomEligible(source):premiumLivingMeasured?premiumLivingEligible(source):premiumOfficeMeasured?premiumOfficeEligible(source):roomyWardrobeMeasured?roomyWardrobeEligible(source):premiumEntrywayEligible(source)))continue;
+    for(const o of fallback?(premiumBedroomMeasured?bedroom(source,true,true):premiumLivingMeasured?living(source,true,true):premiumOfficeMeasured?office(source,true,true):roomyWardrobeMeasured?wardrobe(source,true,true):entryway(source,true,true)):planners[brief.kind](source,true)){
      if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
      let c=orientCandidate(o,brief,angle);
      if(!c)continue;
+     if(roomyWardrobeMeasured||c.review.roomyWardrobe||brief.kind==='wardrobe'&&c.review.simplerPricedAlternative){const rows=wardrobeRows(c.project);if(!rows)continue;c.review.clearances=rows;}
      const checked=premiumBedroomMeasured?cleanBedroom(c):null;
      const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback?500:400):null;
      const officeRows=brief.kind==='office'?officeReviewRows(c.project,premiumOfficeMeasured&&!fallback&&!c.review.simplerPricedAlternative?800:600):null;
@@ -881,7 +932,7 @@ export function planOptions(brief){
       c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);
       c.description+=' A simpler validated furniture arrangement keeps access clear; premium storage/seating elements may be omitted to respect the measured openings.';
       c.descriptionAr+=' توزيع أثاث أبسط تم التحقق منه ليبقى الوصول مفتوحاً؛ قد تُستبعد بعض وحدات التخزين أو الجلوس المميزة احتراماً للفتحات المقاسة.';
-      c.review.clearances=premiumBedroomMeasured?checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true})):premiumLivingMeasured?livingRows:premiumOfficeMeasured?officeRows:entryRows;
+      c.review.clearances=premiumBedroomMeasured?checked.clearances.map(v=>({component:v.pieceId,side:v.direction,gapMm:v.mm,planningMinimumMm:v.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:true})):premiumLivingMeasured?livingRows:premiumOfficeMeasured?officeRows:roomyWardrobeMeasured?c.review.clearances:entryRows;
       c.review.simplerMeasuredAlternative=true;
      }
      if(brief.kind==='entryway')c.review.clearances=entryRows;
@@ -891,7 +942,7 @@ export function planOptions(brief){
    }
   };
   oriented();
-  if(premiumMeasured&&all.length<3)oriented(true);
+  if(premiumMeasured&&(all.length<3||roomyWardrobeMeasured&&new Set(all.map(o=>o.review.topology)).size<3))oriented(true);
   const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):['office','entryway'].includes(brief.kind)&&brief.budget!==undefined&&!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0);
   all.sort(order);
   if(brief.kind==='kitchen'){

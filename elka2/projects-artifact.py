@@ -1,7 +1,7 @@
 """Actual packaged Projects user journey; local provisional quote, no print hardware claim.
 Clipboard denied and print function observed through explicit clicks, not OS output.
 """
-import importlib.util,pathlib,sys,json,os,re
+import importlib.util,pathlib,sys,json,os,re,csv,io
 from playwright.sync_api import sync_playwright
 SRC=pathlib.Path(__file__).resolve().parent;DIST=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else SRC/'elka2-review-dist').resolve()
 spec=importlib.util.spec_from_file_location('collections',SRC/'collections-artifact.py');c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
@@ -70,6 +70,15 @@ def run(b,origin):
   with p.expect_download() as dl:tap(p,p.locator('#projects-quote-download'))
   assert dl.value.suggested_filename=='elka-preliminary-estimate.txt' and dl.value.path().read_text()==text
   (OUT/'quote-local.txt').write_text(text)
+  with p.expect_download() as dl:tap(p,p.locator('#projects-quote-csv'))
+  raw=dl.value.path().read_bytes();assert dl.value.suggested_filename=='elka-preliminary-estimate.csv' and raw.startswith(b'\xef\xbb\xbf')
+  records=list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))));summary,*lines=records
+  assert summary['row_type']=='summary' and summary['revision']==q['revisionLabel'] and summary['status']=='PROVISIONAL_NOT_AN_OFFER' and summary['total_priced_reference_jod']==f"{q['total']:.2f}" and summary['budget_target_jod']=='7000.00' and summary['full_budget_status']=='unknown'
+  assert summary['scope_note']==q['note'] and len(lines)==len(q['lines'])
+  for row,line in zip(lines,q['lines']):
+   assert row['component_id']==line['id'] and row['label_ar']==line['labelAr'] and row['price_status']==line['priceStatus'] and row['priced_amount_jod']==('' if line['priceStatus']=='excluded' else f"{line['amount']:.2f}") and row['total_priced_reference_jod']==''
+  (OUT/'quote-local.csv').write_bytes(raw)
+
   tap(p,p.locator('#projects-quote-print'));assert p.evaluate('printCalls')==1
   p.emulate_media(media='print');assert paper.is_visible() and not p.locator('#projects-current').is_visible() and not p.locator('.projects-quote-actions').is_visible()
   p.emulate_media(media='screen');tap(p,p.locator('#projects-quote-close'))

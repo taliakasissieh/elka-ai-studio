@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -960,3 +960,48 @@ for(const corner of ['north-west','north-east','south-west','south-east']){
  assert.equal(designSpeechSummary(restored,{estimate:estimate(restored)}),designSpeechSummary(baseReturn,{estimate:estimate(baseReturn)}));
 }
 console.log('PASS actual measured inner return openings all four physical corners, exact bilingual total and per-wall counts, unchanged price, invalid records suppressed, restored exterior-only summary and no structural/access approval.');
+
+// Optional exact local budget comparison is priced scope only, with no
+// automatic final-price claim or misleading rounded dinar/fils.
+const budgetVoice=newProject('custom'),budgetEstimate={total:1250.25};
+assert.equal(designBudgetNote(budgetVoice,{estimate:budgetEstimate}),'');
+assert.equal(designBudgetNote(budgetVoice,{estimate:budgetEstimate,budgetJOD:0}),'');
+assert.equal(designBudgetNote(budgetVoice,{estimate:budgetEstimate,budgetJOD:1200.0001}),'');
+assert.match(designSpeechSummary(budgetVoice,{estimate:budgetEstimate,budgetJOD:1250.125}),/Target budget: 1250 Jordanian dinars and 125 fils. Priced scope exceeds the target by 0 Jordanian dinars and 125 fils/);
+assert.match(designSpeechSummary(budgetVoice,{lang:'ar-JO',estimate:budgetEstimate,budgetJOD:1250.125}),/الميزانية المستهدفة: ١٢٥٠ دينار أردني و١٢٥ فلس. العناصر المسعّرة تتجاوز الهدف بمقدار ٠ دينار أردني و١٢٥ فلس/);
+assert.match(designSpeechSummary(budgetVoice,{estimate:budgetEstimate,budgetJOD:1250.251}),/Priced scope is below the target by 0 Jordanian dinars and 1 fils/);
+assert.match(designSpeechSummary(budgetVoice,{estimate:budgetEstimate,budgetJOD:1250.25}),/Priced scope equals the target exactly/);
+assert.match(designSpeechSummary(budgetVoice,{estimate:budgetEstimate,budgetJOD:1250.25}),/not a final quotation or confirmation of total cost/);
+assert.match(designBudgetNote(budgetVoice,{budgetJOD:1000}),/No reliable priced comparison is available/);
+const fridgeBudget=applyEdit(budgetVoice,{op:'add',piece:{type:'fridge',x:0,z:0,id:'private-budget-fridge'}});
+const fridgeBudgetQ=estimate(fridgeBudget);
+assert.match(designSpeechSummary(fridgeBudget,{estimate:fridgeBudgetQ}),/Illustrative priced subtotal/);
+const fridgeBudgetEn=designSpeechSummary(fridgeBudget,{estimate:fridgeBudgetQ,budgetJOD:1500}),fridgeBudgetAr=designSpeechSummary(fridgeBudget,{lang:'ar-JO',estimate:fridgeBudgetQ,budgetJOD:1500});
+assert.match(fridgeBudgetEn,/Refrigerator supply excluded: 1/);
+assert.match(fridgeBudgetEn,/Unquoted costs remain; full budget fit cannot be confirmed/);
+assert.match(fridgeBudgetAr,/توجد تكاليف غير مسعّرة؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(fridgeBudgetEn+fridgeBudgetAr,/private-budget-fridge/);
+assert.match(designBudgetNote(fridgeBudget,{estimate:1250.25,budgetJOD:1500}),/full budget fit cannot be confirmed/);
+assert.match(designBudgetNote(thickBase,{estimate:1250.25,budgetJOD:1500}),/full budget fit cannot be confirmed/);
+assert.doesNotMatch(designSpeechSummary(budgetVoice,{estimate:budgetEstimate}),/Target budget/);
+console.log('PASS exact budget target and over/under/equal gaps in integer fils EN/AR, incomplete appliance-only and custom scope, invalid target/no estimate handled and no-budget unchanged.');
+
+// Actual custom drawer openings preserve the entire bank and quote.
+const drawBase=applyEdit(newProject('custom'),{op:'add',piece:{type:'drawer',id:'private-voice-drawer',x:500,z:500}});
+const drawCustom=applyEdit(drawBase,{op:'update',id:'private-voice-drawer',patch:{drawerOpeningHeightsMm:[231,271,251]}});
+const drawQ=estimate(drawCustom),drawEn=designSpeechSummary(drawCustom,{estimate:drawQ,budgetJOD:1500}),drawAr=designSpeechSummary(drawCustom,{lang:'ar-JO',estimate:drawQ,budgetJOD:1500});
+assert.equal(drawQ.total,estimate(drawBase).total);
+assert.deepEqual(drawQ.unquotedDrawerOpeningHeights,[{id:'private-voice-drawer',type:'drawer',drawerOpeningHeightsMm:[231,271,251],reason:'CUSTOM_DRAWER_OPENING_CONFIGURATION_UNQUOTED'}]);
+assert.match(drawEn,/Custom drawer opening heights from bottom to top: .*231 millimetres, 271 millimetres, 251 millimetres/);
+assert.match(drawEn,/Total drawer-bank height and baseline price are unchanged/);
+assert.match(drawEn,/Actual drawer runners, machining and supports are unquoted/);
+assert.match(drawEn,/Illustrative priced subtotal/);
+assert.match(drawAr,/ارتفاعات فتحات الأدراج المخصصة من الأسفل إلى الأعلى: .*٢٣١ مليمتر، ٢٧١ مليمتر، ٢٥١ مليمتر/);
+assert.match(drawAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(drawEn+drawAr,/private-voice-drawer/);
+assert.equal(unquotedDrawerOpeningNote(drawBase),'');
+assert.equal(unquotedDrawerOpeningNote({pieces:[{...drawCustom.pieces[0],drawerOpeningHeightsMm:[1,2,3]}]}),'');
+const drawReset=applyEdit(drawCustom,{op:'update',id:'private-voice-drawer',patch:{drawerOpeningHeightsMm:[]}});
+assert.deepEqual(drawReset,drawBase);
+assert.equal(designSpeechSummary(drawReset,{estimate:estimate(drawReset)}),designSpeechSummary(drawBase,{estimate:estimate(drawBase)}));
+console.log('PASS actual custom bottom-to-top drawer openings exact EN/AR, unchanged quote and bank, incomplete budget, invalid suppressed, reset exact legacy.');

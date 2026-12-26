@@ -693,3 +693,29 @@ await byClass(thickPanel,'designer-preview').click();await byClass(thickPanel,'d
 assert.equal(thickPanelApplied,1);assert.equal(thickPanelProject.pieces[0].shelfThicknessMm,25);
 assert.notEqual(projectRevision(thickPanelProject),thickRev);
 console.log('PASS custom shelf thickness quote incomplete and exact 25 mm preserved across synthetic finish proposal approval.');
+
+// Actual custom drawer openings alone yield an incomplete price. Synthetic
+// unrelated finish edit preserves exact bottom-to-top array.
+let drawerPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'drawer',x:500,z:500,finish:'walnut',drawerOpeningHeightsMm:[231,271,251]}}),drawerPanelLang='en',drawerPanelApplied=0;
+const drawerPanelRev=projectRevision(drawerPanelProject);
+const drawerPanel=mountDesignerPanel({root:doc,getProject:()=>drawerPanelProject,getLanguage:()=>drawerPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:drawerPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(drawerPanelProject,2)},
+ onPreview:async candidate=>{assert.deepEqual(candidate.pieces[0].drawerOpeningHeightsMm,[231,271,251]);return true;},
+ onApply:(proposal,review)=>{drawerPanelApplied++;drawerPanelProject=approveProposal(drawerPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(drawerPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(drawerPanel,'designer-current-warning').textContent,/231 millimetres, 271 millimetres, 251 millimetres/);
+await drawerPanel.refreshStatus();byClass(drawerPanel,'designer-prompt').value='Change selected finish';await byClass(drawerPanel,'designer-form').submit();
+assert.equal(projectRevision(drawerPanelProject),drawerPanelRev);
+assert.equal(byClass(drawerPanel,'designer-review').hidden,false);
+assert.match(byClass(drawerPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(drawerPanel,'designer-review-note').textContent,/Actual drawer runners, machining and supports are unquoted/);
+assert.match(byClass(drawerPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(drawerPanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+drawerPanelLang='ar';drawerPanel.setLanguage();
+assert.match(byClass(drawerPanel,'designer-current-warning').textContent,/٢٣١ مليمتر، ٢٧١ مليمتر، ٢٥١ مليمتر/);
+assert.match(byClass(drawerPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(drawerPanel,'designer-preview').click();await byClass(drawerPanel,'designer-apply').click();
+assert.equal(drawerPanelApplied,1);assert.deepEqual(drawerPanelProject.pieces[0].drawerOpeningHeightsMm,[231,271,251]);
+assert.notEqual(projectRevision(drawerPanelProject),drawerPanelRev);
+console.log('PASS custom drawer openings current and proposed incomplete quote in EN/AR, exact array preserved during synthetic finish proposal preview and explicit approval.');

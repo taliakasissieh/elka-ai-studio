@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 const root=dirname(fileURLToPath(import.meta.url)),out=join(root,'elka2-review-dist');
 const files=['index.html','style.css','collections.css','projects.css','component-drawing.css','brief.css','collection-v07.css','designer-panel.css',
   'interior-ui.css','operation-ui.css','presentation-v05.css','presentation.css','rendering.css',
-  'room-ui.css','worktop-ui.css','v15-heritage.css','accessibility.mjs','ai.mjs','ai-contract.mjs','app.mjs','architectural-scene.mjs',
+  'room-ui.css','worktop-ui.css','v15-heritage.css','accessibility.mjs','ai.mjs','ai-contract.mjs','app.mjs','piece-finder.mjs','architectural-scene.mjs',
   'brief.mjs','design-critique.mjs','design-critique-ui.mjs','brief-openings.mjs','collections-ui.mjs','collection-catalogue.mjs','cabinet-operation.mjs','batch-operation.mjs','part-operation.mjs','catalog-ui.mjs','library-configure.mjs','designer-panel.mjs','dictation-ui.mjs','local-dictation.mjs','reply-reader.mjs','designer-service.mjs',
   'finish-comparison-ui.mjs',
   'interior-accessibility.mjs','interior-ui.mjs','model.mjs','operation-ui.mjs','pbr-materials.mjs','pbr.mjs','planner.mjs',

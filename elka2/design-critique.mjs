@@ -1,6 +1,6 @@
 // ELKA concept comparison, based exclusively on canonical editable models.
 // No provider, aesthetic score, quotation, construction or access certification.
-import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor} from './model.mjs';
+import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor,drawerOpeningHeightsFor} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {reviewProject} from './review.mjs';
 import {diningLayoutReview} from './ai-contract.mjs';
@@ -43,7 +43,7 @@ function roomSignature(room){
 function spatialSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation])).sort());}
 function arrangementSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.rotation])).sort());}
 function typeSignature(pieces){return JSON.stringify(pieces.map(p=>p.type).sort());}
-function detailsSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation,interiorFor(p),shelfElevationsMm(p),shelfThicknessFor(p),railHeightFor(p),worktopFor(p)?.thicknessMm??null,p.tableProfile??'rectangular',p.sectionalHand??'left',p.doorHinge??'left',p.handleSystem??'standard'])).sort());}
+function detailsSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation,interiorFor(p),shelfElevationsMm(p),shelfThicknessFor(p),railHeightFor(p),drawerOpeningHeightsFor(p),worktopFor(p)?.thicknessMm??null,p.tableProfile??'rectangular',p.sectionalHand??'left',p.doorHinge??'left',p.handleSystem??'standard'])).sort());}
 function checkedOptions(input){
  if(input===undefined)return {requirements:[]};
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['budgetJOD','requirements'].includes(k)))throw Error('Invalid critique options');

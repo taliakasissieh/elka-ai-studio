@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createProjectShelf,LEGACY_PROJECT_KEY} from './project-shelf.mjs';import {newProject,applyEdit} from './model.mjs';
-class Storage{map=new Map();get length(){return this.map.size}key(i){return [...this.map.keys()][i]??null}getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}}
+class Storage{map=new Map();get length(){return this.map.size}key(i){return [...this.map.keys()][i]??null}getItem(k){return this.map.get(k)??null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}}
 const projectData=(p,budget)=>({project:p,history:[],future:[],...(budget?{budget}:{})});
 test('legacy project retained, separate rooms independently opened and duplicated without losing exact revisions',()=>{
  const storage=new Storage(),a=newProject('kitchen'),b=newProject('wardrobe'),first=projectData(a,7000);
@@ -18,4 +18,27 @@ test('no silent overwrites on failed save; invalid saved records ignored',()=>{
  s.setItem=(key,value)=>{if(key.startsWith('elka2.saved-project'))throw Error('quota');write(key,value)};
  assert.throws(()=>shelf.save(projectData(b)),/quota/);assert.deepEqual(shelf.load(a.id),projectData(a));
  s.setItem=write;s.setItem('elka2.saved-project.v1.fake','{"data":{"project":{"id":"fake"}}}');assert.equal(shelf.list().length,1);
+});
+
+test('capacity can be reclaimed by removing an explicit saved copy without touching a different resume or named checkpoint',()=>{
+ const s=new Storage(),shelf=createProjectShelf(s),p=newProject('custom');
+ for(let i=0;i<20;i++)shelf.save(projectData({...p,id:'saved-'+i},7000+i));
+ const latest=s.getItem(LEGACY_PROJECT_KEY),other=s.getItem('elka2.saved-project.v1.saved-19'),checkpoint='elka2.revision-checkpoints.v1.saved-0';
+ s.setItem(checkpoint,'separate checkpoint bytes');
+ assert.throws(()=>shelf.save(projectData({...p,id:'new'})),e=>e.code==='SHELF_FULL');
+ assert.equal(shelf.remove('saved-0'),true);assert.equal(shelf.list().length,19);
+ assert.equal(s.getItem(LEGACY_PROJECT_KEY),latest);assert.equal(s.getItem('elka2.saved-project.v1.saved-19'),other);
+ assert.equal(s.getItem(checkpoint),'separate checkpoint bytes');
+ assert.throws(()=>shelf.load('saved-0'));assert.throws(()=>shelf.remove('saved-0'));
+ shelf.save(projectData({...p,id:'new'},9000));assert.equal(shelf.list().length,20);assert.equal(shelf.load().project.id,'new');
+});
+test('selected quick resume removed only when matching; legacy-only migration and failure preserve recoverable design',()=>{
+ const s=new Storage(),shelf=createProjectShelf(s),a=newProject('wardrobe'),b=newProject('living');
+ s.setItem(LEGACY_PROJECT_KEY,JSON.stringify(projectData(a,7000)));assert.equal(shelf.remove(a.id),true);assert.equal(shelf.list().length,0);assert.equal(s.getItem(LEGACY_PROJECT_KEY),null);
+ shelf.save(projectData(a,7000));shelf.save(projectData(b,8000));const key='elka2.saved-project.v1.'+b.id,raw=s.getItem(key),aRaw=s.getItem('elka2.saved-project.v1.'+a.id),drop=s.removeItem.bind(s);
+ s.removeItem=k=>{if(k===LEGACY_PROJECT_KEY)throw Error('blocked');drop(k);};
+ assert.throws(()=>shelf.remove(b.id),/blocked/);assert.equal(s.getItem(key),raw);assert.equal(shelf.load().project.id,b.id);
+ s.removeItem=k=>{if(k===key)throw Error('blocked');drop(k);};
+ assert.throws(()=>shelf.remove(b.id),/blocked/);assert.equal(s.getItem(LEGACY_PROJECT_KEY),null);assert.equal(s.getItem(key),raw);assert.deepEqual(shelf.load(b.id),projectData(b,8000));assert.equal(s.getItem('elka2.saved-project.v1.'+a.id),aRaw);
+ s.removeItem=drop;assert.equal(shelf.remove(b.id),true);assert.deepEqual(shelf.load(),projectData(a,7000));assert.throws(()=>shelf.load(b.id));
 });

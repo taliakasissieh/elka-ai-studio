@@ -1092,11 +1092,54 @@ function renderWithGeometryAO(renderer,scene,cam,width,height,detail){
 }
 // Broad warm studio illumination only, not a lighting installation or lux
 // calculation. Real measured-window daylight is deliberately diminished.
+// Measured-window daylight only: a small continuous tent filter over the
+// actual directional shadow map. An illustrative penumbra, not a solar or
+// lux study. The same shadow casters, camera and map are retained.
+export function measuredWindowShadowPlan(window,span,mapSize){
+ if(window?.type!=='window'||![window.widthMm,window.heightMm,span,mapSize].every(Number.isFinite)||Math.min(window.widthMm,window.heightMm,span,mapSize)<=0)return null;
+ const texelMm=2*span*1000/mapSize,softnessMm=clamp(30+Math.min(window.widthMm,window.heightMm)*.025,35,65),radius=clamp(softnessMm/texelMm,2,8);
+ return {radius,softnessMm,texelMm,stride:Math.max(1,Math.floor(radius*.42+.5)),samples:16};
+}
+export function cubicShadowWeights(t){
+ t=clamp(t,0,1);const t2=t*t,t3=t2*t,q=1-t;
+ return [q*q*q/6,(3*t3-6*t2+4)/6,(-3*t3+3*t2+3*t+1)/6,t3/6];
+}
+export function measuredWindowShadowChunk(source=THREE.ShaderChunk.shadowmap_pars_fragment){
+ const marker='#if defined( SHADOWMAP_TYPE_PCF )',next='#elif defined( SHADOWMAP_TYPE_PCF_SOFT )',start=source.indexOf(marker),end=source.indexOf(next,start);
+ if(start<0||end<start||!source.slice(start,end).includes('1.0 / 17.0'))return null;
+ // Four cubic B-spline weights on each axis. Sampling a stable integer grid
+ // means adjacent cells share three samples; weights vary continuously as
+ // the receiver crosses the grid. 16 depth comparisons (prior filter: 17).
+ const calls=[];for(let j=0;j<4;j++)for(let i=0;i<4;i++)calls.push(`texture2DCompare( shadowMap, (baseTexel + vec2(${i-1}.0,${j-1}.0)*stride + vec2(0.5)) / shadowMapSize, shadowCoord.z ) * wx[${i}] * wy[${j}]`);
+ const filter=`${marker}
+  float stride = max(1.0, floor(shadowRadius * 0.42 + 0.5));
+  vec2 cell = (shadowCoord.xy * shadowMapSize - vec2(0.5)) / stride;
+  vec2 f = fract(cell), baseTexel = floor(cell) * stride;
+  vec2 f2=f*f, f3=f2*f, q=vec2(1.0)-f;
+  vec4 wx=vec4(q.x*q.x*q.x,3.0*f3.x-6.0*f2.x+4.0,-3.0*f3.x+3.0*f2.x+3.0*f.x+1.0,f3.x)/6.0;
+  vec4 wy=vec4(q.y*q.y*q.y,3.0*f3.y-6.0*f2.y+4.0,-3.0*f3.y+3.0*f2.y+3.0*f.y+1.0,f3.y)/6.0;
+  shadow = ${calls.join(' +\n  ')};
+  `;
+ return source.slice(0,start)+filter+source.slice(end);
+}
+function installMeasuredWindowShadows(scene){
+ const chunk=measuredWindowShadowChunk();if(!chunk)return null;
+ const seen=new Set(),restores=[];
+ scene.traverse(obj=>{for(const material of Array.isArray(obj.material)?obj.material:[obj.material]){
+  if(!material?.isMeshStandardMaterial||seen.has(material)||!obj.receiveShadow)continue;seen.add(material);
+  const previous=material.onBeforeCompile,key=material.customProgramCacheKey,keyValue=key.call(material);
+  material.onBeforeCompile=shader=>{previous.call(material,shader);shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',chunk);};
+  material.customProgramCacheKey=()=>keyValue+'|elka-measured-window-cubic16-v1';material.needsUpdate=true;
+  restores.push(()=>{material.onBeforeCompile=previous;material.customProgramCacheKey=key;material.needsUpdate=true;});
+ }});
+ return restores.length?()=>restores.forEach(r=>r()):null;
+}
+
 export function eveningLightingProfile({measuredWindow=false,roomView=false,softInterior=false}={}){
  return {hemisphere:roomView?1.05:1.18,sun:measuredWindow&&roomView?.22:roomView?.82:1.0,fill:roomView?.68:.72,bounce:softInterior?.28:.23,environment:roomView?.37:.40,exposure:roomView?.95:1.01};
 }
 
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true,fabricSheen=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true,fabricSheen=true,measuredWindowSoftShadows=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail','walk'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -1158,24 +1201,27 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   let displayDiagnostics={pieces:0,objects:0,books:0,ceramics:0,tableware:0},tableDiagnostics={pieces:0,objects:0,settings:0,coffeeTables:0};
   if(furnitureStyling){const context=addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls:view==='room'&&inside,siteOpenings:true,displayStyling:displayStyling!==false,tableStyling:tableStyling!==false},resources);displayDiagnostics=context?.displayStyling??displayDiagnostics;tableDiagnostics=context?.tableStyling??tableDiagnostics;}
   const restoreRoomField=useRoomField?installRoomIrradiance(scene,roomIrradianceSources(project,room,cam,requestedLighting)):inspectionSources.length?installRoomIrradiance(scene,inspectionSources):null;
+  const shadowPlan=measuredWindowSoftShadows!==false&&measuredDaylight&&!evening&&!detail?measuredWindowShadowPlan(window,span,shadowSize):null;
+  const restoreWindowShadows=shadowPlan?installMeasuredWindowShadows(scene):null;let windowShadowMode=restoreWindowShadows?'measured-cubic16':'standard';
+  if(restoreWindowShadows)shadow.radius=shadowPlan.radius;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail','walk'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
   const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?(evening?'evening-measured-window-bounce':'measured-window-bounce'):(evening?'evening-studio-bounce':'studio-bounce')):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
-  if(restoreRoomField||glassRestores.length||ledRestores.length||fabricRestores.length||mirrorPlanes?.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
+  if(restoreWindowShadows||restoreRoomField||glassRestores.length||ledRestores.length||fabricRestores.length||mirrorPlanes?.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
   try{
    if(mirrorPlanes?.length)reflectPlanarMirrors(renderer,scene,cam,mirrorPlanes,resources,width,height,mirrorRestores,mirrorDiagnostics);
    const enhanced=useAO&&renderWithGeometryAO(renderer,scene,cam,width,height,!!detail);
    if(fieldFailed)throw Error('Room diffuse shader unavailable');
    if(!enhanced)renderer.render(scene,cam);
   }catch(e){
-   if(!restoreRoomField&&!glassRestores.length&&!ledRestores.length&&!fabricRestores.length&&!mirrorPlanes?.length)throw e;
+   if(!restoreWindowShadows&&!restoreRoomField&&!glassRestores.length&&!ledRestores.length&&!fabricRestores.length&&!mirrorPlanes?.length)throw e;
    // A failed optional lighting shader must not erase the existing enhanced
    // concept render. Restore original materials and conventional light levels.
-   restoreRoomField?.();fabricRestores.forEach(restore=>restore());if(fabricRestores.length)fabricDiagnostics.mode='standard-fallback';mirrorRestores.forEach(restore=>restore());if(mirrorDiagnostics.rendered){mirrorDiagnostics.rendered=0;mirrorDiagnostics.mode='studio-example';}ledRestores.forEach(restore=>restore());glassRestores.forEach(restore=>restore());if(ledDiagnostics.illuminated){ledDiagnostics.illuminated=0;ledDiagnostics.mode='surface-lines-only';}renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
+   restoreWindowShadows?.();if(restoreWindowShadows){shadow.radius=roomView?7:3;windowShadowMode='standard-fallback';}restoreRoomField?.();fabricRestores.forEach(restore=>restore());if(fabricRestores.length)fabricDiagnostics.mode='standard-fallback';mirrorRestores.forEach(restore=>restore());if(mirrorDiagnostics.rendered){mirrorDiagnostics.rendered=0;mirrorDiagnostics.mode='studio-example';}ledRestores.forEach(restore=>restore());glassRestores.forEach(restore=>restore());if(ledDiagnostics.illuminated){ledDiagnostics.illuminated=0;ledDiagnostics.mode='surface-lines-only';}renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
    hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
    if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
    lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,...(!detail&&fabricSheen!==false?{fabricSurface:{...fabricDiagnostics}}:{}),...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(shadowPlan?{measuredWindowShadows:{mode:windowShadowMode,...shadowPlan}}:{}),...(!detail&&fabricSheen!==false?{fabricSurface:{...fabricDiagnostics}}:{}),...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();
