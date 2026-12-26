@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -811,3 +811,36 @@ hingeVoice=applyEdit(hingeVoice,{op:'update',id:'private-hinge',patch:{doorHinge
 assert.deepEqual(hingeVoice,hingeVoiceBase);
 assert.equal(designSpeechSummary(hingeVoice,{estimate:estimate(hingeVoice)}),designSpeechSummary(hingeVoiceBase,{estimate:hingeVoiceQ0}));
 console.log('PASS: actual right hinge single leaf, all cardinal rotations and glass/hinged fronts, bilingual incomplete quote/JOD/fils, invalid unsupported suppressed and default left reset unchanged.');
+
+// Handleless visual configuration on actual hinged board and open drawer
+// front units, with separate hinge hardware caution and no mechanism claim.
+let handlesVoice=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'private-handle-base',w:600,d:600,h:900,x:500,z:500,rotation:90,doorHinge:'right'}});
+handlesVoice=applyEdit(handlesVoice,{op:'add',piece:{type:'drawer',id:'private-handle-drawer',x:1800,z:500,interior:{front:'open',drawers:3,shelves:0,hanging:'none'}}});
+const handlesBase=structuredClone(handlesVoice),handlesQ0=estimate(handlesBase);
+assert.equal(unquotedHandleSystemNote(handlesVoice),'');
+for(const p of handlesVoice.pieces)handlesVoice=applyEdit(handlesVoice,{op:'update',id:p.id,patch:{handleSystem:'push-to-open'}});
+const handlesQ=estimate(handlesVoice),handlesEn=designSpeechSummary(handlesVoice,{estimate:handlesQ}),handlesAr=designSpeechSummary(handlesVoice,{lang:'ar-JO',estimate:handlesQ});
+assert.equal(handlesQ.total,handlesQ0.total);
+assert.equal(handlesQ.unquotedHandleSystems.length,2);
+assert.ok(handlesQ.items.every(x=>x.handleSystemPriceStatus==='unquoted-push-to-open-hardware'));
+assert.equal(handlesQ.unquotedDoorHinges.length,1);
+assert.match(handlesEn,/Units with handleless fronts \(push-to-open appearance\)/);
+assert.match(handlesEn,/not a verified push-to-open mechanism/);
+assert.match(handlesEn,/Push-to-open hardware, drilling and installation are unquoted/);
+assert.match(handlesEn,/Single doors hinged on the right when facing the cabinet front/);
+assert.match(handlesEn,/Illustrative priced subtotal/);
+assert.match(handlesEn,/Full budget fit cannot be confirmed/);
+assert.match(handlesAr,/وحدات بواجهات دون مقابض \(مظهر فتح بالضغط\)/);
+assert.match(handlesAr,/ليس آلية فتح بالضغط معتمدة/);
+assert.match(handlesAr,/آليات الفتح بالضغط والتخريم والتركيب الخاص غير مسعّرة/);
+assert.match(handlesAr,/أبواب مفردة بمفصلات على اليمين عند مواجهة واجهة الخزانة/);
+assert.match(handlesAr,/المجموع الجزئي الإرشادي للعناصر المسعّرة/);
+assert.doesNotMatch(handlesEn+handlesAr,/private-handle/);
+assert.match(designSpeechSummary(handlesVoice,{estimate:1250.25}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(handlesVoice,{lang:'ar-JO',estimate:1250.25}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.equal(unquotedHandleSystemNote({pieces:[{...handlesVoice.pieces[0],interior:{front:'glass'}}]}),'');
+assert.equal(unquotedHandleSystemNote({pieces:[{...handlesVoice.pieces[1],interior:{front:'open',drawers:0}}]}),'');
+for(const p of handlesVoice.pieces)handlesVoice=applyEdit(handlesVoice,{op:'update',id:p.id,patch:{handleSystem:'standard'}});
+assert.deepEqual(handlesVoice,handlesBase);
+assert.equal(designSpeechSummary(handlesVoice,{estimate:estimate(handlesVoice)}),designSpeechSummary(handlesBase,{estimate:handlesQ0}));
+console.log('PASS: compatible hinged and open drawer handleless visuals, actual quote flags/counts, separate right-hinge caveat, exact bilingual JOD/fils, unsupported and standard-reset unchanged.');

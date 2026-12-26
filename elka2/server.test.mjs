@@ -23,6 +23,15 @@ function fixture(){
       if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
       }
+      if(plannerBehaviour==='strip-handle-system-quote'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.estimate.unquotedHandleSystems;return Response.json(data);
+      }
+      if(plannerBehaviour==='strip-handle-system'&&path==='/resolve'&&response.ok){
+        const data=await response.json();delete data.review.project.pieces[0].handleSystem;return Response.json(data);
+      }
+      if(plannerBehaviour==='forge-handle-system-edit'&&path==='/resolve'&&response.ok){
+        const data=await response.json();data.envelope.edits[0]={op:'update',id:data.review.project.pieces[0].id,patch:{handleSystem:'standard'}};return Response.json(data);
+      }
       if(plannerBehaviour==='strip-door-hinge-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedDoorHinges;return Response.json(data);
       }
@@ -734,6 +743,23 @@ test('manual single-leaf hinge is opaque, immutable and unquoted across syntheti
    assert.equal(context.layoutCandidates,undefined);assert.equal(context.pieces[0].doorHinge,'right');assert.equal(context.designContext.currentPricedScopeWithinTarget,null);
    assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-door-hinge-server'));
    assert.equal(j.review.project.pieces[0].doorHinge,'right');assert.deepEqual(j.review.estimate,estimate(j.review.project));
+   assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
+   f.plannerBehave(behaviour);const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
+   assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);
+  }finally{f.db.close();}
+ }
+});
+test('manual push-to-open appearance with right hinge is immutable and unquoted across synthetic authenticated Planner response',async()=>{
+ for(const behaviour of ['strip-handle-system-quote','strip-handle-system','forge-handle-system-edit']){
+  const f=fixture();try{
+   const a=await f.consent(await f.login()),p=applyEdit({...newProject('kitchen'),pieces:[]},{op:'add',piece:{id:'private-handle-system-server',type:'base',x:1500,z:1400,w:600,d:600,h:820,rotation:0,finish:'walnut',doorHinge:'right',handleSystem:'push-to-open'}});
+   const b={...body(p),scope:{allowRoomChange:true,allowRemove:true},designContext:{budgetJOD:10000,selectedComponentIndex:0}};
+   f.behave('selected');const r=await f.req('/api/elka2/proposal',b,a),j=await r.json();
+   assert.equal(r.status,200);assert.equal(j.remaining,2);assert.equal(f.calls.length,1);
+   const context=JSON.parse(f.calls[0].payload.messages[0].content.split('\nMeasured design: ')[1]);
+   assert.equal(context.layoutCandidates,undefined);assert.equal(context.pieces[0].handleSystem,'push-to-open');assert.equal(context.pieces[0].doorHinge,'right');assert.equal(context.designContext.currentPricedScopeWithinTarget,null);
+   assert.ok(!JSON.stringify(f.calls[0].payload).includes('private-handle-system-server'));
+   assert.equal(j.review.project.pieces[0].handleSystem,'push-to-open');assert.equal(j.review.project.pieces[0].doorHinge,'right');assert.deepEqual(j.review.estimate,estimate(j.review.project));
    assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
    f.plannerBehave(behaviour);const fail=await f.req('/api/elka2/proposal',b,a),failure=await fail.json();
    assert.equal(fail.status,503);assert.equal(failure.code,'planner_unavailable');assert.equal(failure.remaining,1);assert.equal(failure.proposal,undefined);

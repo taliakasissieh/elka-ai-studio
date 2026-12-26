@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,validate} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,handleSystemFor,validate} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {resolveOperablePart} from './part-operation.mjs';
 import {wallSegments,roomColumnZones} from './room-features.mjs';
@@ -427,7 +427,7 @@ export function geometry(project,selected,az,options={}){
    const movement=state?cabinetOperationPlan(p,state).transforms:{};
    // Legacy view-only removal remains for saved UI compatibility, but a supplied real operation
    // state always renders the actual closed or moved front.
-   const inspect=options.inspectId===id&&!state,glazing=glazingProfilePlan(p),hinge=doorHingeFor(p);
+   const inspect=options.inspectId===id&&!state,glazing=glazingProfilePlan(p),hinge=doorHingeFor(p),pushToOpen=handleSystemFor(p)==='push-to-open';
    for(const boxPlan of plan.boxes||[]){
     const {part,x,y,z,w:pw,h:ph,d:pd,material,finish:pf}=boxPlan;
     // View-only inspection removes fronts without changing the underlying config, price or BOM.
@@ -435,8 +435,9 @@ export function geometry(project,selected,az,options={}){
     const glass=material==='glass',mirror=material==='mirror',sliding=['sliding','sliding-mirror'].includes(plan.config?.front),customGlass=glass&&glazing?.color?glazing:null,faceStart=out.length,col=glass?rgb(customGlass?.color??'#a5bdb7'):mirror?rgb('#d0d7d6'):material==='drawer'?tint(finish(pf||p.finish),.88):finish(pf||p.finish);
     const code=glass?5:mirror?15:material==='stone'?2:/walnut|oak|ash/.test(String(pf||p.finish))?1:0;
     // Reverse the existing surface-only grip cue for the single-leaf hinge.
-    // Glass and sliding fronts still have no grip cue; no hardware geometry is added.
-    const op=movement?.[part],grip=glass||mirror||sliding?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(hinge==='right'||Number(part.split('-')[1])%2===0?3:2):0;
+    // Glass/sliding fronts and canonical push-to-open visual fronts have no grip cue.
+    // The visual choice suppresses only the grip shading, not the seam or part geometry.
+    const op=movement?.[part],grip=glass||mirror||sliding||pushToOpen?0:/^drawer-front-/.test(part)?1:/^door-\d+$/.test(part)?(hinge==='right'||Number(part.split('-')[1])%2===0?3:2):0;
     if(op?.kind==='rotate'&&Math.abs(op.angleRadians)>1e-9){
       const a=op.angleRadians,ca=Math.cos(a),sa=Math.sin(a),dx=x-op.pivotX,dz=z-op.pivotZ;
       const lx=op.pivotX+dx*ca+dz*sa,lz=op.pivotZ-dx*sa+dz*ca,ct=Math.cos(theta),st=Math.sin(theta);

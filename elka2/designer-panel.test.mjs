@@ -598,3 +598,33 @@ await byClass(hingePanel,'designer-preview').click();await byClass(hingePanel,'d
 assert.equal(hingePanelApplied,1);assert.equal(hingePanelProject.pieces[0].doorHinge,'right');
 assert.notEqual(projectRevision(hingePanelProject),hingePanelRev);
 console.log('PASS: actual custom right hinge preserved during fixture-only finish preview and explicit approval, bilingual current/proposed subtotal and budget uncertainty.');
+
+// Handleless option only or combined with a custom hinge remains unquoted,
+// never a verified mechanical system. Unrelated fixture finish edit retains both.
+let handlePanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',w:600,d:600,h:900,x:500,z:500,rotation:90,finish:'walnut',handleSystem:'push-to-open'}}),handlePanelLang='en',handlePanelApplied=0;
+const handlePanel=mountDesignerPanel({root:doc,getProject:()=>handlePanelProject,getLanguage:()=>handlePanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:handlePanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(handlePanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].handleSystem,'push-to-open');assert.equal(candidate.pieces[0].doorHinge,'right');return true;},
+ onApply:(proposal,review)=>{handlePanelApplied++;handlePanelProject=approveProposal(handlePanelProject,proposal,review).project;return true;}});
+assert.match(byClass(handlePanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(handlePanel,'designer-current-warning').textContent,/not a verified push-to-open mechanism/);
+handlePanelProject=applyEdit(handlePanelProject,{op:'update',id:handlePanelProject.pieces[0].id,patch:{doorHinge:'right'}});
+handlePanel.refresh();
+const handlePanelRev=projectRevision(handlePanelProject);
+await handlePanel.refreshStatus();byClass(handlePanel,'designer-prompt').value='Change selected finish';await byClass(handlePanel,'designer-form').submit();
+assert.equal(projectRevision(handlePanelProject),handlePanelRev);
+assert.equal(byClass(handlePanel,'designer-review').hidden,false);
+assert.match(byClass(handlePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(handlePanel,'designer-review-note').textContent,/Push-to-open hardware, drilling and installation are unquoted/);
+assert.match(byClass(handlePanel,'designer-review-note').textContent,/Actual hinge hardware, drilling and fitting are unquoted/);
+assert.match(byClass(handlePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(handlePanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+handlePanelLang='ar';handlePanel.setLanguage();
+assert.match(byClass(handlePanel,'designer-current-warning').textContent,/ليس آلية فتح بالضغط معتمدة/);
+assert.match(byClass(handlePanel,'designer-review-note').textContent,/آليات الفتح بالضغط والتخريم والتركيب الخاص غير مسعّرة/);
+assert.match(byClass(handlePanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(handlePanel,'designer-preview').click();await byClass(handlePanel,'designer-apply').click();
+assert.equal(handlePanelApplied,1);assert.equal(handlePanelProject.pieces[0].handleSystem,'push-to-open');assert.equal(handlePanelProject.pieces[0].doorHinge,'right');
+assert.notEqual(projectRevision(handlePanelProject),handlePanelRev);
+console.log('PASS: actual handleless-only and combined right hinge remain unquoted through fixture-only finish preview and explicit approval, bilingual budget uncertainty.');

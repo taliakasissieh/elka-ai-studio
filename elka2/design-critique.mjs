@@ -43,7 +43,7 @@ function roomSignature(room){
 function spatialSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation])).sort());}
 function arrangementSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.rotation])).sort());}
 function typeSignature(pieces){return JSON.stringify(pieces.map(p=>p.type).sort());}
-function detailsSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation,interiorFor(p),p.shelfHeightsMm??[],p.tableProfile??'rectangular',p.sectionalHand??'left',p.doorHinge??'left'])).sort());}
+function detailsSignature(pieces){return JSON.stringify(pieces.map(p=>JSON.stringify([p.type,p.x,p.z,p.y??(p.type==='wall'?1450:0),p.w,p.d,p.h,p.rotation,interiorFor(p),p.shelfHeightsMm??[],p.tableProfile??'rectangular',p.sectionalHand??'left',p.doorHinge??'left',p.handleSystem??'standard'])).sort());}
 function checkedOptions(input){
  if(input===undefined)return {requirements:[]};
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['budgetJOD','requirements'].includes(k)))throw Error('Invalid critique options');

@@ -5,7 +5,7 @@
 import {planOptions} from './planner.mjs';
 import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
-import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds, doorHingeFor } from './model.mjs';
+import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds, doorHingeFor, handleSystemFor } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
   online:false, mode:'manual',
@@ -250,6 +250,30 @@ function validateHingeOperation(original,candidate){
   const baseline=issues(original);
   for(const issue of issues(candidate))if(!baseline.has(issue))fail('manual door hinge operation would gain a new measured obstruction; preserve actual swing clearance');
 }
+// Handleless push-to-open appearance is a manual visual intent, never a
+// supplier mechanism specification or a model-settable hardware option.
+const customHandleSystem=p=>p.handleSystem==='push-to-open';
+const manualHandleSystem=p=>own(p,'handleSystem');
+export function validateHandleSystemQuote(project,quote){
+  const expected=project.pieces.filter(customHandleSystem),details=quote.unquotedHandleSystems??[];
+  if(!Array.isArray(details)||details.length!==expected.length||!Array.isArray(quote.items))fail('invalid handle system quote scope');
+  const records=new Map(details.map(x=>[x?.id,x])),lines=new Map(quote.items.map(x=>[x?.id,x])),ids=new Set(expected.map(p=>p.id));
+  if(records.size!==details.length||lines.size!==quote.items.length)fail('duplicate handle system quote records');
+  for(const p of expected){
+    const detail=records.get(p.id),line=lines.get(p.id);
+    if(!detail||!line)fail('missing unquoted handle system hardware');
+    shape(detail,['id','type','handleSystem','reason']);
+    if(handleSystemFor(p)!=='push-to-open'||detail.type!==p.type||detail.handleSystem!==p.handleSystem||detail.reason!=='PUSH_TO_OPEN_HARDWARE_CONFIGURATION_UNQUOTED'||line.type!==p.type||
+       line.handleSystem!==p.handleSystem||line.handleSystemPriceStatus!=='unquoted-push-to-open-hardware')fail('invalid handle system quote scope');
+  }
+  if(quote.items.some(x=>(own(x,'handleSystemPriceStatus')||own(x,'handleSystem'))&&!ids.has(x.id)))fail('invalid handle system quote scope');
+}
+export function validateManualHandleSystemPreservation(original,result){
+  const prior=new Map(original.pieces.map(p=>[p.id,p])),after=new Map(result.pieces.map(p=>[p.id,p]));
+  if(original.pieces.some(p=>manualHandleSystem(p)&&after.get(p.id)?.handleSystem!==p.handleSystem)||
+     result.pieces.some(p=>{const before=prior.get(p.id);return own(p,'handleSystem')&&handleSystemFor(p)!==p.handleSystem||(before?own(before,'handleSystem')!==own(p,'handleSystem')||before.handleSystem!==p.handleSystem:own(p,'handleSystem'));}))
+    fail('manual handle system must be preserved; reset hardware appearance manually first');
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -308,7 +332,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||project.pieces.some(manualDoorHinge)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||project.pieces.some(manualDoorHinge)||project.pieces.some(manualHandleSystem)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -635,6 +659,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
       proposal.edits.slice(selected.edits.length).some(e=>!['add','update'].includes(e?.op)))fail('invalid measured layout expansion');
   }
   const explanation=checkExplanation(proposal.explanation);
+  if(project.pieces.some(customHandleSystem)&&/\b(?:verified|certified|functional|working|factory[- ]ready|supplier[- ]approved) (?:push[- ]to[- ]open|mechanism|hardware)|\b(?:push[- ]to[- ]open|mechanism|hardware) (?:works|verified|tested|certified|approved)\b|آلية مؤكدة|آلية معتمدة|آلية تعمل|إكسسوارات معتمدة/iu.test(explanation))fail('handleless appearance only; no verified mechanical hardware claim');
   if(project.room.notch&&/\b(?:verified (?:route|pathway|circulation)|certified (?:access|accessible|pathway)|code[- ]compliant|guaranteed clearance|fully accessible)\b|مسار معتمد|مسار مؤكد|مطابق للكود|خلوص مضمون/iu.test(explanation))fail('measured corner footprint is a concept envelope, not a certified path');
   if(project.room.utilities?.length&&/\b(?:connected|verified|certified|service[- ]ready|installation[- ]ready|active supply|adequate capacity|available supply|routing completed|safe connection[s]?)\b|تم توصيل|متصل بالخدمة|تم التحقق|معتمد|جاهز للتركيب|توريد متاح|سعة كافية/iu.test(explanation))
     fail('measured utilities are wall markers only; no verified service, connection or routing claims');
@@ -666,6 +691,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&roundedTable(p)))fail('manual table profile must be preserved; reset rounded profile manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&rightSectional(p)))fail('manual sectional hand must be preserved; reset right-hand configuration manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualUpholstery(p)))fail('manual upholstery profile must be preserved; reset non-standard upholstery manually first');
+    if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualHandleSystem(p)))fail('manual handle system must be preserved; reset hardware appearance manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualDoorHinge(p)))fail('manual door hinge side must be preserved; reset hinge manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualShelfHeights(p)))fail('manual shelf elevations must be preserved; reset elevations manually first');
     if(edit.op==='remove'&&candidate.pieces.some(p=>p.id===edit.id&&manualGlazing(p)))fail('manual glazing profile must be preserved; reset non-standard glazing manually first');
@@ -714,6 +740,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateManualGlazingProfilePreservation(project,candidate);
   validateManualShelfHeightsPreservation(project,candidate);
   validateManualDoorHingePreservation(project,candidate);
+  validateManualHandleSystemPreservation(project,candidate);
   validateHingeOperation(project,candidate);
   validateConceptDrawerOperation(project,candidate,selected);
   validateBedroomAccess(project,candidate,selected);
@@ -732,12 +759,13 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateGlazingProfileQuote(candidate,calculated);
   validateShelfPositionQuote(candidate,calculated);
   validateDoorHingeQuote(candidate,calculated);
+  validateHandleSystemQuote(candidate,calculated);
   validateLaundryQuote(candidate,calculated);
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||calculated.unquotedDoorHinges?.length||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':calculated.unquotedDoorHinges?.length?'unquoted door hinge hardware requires design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||calculated.unquotedDoorHinges?.length||calculated.unquotedHandleSystems?.length||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':calculated.unquotedHandleSystems?.length?'unquoted push-to-open hardware requires design-only explanation without price or budget claims':calculated.unquotedDoorHinges?.length?'unquoted door hinge hardware requires design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }
