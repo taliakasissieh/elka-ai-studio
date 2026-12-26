@@ -37,8 +37,20 @@ export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage
  function card(e){
   const article=el('article','collection-product');article.dataset.collectionProduct=e.type;article.dataset.priceStatus=e.priceStatus;
   const art=button('collection-product-art','',()=>openDetail(e.type));art.dataset.collectionDetail=e.type;art.setAttribute('aria-label',t('View component: ','اعرض القطعة: ')+name(e));
-  const fragment=catalogCardContent(catalog.get(e.type),locale),thumb=fragment.querySelector('.catalog-thumbnail');if(thumb)art.append(thumb);
-  art.append(el('span','collection-schematic-tag',t('Schematic preview','رسم توضيحي')));
+  // First-party offline default-model render. The actual catalogue type is
+  // whitelisted above; only a relative local asset is addressed. Keep the
+  // schematic visible until the WebP really loads, and on any failure.
+  const fragment=catalogCardContent(catalog.get(e.type),locale),thumb=fragment.querySelector('.catalog-thumbnail');
+  if(thumb)art.append(thumb);
+  const tag=el('span','collection-schematic-tag',t('Schematic preview','رسم توضيحي'));
+  art.dataset.cardPreview='schematic';art.append(tag);
+  if(entries.has(e.type)){
+   const img=el('img','collection-product-image');img.alt=t('Actual default editable 3D model preview: ','معاينة النموذج الافتراضي الفعلي ثلاثي الأبعاد القابل للتعديل: ')+name(e);img.width=320;img.height=320;img.loading='lazy';img.decoding='async';img.setAttribute('aria-hidden','true');
+   const fallback=()=>{img.remove();if(thumb)thumb.hidden=false;art.dataset.cardPreview='schematic';tag.textContent=t('Schematic preview','رسم توضيحي');};
+   img.addEventListener('error',fallback,{once:true});
+   img.addEventListener('load',()=>{if(img.naturalWidth!==320||img.naturalHeight!==320){fallback();return;}if(thumb)thumb.hidden=true;art.dataset.cardPreview='actual';img.removeAttribute('aria-hidden');tag.textContent=t('Actual 3D model preview','معاينة النموذج ثلاثي الأبعاد الفعلي');},{once:true});
+   art.insertBefore(img,tag);img.src='assets/catalogue/'+e.type+'.webp';
+  }
   const heart=button('collection-heart',favorites.has(e.type)?'♥':'♡',()=>toggleFavorite(e.type));heart.dataset.collectionFavorite=e.type;heart.setAttribute('aria-pressed',String(favorites.has(e.type)));heart.setAttribute('aria-label',t('Favorite: ','المفضلة: ')+name(e));
   const body=el('div','collection-product-body'),kind=el('p','collection-product-category',locale==='ar'?e.categoryLabelAr:e.categoryLabel),title=el('h3','',name(e)),dims=el('p','collection-dimensions',e.w+' × '+e.d+' × '+e.h+' '+t('mm','مم'));dims.dir='ltr';
   const quote=el('strong','collection-price',price(e));quote.dataset.amount=e.priceStatus==='excluded'?'':String(e.amount);
@@ -48,6 +60,9 @@ export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage
  }
  function refresh(){
   let visible=filterCollectionCatalogue({category:category.value||'all',query:search.value});if(favOnly)visible=visible.filter(e=>favorites.has(e.type));
+  if(sort.value==='featured'&&category.value==='all'&&!search.value.trim()){
+   const order=['sofa','bed','dining-table','wardrobe','island','desk','console','sectional','media-wall','vanity','chair','display','sideboard','coffee-table','lounge-chair','dresser','bench','shelving','base','drawer','sink','wall','tall','bedside','tv','side-table','hob-base','oven-tower','dishwasher','fridge'],rank=new Map(order.map((id,i)=>[id,i]));visible=[...visible].sort((a,b)=>(rank.get(a.type)??100)-(rank.get(b.type)??100));
+  }
   if(sort.value==='name')visible=[...visible].sort((a,b)=>name(a).localeCompare(name(b),locale));
   if(sort.value==='price-asc'||sort.value==='price-desc'){const direction=sort.value==='price-asc'?1:-1;visible=[...visible].sort((a,b)=>a.priceStatus==='excluded'?b.priceStatus==='excluded'?0:1:b.priceStatus==='excluded'?-1:direction*(a.amount-b.amount));}
   grid.replaceChildren(...visible.map(card));if(!visible.length)grid.append(el('p','collection-empty',t('No matching components. Try another category or search.','لا توجد قطع مطابقة. جرّب فئة أو بحثاً آخر.')));

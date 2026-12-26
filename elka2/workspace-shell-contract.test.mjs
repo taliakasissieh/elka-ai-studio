@@ -111,7 +111,16 @@ const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 test('Heritage pane restoration retains each legacy static control ID exactly once',()=>{
   const ids=Array.from(html.matchAll(/\bid="([^"]+)"/g),m=>m[1]);
   assert.equal(ids.length,new Set(ids).size,'duplicated control IDs');
-  for(const id of legacyIds)assert.equal(ids.filter(x=>x===id).length,1,id);
+  for(const id of legacyIds)if(id!=='projects-mount')assert.equal(ids.filter(x=>x===id).length,1,id);
+  // Projects now mounts the same legacy saved-list ID exactly once on its
+  // dedicated page. Browser artifact regression also checks all legacy IDs.
+  assert.equal(ids.filter(x=>x==='projects-mount').length,0,'duplicate static/dynamic saved-list ID');
+  const projects=readFileSync(new URL('./projects-ui.mjs',import.meta.url),'utf8');
+  const app=readFileSync(new URL('./app.mjs',import.meta.url),'utf8');
+  assert.equal((projects.match(/\blist\.id='projects-mount'/g)||[]).length,1);
+  assert.match(projects,/const list=el\('div','project-shelf'\);list\.id='projects-mount';[^\n]*saved\.append\(savedHeading,list\)/);
+  assert.equal(ids.filter(x=>x==='projects-dashboard-mount').length,1);
+  assert.match(app,/projectsView=mountProjectsDashboard\([^\n]*\);\$\('#projects-dashboard-mount'\)\.append\(projectsView\.element\)/);
   for(const id of ['workspace-tab-chat','workspace-tab-design','workspace-tab-details','workspace-left-chat','workspace-left-brief','workspace-left-history','workspace-left-library','workspace-quick-library','studio-library','studio-mode','studio-estimate-link','workspace-edit-selected','workspace-return-design'])assert.ok(ids.includes(id),id);
   for(const m of html.matchAll(/\baria-controls="([^"]+)"/g))for(const target of m[1].split(/\s+/))assert.ok(ids.includes(target),'Missing controlled element '+target);
   assert.ok(html.indexOf('id="workspace-chat"')<html.indexOf('id="workspace-design"'));
