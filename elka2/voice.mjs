@@ -389,7 +389,7 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
   const Utterance = w?.SpeechSynthesisUtterance;
   const supported = typeof Recognition === 'function';
   let disposed = false, recognition = null, utterance = null;
-  let recognitionEpoch = 0, speechEpoch = 0, consentPending = false;
+  let recognitionEpoch = 0, speechEpoch = 0, consentPending = false, speechPaused = false;
 
   const status = (state, detail) => { if (!disposed) onStatus(state, detail); };
   function cancelRecognition() {
@@ -403,11 +403,17 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
   }
   function cancelSpeech() {
     speechEpoch++;
-    const old = utterance;
-    utterance = null;
+    const old = utterance, wasPaused=speechPaused||synthesis?.paused===true;
+    utterance = null; speechPaused=false;
     if (old) {
       old.onstart = old.onend = old.onerror = null;
-      try { synthesis.cancel(); } catch { /* Already ended. */ }
+      try {
+        synthesis.cancel();
+        // Some engines retain the paused queue flag after cancel. Clear that
+        // flag only after cancellation succeeded and the queue is empty;
+        // never resume a possibly still queued utterance.
+        if(wasPaused&&synthesis.paused===true&&synthesis.pending===false&&synthesis.speaking===false)synthesis.resume();
+      } catch { /* Already ended or unavailable. */ }
     }
   }
   function stop() {
@@ -493,22 +499,40 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
     if (!synthesis || typeof Utterance !== 'function') { status('speech-unavailable'); return false; }
     const locale = localeFor(lang), voice = localVoiceFor(synthesis, locale);
     if (!voice) { status('speech-unavailable'); return false; }
+    if(synthesis.paused===true&&!utterance){status('error','speech-paused');return false;}
     // Half-duplex: reject all late STT events before speech begins.
     cancelRecognition(); cancelSpeech();
+    if(synthesis.paused===true){status('error','speech-paused');return false;}
     const epoch = ++speechEpoch;
     try {
       const u = new Utterance(content);
       utterance = u;
       u.lang = voice.lang; u.voice = voice;
       const current = () => !disposed && utterance === u && speechEpoch === epoch;
-      u.onend = () => { if (current()) { utterance = null; status('idle'); } };
-      u.onerror = event => { if (current()) { utterance = null; status('error', event?.error || 'speech-error'); } };
+      u.onend = () => { if (current()) { if(speechPaused)cancelSpeech();else utterance=null; status('idle'); } };
+      u.onerror = event => { if (current()) { if(speechPaused)cancelSpeech();else utterance=null; status('error', event?.error || 'speech-error'); } };
       status('speaking', locale);
       if (!current()) return false;
       synthesis.speak(u);
       return true;
     } catch {
       cancelSpeech(); status('error', 'speech-start'); return false;
+    }
+  }
+  const supportsPause=()=>!disposed&&typeof synthesis?.pause==='function'&&typeof synthesis?.resume==='function'&&typeof synthesis?.paused==='boolean';
+  function changePause(next){
+    if(!supportsPause()||doc?.hidden||!utterance||speechPaused===next)return false;
+    const current=utterance,epoch=speechEpoch;
+    try{
+      if(next)synthesis.pause();else synthesis.resume();
+      if(disposed||utterance!==current||speechEpoch!==epoch)return false;
+      // Only expose a paused/resumed state when the native engine confirms
+      // its queue flag; never emulate resume by submitting text again.
+      if(synthesis.paused!==next){cancelSpeech();status('error','speech-pause-state');return false;}
+      speechPaused=next;status(next?'paused':'speaking',current.lang);return true;
+    }catch{
+      if(!disposed&&utterance===current&&speechEpoch===epoch){cancelSpeech();status('error','speech-pause');}
+      return false;
     }
   }
   const hide = () => { if (doc?.hidden) stop(); };
@@ -521,7 +545,7 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
     doc?.removeEventListener?.('visibilitychange', hide);
     w?.removeEventListener?.('pagehide', leave);
   }
-  return { supported, supportsLocalSpeech:lang=>!disposed&&typeof Utterance==='function'&&!!localVoiceFor(synthesis,lang), start, stop, speak, dispose };
+  return { supported, supportsLocalSpeech:lang=>!disposed&&typeof Utterance==='function'&&!!localVoiceFor(synthesis,lang), start, stop, speak, supportsPause, pause:()=>changePause(true), resume:()=>changePause(false), dispose };
 }
 
 // Public UI for accessibility: there is no microphone method in this object.
@@ -535,6 +559,9 @@ export function createLocalReader({onStatus=()=>{},onAvailability=()=>{}}={}) {
   synthesis?.addEventListener?.('voiceschanged',changed);
   return {
     available,
+    supportsPause:()=>!disposed&&speech.supportsPause(),
+    pause:()=>!disposed&&speech.pause(),
+    resume:()=>!disposed&&speech.resume(),
     readDesign(project,options={}){
       if(disposed)return false;
       const summary=designSpeechSummary(project,options);

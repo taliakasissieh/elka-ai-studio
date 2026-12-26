@@ -111,3 +111,5 @@
 .estimate-box .reader-summary>summary{min-height:44px;padding:11px 0;cursor:pointer;font-size:13px;line-height:1.45;font-weight:600}
 .estimate-box .reader-summary>summary:focus-visible{outline:2px solid #f3d7ad;outline-offset:3px}
 .estimate-box .reader-summary p{margin:0 0 10px!important;font-size:13px;line-height:1.6;color:#f4e8d8;overflow-wrap:anywhere;white-space:pre-wrap}
+.estimate-box .reader-controls:has(#pause-reading:not([hidden])) #read-design{grid-column:1/-1}
+.estimate-box .reader-controls #pause-reading[hidden]{display:none!important}

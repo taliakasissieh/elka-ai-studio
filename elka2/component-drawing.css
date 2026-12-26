@@ -24,3 +24,23 @@
  #component-drawing-image{width:100%;height:auto;max-height:none;object-fit:contain}
  #component-drawing-paper .component-drawing-note{color:black;font-size:9pt}
 }
+/* Measured elevation viewer: fit or inspect the same sheet, no re-render on zoom. */
+.room-elevation-zoom{display:flex;gap:8px;justify-content:flex-end;margin-block:8px}
+.room-elevation-zoom button[aria-pressed=true]{background:#664731;color:white}
+#room-elevation-paper{padding:8px;border:1px solid #d9ccba;background:white}
+.room-elevation-viewport{max-height:62dvh;overflow:auto;direction:ltr;overscroll-behavior:contain}
+.room-elevation-viewport:focus-visible{outline:2px solid #6c4c31;outline-offset:2px}
+#room-elevation-image{display:block;width:100%;height:auto;object-fit:contain;max-width:none}
+#room-elevation-image[hidden]{display:none}
+.room-elevation-viewport[data-zoom="2x"] #room-elevation-image{width:200%;max-width:none}
+#room-elevation-open{min-height:44px}
+@media print{
+ body:has(#room-elevation-dialog[open]) > :not(#room-elevation-dialog){display:none!important}
+ #room-elevation-dialog[open]{display:block!important;position:static!important;inset:auto!important;margin:0!important;padding:0!important;max-height:none!important;height:auto!important;width:100%!important;max-width:none!important;overflow:visible!important;background:white!important;border:0!important;box-shadow:none!important}
+ #room-elevation-dialog[open]::backdrop{display:none!important}
+ #room-elevation-dialog[open] > :not(#room-elevation-paper){display:none!important}
+ #room-elevation-paper{border:0;padding:0;break-inside:avoid}
+ .room-elevation-viewport{overflow:visible!important;max-height:none!important}
+ #room-elevation-image{width:100%!important;height:auto!important;max-height:none!important;object-fit:contain}
+ #room-elevation-paper .component-drawing-note{color:black;font-size:9pt}
+}

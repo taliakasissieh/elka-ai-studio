@@ -844,3 +844,47 @@ for(const p of handlesVoice.pieces)handlesVoice=applyEdit(handlesVoice,{op:'upda
 assert.deepEqual(handlesVoice,handlesBase);
 assert.equal(designSpeechSummary(handlesVoice,{estimate:estimate(handlesVoice)}),designSpeechSummary(handlesBase,{estimate:handlesQ0}));
 console.log('PASS: compatible hinged and open drawer handleless visuals, actual quote flags/counts, separate right-hinge caveat, exact bilingual JOD/fils, unsupported and standard-reset unchanged.');
+
+// Native pause/resume never re-enqueues text. Delayed termination callbacks
+// from an interrupted utterance cannot change a later read; hidden and
+// navigation stop while paused. No microphone methods exposed.
+const synth=window.speechSynthesis,priorReaderSpeaks=speakCount;
+assert.equal(typeof synth.pause,'undefined');
+const absentPause=createLocalReader();
+assert.equal(absentPause.supportsPause(),false);assert.equal(absentPause.pause(),false);absentPause.dispose();
+let pauses=0,resumes=0,pausedState=false,speakingState=false,queuedState=false,pauseNoop=false;
+Object.defineProperties(synth,{paused:{configurable:true,get:()=>pausedState},speaking:{configurable:true,get:()=>speakingState},pending:{configurable:true,get:()=>queuedState}});
+synth.speak=u=>{assert.equal(pausedState,false);speakingState=true;speakCount++;};
+synth.pause=()=>{pauses++;if(!pauseNoop)pausedState=true;};
+synth.resume=()=>{resumes++;pausedState=false;};
+synth.cancel=()=>{cancelCount++;speakingState=false;queuedState=false;};
+const pauseStatuses=[],pauseReader=createLocalReader({onStatus:s=>pauseStatuses.push(s)});
+assert.equal(pauseReader.supportsPause(),true);
+assert.equal(pauseReader.pause(),false);assert.equal(pauseReader.resume(),false);
+assert.equal(pauseReader.readDesign(model,{lang:'ar',estimate:1250.25}),true);
+assert.match(lastUtterance.text,/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+const pausedU=lastUtterance,staleEnd=pausedU.onend,staleError=pausedU.onerror;
+assert.equal(pauseReader.pause(),true);assert.equal(pauseStatuses.at(-1),'paused');
+assert.equal(pauseReader.pause(),false);assert.equal(pauses,1);
+assert.equal(pauseReader.resume(),true);assert.equal(pauseStatuses.at(-1),'speaking');
+assert.equal(pauseReader.resume(),false);assert.equal(resumes,1);
+assert.equal(lastUtterance,pausedU);assert.equal(speakCount,priorReaderSpeaks+1);
+assert.equal(pauseReader.pause(),true);assert.equal(pauseReader.stop(),true);
+assert.equal(pauseStatuses.at(-1),'idle');assert.equal(pausedState,false);
+assert.equal(pauseReader.resume(),false);assert.equal(speakCount,priorReaderSpeaks+1);
+assert.equal(pauseReader.readDesign(model,{lang:'en',estimate:1250.25}),true);
+staleEnd();staleError({error:'interrupted'});assert.equal(pauseStatuses.at(-1),'speaking');
+assert.equal(pauseReader.pause(),true);doc.hidden=true;events.get('visibilitychange')();
+assert.equal(pauseStatuses.at(-1),'idle');assert.equal(pauseReader.resume(),false);
+doc.hidden=false;
+assert.equal(pauseReader.readDesign(model,{lang:'en'}),true);
+assert.equal(pauseReader.pause(),true);events.get('pagehide')();
+assert.equal(pauseStatuses.at(-1),'idle');assert.equal(pauseReader.resume(),false);
+assert.equal(pauseReader.readDesign(model,{lang:'en'}),true);
+pauseNoop=true;assert.equal(pauseReader.pause(),false);assert.equal(pauseStatuses.at(-1),'error');assert.equal(pauseReader.resume(),false);
+pauseNoop=false;
+assert.equal(speakCount,priorReaderSpeaks+4);
+pauseReader.dispose();
+assert.equal(pauseReader.supportsPause(),false);
+assert.equal(pauseReader.resume(),false);
+console.log('PASS: native pause/resume same utterance, rapid controls guarded, stop/hide/pagehide while paused, stale terminal event ignored, unsupported/no-op fail closed, AR/JOD/fils remains exact and no unwanted restart.');
