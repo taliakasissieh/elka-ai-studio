@@ -21,7 +21,7 @@ export function displayStylingPlan(project,{excludeIds=[]}={}){
  for(const p of project.pieces){
   if(cabinetCount>=4||props.length>=32)break;
   if(!['display','shelving'].includes(p.type)||excluded.has(p.id))continue;
-  const plan=interiorPlan(p);if(!plan||plan.issues.length||plan.config.hanging!=='none'||plan.rails.length||!['glass','open'].includes(plan.config.front))continue;
+  const plan=interiorPlan(p);if(!plan||plan.issues.length||plan.boxes.some(b=>b.part==='partition-vertical')||plan.config.hanging!=='none'||plan.rails.length||!['glass','open'].includes(plan.config.front))continue;
   const by=part=>plan.boxes.find(b=>b.part===part),left=by('side-left'),right=by('side-right'),back=by('back'),bottom=by('bottom'),top=by('top');
   if(!left||!right||!back||!bottom||!top)continue;
   const x0=left.x+left.w/2+18,x1=right.x-right.w/2-18,z0=back.z+back.d/2+18,z1=Math.min(left.z+left.d/2,...plan.boxes.filter(b=>b.material==='glass'||b.material==='front').map(b=>b.z-b.d/2))-18,drawTop=Math.max(bottom.y+bottom.h/2,...plan.boxes.filter(b=>/^drawer-/.test(b.part)).map(b=>b.y+b.h/2)),ceilY=top.y-top.h/2;
@@ -250,7 +250,7 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   const items=[convert(-p.w/2+195,-p.d/2+150,'task-lamp',250,220,345),convert(p.w/2-230,40,'notebook',260,185,22)];
   return items.filter(v=>!f.some(q=>q.p!==p&&overlap(v.x-Math.max(v.w,v.d)/2,Math.max(v.w,v.d),q.b.x,q.b.w)&&overlap(v.z-Math.max(v.w,v.d)/2,Math.max(v.w,v.d),q.b.z,q.b.d)&&overlap(v.y,v.h,baseY(q.p),q.p.h)));
  }):[];
- const officeBooks=kind==='office'?f.filter(q=>q.p.type==='shelving'&&interiorPlan(q.p)?.config.front==='open').slice(0,3).flatMap(({p,b})=>{
+ const officeBooks=kind==='office'?f.filter(q=>q.p.type==='shelving'&&q.p.partitionCenterMm==null&&interiorPlan(q.p)?.config.front==='open').slice(0,3).flatMap(({p,b})=>{
   const shelves=interiorPlan(p).boxes.filter(q=>q.part.startsWith('shelf-')),a=(p.rotation??0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
   return shelves.slice(1,3).flatMap((q,i)=>{
    const next=shelves[shelves.indexOf(q)+1],top=q.y+q.h/2,clear=(next?next.y-next.h/2:p.h-18)-top;

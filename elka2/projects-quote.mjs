@@ -3,7 +3,7 @@
 import {validate,estimate,interiorFor,hasUnquotedOptions} from './model.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 
-const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges','unquotedHandleSystems','unquotedRailPositions','unquotedShelfThicknesses','unquotedDrawerOpeningHeights'];
+const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges','unquotedHandleSystems','unquotedRailPositions','unquotedShelfThicknesses','unquotedDrawerOpeningHeights','unquotedPartitions'];
 const money=n=>Math.round(n*100)/100;
 const validBudget=n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1000000;
 const copy=x=>structuredClone(x);
@@ -34,6 +34,19 @@ function furnishingExclusions(project){
  }
  return rows;
 }
+// Derived from exact quote lines only. Group by canonical furniture family,
+ // never by an assumed supplier price, volume, or incompatible configuration.
+export function quoteCostGroups(lines){
+ const groups=new Map();
+ for(const row of lines){
+  if(!groups.has(row.type))groups.set(row.type,{type:row.type,count:0,pricedCount:0,excludedCount:0,cents:0,scopeCodes:new Set()});
+  const g=groups.get(row.type);g.count+=row.quantity;
+  if(row.priceStatus==='excluded')g.excludedCount+=row.quantity;
+  else {g.pricedCount+=row.quantity;g.cents+=Math.round(row.amount*100);}
+  for(const x of [...row.excludedItems,...row.unquotedOptions,...row.furnishingExclusions])g.scopeCodes.add(x.reason);
+ }
+ return [...groups.values()].sort((a,b)=>b.cents-a.cents||a.type.localeCompare(b.type)).map(({cents,scopeCodes,...g})=>({...g,amount:cents/100,scopeCodes:[...scopeCodes].sort()}));
+}
 export function buildProjectsQuote(project,budget=null){
  const errors=validate(project);
  if(errors.length)throw new Error('A valid editable project is required');
@@ -49,6 +62,7 @@ export function buildProjectsQuote(project,budget=null){
    dimensions:{w:p.w,d:p.d,h:p.h},finish:p.finish,
    ...(p.shelfHeightsMm?.length?{shelfHeightsMm:copy(p.shelfHeightsMm)}:{}),...(p.doorHinge==='right'?{doorHinge:'right'}:{}),...(p.handleSystem==='push-to-open'?{handleSystem:'push-to-open'}:{}),...(Object.hasOwn(p,'railHeightMm')?{railHeightMm:p.railHeightMm}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:p.shelfThicknessMm}:{}),
    ...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:copy(p.drawerOpeningHeightsMm)}:{}),
+   ...(Number.isInteger(p.partitionCenterMm)?{partitionCenterMm:p.partitionCenterMm}:{}),
    amount:item.amount,priceStatus:item.priceStatus??'provisional',
    excludedItems:exclusions.filter(x=>x.id===p.id),
    unquotedOptions:unquotedOptions.filter(x=>x.id===p.id),
@@ -73,7 +87,7 @@ export function buildProjectsQuote(project,budget=null){
 // Stable machine-readable preliminary quotation. All user-originated strings
 // are spreadsheet-safe text, never executable formulae. Numeric columns are
 // exact priced-reference amounts; excluded supply has no invented amount.
-const quoteCsvColumns=['row_type','revision','project','status','currency','component_id','component_type','label_en','label_ar','quantity','width_mm','depth_mm','height_mm','finish','price_status','priced_amount_jod','scope_codes','shelf_undersides_mm','shelf_thickness_mm','rail_center_mm','drawer_opening_heights_mm','total_priced_reference_jod','budget_target_jod','priced_scope_status','full_budget_status','gap_jod','remaining_jod','manufacturing_status','scope_note'];
+const quoteCsvColumns=['row_type','revision','project','status','currency','component_id','component_type','label_en','label_ar','quantity','width_mm','depth_mm','height_mm','finish','price_status','priced_amount_jod','scope_codes','shelf_undersides_mm','shelf_thickness_mm','rail_center_mm','drawer_opening_heights_mm','partition_center_from_left_mm','total_priced_reference_jod','budget_target_jod','priced_scope_status','full_budget_status','gap_jod','remaining_jod','manufacturing_status','scope_note'];
 function quoteCsvText(value){
  let s=value==null?'':String(value);
  if(/^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(s))s="'"+s;
@@ -86,6 +100,6 @@ export function projectsQuoteCsv(q){
  const meta={revision:q.revisionLabel,project:q.projectName,status:q.status,currency:q.currency,manufacturing_status:q.manufacturingStatus};
  const codes=rows=>[...new Set(rows.map(x=>x.reason))].join('; ');
  const summary=record('summary',{...meta,scope_codes:codes([...q.excludedItems,...q.unquotedOptions,...q.furnishingExclusions]),total_priced_reference_jod:decimal(q.total),budget_target_jod:decimal(q.budget.targetJOD),priced_scope_status:q.budget.pricedScopeStatus,full_budget_status:q.budget.fullStatus,scope_note:q.note,gap_jod:decimal(q.budget.gapJOD),remaining_jod:decimal(q.budget.remainingJOD)});
- const lines=q.lines.map(row=>record('component',{...meta,component_id:row.id,component_type:row.type,label_en:row.label,label_ar:row.labelAr,quantity:row.quantity,width_mm:row.dimensions.w,depth_mm:row.dimensions.d,height_mm:row.dimensions.h,finish:row.finish,price_status:row.priceStatus,priced_amount_jod:row.priceStatus==='excluded'?'':decimal(row.amount),scope_codes:codes([...row.excludedItems,...row.unquotedOptions,...row.furnishingExclusions]),shelf_undersides_mm:row.shelfHeightsMm?.join(';'),shelf_thickness_mm:row.shelfThicknessMm,rail_center_mm:row.railHeightMm,drawer_opening_heights_mm:row.drawerOpeningHeightsMm?.join(';')}));
+ const lines=q.lines.map(row=>record('component',{...meta,component_id:row.id,component_type:row.type,label_en:row.label,label_ar:row.labelAr,quantity:row.quantity,width_mm:row.dimensions.w,depth_mm:row.dimensions.d,height_mm:row.dimensions.h,finish:row.finish,price_status:row.priceStatus,priced_amount_jod:row.priceStatus==='excluded'?'':decimal(row.amount),scope_codes:codes([...row.excludedItems,...row.unquotedOptions,...row.furnishingExclusions]),shelf_undersides_mm:row.shelfHeightsMm?.join(';'),shelf_thickness_mm:row.shelfThicknessMm,rail_center_mm:row.railHeightMm,drawer_opening_heights_mm:row.drawerOpeningHeightsMm?.join(';'),partition_center_from_left_mm:row.partitionCenterMm}));
  return '\uFEFF'+[quoteCsvColumns.map(quoteCsvText).join(','),summary,...lines].join('\r\n')+'\r\n';
 }

@@ -390,3 +390,9 @@ footer p{flex:1;margin:0}
 .workspace-piece-select :is(#piece-search-clear,#piece-locate-plan){min-height:44px}
 .workspace-piece-select #piece-locate-plan{grid-column:1/-1}
 .workspace-piece-select :is(input,button,select):focus-visible{outline:2px solid #956d44;outline-offset:2px}
+.plan-group-finish{border-block-start:1px solid #d7c8b0;margin-block-start:12px;padding-block-start:12px}
+.plan-group-finish h3{font-size:15px;margin:0 0 6px;color:#59412f}
+.plan-group-finish p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin:5px 0 9px}
+.plan-group-finish label{display:grid;gap:5px;font-size:12px;min-width:0}
+.plan-group-finish select{width:100%;min-width:0;min-height:44px;font-size:16px;background:#fffdf7;border:1px solid #cdb99e;padding:6px}
+.plan-group-finish :is(button,select):focus-visible{outline:2px solid #956d44;outline-offset:2px}

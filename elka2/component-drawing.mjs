@@ -1,6 +1,6 @@
 // Selected-component orthographic concept drawing from the same actual mesh
 // as native rendering. Scale-to-fit only; not fabrication or installation.
-import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor} from './model.mjs';
+import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan} from './model.mjs';
 import {detailGeometry} from './render.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&apos;");
@@ -68,7 +68,7 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
   out.push('<g data-drawing-view="'+v.name+'">',txt(sx+255,sy+5,tr(lang,...d.label),'font-size="15" text-anchor="middle" font-weight="bold"'));
   // Actual rendered polygons, no external images, scripts or invented parts.
   for(const f of v.faces){const points=f.points.map(([u,z])=>round(x+u*scale)+','+round(y+z*scale)).join(' ');
-   const outline=/^(side-left|side-right|top|bottom|back|shelf-\d+|door-\d+|drawer-front-\d+|worktop)$/.test(f.part??'')&&f.points.length===4;
+   const outline=/^(side-left|side-right|top|bottom|back|shelf-\d+(?:-left|-right)?|partition-vertical|door-\d+|drawer-front-\d+|worktop)$/.test(f.part??'')&&f.points.length===4;
    // Planar cabinet-part outlines reveal actual panel edges; do not outline
    // every tessellated upholstery/round surface triangle.
    out.push('<polygon data-part="'+esc(f.part??'')+'" points="'+points+'" fill="'+fillColor(f.color)+'" fill-opacity="1"'+(outline?' stroke="#62594c" stroke-width=".65" stroke-linejoin="round"':'')+'/>');
@@ -104,11 +104,12 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
   tr(lang,'Confirm actual materials, drilling, support and factory dimensions.','تحقق من المواد والحفر والتثبيت وقياسات المصنع.')
  ];
  const shelfHeights=shelfElevationsMm(p);
+ const division=partitionPlan(p);if(division)lines.push(tr(lang,'Divider center from left (mm): ','مركز الفاصل من اليسار (مم): ')+division.centerMm+' · '+tr(lang,'clear bays ','الخلوص في القسمين ')+division.leftClearMm+' / '+division.rightClearMm+' mm');
  if(p.drawerOpeningHeightsMm?.length)lines.push(tr(lang,'Drawer openings bottom to top (mm): ','ارتفاعات فتحات الأدراج من الأسفل إلى الأعلى (مم): ')+drawerOpeningHeightsFor(p).join(', '));
  if(view==='inside'&&railHeightFor(p)!==null)lines.push(tr(lang,'Rail center from cabinet base (mm): ','مركز قضيب التعليق من قاعدة الخزانة (مم): ')+railHeightFor(p));
  if(view==='inside'&&p.shelfThicknessMm&&p.shelfThicknessMm!==18)lines.push(tr(lang,'Shelf board envelope thickness (mm): ','سماكة لوح الرف التصورية (مم): ')+shelfThicknessFor(p));
  if(view==='inside'&&shelfHeights?.length)lines.push(tr(lang,'Shelf undersides from cabinet base (mm): ','ارتفاعات أسفل الرفوف من قاعدة الخزانة (مم): ')+shelfHeights.join(', '));
  lines.forEach((s,i)=>out.push(txt(metaX,metaY+25+i*23,s,'font-size="12"')));
  out.push(line(38,840,1162,840,'stroke="#b4a38b"'),txt(38,860,tr(lang,'Preliminary model view · not a fabrication drawing or Cabinet Vision import.','عرض نموذج مبدئي · ليس رسم تصنيع أو ملف استيراد Cabinet Vision.'),'font-size="12" fill="#9a4e36"'),'</g></svg>');
- return {svg:out.join(''),filename:'elka-component-'+pieceId+'-'+view+'.svg',projectId:project.id,pieceId,dimensions:{w:p.w,d:p.d,h:p.h},view,views,preliminary:true,manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',nativeImportVerified:false,panels:bom(project).panels.filter(row=>row.pieceId===pieceId),...(shelfHeights?.length?{shelfHeightsMm:shelfHeights}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:shelfThicknessFor(p)}:{}),...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:drawerOpeningHeightsFor(p)}:{})};
+ return {svg:out.join(''),filename:'elka-component-'+pieceId+'-'+view+'.svg',projectId:project.id,pieceId,dimensions:{w:p.w,d:p.d,h:p.h},view,views,preliminary:true,manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',nativeImportVerified:false,panels:bom(project).panels.filter(row=>row.pieceId===pieceId),...(shelfHeights?.length?{shelfHeightsMm:shelfHeights}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:shelfThicknessFor(p)}:{}),...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:drawerOpeningHeightsFor(p)}:{}),...(division?{partition:division}:{})};
 }

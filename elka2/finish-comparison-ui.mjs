@@ -34,6 +34,12 @@ export function createFinishComparison({root=globalThis.document,compare=finishC
   if(ex.unquotedUpholsteryProfiles)omitted.push(tr('Custom upholstery configuration and supplier assembly unquoted','تكوين التنجيد المخصص وتجميعه لدى المورد غير مسعّران'));
   if(ex.unquotedGlazingProfiles)omitted.push(tr('Selected cabinet glass finish and supplier fabrication unquoted','تشطيب زجاج الخزائن المحدد وتصنيعه لدى المورد غير مسعّران'));
   if(ex.unquotedShelfThicknesses)omitted.push(tr('Custom shelf board thickness, edging, machining and supports unquoted','سماكة ألواح الرفوف المخصصة والحواف والتصنيع والدعامات غير مسعّرة'));
+  if(ex.unquotedShelfPositions)omitted.push(tr('Custom shelf drilling and support unquoted','حفر الرفوف المخصصة والدعم غير مسعّرة'));
+  if(ex.unquotedDoorHinges)omitted.push(tr('Custom hinge hardware and installation unquoted','إكسسوارات المفصل المخصص والتركيب غير مسعّرة'));
+  if(ex.unquotedHandleSystems)omitted.push(tr('Push-to-open hardware and fitting unquoted','إكسسوارات الفتح بالضغط والتثبيت غير مسعّرة'));
+  if(ex.unquotedRailPositions)omitted.push(tr('Custom rail support and fitting unquoted','دعامات القضيب المخصص وتركيبه غير مسعّرة'));
+  if(ex.unquotedDrawerOpeningHeights)omitted.push(tr('Custom drawer openings, runners and machining unquoted','فتحات الأدراج المخصصة والمسارات والتصنيع غير مسعّرة'));
+  if(ex.unquotedPartitions)omitted.push(tr('Custom divider, shelf edges, hardware and machining unquoted','الفاصل المخصص وحواف الأرفف والإكسسوارات والتصنيع غير مسعّرة'));
   if(ex.unquotedFurnishing)omitted.push(tr('Some furnished-room contents unquoted','بعض محتويات الغرفة غير مسعّرة'));
   if(omitted.length)result.append(el('p','finish-comparison-exclusions',omitted.join(tr(' · ',' · '))));
   const list=el('div','finish-comparison-list');for(const o of data.options){

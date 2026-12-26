@@ -28,6 +28,15 @@ def paper_check(p,q,source):
  total=paper.locator('.projects-quote-total');assert float(total.get_attribute('data-amount'))==q['total']
  assert total.get_attribute('data-scope-incomplete')==str(q['scopeIncomplete']).lower()
  assert paper.locator('[data-quote-line]').count()==len(q['lines'])
+ groups=paper.locator('[data-cost-group]').evaluate_all("els=>els.map(e=>({type:e.dataset.costGroup,amount:Number(e.dataset.amount),count:Number(e.dataset.count),priced:Number(e.dataset.pricedCount),excluded:Number(e.dataset.excludedCount)}))")
+ assert len(groups)==len(set(x['type'] for x in q['lines']))
+ assert sum(round(g['amount']*100) for g in groups)==round(q['total']*100)
+ assert [g['amount'] for g in groups]==sorted((g['amount'] for g in groups),reverse=True)
+ for g in groups:
+  rows=[x for x in q['lines'] if x['type']==g['type']]
+  assert g['count']==len(rows) and g['excluded']==sum(x['priceStatus']=='excluded' for x in rows)
+  assert g['priced']+g['excluded']==g['count'] and round(g['amount']*100)==sum(round(x['amount']*100) for x in rows if x['priceStatus']!='excluded')
+
  text=paper.inner_text();assert q['revisionLabel'] in text and q['revision'] not in text and q['projectId'] not in text
  for x in q['lines']:
   row=paper.locator('[data-quote-line='+json.dumps(x['id'])+']')

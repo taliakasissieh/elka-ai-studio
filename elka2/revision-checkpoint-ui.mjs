@@ -1,5 +1,6 @@
 import {estimate,hasUnquotedOptions} from './model.mjs';
 import {projectPlanMini} from './projects-ui.mjs';
+import {unquotedFurnishingNote} from './voice.mjs';
 import {MAX_CHECKPOINTS,checkpointName,sameCheckpointProject} from './revision-checkpoints.mjs';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
@@ -60,7 +61,7 @@ export function mountCheckpointControls({onSave,onRestore}={}){
   previewTitle.textContent=r.name;close.textContent=t('Close preview','أغلق المعاينة');
   const plan=projectPlanMini(r.project,state.lang);plan.removeAttribute('id');plan.setAttribute('data-checkpoint-plan',r.id);plan.setAttribute('aria-label',t('Exact measured model of saved checkpoint','النموذج المقاس للمراجعة المحفوظة'));
   body.replaceChildren(el('p','checkpoint-note',t('Saved locally: ','محفوظ محلياً: ')+date(r.savedAt,state.lang)),el('p','checkpoint-note',r.project.room.w+' × '+r.project.room.d+' × '+r.project.room.h+t(' mm · ',' مم · ')+number(r.project.pieces.length,state.lang)+t(r.project.pieces.length===1?' editable piece':' editable pieces',' قطعة قابلة للتعديل')),plan,el('strong','checkpoint-preview-price',priceText(r)),el('p','checkpoint-note',t('Provisional priced reference calculated using current demonstration rules; excluded appliances, site work, installation and unverified supplier items are not included as applicable.','مرجع سعري مبدئي محسوب بقواعد التسعير الإرشادي الحالية؛ لا يشمل حسب الحالة الأجهزة المستثناة وأعمال الموقع والتركيب والمواد غير المتحققة من المورد.')),el('p','checkpoint-note',t('Read-only preview. Current design, budget and history are unchanged.','معاينة للقراءة فقط. لم يتغيّر التصميم الحالي أو الميزانية أو السجل.')));
-  if(q&&(q.excludedItems?.length||hasUnquotedOptions(q)))body.append(el('p','checkpoint-note',t('This checkpoint includes excluded or unquoted items.','تتضمن هذه المراجعة عناصر مستثناة أو غير مسعّرة.')));
+  if(q&&(q.excludedItems?.length||hasUnquotedOptions(q)||unquotedFurnishingNote(r.project)))body.append(el('p','checkpoint-note',t('This checkpoint includes excluded or unquoted items.','تتضمن هذه المراجعة عناصر مستثناة أو غير مسعّرة.')));
  }
  function renderList(){
   const lang=state.lang;list.replaceChildren();

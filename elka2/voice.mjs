@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, drawerOpeningHeightsFor, hasUnquotedOptions, estimate as modelEstimate } from './model.mjs';
+import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, drawerOpeningHeightsFor, partitionPlan, hasUnquotedOptions, estimate as modelEstimate } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns, validateRoomUtilities, validateRoomFeatures, featureWorldSpan } from './room-features.mjs';
 import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
@@ -227,6 +227,16 @@ export function unquotedDrawerOpeningNote(project,lang='en'){
   return ar?`ارتفاعات فتحات الأدراج المخصصة من الأسفل إلى الأعلى: ${list}. الارتفاع الإجمالي لمجموعة الأدراج والمرجع السعري الأساسي لم يتغيرا. سكك الأدراج والتشغيل والدعامات الخاصة غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Custom drawer opening heights from bottom to top: ${list}. Total drawer-bank height and baseline price are unchanged. Actual drawer runners, machining and supports are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
 }
+// Actual local vertical divider coordinates and clear model bays, not
+// load-rated structural supports or verified manufacturing details.
+export function unquotedPartitionNote(project,lang='en'){
+ const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),parts=[];
+ for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
+  try{const v=partitionPlan(p);if(!v)continue;const name=pieceDisplayLabel(p,lang);parts.push(ar?`${name}: مركز الفاصل ${n.format(v.centerMm)} مليمتر من الحافة الخارجية اليسرى عند مواجهة الوحدة، السماكة ${n.format(v.thicknessMm)} مليمتر، الفراغ الصافي يساراً ${n.format(v.leftClearMm)} ويميناً ${n.format(v.rightClearMm)} مليمتر`:`${name}: divider centre ${n.format(v.centerMm)} millimetres from the left outer edge when facing the unit, thickness ${n.format(v.thicknessMm)} millimetres, left clear bay ${n.format(v.leftClearMm)} and right clear bay ${n.format(v.rightClearMm)} millimetres`);}catch{}
+ }
+ if(!parts.length)return '';
+ return parts.join(ar?'؛ ':'. ')+'. '+(ar?'الفاصل والألواح المقسمة والتلبيس والتشغيل والدعامات غير مسعّرة؛ المرجع السعري الأساسي فقط. يلزم تحقق وتسعير المورد والمصنع؛ لا اعتماد إنشائياً أو للحمل، ولا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'Additional divider, split panels, edging, machining and supports are unquoted; baseline price only. Supplier and factory verification and pricing are required; no structural or load approval, and full budget fit cannot be confirmed.');
+}
 // Laundry machines are editable space envelopes, not priced appliance
 // purchases or installation/services. Count the actual model, even when a
 // caller supplies only the numeric subtotal rather than full quote metadata.
@@ -424,7 +434,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate, budgetJOD 
   const returnOpeningNote=measuredReturnOpeningNote(room,lang,pieces);if(returnOpeningNote)text += ' '+returnOpeningNote;
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),drawerOpeningNote=unquotedDrawerOpeningNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote||drawerOpeningNote||estimate?.excludedItems?.length||hasUnquotedOptions(estimate)||pieces.some(p=>CATALOG.some(c=>c.type===p?.type&&c.priceStatus)));
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),drawerOpeningNote=unquotedDrawerOpeningNote(project,lang),partitionNote=unquotedPartitionNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote||drawerOpeningNote||partitionNote||estimate?.excludedItems?.length||hasUnquotedOptions(estimate)||pieces.some(p=>CATALOG.some(c=>c.type===p?.type&&c.priceStatus)));
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -446,6 +456,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate, budgetJOD 
   if(railPositionNote)text += ' '+railPositionNote;
   if(shelfThicknessNote)text += ' '+shelfThicknessNote;
   if(drawerOpeningNote)text += ' '+drawerOpeningNote;
+  if(partitionNote)text += ' '+partitionNote;
   if(laundryNote)text += ' '+laundryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
@@ -458,6 +469,34 @@ export function designSpeechSummary(project, { lang = 'en', estimate, budgetJOD 
     if(other)notes.push(ar?`عناصر أخرى مستثناة: ${n.format(other)}`:`Other excluded items: ${n.format(other)}`);
     text += ' '+notes.join(ar?'، ':'. ')+'.';
   }
+  return text;
+}
+
+
+// Focused selected model readout. Recompute the actual line quote, never
+// read external text, project names or component IDs. No activation on select.
+export function selectedFurnitureSpeechSummary(project,{selectedId,lang='en'}={}){
+  const p=Array.isArray(project?.pieces)?project.pieces.find(x=>x.id===selectedId):null;
+  if(!p)return '';
+  let q;try{q=modelEstimate(project);}catch{return '';}
+  const item=q.items.find(x=>x.id===p.id);if(!item)return '';
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const finish={walnut:['Warm walnut','جوز دافئ'],oak:['Natural oak','سنديان طبيعي'],white:['Ivory','عاجي'],sage:['Sage','أخضر هادئ'],charcoal:['Charcoal','فحمي'],sand:['Sand','رملي']}[String(p.finish).replace(/^m-/,'')];
+  const [w,d,h]=[p.w,p.d,p.h].map(v=>n.format(v));
+  const label=pieceDisplayLabel(p,lang),localRotation=n.format(p.rotation||0);
+  let text=ar?`القطعة المحددة: ${label}. العرض ${w} مليمتر، العمق ${d} مليمتر، الارتفاع ${h} مليمتر. دوران النموذج ${localRotation} درجة.`:`Selected furniture: ${label}. Width ${w} millimetres, depth ${d} millimetres, height ${h} millimetres. Model rotation ${localRotation} degrees.`;
+  if(finish)text+=' '+(ar?`تشطيب النموذج: ${finish[1]}.`:`Model finish: ${finish[0]}.`);
+  const i=interiorFor(p);
+  if(i){const fronts={hinged:['hinged','مفصلية'],open:['open','مفتوحة'],glass:['glass','زجاجية'],sliding:['sliding','سحّابة'],'sliding-mirror':['mirrored sliding','سحّابة مرايا']},hanging={none:['none','بدون تعليق'],short:['short','قصير'],long:['long','طويل']};text+=' '+(ar?`الواجهة: ${fronts[i.front][1]}؛ الرفوف ${n.format(i.shelves)}، الأدراج ${n.format(i.drawers)}، التعليق ${hanging[i.hanging][1]}.`:`Front: ${fronts[i.front][0]}; shelves ${n.format(i.shelves)}, drawers ${n.format(i.drawers)}, hanging ${hanging[i.hanging][0]}.`);}
+  const ops=cabinetOperationPlan(p);
+  if(ops.supported)text+=' '+(ar?`أجزاء المعاينة الفردية في النموذج: الأبواب ${n.format(ops.doors.length)}، الأدراج ${n.format(ops.drawers.length)}. المعاينة تصورية؛ يلزم التحقق من الخلوص والإكسسوارات الفعلية.`:`Individually inspectable model parts: doors ${n.format(ops.doors.length)}, drawers ${n.format(ops.drawers.length)}. Conceptual inspection only; actual clearance and hardware require verification.`);
+  const one={kind:project.kind,pieces:[p]},notes=[unquotedSlidingFrontNote,unquotedLightingNote,unquotedTableProfileNote,unquotedSectionalHandNote,unquotedUpholsteryProfileNote,unquotedGlazingProfileNote,unquotedShelfPositionNote,unquotedDoorHingeNote,unquotedHandleSystemNote,unquotedRailPositionNote,unquotedShelfThicknessNote,unquotedDrawerOpeningNote,unquotedPartitionNote,unquotedFurnishingNote,laundryApplianceNote].map(fn=>fn(one,lang)).filter(Boolean);
+  const incomplete=notes.length||item.priceStatus||Object.keys(item).some(k=>k.endsWith('PriceStatus')&&String(item[k]).startsWith('unquoted'));
+  if(item.priceStatus==='excluded')text+=' '+(ar?'حيز مخصص غير مسعّر؛ توريد الجهاز غير مشمول.':'Unpriced space allowance; appliance supply is excluded.');
+  else{const m=exactMilli(item.amount);if(m!==null){const d=Math.floor(m/1000),f=m%1000;const money=ar?n.format(d)+' دينار أردني'+(f?' و'+n.format(f)+' فلس':''):n.format(d)+' Jordanian dinars'+(f?' and '+n.format(f)+' fils':'');text+=' '+(ar?`${incomplete?'مرجع سعري جزئي للقطعة':'تقدير إرشادي للقطعة'}: ${money}. ليس عرض سعر نهائياً.`:`${incomplete?'Partial priced reference for this piece':'Illustrative estimate for this piece'}: ${money}. Not a final quotation.`);}}
+  if(item.priceStatus==='cabinet-only')text+=' '+(ar?'السعر للخزانة فقط؛ الجهاز غير مشمول.':'Cabinet only; appliance supply is excluded.');
+  if(item.priceStatus==='worktop-only')text+=' '+(ar?'السعر لسطح العمل فقط؛ الجهاز غير مشمول.':'Worktop only; appliance supply is excluded.');
+  if(notes.length)text+=' '+notes.join(' ');
   return text;
 }
 
@@ -648,6 +687,9 @@ export function createLocalReader({onStatus=()=>{},onAvailability=()=>{}}={}) {
       const summary=designSpeechSummary(project,options);
       if(!summary){onStatus('summary-unavailable');return false;}
       return speech.speak(summary,options.lang);
+    },
+    readSelected(project,options={}){
+      if(disposed)return false;const summary=selectedFurnitureSpeechSummary(project,options);if(!summary){onStatus('summary-unavailable');return false;}return speech.speak(summary,options.lang);
     },
     stop:()=>speech.stop(),
     dispose(){if(disposed)return;disposed=true;synthesis?.removeEventListener?.('voiceschanged',changed);speech.dispose();}

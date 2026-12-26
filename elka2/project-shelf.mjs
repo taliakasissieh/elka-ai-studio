@@ -17,10 +17,10 @@ export function createProjectShelf(storage){
  function list(){
   requireStorage();const found=new Map();
   for(let i=0;i<storage.length;i++){const k=storage.key(i);if(typeof k!=='string'||!k.startsWith(PREFIX))continue;
-   const record=parse(storage.getItem(k));try{const data=snapshot(record?.data,false);if(k!==PREFIX+data.project.id)continue;found.set(data.project.id,{id:data.project.id,savedAt:Number.isFinite(record.savedAt)?record.savedAt:0,data});}catch{}
+   const record=parse(storage.getItem(k));try{const data=snapshot(record?.data,false);if(k!==PREFIX+data.project.id)continue;found.set(data.project.id,{id:data.project.id,savedAt:Number.isFinite(record.savedAt)?record.savedAt:0,saveOrder:Number.isSafeInteger(record.saveOrder)&&record.saveOrder>0?record.saveOrder:0,data});}catch{}
   }
-  const prior=getLegacy(false);if(prior&&!found.has(prior.project.id))found.set(prior.project.id,{id:prior.project.id,savedAt:0,data:prior});
-  return [...found.values()].sort((a,b)=>b.savedAt-a.savedAt||a.id.localeCompare(b.id));
+  const prior=getLegacy(false);if(prior&&!found.has(prior.project.id))found.set(prior.project.id,{id:prior.project.id,savedAt:0,saveOrder:0,data:prior});
+  return [...found.values()].sort((a,b)=>b.saveOrder-a.saveOrder||b.savedAt-a.savedAt||Number(b.id===prior?.project.id)-Number(a.id===prior?.project.id)||a.id.localeCompare(b.id));
  }
  function save(data){
   requireStorage();const next=snapshot(data),records=list(),id=next.project.id;
@@ -30,7 +30,12 @@ export function createProjectShelf(storage){
   const prior=getLegacy();if(prior&&prior.project.id!==id&&!storage.getItem(PREFIX+prior.project.id)){
    storage.setItem(PREFIX+prior.project.id,JSON.stringify({savedAt:0,data:prior}));
   }
-  const at=Date.now();storage.setItem(PREFIX+id,JSON.stringify({savedAt:at,data:next}));
+  // Real wall time is for display only. A persisted logical sequence makes
+  // rapid successive saves deterministic, even with identical/rollback clocks
+  // or a denied compatibility quick-resume write. Existing records order by time.
+  const at=Date.now(),saveOrder=Math.max(0,...records.map(r=>r.saveOrder||0))+1;
+  if(!Number.isSafeInteger(saveOrder))throw Error('Invalid local save sequence');
+  storage.setItem(PREFIX+id,JSON.stringify({savedAt:at,saveOrder,data:next}));
   let quickResume=true;try{storage.setItem(LEGACY_PROJECT_KEY,JSON.stringify(next))}catch{quickResume=false}
   return {data:next,savedAt:at,quickResume};
  }

@@ -18,7 +18,7 @@ const floor=rgb('#d7c8b6'), wall=rgb('#f0ebe4'), steel=rgb('#a99c84'), dark=rgb(
 // modeled stock, cut-list panels, hanger hardware, or installed/sold textiles.
 export function wardrobeStylingPlan(piece){
  const ip=interiorPlan(piece);
- if(!ip||ip.issues?.length||!['wardrobe','shelving','display'].includes(piece.type)||!['open','glass'].includes(ip.config.front))return {garments:[],stacks:[]};
+ if(!ip||ip.issues?.length||ip.boxes.some(b=>b.part==='partition-vertical')||!['wardrobe','shelving','display'].includes(piece.type)||!['open','glass'].includes(ip.config.front))return {garments:[],stacks:[]};
  const boxes=ip.boxes,by=name=>boxes.find(b=>b.part===name),left=by('side-left'),right=by('side-right'),back=by('back'),bottom=by('bottom'),top=by('top');
  if(!left||!right||!back||!bottom||!top)return {garments:[],stacks:[]};
  const x0=left.x+left.w/2+18,x1=right.x-right.w/2-18,z0=back.z+back.d/2+18,z1=Math.min(left.z+left.d/2,...boxes.filter(b=>b.material==='front'||b.material==='glass').map(b=>b.z-b.d/2))-18;
@@ -72,7 +72,7 @@ export function geometry(project,selected,az,options={}){
     const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-\d+$|console-drawer-\d+$|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     // The exposed front end of an existing canonical carcass panel gets the
     // same millimetre-scale surface edge cue, never new trims, grips or mesh.
-    const carcassEdge=/^(side-left|side-right|top|bottom|shelf-\d+)$/.test(part||'');
+    const carcassEdge=/^(side-left|side-right|top|bottom|partition-vertical|shelf-\d+(?:-left|-right)?)$/.test(part||'');
     const edge=(frontEdge||carcassEdge)&&i===1?[[0,0,w,h],[w,0,w,h],[w,h,w,h],[0,h,w,h]]:frontEdge&&i===0&&material===5?[[0,0,h,w],[h,0,h,w],[h,w,h,w],[0,w,h,w]]:null;
     out.push({vs:f.map(j=>vs[j]),n,c,id,material,part,edge,grip:i===1&&!carcassEdge?grip:0,theta});});
  };

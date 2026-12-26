@@ -42,3 +42,17 @@ test('selected quick resume removed only when matching; legacy-only migration an
  assert.throws(()=>shelf.remove(b.id),/blocked/);assert.equal(s.getItem(LEGACY_PROJECT_KEY),null);assert.equal(s.getItem(key),raw);assert.deepEqual(shelf.load(b.id),projectData(b,8000));assert.equal(s.getItem('elka2.saved-project.v1.'+a.id),aRaw);
  s.removeItem=drop;assert.equal(shelf.remove(b.id),true);assert.deepEqual(shelf.load(),projectData(a,7000));assert.throws(()=>shelf.load(b.id));
 });
+
+test('same-millisecond saves and backward clock use persisted logical newest order, not random project IDs',()=>{
+ const s=new Storage(),a={...newProject('custom'),id:'z-newer'},b={...newProject('custom'),id:'a-older'},originalNow=Date.now;
+ try{
+  Date.now=()=>1700000000000;
+  let shelf=createProjectShelf(s);shelf.save(projectData(b,1000));shelf.save(projectData(a,2000));
+  assert.deepEqual(shelf.list().map(x=>x.id),['z-newer','a-older']);assert.equal(shelf.load().project.id,'z-newer');
+  Date.now=()=>1699999999999;
+  const before=s.setItem.bind(s);s.setItem=(key,value)=>{if(key===LEGACY_PROJECT_KEY)throw Error('quota');before(key,value)};
+  assert.equal(shelf.save(projectData(b,3000)).quickResume,false);
+  shelf=createProjectShelf(s);assert.equal(shelf.load().project.id,'a-older');assert.equal(shelf.load().budget,3000);
+  assert.equal(shelf.list()[0].savedAt,1699999999999);
+ }finally{Date.now=originalNow;}
+});

@@ -719,3 +719,29 @@ await byClass(drawerPanel,'designer-preview').click();await byClass(drawerPanel,
 assert.equal(drawerPanelApplied,1);assert.deepEqual(drawerPanelProject.pieces[0].drawerOpeningHeightsMm,[231,271,251]);
 assert.notEqual(projectRevision(drawerPanelProject),drawerPanelRev);
 console.log('PASS custom drawer openings current and proposed incomplete quote in EN/AR, exact array preserved during synthetic finish proposal preview and explicit approval.');
+
+// Actual divider-only cost uncertainty. Synthetic finish proposal preserves
+// centre and both clear model bays through explicit approved local edit.
+let partitionPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',w:1200,d:600,h:2400,x:500,z:500,finish:'walnut',interior:{front:'open',shelves:3,drawers:0,hanging:'none'},partitionCenterMm:500}}),partitionPanelLang='en',partitionPanelApplied=0;
+const partitionPanelRev=projectRevision(partitionPanelProject);
+const partitionPanel=mountDesignerPanel({root:doc,getProject:()=>partitionPanelProject,getLanguage:()=>partitionPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:partitionPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(partitionPanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].partitionCenterMm,500);return true;},
+ onApply:(proposal,review)=>{partitionPanelApplied++;partitionPanelProject=approveProposal(partitionPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(partitionPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(partitionPanel,'designer-current-warning').textContent,/divider centre 500 millimetres.*left clear bay 473 and right clear bay 673 millimetres/);
+await partitionPanel.refreshStatus();byClass(partitionPanel,'designer-prompt').value='Change selected finish';await byClass(partitionPanel,'designer-form').submit();
+assert.equal(projectRevision(partitionPanelProject),partitionPanelRev);
+assert.equal(byClass(partitionPanel,'designer-review').hidden,false);
+assert.match(byClass(partitionPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(partitionPanel,'designer-review-note').textContent,/Additional divider, split panels, edging, machining and supports are unquoted/);
+assert.match(byClass(partitionPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(partitionPanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+partitionPanelLang='ar';partitionPanel.setLanguage();
+assert.match(byClass(partitionPanel,'designer-current-warning').textContent,/مركز الفاصل ٥٠٠ مليمتر.*الفراغ الصافي يساراً ٤٧٣ ويميناً ٦٧٣ مليمتر/);
+assert.match(byClass(partitionPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(partitionPanel,'designer-preview').click();await byClass(partitionPanel,'designer-apply').click();
+assert.equal(partitionPanelApplied,1);assert.equal(partitionPanelProject.pieces[0].partitionCenterMm,500);
+assert.notEqual(projectRevision(partitionPanelProject),partitionPanelRev);
+console.log('PASS custom divider centre and bays current/proposed EN/AR incomplete price and preserved through synthetic finish preview and explicit approval.');

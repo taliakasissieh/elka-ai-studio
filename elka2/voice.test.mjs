@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1005,3 +1005,28 @@ const drawReset=applyEdit(drawCustom,{op:'update',id:'private-voice-drawer',patc
 assert.deepEqual(drawReset,drawBase);
 assert.equal(designSpeechSummary(drawReset,{estimate:estimate(drawReset)}),designSpeechSummary(drawBase,{estimate:estimate(drawBase)}));
 console.log('PASS actual custom bottom-to-top drawer openings exact EN/AR, unchanged quote and bank, incomplete budget, invalid suppressed, reset exact legacy.');
+
+// Selected piece readout uses canonical selected ID internally, actual
+// dimensions and line amount, no private IDs or unrelated whole-room totals.
+let selectRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',id:'private-select',x:500,z:500,w:1200,d:600,h:2400,rotation:90,finish:'oak',interior:{front:'open',shelves:3,drawers:0,hanging:'none'},partitionCenterMm:500}});
+selectRoom=applyEdit(selectRoom,{op:'add',piece:{type:'fridge',id:'private-other',x:2200,z:500}});
+const selEn=selectedFurnitureSpeechSummary(selectRoom,{selectedId:'private-select'}),selAr=selectedFurnitureSpeechSummary(selectRoom,{selectedId:'private-select',lang:'ar-JO'});
+assert.match(selEn,/Selected furniture: Open wardrobe. Width 1200 millimetres, depth 600 millimetres, height 2400 millimetres. Model rotation 90 degrees/);
+assert.match(selEn,/Model finish: Natural oak/);assert.match(selEn,/shelves 3, drawers 0, hanging none/);
+assert.match(selEn,/divider centre 500 millimetres from the left outer edge when facing the unit, thickness 18 millimetres, left clear bay 473 and right clear bay 673 millimetres/);
+assert.match(selEn,/Partial priced reference for this piece/);assert.match(selEn,/Additional divider, split panels, edging, machining and supports are unquoted/);
+assert.match(selAr,/العرض ١٢٠٠ مليمتر، العمق ٦٠٠ مليمتر، الارتفاع ٢٤٠٠ مليمتر/);
+assert.match(selAr,/مركز الفاصل ٥٠٠ مليمتر/);assert.match(selAr,/الفراغ الصافي يساراً ٤٧٣ ويميناً ٦٧٣ مليمتر/);
+assert.doesNotMatch(selEn+selAr,/private-select|private-other|Refrigerator/);
+assert.equal(selectedFurnitureSpeechSummary(selectRoom,{selectedId:'missing'}),'');
+const fridgeSelect=selectedFurnitureSpeechSummary(selectRoom,{selectedId:'private-other'});
+assert.match(fridgeSelect,/Unpriced space allowance; appliance supply is excluded/);
+assert.doesNotMatch(fridgeSelect,/Illustrative estimate for this piece: 0/);
+const selectedQuote=estimate(selectRoom);
+assert.match(designSpeechSummary(selectRoom,{estimate:selectedQuote}),/left clear bay 473 and right clear bay 673 millimetres/);
+const partitionReset=applyEdit(selectRoom,{op:'update',id:'private-select',patch:{partitionCenterMm:null}});
+assert.equal(unquotedPartitionNote(partitionReset),'');assert.equal(estimate(partitionReset).total,selectedQuote.total);
+const selectedReader=createLocalReader();
+const speakBefore=speakCount;assert.equal(selectedReader.readSelected(selectRoom,{selectedId:'missing'}),false);assert.equal(speakCount,speakBefore);
+assert.equal(selectedReader.readSelected(selectRoom,{selectedId:'private-select',lang:'ar-JO'}),true);assert.equal(lastUtterance.text,selAr);selectedReader.stop();selectedReader.dispose();
+console.log('PASS selected actual furniture exact dimensions, finish, price and model partition bays in EN/AR, appliance allowance not zero price quote, explicit same local reader and no IDs.');

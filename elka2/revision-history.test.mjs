@@ -71,3 +71,30 @@ test('exact measured missing-corner shape comparison has no furniture price chan
  assert.deepEqual(revisionDifference(b,c).room,[{key:'notchCorner',before:'north-west',after:'south-east'},{key:'notchW',before:1300,after:1000},{key:'notchD',before:1200,after:1400}]);
  assert.equal(revisionDifference(b,c).delta,0);assert.deepEqual(estimate(b),estimate(c));assert.deepEqual(bom(b),bom(c));assert.deepEqual(applyEdit(c,{op:'room',patch:{notch:null}}),a);
 });
+
+
+test('effective custom clothes rail centre appears exactly in history and default reset, not an empty change list',()=>{
+ const p=add(newProject('custom'),{type:'wardrobe',id:'ward',w:1200,d:600,h:2600,x:300,z:300,finish:'walnut',interior:{front:'open',shelves:2,drawers:0,hanging:'long',panelMm:18},shelfHeightsMm:[1800,2200]});
+ const q=upd(p,'ward',{railHeightMm:1700}),frozen=JSON.stringify([p,q]);
+ const d=revisionDifference(p,q);
+ assert.deepEqual(d.pieces.modified[0].changes,[{key:'railHeightMm',before:1531,after:1700}]);assert.equal(d.delta,0);assert.equal(d.pricedScopeIncomplete,true);
+ const reset=upd(q,'ward',{railHeightMm:null});assert.deepEqual(reset,p);
+ assert.deepEqual(revisionDifference(q,reset).pieces.modified[0].changes,[{key:'railHeightMm',before:1700,after:1531}]);
+ assert.equal(JSON.stringify([p,q]),frozen);
+});
+test('history flags pictured furnishing and task-seat exclusions consistently with current quote scope',()=>{
+ for(const kind of ['bedroom','living','office']){
+  const a=newProject(kind),b=applyEdit(a,{op:'update',id:a.pieces[0].id,patch:{finish:a.pieces[0].finish==='white'?'oak':'white'}});
+  const diff=revisionDifference(a,b);assert.equal(diff.pricedScopeIncomplete,true);assert.equal(diff.beforeScopeIncomplete,true);
+  assert.equal(diff.delta,Math.round((estimate(b).total-estimate(a).total)*100)/100);
+ }
+ assert.equal(revisionDifference(null,newProject('custom')).pricedScopeIncomplete,false);
+});
+test('precise custom divider history shows add, move and removal without losing priced reference or other geometry',()=>{
+ let p=add(newProject('custom'),{type:'shelving',id:'shelf',w:1200,d:600,h:2400,x:0,z:0,finish:'oak',interior:{front:'open',shelves:3,drawers:0,hanging:'none',panelMm:18}});
+ const q=upd(p,'shelf',{partitionCenterMm:500}),r=upd(q,'shelf',{partitionCenterMm:600}),s=upd(r,'shelf',{partitionCenterMm:null});
+ assert.deepEqual(s,p);
+ for(const [a,b,from,to] of [[p,q,null,500],[q,r,500,600],[r,s,600,null]]){
+  const diff=revisionDifference(a,b);assert.deepEqual(diff.pieces.modified[0].changes,[{key:'partitionCenterMm',before:from,after:to}]);assert.equal(diff.delta,0);assert.equal(diff.pricedScopeIncomplete,to!==null);assert.equal(diff.beforeScopeIncomplete,from!==null);
+ }
+});
