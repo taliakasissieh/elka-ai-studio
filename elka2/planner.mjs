@@ -1,13 +1,12 @@
 import {reviewProject} from './review.mjs';
 // Deterministic design proposals for measured rooms, not model-generated AI.
 import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor,hasUnquotedOptions} from './model.mjs';
-import {validateRoomFeatures,featureZone} from './room-features.mjs';
+import {validateRoomFeatures,validateRoomColumns,featureZone} from './room-features.mjs';
 
 const styles={warm:['oak','walnut'],minimal:['white','oak'],luxury:['walnut','charcoal']};
 const types=new Map(CATALOG.map(c=>[c.type,c]));
 const invalid=()=>{throw new Error('Enter a supported room type, style and whole millimetre dimensions.');};
 function validateBrief(b){
-  if(b&&typeof b==='object'&&Object.hasOwn(b,'columns')&&(!Array.isArray(b.columns)||b.columns.length))throw new Error('Measured columns require manual room planning; prepared layout proposals do not yet support columns.');
   if(!b||typeof b!=='object'||Array.isArray(b)||![Object.prototype,null].includes(Object.getPrototypeOf(b))||!['kind','w','d','h','style'].every(k=>Object.hasOwn(b,k))||!Object.keys(b).every(k=>['kind','w','d','h','budget','style','storageIntent','features','frontPreference','columns'].includes(k))||
     !['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway'].includes(b.kind)||!Object.hasOwn(styles,b.style)||
     !['w','d','h'].every(k=>Number.isSafeInteger(b[k]))||
@@ -16,6 +15,7 @@ function validateBrief(b){
     (b.storageIntent!==undefined&&(!['wardrobe','dressing'].includes(b.kind)||!['balanced','hanging-shelves','drawer-rich'].includes(b.storageIntent))))invalid();
   if(b.frontPreference!==undefined&&(!['wardrobe','dressing'].includes(b.kind)||!['sliding','sliding-mirror'].includes(b.frontPreference)||b.storageIntent==='drawer-rich'))throw new Error('Sliding wardrobe fronts require the hanging/shelves or balanced storage programme, without exposed drawers.');
   if(b.features!==undefined){const issues=validateRoomFeatures({w:b.w,d:b.d,h:b.h,features:b.features},[]);if(issues.length)throw new Error('Measured room openings: '+issues.join('; '));}
+  if(Object.hasOwn(b,'columns')){const issues=validateRoomColumns({w:b.w,d:b.d,h:b.h,...(b.features!==undefined?{features:b.features}:{}),columns:b.columns},[]);if(issues.length)throw new Error('Measured room columns: '+issues.join('; '));}
 }
 const item=(type,x,z,opts={})=>{const c=types.get(type);return {type,x,z,w:c.w,d:c.d,h:c.h,rotation:0,...(type==='wall'?{y:1450}:{}),...opts};};
 // Explicit cabinet interiors stay in the editable model, not only the
@@ -31,7 +31,7 @@ function storageMetrics(p){
 }
 const floor=p=>p.pieces.filter(c=>(c.y??0)===0&&c.type!=='wall');
 function clearances(p,component,min=1000){
-  const r=p.room,b=bounds(component),others=floor(p).filter(c=>c.id!==component.id).map(bounds);
+  const r=p.room,b=bounds(component),others=floor(p).filter(c=>c.id!==component.id).map(bounds).concat(r.columns??[]);
   const g={north:b.z,south:r.d-b.z-b.d,west:b.x,east:r.w-b.x-b.w};
   for(const o of others){
     if(o.x<b.x+b.w&&b.x<o.x+o.w){
@@ -593,17 +593,23 @@ function orientCandidate(o,brief,angle){
   else if(angle===270){x=src.d-b.z-b.d;z=b.x;}
   return {...c,x,z,rotation:(c.rotation+angle)%360};
  });
- p.room={w:brief.w,d:brief.d,h:brief.h,features:structuredClone(brief.features)};
+ p.room={w:brief.w,d:brief.d,h:brief.h,...(brief.features!==undefined?{features:structuredClone(brief.features)}:{}),...(brief.columns?.length?{columns:structuredClone(brief.columns)}:{})};
+ const renamed=new Map();
+ if(brief.columns?.length){
+  const reserved=new Set(brief.columns.map(c=>c.id)),used=new Set([...reserved,...p.pieces.map(c=>c.id),...(brief.features??[]).map(f=>f.id)]);
+  for(const c of p.pieces)if(reserved.has(c.id)){let id='layout-'+c.id,n=1;while(used.has(id))id='layout-'+c.id+'-'+n++;renamed.set(c.id,id);used.add(id);c.id=id;}
+ }
+
  // Cheap measured-opening rejection before estimating the full candidate.
- if(validateRoomFeatures(p.room,p.pieces).length)return null;
+ if(validateRoomFeatures(p.room,p.pieces).length||validateRoomColumns(p.room,p.pieces).length)return null;
  const label=angle?o.label+' · '+angle+'° placement':o.label;
  const labelAr=angle?o.labelAr+' · توزيع '+angle+'°':o.labelAr;
  p.name=label;
  let estimateNow;try{estimateNow=estimate(p);}catch(error){if(error instanceof TypeError)throw error;return null;}
  const budget=brief.budget??null;
  return {...o,id:angle?o.id+'-r'+angle:o.id,label,labelAr,project:p,estimate:estimateNow,
-  review:{...o.review,orientationDegrees:angle,measuredFeatures:brief.features.length,
-   clearances:o.review.clearances.map(c=>({...c,side:directional[angle][c.side]??c.side})),
+  review:{...o.review,orientationDegrees:angle,measuredFeatures:brief.features?.length??0,
+   clearances:o.review.clearances.map(c=>({...c,...(renamed.has(c.component)?{component:renamed.get(c.component)}:{}),side:directional[angle][c.side]??c.side})),
    excludedItems:estimateNow.excludedItems||[],withinBudget:quoteBudgetFit(estimateNow,budget),...(estimateNow.unquotedFronts?.length?{unquotedFronts:estimateNow.unquotedFronts}:{}),...(estimateNow.unquotedLighting?.length?{unquotedLighting:estimateNow.unquotedLighting}:{}),...(estimateNow.unquotedTableProfiles?.length?{unquotedTableProfiles:estimateNow.unquotedTableProfiles}:{}),...(estimateNow.unquotedSectionalHands?.length?{unquotedSectionalHands:estimateNow.unquotedSectionalHands}:{}),...(estimateNow.unquotedUpholsteryProfiles?.length?{unquotedUpholsteryProfiles:estimateNow.unquotedUpholsteryProfiles}:{}),...(estimateNow.unquotedGlazingProfiles?.length?{unquotedGlazingProfiles:estimateNow.unquotedGlazingProfiles}:{}),
    aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((estimateNow.total-budget)*100)/100),
    notice:'Measured openings and doorway reserve checked against editable furniture. Concept aisle checks only; actual opening operation, services, installation, appliance access and factory approval require designer review.',
@@ -696,7 +702,7 @@ function measuredGalleyIsland(galley,brief){
  const counters=galley.project.pieces.filter(p=>WORKTOP_TYPES.includes(p.type));
  const top=worktopFor(counters[0]);if(!top)return null;
  const island=item('island',Math.floor((room.w-fw)/2),Math.floor((room.d-fd)/2),{w,d,rotation,finish:styles[brief.style][1],worktop:{...top,...(brief.style==='luxury'?{material:'granite'}:{})}});
- island.id='piece-'+(galley.project.pieces.length+1);
+ island.id='piece-'+(galley.project.pieces.length+1);if(room.columns?.length){const used=new Set([...galley.project.pieces.map(p=>p.id),...room.columns.map(c=>c.id),...(room.features??[]).map(f=>f.id)]);let n=1,base=island.id;while(used.has(island.id))island.id='layout-'+base+'-'+n++;}
  const label='Complete double-run kitchen with island · '+rotation+'° placement',labelAr='مطبخ متكامل بخطين وجزيرة · توزيع '+rotation+'°';
  const p={...structuredClone(galley.project),id:globalThis.crypto?.randomUUID?.()||'project-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),name:label};
  p.pieces.push(island);
@@ -712,10 +718,70 @@ function measuredGalleyIsland(galley,brief){
    excludedItems:price.excludedItems||[],worktopMaterials:[...new Set(p.pieces.map(c=>worktopFor(c)?.material).filter(Boolean))],
    withinBudget:quoteBudgetFit(price,budget),aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((price.total-budget)*100)/100)}};
 }
+// Column-sensitive options use the same complete template configurations and
+// rigid orientations, but replace generic template passage figures with actual
+// cardinal access distances to all model furniture and measured columns.
+function columnReviewRows(candidate,brief,premium=false){
+ const p=candidate.project,r=reviewProject(p);
+ const permitted=new Set(['EXCLUDED_APPLIANCES','UNQUOTED_SLIDING_FRONTS','UNQUOTED_CABINET_LIGHTING','UNQUOTED_TABLE_PROFILE','UNQUOTED_SECTIONAL_HAND','UNQUOTED_UPHOLSTERY_PROFILE','UNQUOTED_GLAZING_PROFILE']);
+ if(r.counts.errors||r.checks.some(c=>c.severity==='warning'&&!permitted.has(c.code)))return null;
+ const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'},rows=[],keys=new Map(),templateMin=new Map();
+ for(const v of candidate.review.clearances)if(v.component&&['north','south','west','east'].includes(v.side))templateMin.set(v.component+'|'+v.side,Math.max(templateMin.get(v.component+'|'+v.side)??0,v.planningMinimumMm));
+ const add=(row)=>{if(!row)return;const k=row.component+'|'+row.side,min=Math.max(row.planningMinimumMm,templateMin.get(k)??0),prior=keys.get(k);if(prior){prior.planningMinimumMm=Math.max(prior.planningMinimumMm,min);prior.gapMm=Math.min(prior.gapMm,row.gapMm);prior.meetsPlanningMinimum=prior.gapMm>=prior.planningMinimumMm;return;}const next={...row,planningMinimumMm:min,meetsPlanningMinimum:row.gapMm>=min};keys.set(k,next);rows.push(next);};
+ const actual=(c,side,min)=>add(clearancesForFront(p,c,side,min));
+ const storage=new Set(['wardrobe','shelving','display','tall','dresser','sideboard','console','bedside','tv','media-wall']);
+ // Recompute checked directional rows with their actual geometry. Bed side
+ // review deliberately uses sleeping-zone footprint, not bedside head overlap.
+ for(const row of r.clearances){const c=p.pieces.find(x=>x.id===row.pieceId);if(!c)continue;const min=row.code==='ISLAND_CLEARANCE'||c.type==='island'?1000:row.code==='WARDROBE_FRONT_ACCESS'?(brief.kind==='wardrobe'||brief.kind==='dressing'||premium?900:800):row.code==='SEATING_FRONT_ACCESS'?(premium&&brief.kind==='living'?500:400):row.code==='OFFICE_CHAIR_REAR_ACCESS'?(premium?800:600):row.code==='ENTRY_BENCH_FRONT_ACCESS'?(premium?600:400):row.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(premium?800:600):row.code==='STORAGE_FRONT_ACCESS'||row.code==='OFFICE_STORAGE_FRONT_ACCESS'||row.code==='ENTRY_STORAGE_FRONT_ACCESS'?(c.type==='console'?600:800):row.code==='OFFICE_DESK_FRONT_ACCESS'?800:600;
+ add({component:c.id,side:row.direction,gapMm:row.mm,planningMinimumMm:min,meetsPlanningMinimum:row.mm>=min});
+ }
+ for(const c of p.pieces){
+  if(brief.kind==='kitchen'&&['base','drawer','sink','tall','fridge','oven-tower','hob-base','dishwasher'].includes(c.type))actual(c,front[c.rotation],900);
+  else if(storage.has(c.type)&&c.type!=='bedside'&&brief.kind!=='kitchen')actual(c,front[c.rotation],c.type==='wardrobe'&&['wardrobe','dressing'].includes(brief.kind)?900:c.type==='console'?600:800);
+  if(c.type==='chair'&&['dining','dressing','bedroom','office'].includes(brief.kind))actual(c,back[c.rotation],brief.kind==='office'&&premium?800:600);
+  if(c.type==='bench'&&['dressing','bedroom'].includes(brief.kind))actual(c,front[c.rotation],600);
+  if(c.type==='island')for(const row of clearances(p,c,1000))add(row);
+ }
+ // Recompute any remaining original component+direction measurements
+ // rather than dropping a stricter template-specific access constraint.
+ for(const [k,min] of templateMin)if(!keys.has(k)){const [id,side]=k.split('|'),c=p.pieces.find(p=>p.id===id);if(c)actual(c,side,min);}
+ return rows.length&&rows.every(c=>c.meetsPlanningMinimum)?rows:null;
+}
+function planColumnOptions(brief,planners,finish){
+ const all=[],sourceBrief={...brief};delete sourceBrief.features;delete sourceBrief.columns;
+ const premium=({bedroom:premiumBedroomEligible,living:premiumLivingEligible,office:premiumOfficeEligible,entryway:premiumEntrywayEligible})[brief.kind],wantsPremium=!!premium?.(brief);
+ const run=(fallback=false)=>{
+  for(const angle of [0,90,180,270]){
+   const source={...sourceBrief,...(angle%180?{w:brief.d,d:brief.w}:{})};
+   if(wantsPremium&&!fallback&&!premium(source))continue;
+   const options=planners[brief.kind](source,true,fallback);
+   for(const o of options){
+    if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
+    const c=orientCandidate(o,brief,angle);if(!c)continue;
+    const rows=columnReviewRows(c,brief,wantsPremium&&!fallback);if(!rows)continue;
+    if(fallback){c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);c.description+=' A separate simpler template respects the measured site obstructions.';c.descriptionAr+=' توزيع بديل أبسط يحترم عوائق الموقع المقاسة.';c.review.simplerMeasuredAlternative=true;}
+    c.review.clearances=rows;c.review.measuredColumns=brief.columns.length;
+    c.review.notice='Measured columns, openings, closed furniture and actual directional concept access checked; not a connected circulation or building-code guarantee. Door operation, services, installation and factory approval require site review.';
+    c.review.noticeAr='تم فحص الأعمدة والفتحات المقاسة والأثاث ومسافات الوصول الاتجاهية التصورية؛ لا يضمن ذلك مسار حركة متصلاً أو مطابقة كود البناء. يلزم التحقق ميدانياً من الحركة والخدمات والتركيب واعتماد المصنع.';
+    if(brief.kind==='kitchen')annotateKitchen(c,brief);
+    all.push(c);
+   }
+  }
+ };
+ run();if(wantsPremium&&all.length<3)run(true);
+ const order=(a,b)=>(brief.budget?Number(b.review.withinBudget)-Number(a.review.withinBudget):0)||(brief.kind==='kitchen'?rankKitchen(a,b):brief.budget&&!a.review.withinBudget&&!b.review.withinBudget?a.estimate.total-b.estimate.total:0);
+ all.sort(order);
+ if(brief.kind==='kitchen'){const galley=all.find(o=>o.review.topology==='galley'&&o.review.kitchenCompleteness.completeCore);if(galley&&(brief.budget===undefined||galley.review.withinBudget)){const plus=measuredGalleyIsland(galley,brief);if(plus&&(brief.budget===undefined||plus.review.withinBudget)){const rows=columnReviewRows(plus,brief);if(rows){plus.review.clearances=rows;all.push(plus);all.sort(order);}}}const ranked=budgetKitchenOrder(all,brief);all.splice(0,all.length,...ranked);}
+ const chosen=[],used=new Set(),signatures=new Set(),sig=o=>JSON.stringify(o.project.pieces.map(({id,...c})=>c).sort((a,b)=>a.x-b.x||a.z-b.z||a.type.localeCompare(b.type)));
+ for(const o of all){const key=o.review.topology,k=sig(o);if(used.has(key)||signatures.has(k))continue;used.add(key);signatures.add(k);chosen.push(o);if(chosen.length===3)break;}
+ if(chosen.length<3)for(const o of all){const k=sig(o);if(signatures.has(k))continue;signatures.add(k);chosen.push(o);if(chosen.length===3)break;}
+ return finish(chosen);
+}
 export function planOptions(brief){
   validateBrief(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
   const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
+  if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
    let candidates=planners[brief.kind](brief,ranked);

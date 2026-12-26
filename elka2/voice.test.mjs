@@ -612,3 +612,40 @@ columnRoom=applyEdit(columnRoom,{op:'room',patch:{columns:[]}});
 assert.equal(measuredColumnNote(columnRoom.room),'');
 assert.equal(designSpeechSummary(columnRoom,{estimate:estimate(columnRoom)}),designSpeechSummary(columnBase,{estimate:columnBaseQuote}));
 console.log('PASS: actual measured full-height columns excluded from furniture/BOM/quote, exact bilingual counts and JOD/fils, existing exclusions, invalid column records and absent legacy unchanged.');
+
+// Actual column-aware deterministic room alternatives: retain measured site
+// constraints when copied and edited, while speaking actual appliance scope.
+const columnBrief={kind:'kitchen',w:6000,d:5000,h:2800,style:'luxury',
+ features:[{id:'private-generated-door',type:'door',wall:'south',offsetMm:0,widthMm:900,sillMm:0,heightMm:2100},{id:'private-generated-window',type:'window',wall:'north',offsetMm:2800,widthMm:1200,sillMm:1000,heightMm:1200}],
+ columns:[{id:'private-generated-column',x:5500,z:4500,w:300,d:300}]};
+const columnOptions=planOptions(columnBrief);
+const columnOption=columnOptions.find(o=>o.estimate.excludedItems.some(i=>i.type==='fridge')&&o.estimate.excludedItems.some(i=>i.type==='oven-tower')&&o.estimate.excludedItems.some(i=>i.type==='hob-base'));
+assert.ok(columnOption);
+assert.deepEqual(columnOption.project.room.features,columnBrief.features);
+assert.deepEqual(columnOption.project.room.columns,columnBrief.columns);
+const copiedColumnProject=structuredClone(columnOption.project);
+const editableColumnPiece=copiedColumnProject.pieces.find(p=>p.type==='base');
+assert.ok(editableColumnPiece);
+const editedColumnProject=applyEdit(copiedColumnProject,{op:'update',id:editableColumnPiece.id,patch:{finish:editableColumnPiece.finish==='walnut'?'oak':'walnut'}});
+assert.deepEqual(editedColumnProject.room,copiedColumnProject.room);
+assert.deepEqual(copiedColumnProject,columnOption.project);
+for(const p of [columnOption.project,editedColumnProject]){
+ const q=estimate(p),en=designSpeechSummary(p,{estimate:q}),ar=designSpeechSummary(p,{lang:'ar-JO',estimate:q});
+ assert.match(en,/Recorded measured openings: doors 1, windows 1/);
+ assert.match(en,/Recorded existing room columns: 1/);
+ assert.match(en,/modeled as full-height; verify dimensions and actual structure on site/);
+ assert.match(en,/Refrigerator supply excluded: 1/);
+ assert.match(en,/Oven appliance supply excluded/);
+ assert.match(en,/Cooktop appliance supply excluded/);
+ assert.match(ar,/الأبواب ١، النوافذ ١/);
+ assert.match(ar,/الأعمدة القائمة المسجّلة في الغرفة: ١/);
+ const amount=Math.round(q.total*1000),dinar=Math.floor(amount/1000),fils=amount%1000,num=new Intl.NumberFormat('ar-JO',{useGrouping:false,maximumFractionDigits:0});
+ assert.ok(en.includes(dinar+' Jordanian dinars'+(fils?' and '+fils+' fils':'')));
+ assert.ok(ar.includes(num.format(dinar)+' دينار أردني'+(fils?' و'+num.format(fils)+' فلس':'')));
+ assert.doesNotMatch(en+ar,/private-generated-door|private-generated-window|private-generated-column|AI-generated|certified structure/);
+}
+const legacyColumnFree=structuredClone(columnOption.project);delete legacyColumnFree.room.columns;
+const legacyEn=designSpeechSummary(legacyColumnFree,{estimate:estimate(legacyColumnFree)});
+assert.doesNotMatch(legacyEn,/Recorded existing room columns/);
+assert.match(legacyEn,/Recorded measured openings: doors 1, windows 1/);
+console.log('PASS: actual column-aware deterministic kitchen option with door/window/appliance exclusions, accurate bilingual counts/JOD/fils, copy and manual edit preserve measured notes, legacy absent unchanged.');

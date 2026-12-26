@@ -110,7 +110,7 @@
 .brief-opening-body{border-top:1px solid #d9cbb7;padding:14px 16px;display:grid;gap:12px}
 .brief-opening-intro,.brief-opening-legend,.brief-opening-empty,.brief-opening-status{font-size:12px;line-height:1.55;color:#675343;margin:0}
 .brief-opening-preview{display:grid;place-items:center;padding:8px;background:#eee5d7;border:1px solid #d9cbb7;min-width:0}
-.brief-opening-diagram{width:100%;height:auto;max-width:460px;max-height:250px;display:block}
+.brief-opening-diagram,.brief-column-diagram{width:100%;height:auto;max-width:460px;max-height:250px;display:block}
 .brief-opening-list{list-style:none;margin:0;padding:0;display:grid;gap:5px}
 .brief-opening-item{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:8px 0;border-bottom:1px solid #d9cbb7}
 .brief-opening-item-desc{flex:1 1 150px;min-width:0;display:grid;gap:4px}
@@ -222,3 +222,7 @@
  #brief-mount .brief-alternative>.brief-mini{max-height:76px}
  #brief-mount .brief-featured .brief-render-caption{font-size:11px}
 }
+.brief-column-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.brief-columns input{direction:ltr}
+.brief-manual-fallback{margin:16px 0;padding:20px;border:1px solid #d4c2aa;background:#faf4e9;color:#493426;display:grid;gap:10px;text-align:start}
+.brief-manual-fallback h3,.brief-manual-fallback p{margin:0;line-height:1.5}.brief-manual-fallback h3{font:400 22px/1.3 Georgia,serif}.brief-manual-fallback p{font-size:14px}.brief-manual-fallback button{min-height:44px;justify-self:start;white-space:normal}.brief-manual-fallback button:focus-visible{outline:2px solid #795730;outline-offset:3px}

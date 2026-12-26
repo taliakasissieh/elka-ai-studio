@@ -28,11 +28,23 @@ test('measured columns become opaque full-height AI constraints; ordinary edits 
  assert.throws(()=>approveProposal(p,finish.envelope,forged),/changed after review/);
  assert.equal(projectRevision(p),rev);
 });
-test('prepared guided planner fails honestly for measured columns, absent and explicit empty retain existing options',()=>{
+test('guided measured-column options hand off exact canonical site geometry but AI layout macro remains disabled',()=>{
  const b={kind:'kitchen',w:5000,d:4000,h:2700,style:'warm'};
- assert.throws(()=>planOptions({...b,columns:[column]}),/measured columns require manual room planning/i);
- assert.throws(()=>planOptions({...b,columns:null}),/measured columns require manual room planning/i);
- const strip=options=>options.map(o=>({...o,project:{...o.project,id:'fixed'}}));
+ const options=planOptions({...b,columns:[column]});assert.ok(options.length>0&&options.length<=3);
+ for(const option of options){assert.deepEqual(validate(option.project),[]);assert.deepEqual(option.project.room.columns,[column]);assert.deepEqual(option.estimate,estimate(option.project));assert.equal(option.review.measuredColumns,1);assert.deepEqual(layoutCandidates(option.project),[]);}
+ const chosen=options.find(o=>o.id==='galley')??options[0],p=chosen.project,rev=projectRevision(p),focus={budgetJOD:7000,selectedComponentIndex:0};
+ const c=proposalContract(p,{allowRoomChange:true,allowRemove:true},focus);
+ assert.deepEqual(c.context.room.columns,[{id:'column-1',x:3800,z:1900,w:400,d:400}]);
+ assert.ok(!JSON.stringify(c.context).includes(column.id));assert.equal(c.context.layoutCandidates,undefined);assert.match(c.context.measuredColumnInstruction,/manual guided comparison.*AI whole-room layout replacement macro remains disabled/);
+ const finish=c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),p),after=approveProposal(p,finish.envelope,finish.review).project;
+ assert.deepEqual(after.room,p.room);assert.deepEqual(after.pieces.slice(1),p.pieces.slice(1));assert.equal(after.pieces[0].id,p.pieces[0].id);assert.deepEqual(finish.review.estimate,estimate(after));
+ const fake=tool([]);fake.message.tool_calls[0].function.arguments.layoutCandidate='layout-1';assert.throws(()=>c.read(fake,p),/layout|unexpected fields/);
+ for(const columns of [[],[{...column,x:0}]])assert.throws(()=>c.read(tool([{op:'room',patch:{columns}}]),p),/unexpected fields/);
+ const manual=applyEdit(p,{op:'room',patch:{columns:[{...column,x:3810}]}});assert.notEqual(projectRevision(manual),rev);
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),manual),/changed/);
+ assert.throws(()=>approveProposal(manual,finish.envelope,finish.review),/stale/);assert.equal(projectRevision(p),rev);
+ assert.throws(()=>planOptions({...b,columns:null}),/measured room columns/i);
+ const strip=items=>items.map(o=>({...o,project:{...o.project,id:'fixed'}}));
  assert.deepEqual(strip(planOptions(b)),strip(planOptions({...b,columns:[]})));
  const base=newProject('kitchen');assert.equal(proposalContract(base).context.room.columns,undefined);
 });

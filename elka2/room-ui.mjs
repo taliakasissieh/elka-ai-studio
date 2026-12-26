@@ -98,13 +98,14 @@ export function mountRoomColumns({room,lang,onApply,onRemove,createId}){
  });
  actions.append(submit,cancel);f.append(fields,actions,status);body.append(intro,list,make('p',{},tr(lang,'Up to 12 measured columns. Remove only if the obstruction is absent at the real site.','حتى ١٢ عموداً مقاساً. احذف العمود فقط إذا لم يكن العائق موجوداً في الموقع الفعلي.')),f);details.append(body);sync();return details;
 }
+let columnHatchSequence=0;
 export function drawRoomColumns(plan,room,svg,lang){
  const columns=room.columns??[];if(!columns.length)return;
- const defs=svg('defs',{}),pattern=svg('pattern',{id:'fixed-column-hatch',width:48,height:48,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'});
+ const hatchId='fixed-column-hatch-'+(++columnHatchSequence),defs=svg('defs',{}),pattern=svg('pattern',{id:hatchId,width:48,height:48,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'});
  pattern.append(svg('rect',{width:48,height:48,fill:'#d8d5ce'}),svg('line',{x1:0,y1:0,x2:0,y2:48,stroke:'#8b8375','stroke-width':14}));defs.append(pattern);plan.append(defs);
  for(const [index,c] of columns.entries()){
   const label=tr(lang,'Column ','العمود ')+(index+1),g=svg('g',{'data-room-column':c.id,'pointer-events':'none','aria-label':label+' '+c.w+' × '+c.d+' '+tr(lang,'mm','مم')+' X '+c.x+' Z '+c.z});
-  g.append(svg('rect',{x:c.x,y:c.z,width:c.w,height:c.d,fill:'url(#fixed-column-hatch)',stroke:'#55493d','stroke-width':12,'data-column-footprint':c.id}));
+  g.append(svg('rect',{x:c.x,y:c.z,width:c.w,height:c.d,fill:'url(#'+hatchId+')',stroke:'#55493d','stroke-width':12,'data-column-footprint':c.id}));
   const size=Math.max(32,Math.min(65,c.w*.18,c.d*.23)),t=svg('text',{x:c.x+c.w/2,y:c.z+c.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:'#302b24',stroke:'#fbfaf7','stroke-width':3,'paint-order':'stroke','aria-hidden':'true'});
   t.textContent=c.w>=380?label:String(index+1);g.append(t);
   const title=svg('title',{});title.textContent=label+' · '+c.w+' × '+c.d+' '+tr(lang,'mm','مم')+' · X '+c.x+' / Z '+c.z;g.append(title);plan.append(g);

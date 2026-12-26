@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
+import {planOptions} from './planner.mjs';
 import {projectRevision,validateProposal,approveProposal} from './ai.mjs';
 class Node {
  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.handlers={};this.value='';this.checked=false;this.hidden=false;this.disabled=false;}
@@ -470,3 +471,34 @@ glazingPanelLang='ar';glazingPanel.setLanguage();
 assert.match(byClass(glazingPanel,'designer-review-note').textContent,/تكلفة الزجاج المختار وتشطيبه وملحقاته غير مسعّرة/);
 assert.match(byClass(glazingPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
 console.log('PASS: selected glazing quote stays incomplete across actual synthetic edit and bilingual panel.');
+
+
+// A genuine canonical guided option with immutable measured openings and
+// columns is now a manual starting point, not permission for an AI macro.
+const measuredColumnFeatures=[{id:'private-north-window',type:'window',wall:'north',offsetMm:1500,widthMm:1600,sillMm:950,heightMm:1200},{id:'private-south-door',type:'door',wall:'south',offsetMm:2000,widthMm:900,sillMm:0,heightMm:2100}];
+const measuredColumnSites=[{id:'private-panel-column',x:2200,z:1000,w:300,d:300}];
+const measuredColumnOptions=planOptions({kind:'kitchen',w:5000,d:4000,h:2700,budget:7000,style:'warm',features:measuredColumnFeatures,columns:measuredColumnSites});
+assert.ok(measuredColumnOptions.length);
+let measuredColumnProject=measuredColumnOptions[0].project,measuredColumnLang='en',columnApplyCount=0;
+const columnOriginalRevision=projectRevision(measuredColumnProject),columnOriginalRoom=structuredClone(measuredColumnProject.room),columnSelected=measuredColumnProject.pieces[0].id;
+assert.deepEqual(columnOriginalRoom.columns,measuredColumnSites);assert.deepEqual(columnOriginalRoom.features,measuredColumnFeatures);
+const measuredColumnPanel=mountDesignerPanel({root:doc,getProject:()=>measuredColumnProject,getLanguage:()=>measuredColumnLang,getDesignContext:()=>({budgetJOD:7000,selectedId:columnSelected}),testOnly:true,
+ service:{status:async()=>status(),proposal:async request=>{
+  const contract=proposalContract(request.project,request.scope,request.designContext);
+  assert.deepEqual(contract.context.room.columns,[{id:'column-1',x:2200,z:1000,w:300,d:300}]);assert.equal(contract.context.layoutCandidates,undefined);
+  assert.ok(!JSON.stringify(contract.context).includes('private-panel-column'));assert.ok(!JSON.stringify(contract.context).includes('private-north-window'));
+  const r=contract.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'A coordinated finish retains the measured room.'}}}]}},request.project);
+  return {source:'fixture',model:'test-model',remaining:2,proposal:r.envelope,review:r.review};
+ }},onPreview:async candidate=>{assert.deepEqual(candidate.room,columnOriginalRoom);return true;},
+ onApply:(proposal,review)=>{columnApplyCount++;measuredColumnProject=approveProposal(measuredColumnProject,proposal,review).project;return true;}});
+assert.match(byClass(measuredColumnPanel,'designer-current-measures').textContent,/Fixed measured columns: 1/);
+assert.match(byClass(measuredColumnPanel,'designer-current-warning').textContent,/AI whole-room replacement is unavailable/);
+await measuredColumnPanel.refreshStatus();byClass(measuredColumnPanel,'designer-prompt').value='Change selected cabinet finish';await byClass(measuredColumnPanel,'designer-form').submit();
+assert.equal(projectRevision(measuredColumnProject),columnOriginalRevision);assert.equal(byClass(measuredColumnPanel,'designer-review').hidden,false);
+assert.match(byClass(measuredColumnPanel,'designer-review-note').textContent,/Measured columns remain unchanged/);
+measuredColumnLang='ar';measuredColumnPanel.setLanguage();
+assert.match(byClass(measuredColumnPanel,'designer-current-measures').textContent,/الأعمدة الثابتة المقاسة/);
+assert.match(byClass(measuredColumnPanel,'designer-review-note').textContent,/تبقى الأعمدة المقاسة دون تغيير/);
+await byClass(measuredColumnPanel,'designer-preview').click();await byClass(measuredColumnPanel,'designer-apply').click();
+assert.equal(columnApplyCount,1);assert.deepEqual(measuredColumnProject.room,columnOriginalRoom);assert.notEqual(projectRevision(measuredColumnProject),columnOriginalRevision);
+console.log('PASS: real measured guided kitchen handoff retains exact columns and openings across synthetic proposal preview and explicit approval; bilingual site obstacle wording.');
