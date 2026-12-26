@@ -222,3 +222,26 @@ for(const result of [
  tableModal.close();
 }
 console.log('PASS actual table styling disclosure, pure and fallback suppression, EN/AR.');
+
+// A specialized dining focus is a view-only true interior. It is not a
+// claim that all furniture is framed, and never appears in cutaway/fallback.
+let diningResult={quality:'enhanced',actualView:'room',diningFocus:true};
+const diningModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',...diningResult})});
+lang='en';assert.equal(await diningModal.show(opticsProject,'Dining focus'),true);
+const diningStage=root.body.children.at(-1).children[1];
+assert.equal(diningStage.attrs['data-dining-focus'],'true');
+assert.match(diningStage.children[1].textContent,/Dining-focused eye-level view from inside the modeled room.*choose Full model to inspect all furniture/);
+lang='ar';diningModal.setLanguage();assert.match(diningStage.children[1].textContent,/منظور بمستوى النظر من داخل الغرفة المصممة/);diningModal.close();
+lang='en';
+for(const result of [
+ {quality:'enhanced',actualView:'room-cutaway',diningFocus:true},
+ {quality:'concept',actualView:'perspective',diningFocus:true},
+ {quality:'enhanced',actualView:'room',diningFocus:false},
+ {quality:'enhanced',actualView:'perspective',diningFocus:true}
+]){
+ diningResult=result;assert.equal(await diningModal.show(opticsProject,'Other camera'),true);
+ assert.equal(diningStage.attrs['data-dining-focus'],'false');
+ assert.doesNotMatch(diningStage.children[1].textContent,/Dining-focused eye-level view from inside the modeled room/);
+ diningModal.close();
+}
+console.log('PASS true dining focal camera disclosure, cutaway/full/concept suppression, EN/AR.');

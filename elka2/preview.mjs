@@ -24,13 +24,14 @@ async function renderNow(project,options={}){
    const raw=await renderPhotographicPreview(project,opts);
    const dataURL=typeof raw==='string'?raw:raw?.dataURL;
    if(!good(dataURL))throw Error('Enhanced rendering unavailable');
-   const actualView=typeof photographicViewInfo==='function'?photographicViewInfo(project,opts).actualView:view;
+   const viewInfo=typeof photographicViewInfo==='function'?photographicViewInfo(project,opts):{actualView:view};
+   const actualView=viewInfo.actualView,diningFocus=actualView==='room'&&viewInfo.inside===true&&!!viewInfo.diningFocus;
    const info=typeof lastPhotographicRenderInfo==='function'?lastPhotographicRenderInfo():{};
    const optics=info.optics==='scene-reflection'?'scene-reflection':info.optics==='studio'?'studio':'standard';
    const storageStyling=Number.isInteger(info.wardrobeStyling?.pieces)&&info.wardrobeStyling.pieces>0;
    const displayStyling=Number.isInteger(info.displayStyling?.pieces)&&info.displayStyling.pieces>0;
    const tableStyling=Number.isInteger(info.tableStyling?.pieces)&&info.tableStyling.pieces>0;
-   return {dataURL,quality:'enhanced',view,actualView,optics,storageStyling,displayStyling,tableStyling,materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&!Object.values(opts.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&project.pieces.length>0};
+   return {dataURL,quality:'enhanced',view,actualView,diningFocus,optics,storageStyling,displayStyling,tableStyling,materialMaps:Array.isArray(loadedMaps)?loadedMaps.length:0,styled:view==='room'&&opts.styled!==false&&!opts.inspectId&&!Object.values(opts.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&project.pieces.length>0};
  }catch{
    // Always fall back to the model itself. The fallback is a cutaway preview,
    // not a photograph or an eye-level camera, and the UI labels it accordingly.
