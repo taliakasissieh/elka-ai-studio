@@ -48,6 +48,36 @@ function activeParts(plan,kind){
  const parts=kind==='doors'?plan.doors:plan.drawers;
  return parts.filter(p=>Object.hasOwn(plan.transforms,p.part)).map(p=>p.part);
 }
+// Reuse the identical analytical swept-box and existing static clearance
+// checks for explicit picked-part operation, not a second approximation.
+function checkChange(project,piece,candidate,changedParts,byId){
+ const id=piece.id,staticResult=cabinetOperationClearance(project,id,candidate);
+ const warnings=staticResult.warnings.filter(w=>changedParts.includes(w.part));
+ if(warnings.length)return {ok:false,warnings,conflict:null};
+ const all=sweeps(piece,candidate),moving=all.filter(s=>changedParts.includes(s.part));
+ let conflict=null;
+ for(const a of moving){
+  // Ignore a logical drawer's own front/body; all other moving parts,
+  // including on the same cabinet, are conservative swept-box comparisons.
+  for(const b of all)if(a.part!==b.part&&overlap(a.box,b.box)){conflict=b;break;}
+  if(conflict)break;
+  for(const [other,boxes] of byId){
+   if(other===id)continue;
+   conflict=boxes.find(b=>overlap(a.box,b.box))??null;
+   if(conflict)break;
+  }
+  if(conflict)break;
+ }
+ return {ok:!conflict,warnings,conflict,all};
+}
+export function checkCabinetOperationChange(project,pieceId,operations,candidate,changedParts){
+ if(validate(project).length)throw Error('Valid editable project required');
+ const piece=project.pieces.find(p=>p.id===pieceId);
+ if(!piece)throw Error('Unknown component ID');
+ const byId=new Map(project.pieces.map(p=>[p.id,sweeps(p,operations?.[p.id])]));
+ const {ok,warnings,conflict}=checkChange(project,piece,candidate,changedParts,byId);
+ return {ok,warnings,...(conflict?{targetId:conflict.id,targetPart:conflict.part}:{})};
+}
 function finishResult(next,prior,opened,skipped,unsupported,already,closedPieces=0){
  const count=a=>new Set(a.map(x=>x.id)).size,parts=a=>a.reduce((n,x)=>n+x.parts.length,0);
  return {operations:next,changed:JSON.stringify(next)!==JSON.stringify(prior),opened,skipped,unsupported,already,
@@ -86,26 +116,10 @@ export function planBatchCabinetOperations(project,{operations={},kind}={}){
    const selected=[...new Set([...currentActive,part])].filter(p=>options.includes(p));
    const candidate={door:current.door??0,drawer:current.drawer??0,...current,[key]:1,[partsKey]:selected};
    const changedParts=current[key]===1?[part]:selected;
-   const staticResult=cabinetOperationClearance(project,id,candidate);
-   const warnings=staticResult.warnings.filter(w=>changedParts.includes(w.part));
+   const {warnings,conflict,all}=checkChange(project,piece,candidate,changedParts,byId);
    if(warnings.length){
     skipped.push({...base,parts:[part],reason:warnings.some(w=>w.part!==part)?'SHARED_FRACTION':'STATIC_CLEARANCE',warnings,targetId:warnings[0].targetId??null});
     continue;
-   }
-   const all=sweeps(piece,candidate),moving=all.filter(s=>changedParts.includes(s.part));
-   let conflict=null;
-   for(const a of moving){
-    // Existing moving envelopes within the same component are checked too,
-    // except body's own front (same logical part). For peers, closed-family
-    // footprint checks are handled by cabinetOperationClearance above.
-    for(const b of all)if(a.part!==b.part&&overlap(a.box,b.box)){conflict=b;break;}
-    if(conflict)break;
-    for(const [other,boxes] of byId){
-     if(other===id)continue;
-     conflict=boxes.find(b=>overlap(a.box,b.box))??null;
-     if(conflict)break;
-    }
-    if(conflict)break;
    }
    if(conflict){
     skipped.push({...base,parts:[part],reason:'POSSIBLE_BATCH_SWEEP',targetId:conflict.id,targetPart:conflict.part});

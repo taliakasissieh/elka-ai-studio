@@ -1,5 +1,6 @@
 // Ephemeral viewing/inspection controls. Never edit, price or persist the model.
 import {CATALOG} from './model.mjs';
+import {cabinetOperationPlan} from './cabinet-operation.mjs';
 let nextId=0;
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const clamp=v=>Math.min(1,Math.max(0,Number.isFinite(v)?v:0));
@@ -203,4 +204,76 @@ export function mountBatchOperationControls({onBatch}={}){
   refresh();
  };
  refresh();return root;
+}
+
+// Explicit per-front inspection. The actual renderer or native selector
+// identifies a canonical part, and the caller's pure planner owns movement.
+export function mountFrontPickControls({onToggle,onPiece,onPart,onAction}={}){
+ if(![onToggle,onPiece,onPart,onAction].every(f=>typeof f==='function'))return null;
+ let state={},busy=false,pieceCache=null,cacheProject=null,cacheLang=null;
+ const ar=()=>state.lang==='ar',tr=(en,arabic)=>ar()?arabic:en,n=v=>new Intl.NumberFormat(ar()?'ar-JO':'en-JO').format(v);
+ const root=el('section','front-pick-controls');root.id='front-pick-controls';
+ const head=el('div','front-pick-header'),intro=el('div'),title=el('h3','operation-title'),badge=el('small','operation-badge');title.id='front-pick-heading';root.setAttribute('aria-labelledby',title.id);intro.append(title,badge);
+ const toggle=el('button','operation-close');toggle.id='front-pick-toggle';toggle.type='button';toggle.setAttribute('aria-controls','front-pick-fields');toggle.setAttribute('aria-describedby','front-pick-note front-pick-status');head.append(intro,toggle);
+ const note=el('p','operation-note');note.id='front-pick-note';
+ const fields=el('details','front-pick-fields');fields.id='front-pick-fields';const summary=el('summary');fields.append(summary);
+ const grid=el('div','front-pick-selectors'),pieceLabel=el('label',''),pieceLabelText=el('span',''),piece=el('select',''),partLabel=el('label',''),partLabelText=el('span',''),part=el('select','');
+ piece.id='front-pick-piece';part.id='front-pick-part';pieceLabel.htmlFor=piece.id;partLabel.htmlFor=part.id;pieceLabel.append(pieceLabelText,piece);partLabel.append(partLabelText,part);grid.append(pieceLabel,partLabel);
+ const caution=el('p','front-pick-selection');const selection=el('p','front-pick-selection');selection.id='front-pick-selection';selection.setAttribute('role','status');selection.setAttribute('aria-live','polite');
+ const controls=el('div','front-pick-actions'),open=el('button','operation-open'),close=el('button','operation-close');open.type=close.type='button';open.id='front-pick-open';close.id='front-pick-close';open.setAttribute('aria-describedby','front-pick-selection front-pick-status');close.setAttribute('aria-describedby','front-pick-selection front-pick-status');controls.append(open,close);fields.append(grid,selection,controls,caution);
+ const status=el('p','front-pick-status');status.id='front-pick-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
+ root.append(head,note,fields,status);
+ const component=id=>state.project?.pieces?.find(x=>x.id===id);
+ function pieceName(p){const entry=CATALOG.find(x=>x.type===p?.type),name=p&&typeof state.pieceLabel==='function'?state.pieceLabel(p):entry?(ar()?entry.labelAr:entry.label):tr('Furniture','الأثاث');const same=state.project?.pieces?.filter(x=>x.type===p?.type);return same?.length>1?name+' '+n(same.findIndex(x=>x.id===p.id)+1):name;}
+ function partName(id,kind,cap){
+  const m=/^(door|drawer)-(\d+)$/.exec(id??'');
+  if(m)return tr(m[1]==='door'?(cap?.doorMode==='sliding'?'Sliding panel ':'Door '):'Drawer ',m[1]==='door'?(cap?.doorMode==='sliding'?'درفة سحّابة ':'درفة '):'درج ')+n(Number(m[2]));
+  const assembly=/^(desk|console|vanity)-drawer-(?:body-)?([012])$/.exec(id??'');
+  if(assembly)return assembly[1]==='console'?Number(assembly[2])===0?tr('Left drawer','الدرج الأيسر'):tr('Right drawer','الدرج الأيمن'):[tr('Bottom drawer','الدرج السفلي'),tr('Middle drawer','الدرج الأوسط'),tr('Top drawer','الدرج العلوي')][Number(assembly[2])];
+  return kind==='drawer'?tr('Drawer','درج'):tr('Door','درفة');
+ }
+ function option(value,text){const o=el('option','',text);o.value=value;return o;}
+ function refresh(){
+  const p=component(state.selected),cap=p?cabinetOperationPlan(p):null,parts=[...(cap?.doors??[]).map(x=>({...x,kind:'door'})),...(cap?.drawers??[]).map(x=>({...x,kind:'drawer'}))],selected=parts.find(x=>x.part===state.partId),op=state.operations?.[p?.id]??{},activePlan=p?cabinetOperationPlan(p,op):null,moving=!!selected&&Object.hasOwn(activePlan?.transforms??{},selected.part),fraction=moving?Number(op[selected.kind])||0:0;
+  if(cacheProject!==state.project||cacheLang!==state.lang){cacheProject=state.project;cacheLang=state.lang;pieceCache=(state.project?.pieces??[]).filter(p=>{const q=cabinetOperationPlan(p);return q.doors.length||q.drawers.length;});}
+  root.dir=ar()?'rtl':'ltr';root.dataset.pickActive=String(!!state.enabled);root.dataset.pickedPiece=selected?p.id:'';root.dataset.pickedPart=selected?.part??'';root.dataset.pickSource=selected?state.source??'':'';
+  title.textContent=tr('Inspect one door or drawer','عاين درفة أو درجاً بعينه');badge.textContent=tr('View only · checked movement','للمعاينة فقط · حركة مفحوصة');
+  toggle.textContent=state.enabled?tr('Exit pick mode','اخرج من وضع التحديد'):tr('Pick a front','حدّد درفة أو درجاً');toggle.setAttribute('aria-pressed',String(!!state.enabled));toggle.disabled=busy||!state.available||!pieceCache?.length;
+  note.textContent=!pieceCache?.length?tr('No movable fronts in this modeled room.','لا توجد درف أو أدراج متحركة في هذه الغرفة المصممة.'):state.available?(state.enabled?tr('Tap a visible door or drawer in the 3D view. Selection alone never opens it; use the checked action below. Drag to rotate.','المس درفة أو درجاً ظاهراً في المشهد ثلاثي الأبعاد. التحديد وحده لا يفتحه؛ استخدم إجراء الفتح المفحوص أدناه. اسحب للتدوير.'):tr('Pick a visible modeled front in 3D or choose one by name. No design or price changes.','حدّد درفة أو درجاً ظاهراً في النموذج ثلاثي الأبعاد أو اختره بالاسم. لا تغيير في التصميم أو السعر.')):tr('Direct 3D picking is unavailable in this graphics mode. Choose the actual furniture and front by name instead.','التحديد المباشر ثلاثي الأبعاد غير متاح في وضع الرسومات الحالي. اختر قطعة الأثاث والدرفة أو الدرج الفعلي بالاسم.');
+  summary.textContent=tr('Choose furniture and front','اختر الأثاث والدرفة أو الدرج');pieceLabelText.textContent=tr('Furniture','الأثاث');partLabelText.textContent=tr('Door or drawer','الدرفة أو الدرج');
+  piece.replaceChildren(option('',tr('Choose furniture','اختر الأثاث')),...(pieceCache??[]).map(p=>option(p.id,pieceName(p))));piece.value=pieceCache?.some(x=>x.id===state.selected)?state.selected:'';piece.disabled=busy||!pieceCache?.length;
+  part.replaceChildren(option('',tr('Choose a front','اختر درفة أو درجاً')),...parts.map(x=>option(x.part,partName(x.part,x.kind,cap))));part.value=selected?.part??'';part.disabled=busy||!parts.length;
+  selection.textContent=selected?pieceName(p)+' · '+partName(selected.part,selected.kind,cap)+' · '+(moving?tr('Open at ','مفتوح عند ')+new Intl.NumberFormat(ar()?'ar-JO':'en-JO',{style:'percent',maximumFractionDigits:0}).format(fraction):tr('Closed','مغلق')):tr('No front selected.','لم تُحدّد درفة أو درج.');
+  selection.dataset.active=String(moving);selection.dataset.fraction=String(fraction);caution.textContent=tr('Modeled clearance check only; physical travel and hardware need site verification.','فحص خلوص النموذج فقط؛ يلزم التحقق في الموقع من الحركة الفعلية والإكسسوارات.');
+  open.textContent=selected?.kind==='drawer'?tr('Open selected drawer','افتح الدرج المحدد'):tr('Open selected door','افتح الدرفة المحددة');close.textContent=selected?.kind==='drawer'?tr('Close selected drawer','أغلق الدرج المحدد'):tr('Close selected door','أغلق الدرفة المحددة');
+  open.disabled=busy||!selected||moving;close.disabled=busy||!selected||!moving;
+  const m=state.notice??{},reason=m.reason??'',result=m.result??{},warnings=result.warnings??[],target=component(result.targetId);
+  status.dataset.reason=reason;status.dataset.error=String(m.kind==='miss'||m.kind==='unavailable'||m.kind==='result'&&result.ok!==true);status.textContent='';
+  if(m.kind==='picked')status.textContent=tr('Front selected. Choose Open or Close to inspect it.','تم تحديد الدرفة أو الدرج. اختر الفتح أو الإغلاق لمعاينته.');
+  else if(m.kind==='miss')status.textContent=reason==='no-hit'?tr('No visible movable front was hit. Try another angle or choose by name.','لم تُلمس درفة أو درج متحرك ظاهر. جرّب زاوية أخرى أو اختر بالاسم.'):tr('That visible surface is not an operable door or drawer. Choose a different front or use the list.','هذا السطح الظاهر ليس درفة أو درجاً قابلاً للحركة. اختر درفة أو درجاً آخر أو استخدم القائمة.');
+  else if(m.kind==='unavailable')status.textContent=tr('Direct front picking is unavailable. Use the exact front list.','التحديد المباشر غير متاح. استخدم قائمة الدرف والأدراج المحددة.');
+  else if(m.kind==='result'){
+   if(result.ok){
+    const pct=new Intl.NumberFormat(ar()?'ar-JO':'en-JO',{style:'percent',maximumFractionDigits:0}).format(result.fraction??fraction);
+    status.textContent=reason==='OPENED_AT_EXISTING_FRACTION'?tr('Opened at the existing shared travel: ','تم الفتح عند مدى الحركة المشتركة الحالي: ')+pct+tr('. Other fronts unchanged.','؛ بقيت الدرف والأدراج الأخرى دون تغيير.'):reason==='OPENED'?tr('Selected front opened. Other fronts unchanged.','تم فتح الدرفة أو الدرج المحدد؛ بقيت الدرف والأدراج الأخرى دون تغيير.'):reason==='CLOSED'?tr('Selected front closed. Other fronts unchanged.','تم إغلاق الدرفة أو الدرج المحدد؛ بقيت الدرف والأدراج الأخرى دون تغيير.'):tr('Requested position already set.','الوضع المطلوب مضبوط مسبقاً.');
+   }else if(reason==='SLIDING_OTHER_LEAF_OPEN')status.textContent=tr('Another sliding panel is open. Close it explicitly before sliding this one.','درفة سحّابة أخرى مفتوحة. أغلقها صراحةً قبل تحريك هذه الدرفة.');
+   else if(reason==='STATIC_CLEARANCE'){
+    const obstacles=[...new Set(warnings.map(w=>w.code==='POSSIBLE_ROOM_SWEEP'?tr('room boundary','حدود الغرفة'):w.code==='POSSIBLE_OPENING_SWEEP'?w.targetType==='window'?tr('measured window clearance','خلوص النافذة المقاسة'):tr('measured doorway clearance','خلوص الباب المقاس'):w.targetType==='column'?tr('fixed column','عمود ثابت'):component(w.targetId)?pieceName(component(w.targetId)):tr('nearby modeled object','عنصر مصمم مجاور')))];
+    status.textContent=tr('Not opened: possible modeled obstruction','لم تُفتح: عائق محتمل في النموذج')+(obstacles.length?' · '+obstacles.join(tr(', ','، ')):'')+tr('. Current view unchanged.','؛ بقي العرض الحالي دون تغيير.');
+   }else if(reason==='POSSIBLE_BATCH_SWEEP')status.textContent=tr('Not opened: possible overlap with another moving front','لم تُفتح: تداخل محتمل مع درفة أو درج متحرك آخر')+(target?' · '+pieceName(target):'')+tr('. Current view unchanged.','؛ بقي العرض الحالي دون تغيير.');
+   else status.textContent=tr('This exact front could not be operated. Current view unchanged.','تعذّرت حركة هذه الدرفة أو الدرج المحدد. بقي العرض الحالي دون تغيير.');
+  }
+  if(busy)status.textContent=tr('Checking this modeled movement…','يجري فحص حركة الدرفة أو الدرج في النموذج…');
+ }
+ toggle.addEventListener('click',()=>{if(!toggle.disabled){const enabling=!state.enabled;onToggle(enabling);if(enabling)fields.open=true;}});
+ piece.addEventListener('change',()=>{if(!piece.disabled)onPiece(piece.value||null);});
+ part.addEventListener('change',()=>{if(!part.disabled)onPart(part.value||null);});
+ async function operate(action){
+  if(busy||(action==='open'?open.disabled:close.disabled))return;busy=true;refresh();
+  try{await onAction(action);}catch{state.notice={kind:'result',reason:'UNAVAILABLE',result:{ok:false}};}
+  finally{busy=false;refresh();}
+ }
+ open.addEventListener('click',()=>operate('open'));close.addEventListener('click',()=>operate('close'));
+ root.setState=next=>{state={...state,...next};if(next.reveal)fields.open=true;refresh();};
+ root.setState({lang:'en'});return root;
 }

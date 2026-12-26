@@ -1,5 +1,6 @@
 import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,validate} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
+import {resolveOperablePart} from './part-operation.mjs';
 import {wallSegments,roomColumnZones} from './room-features.mjs';
 import {initialWalkPose,moveWalkPose,walkPoseValid} from './walk-camera.mjs';
 // ELKA 2.0 native WebGL concept renderer. Model units mm; this is not a factory drawing.
@@ -760,8 +761,35 @@ export function validatedWalkCapture(project,pose,{operations}={}){
  return {x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch};
 }
 
+// Hit the actual projected triangles, not cabinet bounding rectangles.
+// The supplied depth is the renderer's existing z (reciprocal perspective
+// depth in Eye, linear depth otherwise); nearer is larger. Keep fixed site
+// geometry and unsupported furniture in this hit pass as real occluders.
+export function nearestProjectedFace(projected,x,y){
+ if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+ let best=null,zbest=-Infinity;
+ for(const f of projected||[])for(const ind of [[0,1,2],[0,2,3]]){
+  const [a,b,c]=ind.map(i=>f.p?.[i]);if(!a||!b||!c)continue;
+  const den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(den)<1e-8)continue;
+  const u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/den,v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/den;
+  if(u>=0&&v>=0&&u+v<=1){const z=u*a[2]+v*b[2]+(1-u-v)*c[2];if(z>zbest){zbest=z;best=f;}}
+ }
+ return best;
+}
+// Resolve only actual parts declared by the canonical operation planner.
+// A visible drawer body or front maps to one logical drawer; glass is a
+// real door, not a license to pick the shelf behind it. No motion here.
+export function resolveOperationFace(project,face){
+ if(!face)return {status:'unavailable',reason:'no-hit'};
+ const piece=typeof face.id==='string'?project?.pieces?.find(p=>p.id===face.id):null,facePart=typeof face.part==='string'?face.part:null;
+ const unsupported={status:'unavailable',reason:'unsupported-face',...(piece?{pieceId:piece.id}:{}),...(facePart?{facePart}:{})};
+ if(!piece||!facePart)return unsupported;
+ const match=resolveOperablePart(piece,facePart);
+ return match?{status:'picked',pieceId:piece.id,kind:match.kind,part:match.part,facePart}:unsupported;
+}
+
 export function createRenderer(canvas,onSelect=()=>{},options={}){
- let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[],lastEye=null,walkPose=null,walkExtra=[],walkPrevious=null,walkStatus={active:false,blocked:false,reason:null,pose:null};
+ let project=null,selected=null,viewOptions={inspectId:options.inspectId,operations:options.operations,focusId:options.focusId},camera='orbit',requestedCamera='orbit',az=options.az??.58,el=options.el??.47,zoom=1,pan=[0,0],disposed=false,gl=null,ctx=null,prog,buf,pos,col,matAttr,edgeAttr,gripAttr,frame=0,projected=[],listeners=[],lastEye=null,partPickEnabled=false,walkPose=null,walkExtra=[],walkPrevious=null,walkStatus={active:false,blocked:false,reason:null,pose:null};
  const listen=(el,k,fn,opt)=>{el.addEventListener(k,fn,opt);listeners.push(()=>el.removeEventListener(k,fn,opt))};
  try{gl=canvas.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:!!options.preview});if(gl){
   const shader=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
@@ -789,6 +817,9 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
  const CAMERA_KEYS=new Set(['orbit','eye','front','top','left','right','back']);
  const normalLabel='Interactive 3D design. Arrow keys orbit, plus/minus zoom, Home resets, Enter cycles furniture selection.';
  const walkLabel='Interactive first-person room view. Drag to look; W/S or up/down move; A/D strafe; left/right turn; Home returns to starting point.';
+ const partPickingAvailable=()=>!disposed&&!!project&&!!gl&&!gl.isContextLost()&&!options.preview&&camera!=='walk'&&viewOptions.focusId==null;
+ function setPartPickEnabled(enabled){partPickEnabled=enabled===true&&partPickingAvailable();return partPickEnabled;}
+ const getPartPickEnabled=()=>partPickEnabled&&partPickingAvailable();
  const getWalkState=()=>({...walkStatus,pose:walkStatus.pose?{...walkStatus.pose}:null});
  function reportWalk(blocked=false,reason=null){walkStatus={active:camera==='walk'&&!!walkPose,blocked,reason,pose:walkPose?{...walkPose}:null};options.onWalkChange?.(getWalkState());return getWalkState();}
  // Cache actual operated envelope whenever live view/model changes.
@@ -797,7 +828,7 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   if(camera==='walk'&&walkPose)return true;
   if(!project||options.preview||viewOptions.focusId!=null){reportWalk(true,'no-clear-position');return false;}
   updateWalkObstacles();const start=initialWalkPose(project,{extraObstacles:walkExtra});if(!start){reportWalk(true,'no-clear-position');return false;}
-  walkPrevious={camera,requestedCamera,az,el,zoom,pan:pan.slice()};walkPose=start;requestedCamera=camera='walk';
+  partPickEnabled=false;walkPrevious={camera,requestedCamera,az,el,zoom,pan:pan.slice()};walkPose=start;requestedCamera=camera='walk';
   canvas.setAttribute('aria-label',walkLabel);reportWalk();options.onViewChange?.('walk');schedule();return true;
  }
  function exitWalk(reason=null){
@@ -894,7 +925,12 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
 
   } else if(ctx){ctx.fillStyle='#f1eee8';ctx.fillRect(0,0,ww,hh);let sorted=projected.slice().sort((a,b)=>a.p.reduce((n,v)=>n+v[2],0)-b.p.reduce((n,v)=>n+v[2],0));for(const f of sorted){ctx.beginPath();f.p.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='rgb('+f.color.map(v=>Math.round(v*255)).join(',')+')';ctx.globalAlpha=f.material===13?.17:f.material===5?(f.glazing?.opacity??.30):1;ctx.fill();ctx.globalAlpha=1;}}
  }
- const choose=(x,y)=>{const rect=canvas.getBoundingClientRect();x=(x-rect.left)*canvas.width/rect.width;y=(y-rect.top)*canvas.height/rect.height;let best=null,zbest=-Infinity;for(const f of projected){for(const ind of [[0,1,2],[0,2,3]]){const [a,b,c]=ind.map(i=>f.p[i]);const den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(den)<1e-8)continue;const u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/den,v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/den;if(u>=0&&v>=0&&u+v<=1){const z=u*a[2]+v*b[2]+(1-u-v)*c[2];if(z>zbest){zbest=z;best=f.id;}}}}if(best!==null)onSelect(best);};
+ const choose=(x,y)=>{
+  const rect=canvas.getBoundingClientRect(),px=(x-rect.left)*canvas.width/rect.width,py=(y-rect.top)*canvas.height/rect.height;
+  if(partPickEnabled){if(!partPickingAvailable()){options.onPartPick?.({status:'unavailable',reason:'unavailable'});return;}const hit=nearestProjectedFace(projected,px,py);options.onPartPick?.(resolveOperationFace(project,hit));return;}
+  const hit=nearestProjectedFace(projected,px,py);if(hit?.id!=null)onSelect(hit.id);
+ };
+
  const points=new Map();let moved=false,origin=null,lastPinch=0;
  const coords=e=>[e.clientX,e.clientY];
  listen(canvas,'pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2)return;canvas.setPointerCapture?.(e.pointerId);points.set(e.pointerId,coords(e));if(points.size===1){moved=false;origin=coords(e);}else{moved=true;const [a,b]=[...points.values()];lastPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
@@ -902,14 +938,14 @@ export function createRenderer(canvas,onSelect=()=>{},options={}){
   if(camera==='walk'){if(points.size>=2){const [a,b]=[...points.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(lastPinch>0&&d>0)walkMotion({forwardMm:clamp((d-lastPinch)*4,-200,200)});lastPinch=d;}else walkMotion({yawDelta:clamp(dx*.005,-.3,.3),pitchDelta:clamp(-dy*.004,-.3,.3)});return;}
   if(points.size>=2){const [a,b]=[...points.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(lastPinch>0&&d>0)zoom=clamp(zoom*d/lastPinch,.45,4);lastPinch=d;pan[0]+=dx/2;pan[1]+=dy/2;}else if(e.shiftKey||e.buttons===2||e.buttons===4){pan[0]+=dx;pan[1]+=dy;}else{if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}az+=dx*.008;el=clamp(el+dy*.006,camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}schedule();
  });
- const end=e=>{if(!points.has(e.pointerId))return;if(e.type==='pointerup'&&!moved&&points.size===1)choose(e.clientX,e.clientY);points.delete(e.pointerId);if(points.size===0){lastPinch=0;origin=null;}};
+ const end=e=>{if(!points.has(e.pointerId))return;if(e.type==='pointerup'&&!moved&&points.size===1&&(!partPickEnabled||e.button===0))choose(e.clientX,e.clientY);points.delete(e.pointerId);if(points.size===0){lastPinch=0;origin=null;}};
  listen(canvas,'pointerup',end);listen(canvas,'pointercancel',end);listen(canvas,'lostpointercapture',end);listen(canvas,'contextmenu',e=>e.preventDefault());
  listen(canvas,'wheel',e=>{e.preventDefault();if(camera==='walk'){walkMotion({forwardMm:clamp(-e.deltaY*1.5,-250,250)});return;}zoom=clamp(zoom*Math.exp(-e.deltaY*.0015),.45,4);schedule();},{passive:false});
  function reset(){if(camera==='walk'){resetWalk();return;}applyView('orbit',true);options.onViewChange?.('orbit');schedule();}
  listen(canvas,'keydown',e=>{if(!project)return;const k=e.key;if(camera==='walk'){if(e.metaKey||e.ctrlKey||e.altKey)return;const action={ArrowUp:'forward',w:'forward',W:'forward',ArrowDown:'back',s:'back',S:'back',a:'left',A:'left',d:'right',D:'right',ArrowLeft:'turn-left',ArrowRight:'turn-right',PageUp:'look-up',PageDown:'look-down','+':'forward','=':'forward','-':'back'}[k];if(action){e.preventDefault();walkStep(action);return;}if(k==='Escape'){e.preventDefault();exitWalk();return;}}if(k==='Home')reset();else if(k==='Enter'){const ps=project.pieces||[];if(ps.length)onSelect(ps[(ps.findIndex(p=>p.id===selected)+1)%ps.length].id);}else if(k==='+'||k==='=')zoom=clamp(zoom*1.15,.45,4);else if(k==='-')zoom=clamp(zoom/1.15,.45,4);else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)){if(camera!=='eye'&&camera!=='orbit'){requestedCamera=camera='orbit';options.onViewChange?.('orbit');}if(k==='ArrowLeft')az-=.16;else if(k==='ArrowRight')az+=.16;else el=clamp(el+(k==='ArrowUp'?.12:-.12),camera==='eye'?-.50:.05,camera==='eye'?.50:1.49);}else return;e.preventDefault();schedule();});
  const ro=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;ro?.observe(canvas);if(!ro)listen(window,'resize',schedule);
  applyView(options.camera||'orbit',true);
- return {render(p,s,opts={}){const fresh=project===null||project.id!==p.id;project=p;selected=s;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(options.preview&&options.walkPose){walkPose=validatedWalkCapture(project,options.walkPose,{operations:viewOptions.operations});requestedCamera=camera='walk';}else if(camera==='walk'){if(fresh){exitWalk('project-changed');}else{updateWalkObstacles();if(!walkPoseValid(project,walkPose,{extraObstacles:walkExtra}))exitWalk('no-clear-position');else if(opts.camera&&opts.camera!=='walk')applyView(opts.camera);}}else if(fresh&&!options.preview&&(opts.camera??requestedCamera)==='orbit')applyView('orbit',true);else if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};if(camera==='walk'){updateWalkObstacles();if(!walkPoseValid(project,walkPose,{extraObstacles:walkExtra}))exitWalk('no-clear-position');}schedule();},enterWalk,exitWalk:()=>exitWalk(),resetWalk,walkStep,getWalkState,getView:()=>camera,getCameraPose:()=>({camera,az,el,zoom,pan:pan.slice()}),getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
+ return {render(p,s,opts={}){const fresh=project===null||project.id!==p.id;project=p;selected=s;if(fresh)partPickEnabled=false;viewOptions={inspectId:opts.inspectId??options.inspectId,operations:opts.operations??options.operations,focusId:opts.focusId??options.focusId};if(viewOptions.focusId!=null)partPickEnabled=false;if(options.preview&&options.walkPose){walkPose=validatedWalkCapture(project,options.walkPose,{operations:viewOptions.operations});requestedCamera=camera='walk';}else if(camera==='walk'){if(fresh){exitWalk('project-changed');}else{updateWalkObstacles();if(!walkPoseValid(project,walkPose,{extraObstacles:walkExtra}))exitWalk('no-clear-position');else if(opts.camera&&opts.camera!=='walk')applyView(opts.camera);}}else if(fresh&&!options.preview&&(opts.camera??requestedCamera)==='orbit')applyView('orbit',true);else if(opts.camera)applyView(opts.camera);draw();},setView(key){applyView(key,true);schedule();},setOperations(operations){viewOptions={...viewOptions,operations};if(camera==='walk'){updateWalkObstacles();if(!walkPoseValid(project,walkPose,{extraObstacles:walkExtra}))exitWalk('no-clear-position');}schedule();},enterWalk,exitWalk:()=>exitWalk(),resetWalk,walkStep,getWalkState,setPartPickEnabled,getPartPickEnabled,getView:()=>camera,getCameraPose:()=>({camera,az,el,zoom,pan:pan.slice()}),getEyePose:()=>lastEye?{position:lastEye.position.slice(),inside:lastEye.inside}:null,reset,backend:gl?'webgl':ctx?'2d':'unavailable',dispose(){if(disposed)return;disposed=true;if(frame)cancelAnimationFrame(frame);ro?.disconnect();listeners.forEach(f=>f());if(gl){gl.deleteBuffer(buf);for(const sh of gl.getAttachedShaders(prog)||[])gl.deleteShader(sh);gl.deleteProgram(prog);if(options.preview)gl.getExtension('WEBGL_lose_context')?.loseContext();}project=null;projected=[];}};
 }
 
 // The proposed-design preview draws the identical editable object, not an AI-generated image.

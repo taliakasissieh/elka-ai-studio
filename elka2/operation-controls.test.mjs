@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mountOperationControls,mountBatchOperationControls} from './operation-ui.mjs';
+import {mountOperationControls,mountBatchOperationControls,mountFrontPickControls} from './operation-ui.mjs';
 import {planBatchCabinetOperations} from './batch-operation.mjs';
+import {planPickedCabinetOperation} from './part-operation.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import {newProject,applyEdit,estimate,bom} from './model.mjs';
 class Element{
@@ -134,5 +135,24 @@ test('room-wide controls reflect actual checked subset and unsupported/moved/ski
   get('batch-open-drawers').events.click();await settle();assert.equal(get('batch-operation-count').dataset.operatedPieces,'7');assert.equal(get('batch-operation-status').dataset.openedParts,'3');
   get('batch-close-all').events.click();await settle();assert.equal(get('batch-operation-status').dataset.closedPieces,'7');assert.equal(get('batch-operation-count').dataset.operatedPieces,'0');assert.equal(get('batch-close-all').disabled,true);
   ui.setState({result:null});assert.equal(get('batch-operation-status').dataset.closedPieces,'0');assert.equal(get('batch-operation-status').textContent,'');
+ }finally{globalThis.document=doc;}
+});
+test('exact front picker: manual selection is passive, open at existing travel, close only selected, bilingual blocked reason',async()=>{
+ const doc=globalThis.document;globalThis.document={createElement:t=>new Element(t)};
+ try{
+  let project=newProject('wardrobe'),selected=project.pieces[0].id,partId=null,operations={[selected]:{door:.45,drawer:0,doorParts:['door-1']}},notice=null,calls=[];
+  const ui=mountFrontPickControls({onToggle:()=>{throw Error('fallback direct pick must be disabled')},onPiece:id=>{selected=id;partId=null;ui.setState({selected,partId});},onPart:id=>{partId=id;ui.setState({partId,source:'manual',notice:{kind:'picked'}});},onAction:action=>{calls.push([selected,partId,action]);const result=planPickedCabinetOperation(project,{operations,pieceId:selected,partId,action});if(result.ok)operations=result.operations;notice={kind:'result',reason:result.reason,result};ui.setState({operations,notice});}});
+  const get=id=>findAll(ui,x=>x.id===id)[0],before=JSON.stringify({project,estimate:estimate(project),bom:bom(project)});
+  ui.setState({lang:'en',project,selected,operations,partId,available:false,enabled:false});
+  assert.equal(get('front-pick-toggle').disabled,true);assert.equal(get('front-pick-open').disabled,true);
+  get('front-pick-part').value='door-2';get('front-pick-part').events.change();
+  assert.equal(calls.length,0);assert.equal(ui.dataset.pickedPart,'door-2');assert.equal(ui.dataset.pickSource,'manual');
+  get('front-pick-open').events.click();await settle();assert.deepEqual(calls,[[selected,'door-2','open']]);assert.equal(get('front-pick-selection').dataset.fraction,'0.45');assert.match(get('front-pick-status').textContent,/existing shared travel: 45%/);assert.deepEqual(operations[selected].doorParts,['door-1','door-2']);
+  get('front-pick-close').events.click();await settle();assert.deepEqual(operations[selected].doorParts,['door-1']);assert.equal(operations[selected].door,.45);assert.equal(get('front-pick-selection').dataset.fraction,'0');
+  assert.equal(JSON.stringify({project,estimate:estimate(project),bom:bom(project)}),before);
+  project=newProject('living');selected=project.pieces.find(p=>p.type==='sideboard').id;partId='door-1';operations={};ui.setState({lang:'ar',project,selected,partId,operations,available:true,enabled:true,source:'canvas',notice:{kind:'picked'},reveal:true});
+  assert.equal(ui.dataset.pickSource,'canvas');assert.equal(get('front-pick-toggle').attrs['aria-pressed'],'true');assert.equal(get('front-pick-fields').open,true);
+  get('front-pick-open').events.click();await settle();assert.equal(get('front-pick-status').dataset.reason,'STATIC_CLEARANCE');assert.match(get('front-pick-status').textContent,/عائق محتمل/);assert.deepEqual(operations,{});
+  ui.setState({partId:null,notice:{kind:'miss',reason:'unsupported-face'}});assert.equal(get('front-pick-open').disabled,true);assert.equal(get('front-pick-close').disabled,true);assert.match(get('front-pick-status').textContent,/ليس درفة أو درجاً قابلاً للحركة/);
  }finally{globalThis.document=doc;}
 });
