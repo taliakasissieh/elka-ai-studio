@@ -19,7 +19,7 @@ import {validateProposal,approveProposal,projectRevision} from './ai.mjs';
 import {mountDesignerPanel} from './designer-panel.mjs';
 import {createReviewDesignerService} from './designer-service.mjs';
 import {createProjectShelf} from './project-shelf.mjs';
-import {proposePlanMove,proposeWallAlignment} from './plan-movement.mjs';
+import {proposePlanMove,proposeWallAlignment,proposePieceAlignment} from './plan-movement.mjs';
 import {PLAN_ZOOM_LEVELS,initialPlanCamera,planCameraViewBox,updatePlanCamera} from './plan-camera.mjs';
 import {createFinishComparison} from './finish-comparison-ui.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -181,30 +181,57 @@ function moveReason(result){
  if(/outside|bound|room/.test(r))return ['Outside the room.','خارج حدود الغرفة.'];
  return ['This position is not valid.','هذا الموضع غير صالح.'];
 }
-// Wall alignment is an independent, transient preview. Only a fresh explicit
-// Apply can enter the canonical edit/history path; no AI/provider operation.
+// Alignment previews are independent transient UI state. Only a fresh,
+// explicit Apply enters the canonical edit/history path; no provider calls.
 function alignmentStatus(en,ar,error=false){const h=$('#plan-align-status');if(!h)return;h.textContent=tr(en,ar);h.dataset.error=String(error);}
+const alignmentMode=()=>$('#plan-align-mode')?.value==='piece'?'piece':'wall';
 function clearAlignment(){
- alignment=null;$('#plan')?.querySelector('.plan-align-ghost')?.remove();
+ alignment=null;$('#plan')?.querySelectorAll('.plan-align-ghost,.plan-align-reference').forEach(el=>el.remove());
  const apply=$('#plan-align-apply');if(apply)apply.disabled=true;
- alignmentStatus('Choose a wall and distance, then Preview.','اختر الجدار والمسافة، ثم اعرض المعاينة.');
+ if(alignmentMode()==='piece')alignmentStatus('Choose reference furniture and a relation, then Preview. Only the selected piece moves.','اختر القطعة المرجعية وعلاقة المحاذاة ثم اعرض المعاينة. تتحرك القطعة المحددة فقط.');
+ else alignmentStatus('Choose a wall and distance, then Preview.','اختر الجدار والمسافة، ثم اعرض المعاينة.');
 }
 function alignmentUsable(){return !!project&&mode==='plan'&&!pendingAdd&&!$('#studio').hidden&&!!current();}
 function alignFields(){
- const wall=$('#plan-align-wall')?.value,raw=$('#plan-align-gap')?.value??'';
- const gap=raw.trim()===''?NaN:Number(raw);
- return {wall,gap};
+ const kind=alignmentMode(),wall=kind==='wall'?$('#plan-align-wall')?.value:null,relation=kind==='piece'?$('#plan-align-relation')?.value:null,referenceId=kind==='piece'?$('#plan-align-reference')?.value:null;
+ const raw=$('#plan-align-gap')?.value??'',gap=raw.trim()===''?NaN:Number(raw);
+ return {kind,wall,relation,referenceId,gap};
 }
-function freshAlignment(a){const {wall,gap}=alignFields();return !!a&&alignmentUsable()&&a.ref===project&&a.id===selected&&a.wall===wall&&Object.is(a.gap,gap);}
+function validReference(id){return !!id&&id!==selected&&!!project?.pieces.some(p=>p.id===id);}
+function refreshAlignmentReference(){
+ const list=$('#plan-align-reference');if(!list||!project)return;
+ const chosen=list.value,counts=new Map(),totals=new Map();
+ for(const p of project.pieces)totals.set(p.type,(totals.get(p.type)||0)+1);
+ list.replaceChildren(make('option',{value:''},tr('Choose reference furniture','اختر القطعة المرجعية')));
+ for(const p of project.pieces){
+  const n=(counts.get(p.type)||0)+1;counts.set(p.type,n);
+  if(p.id===selected)continue;
+  const title=(totals.get(p.type)>1?n+' · ':'')+titleFor(p)+' · '+p.w+' × '+p.h+' × '+p.d+' '+tr('mm','مم');
+  list.append(make('option',{value:p.id},title));
+ }
+ list.value=validReference(chosen)?chosen:'';
+}
+function freshAlignment(a){
+ const f=alignFields();
+ return !!a&&alignmentUsable()&&a.ref===project&&a.id===selected&&a.kind===f.kind&&a.wall===f.wall&&a.referenceId===f.referenceId&&a.relation===f.relation&&Object.is(a.gap,f.gap)&&(a.kind!=='piece'||validReference(a.referenceId));
+}
+function alignmentProposal(a){return a.kind==='piece'?proposePieceAlignment(project,a.id,a.referenceId,a.relation,a.gap):proposeWallAlignment(project,a.id,a.wall,a.gap);}
 function showAlignment(a){
  const r=a.result,p=current(),plan=$('#plan');if(!p)return;
- plan.querySelector('.plan-align-ghost')?.remove();
- const validGap=Number.isInteger(a.gap)&&a.gap>=0&&a.gap<=1000;
+ plan.querySelectorAll('.plan-align-ghost,.plan-align-reference').forEach(el=>el.remove());
+ if(a.kind==='piece'){
+  const reference=project.pieces.find(q=>q.id===a.referenceId&&q.id!==p.id);
+  if(!reference){alignmentStatus('Choose a different reference piece. Design unchanged.','اختر قطعة مرجعية مختلفة. لم يتغيّر التصميم.',true);return;}
+  const rb=bounds(reference),g=svg('g',{'class':'plan-align-reference','aria-hidden':'true','pointer-events':'none','data-reference-id':reference.id});
+  const size=Math.max(42,Math.min(80,Math.min(rb.w,rb.d)*.16)),label=svg('text',{x:rb.x+rb.w/2,y:rb.z+Math.min(size,rb.d*.2),'text-anchor':'middle','dominant-baseline':'middle','font-size':size});
+  label.textContent=tr('Reference','مرجع');g.append(svg('rect',{x:rb.x,y:rb.z,width:rb.w,height:rb.d,rx:8}),label);plan.append(g);
+ }
+ const validGap=Number.isInteger(a.gap)&&a.gap>=0&&a.gap<=1000&&(!a.relation?.startsWith('align-')||a.gap===0);
  if(!validGap){alignmentStatus('Enter a whole millimetre distance from 0 to 1000.','أدخل مسافة صحيحة بالملليمتر من ٠ إلى ١٠٠٠.',true);return;}
  const coordinates=Number.isFinite(r.x)&&Number.isFinite(r.z);
  const pos=coordinates?' X '+r.x+' · Z '+r.z+' mm.':'',posAr=coordinates?' X '+r.x+' · Z '+r.z+' مم.':'';
  if(r.valid){
-  if(r.changed)alignmentStatus('Valid preview.'+pos+' Apply to move the piece.','معاينة صالحة.'+posAr+' اختر تطبيق لنقل القطعة.');
+  if(r.changed)alignmentStatus('Valid preview.'+pos+(a.kind==='piece'?' Reference remains fixed. Apply to move the selected piece.':' Apply to move the piece.'),'معاينة صالحة.'+posAr+(a.kind==='piece'?' تبقى القطعة المرجعية ثابتة. اختر تطبيق لنقل القطعة المحددة.':' اختر تطبيق لنقل القطعة.'));
   else alignmentStatus('Already aligned.'+pos+' No change needed.','القطعة محاذاة بالفعل.'+posAr+' لا حاجة للتعديل.');
  }else{const [en,ar]=moveReason(r);alignmentStatus(en+pos+' Design unchanged.',ar+posAr+' لم يتغيّر التصميم.',true);}
  if(!coordinates)return;
@@ -216,30 +243,42 @@ function showAlignment(a){
 }
 function syncAlignment(){
  const panel=$('#plan-align-controls');if(!panel)return;
- const usable=alignmentUsable();panel.hidden=!usable;
- for(const id of ['#plan-align-wall','#plan-align-gap','#plan-align-preview'])$(id).disabled=!usable;
+ const usable=alignmentUsable(),pieceMode=alignmentMode()==='piece';panel.hidden=!usable;
+ const modeField=$('#plan-align-mode'),wallField=$('#plan-align-wall'),reference=$('#plan-align-reference'),relation=$('#plan-align-relation'),gap=$('#plan-align-gap'),preview=$('#plan-align-preview'),gapLabel=$('#plan-align-gap-label');
+ $('#plan-align-wall-fields').hidden=pieceMode;$('#plan-align-piece-fields').hidden=!pieceMode;
+ modeField.disabled=!usable;wallField.disabled=!usable||pieceMode;
+ if(usable)refreshAlignmentReference();
+ reference.disabled=!usable||!pieceMode||project.pieces.length<2;
+ relation.disabled=!usable||!pieceMode||!validReference(reference.value);
+ const matchEdge=pieceMode&&relation.value.startsWith('align-');
+ if(matchEdge)gap.value='0';
+ gap.disabled=!usable||matchEdge||(pieceMode&&!validReference(reference.value));
+ preview.disabled=!usable||(pieceMode&&!validReference(reference.value));
+ const help=$('#plan-align-help');if(help)help.textContent=pieceMode?tr('Only one axis moves; the reference piece stays in place. Directions follow the plan, even in Arabic.','يتغيّر موضع القطعة على محور واحد فقط؛ تبقى القطعة المرجعية ثابتة. الاتجاهات بحسب المخطط حتى في العربية.'):tr('Only one axis moves. Directions follow the plan, even in Arabic.','يتغيّر موضع القطعة على محور واحد فقط. الاتجاهات بحسب المخطط حتى في العربية.');
+ if(gapLabel)gapLabel.textContent=pieceMode?(matchEdge?tr('Matching edges · 0 mm','حواف متطابقة · ٠ مم'):tr('Gap from reference edge (mm)','المسافة عن حافة القطعة المرجعية (مم)')):tr('Gap from wall (mm)','المسافة عن الجدار (مم)');
  if(!usable){clearAlignment();return;}
  if(alignment&&!freshAlignment(alignment))clearAlignment();
  if(alignment){showAlignment(alignment);$('#plan-align-apply').disabled=!(alignment.result.valid&&alignment.result.changed);}
- else {$('#plan-align-apply').disabled=true;}
+ else {$('#plan-align-apply').disabled=true;if(pieceMode&&project.pieces.length<2)alignmentStatus('Add another furniture piece to use reference alignment.','أضف قطعة أثاث أخرى لاستخدام المحاذاة المرجعية.');}
 }
-for(const selector of ['#plan-align-wall','#plan-align-gap'])for(const event of ['input','change'])$(selector)?.addEventListener(event,clearAlignment);
+for(const selector of ['#plan-align-mode','#plan-align-wall','#plan-align-reference','#plan-align-relation','#plan-align-gap'])for(const event of ['input','change'])$(selector)?.addEventListener(event,()=>{clearAlignment();if(selector!=='#plan-align-gap')syncAlignment();});
 $('#plan-align-controls')?.addEventListener('toggle',e=>{if(!e.currentTarget.open)clearAlignment();});
 $('#plan-align-preview')?.addEventListener('click',()=>{
  if(!alignmentUsable())return;
  cancelPlanDrag();moveMode=false;syncPlanMove();
- const {wall,gap}=alignFields(),p=current();
- alignment={ref:project,id:p.id,wall,gap,result:proposeWallAlignment(project,p.id,wall,gap)};
+ const fields=alignFields(),p=current();
+ if(fields.kind==='piece'&&!validReference(fields.referenceId)){clearAlignment();return;}
+ const proposed={ref:project,id:p.id,...fields};proposed.result=alignmentProposal(proposed);alignment=proposed;
  syncAlignment();
 });
 $('#plan-align-apply')?.addEventListener('click',()=>{
  const a=alignment;if(!freshAlignment(a)||!a.result.valid||!a.result.changed){clearAlignment();return;}
- const r=proposeWallAlignment(project,a.id,a.wall,a.gap);
+ const r=alignmentProposal(a);
  if(!r.valid||!r.changed||r.x!==a.result.x||r.z!==a.result.z){clearAlignment();alignmentStatus('Preview expired. Design unchanged.','انتهت صلاحية المعاينة. لم يتغيّر التصميم.',true);return;}
  clearAlignment();
  if(edit({op:'update',id:a.id,patch:{x:r.x,z:r.z}})){
   const pos=' X '+r.x+' · Z '+r.z+' mm.',posAr=' X '+r.x+' · Z '+r.z+' مم.';
-  alignmentStatus('Furniture aligned.'+pos,'تمت محاذاة القطعة.'+posAr);
+  alignmentStatus('Furniture aligned.'+pos+(a.kind==='piece'?' Reference unchanged.':''),'تمت محاذاة القطعة.'+posAr+(a.kind==='piece'?' القطعة المرجعية لم تتغيّر.':''));
   status('Furniture aligned.'+pos,'تمت محاذاة القطعة.'+posAr);
  }
 });

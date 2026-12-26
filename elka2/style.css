@@ -248,3 +248,13 @@ footer p{flex:1;margin:0}
 #plan .plan-align-ghost text{fill:#1f5337;font-weight:700;paint-order:stroke;stroke:#fffaf3;stroke-width:6;stroke-linejoin:round}
 #plan .plan-align-ghost[data-valid=false] text{fill:#8e231e}
 @media(max-width:480px){.plan-align-tools{padding-inline:10px}.plan-align-body{gap:7px}.plan-align-fields,.plan-align-actions{flex-basis:100%}.plan-align-actions button{font-size:11px}}
+
+/* Furniture-relative alignment extends the same collapsed, preview-first plan control. */
+.plan-align-wall-fields,.plan-align-piece-fields{display:contents}
+.plan-align-wall-fields[hidden],.plan-align-piece-fields[hidden]{display:none!important}
+.plan-align-fields label{align-content:end}
+.plan-align-fields select{max-width:100%;text-overflow:ellipsis}
+.plan-align-help{flex:1 1 100%;min-height:2.8em;margin:0;color:#766452;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+#plan .plan-align-reference,#plan .plan-align-reference *{pointer-events:none}
+#plan .plan-align-reference rect,#plan rect.plan-align-reference{fill:none;stroke:#bf8c39;stroke-width:2.5;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+#plan .plan-align-reference text{fill:#785014;font-weight:700;paint-order:stroke;stroke:#fffaf3;stroke-width:6;stroke-linejoin:round}

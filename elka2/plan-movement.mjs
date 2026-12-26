@@ -97,3 +97,39 @@ export function proposeWallAlignment(project,id,wall,gapMm=0){
  else z=room.d-b.d-gapMm;
  return {...proposePlanMove(project,id,x,z,{gridMm:1,snapEdges:false}),wall,gapMm};
 }
+
+/**
+ * Preview an exact edge alignment or adjacency to a stationary component.
+ * Both footprints are measured in world axes after their existing rotations.
+ * "align-*" matches an edge (gap must be zero); a physical direction places
+ * the moving footprint outside that edge with the requested exact gap.
+ * The other coordinate remains unchanged; this is never an automatic search.
+ */
+export function proposePieceAlignment(project,movingId,referenceId,relation,gapMm=0){
+ const context={movingId,referenceId,relation,gapMm},fail=(reason,x=null,z=null)=>({...result(false,x,z,{rawX:x,rawZ:z,reason}),...context});
+ const align=['align-west','align-east','align-north','align-south'].includes(relation);
+ if(!align&&!['west','east','north','south'].includes(relation))return fail('Invalid component alignment relation');
+ if(!integer(gapMm)||gapMm<0||gapMm>1000)return fail('Invalid component gap (0–1000 mm, whole millimetres)');
+ if(align&&gapMm!==0)return fail('Matching edges requires a zero gap');
+ if(movingId===referenceId)return fail('Cannot align a component to itself');
+ const pieces=project?.pieces,room=project?.room;
+ if(!Array.isArray(pieces))return fail('Unknown moving component ID');
+ const moving=pieces.find(p=>p?.id===movingId),reference=pieces.find(p=>p?.id===referenceId);
+ if(!moving)return fail('Unknown moving component ID');
+ if(!reference)return fail('Unknown reference component ID');
+ if(!room||!integer(room.w)||!integer(room.d)||room.w<=0||room.d<=0)return fail('Invalid room dimensions');
+ const m=bounds(moving),r=bounds(reference),good=b=>[b.x,b.z,b.w,b.d].every(integer)&&b.w>0&&b.d>0;
+ if(!good(m)||!good(r))return fail('Invalid component footprint');
+ let x=m.x,z=m.z;
+ switch(relation){
+  case 'align-west':x=r.x;break;
+  case 'align-east':x=r.x+r.w-m.w;break;
+  case 'align-north':z=r.z;break;
+  case 'align-south':z=r.z+r.d-m.d;break;
+  case 'west':x=r.x-m.w-gapMm;break;
+  case 'east':x=r.x+r.w+gapMm;break;
+  case 'north':z=r.z-m.d-gapMm;break;
+  case 'south':z=r.z+r.d+gapMm;break;
+ }
+ return {...proposePlanMove(project,movingId,x,z,{gridMm:1,snapEdges:false}),...context};
+}
