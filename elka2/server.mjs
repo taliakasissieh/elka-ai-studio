@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification} from './ai-contract.mjs';
-import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation} from './ai.mjs';
+import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -130,6 +130,8 @@ async function plannerCall(env,operation,input){
       validateManualSectionalHandPreservation(input.project,r.project);
       validateUpholsteryProfileQuote(r.project,r.estimate);
       validateManualUpholsteryProfilePreservation(input.project,r.project);
+      validateGlazingProfileQuote(r.project,r.estimate);
+      validateManualGlazingProfilePreservation(input.project,r.project);
       if(e.edits.some(x=>x.op==='add'&&own(x.piece??{},'lighting')||x.op==='update'&&own(x.patch??{},'lighting'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.lighting==='vertical-led')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'tableProfile')||x.op==='update'&&own(x.patch??{},'tableProfile'))||
@@ -137,7 +139,9 @@ async function plannerCall(env,operation,input){
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'sectionalHand')||x.op==='update'&&own(x.patch??{},'sectionalHand'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.sectionalHand==='right')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'upholsteryProfile')||x.op==='update'&&own(x.patch??{},'upholsteryProfile'))||
-         own(e,'layout')&&input.project.pieces.some(p=>typeof p.upholsteryProfile==='string'&&p.upholsteryProfile!=='standard'))throw safeError('planner_unavailable');
+         own(e,'layout')&&input.project.pieces.some(p=>typeof p.upholsteryProfile==='string'&&p.upholsteryProfile!=='standard')||
+         e.edits.some(x=>x.op==='add'&&own(x.piece??{},'glazingProfile')||x.op==='update'&&own(x.patch??{},'glazingProfile'))||
+         own(e,'layout')&&input.project.pieces.some(p=>typeof p.glazingProfile==='string'&&p.glazingProfile!=='standard'))throw safeError('planner_unavailable');
     }
     return value;
   }catch(e){

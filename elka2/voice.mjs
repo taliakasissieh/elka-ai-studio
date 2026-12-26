@@ -45,12 +45,25 @@ function upholsteryDisplayLabel(piece,lang='en'){
   if(!['sofa','sectional','lounge-chair'].includes(piece?.type)||!Object.hasOwn(UPHOLSTERY_LABELS,piece.upholsteryProfile))return '';
   return UPHOLSTERY_LABELS[piece.upholsteryProfile][localeFor(lang)==='ar-JO'?1:0];
 }
+const GLAZING_LABELS=Object.freeze({
+  'bronze-smoked':['Bronze-smoked glass look','مظهر زجاج برونزي مدخّن'],
+  'soft-frosted':['Soft-frosted glass look','مظهر زجاج مطفأ ناعم']
+});
+function glazingDisplayLabel(piece,lang='en'){
+  if(!Object.hasOwn(GLAZING_LABELS,piece?.glazingProfile))return '';
+  try{if(interiorFor(piece)?.front!=='glass')return '';}catch{return '';}
+  return GLAZING_LABELS[piece.glazingProfile][localeFor(lang)==='ar-JO'?1:0];
+}
+function withGlazingLabel(label,piece,lang){
+  const glazing=glazingDisplayLabel(piece,lang);
+  return glazing?label+' · '+glazing:label;
+}
 export function pieceDisplayLabel(piece,lang='en'){
   const ar=localeFor(lang)==='ar-JO', item=CATALOG.find(x=>x.type===piece?.type);
   if(!item)return '';
   if(piece.type==='wardrobe'){
     const front=interiorFor(piece)?.front;
-    if(Object.hasOwn(WARDROBE_FRONTS,front))return WARDROBE_FRONTS[front][ar?1:0];
+    if(Object.hasOwn(WARDROBE_FRONTS,front))return withGlazingLabel(WARDROBE_FRONTS[front][ar?1:0],piece,lang);
     return ar?'خزانة ملابس':'Wardrobe';
   }
   // The catalogue defaults to glass display/open shelving, but those
@@ -66,12 +79,12 @@ export function pieceDisplayLabel(piece,lang='en'){
       glass:['Glass-front shelving','رفوف بأبواب زجاجية'],
       hinged:['Hinged-door shelving','رفوف بأبواب مفصلية']
     };
-    if(Object.hasOwn(labels,front))return labels[front][ar?1:0];
+    if(Object.hasOwn(labels,front))return withGlazingLabel(labels[front][ar?1:0],piece,lang);
     return piece.type==='display'?(ar?'خزانة عرض':'Display cabinet'):(ar?'رفوف':'Shelving');
   }
   const label=piece.type==='sectional'&&piece.sectionalHand==='right'?(ar?'كنبة زاوية (الامتداد يميناً عند مواجهة الكنبة)':'L-shaped sectional sofa (right-hand return when facing the sofa)'):(ar?item.labelAr:item.label);
   const upholstery=upholsteryDisplayLabel(piece,lang);
-  return upholstery?label+' · '+upholstery:label;
+  return withGlazingLabel(upholstery?label+' · '+upholstery:label,piece,lang);
 }
 export function slidingFrontCounts(project){
   const counts={sliding:0,mirror:0};
@@ -127,6 +140,15 @@ export function unquotedUpholsteryProfileNote(project,lang='en'){
   if(!counts.size)return '';
   const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[...counts].map(([label,count])=>label+': '+n.format(count)).join(ar?'، ':', ');
   return (ar?'خيارات التنجيد البصرية: ':'Visual upholstery choices: ')+names+'. '+(ar?'التقدير يعتمد على سعر التنجيد القياسي الأساسي. تكلفة الأقمشة المختارة والتنجيد والتشطيب غير مسعّرة وتحتاج إلى مراجعة عينات ومواصفات المورد وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'The estimate uses the standard upholstery baseline. Selected fabric, upholstery and finishing costs are unquoted and require supplier sample/specification review and separate supplier and factory pricing. Full budget fit cannot be confirmed.');
+}
+// Optional glazing appearance is not a supplier-certified glass finish,
+// thickness, tint or hardware specification. Standard glass price remains.
+export function unquotedGlazingProfileNote(project,lang='en'){
+  const pieces=Array.isArray(project?.pieces)?project.pieces:[],ar=localeFor(lang)==='ar-JO',counts=new Map();
+  for(const piece of pieces){const label=glazingDisplayLabel(piece,lang);if(label)counts.set(label,(counts.get(label)||0)+1);}
+  if(!counts.size)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),names=[...counts].map(([label,count])=>label+': '+n.format(count)).join(ar?'، ':', ');
+  return (ar?'خيارات مظهر الزجاج: ':'Visual glazing choices: ')+names+'. '+(ar?'التقدير يعتمد على السعر الأساسي للزجاج القياسي. تكلفة الزجاج المختار وتشطيبه وملحقاته غير مسعّرة، ويلزم التحقق من عينات الزجاج وسماكته ومواصفاته وتسعيره بشكل منفصل لدى المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'The estimate uses the standard glazing baseline. Selected glass, finish and hardware costs are unquoted. Actual glass samples, thickness and supplier specifications require review and separate supplier and factory pricing. Full budget fit cannot be confirmed.');
 }
 // Bed linens are illustrative staging and media screens are excluded by the
 // catalogue. Neither should silently be described as a priced room package.
@@ -239,7 +261,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const entryNote=entrywayClearanceNote(project,lang);if(entryNote)text += ' '+entryNote;
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -253,6 +275,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(tableNote)text += ' '+tableNote;
   if(sectionalNote)text += ' '+sectionalNote;
   if(upholsteryNote)text += ' '+upholsteryNote;
+  if(glazingNote)text += ' '+glazingNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
     const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,other=exclusions.length-fridge-oven-hob-dishwasher;

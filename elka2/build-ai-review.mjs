@@ -12,7 +12,7 @@ const files=['index.html','style.css','brief.css','collection-v07.css','designer
   'finish-comparison-ui.mjs',
   'interior-accessibility.mjs','interior-ui.mjs','model.mjs','operation-ui.mjs','pbr-materials.mjs','pbr.mjs','planner.mjs',
   'presentation.mjs','plan-camera.mjs','plan-movement.mjs','preview.mjs','project-shelf.mjs','render.mjs','review.mjs','room-features.mjs','room-ui.mjs',
-  'showroom.mjs','voice.mjs','worktop-ui.mjs','table-profile-ui.mjs','sectional-hand-ui.mjs','upholstery-profile-ui.mjs'];
+  'showroom.mjs','voice.mjs','worktop-ui.mjs','table-profile-ui.mjs','sectional-hand-ui.mjs','upholstery-profile-ui.mjs','glazing-profile-ui.mjs'];
 const dirs=['assets','vendor'];
 async function checkTree(path){
   const st=await lstat(path);if(st.isSymbolicLink())throw Error('Symbolic links prohibited in private asset build');

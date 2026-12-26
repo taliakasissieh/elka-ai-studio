@@ -329,3 +329,17 @@ seatDialog.children[3].children[2].click();assert.deepEqual(seatEdits.at(-1)[0],
 assert.equal(await seatModal.show({...seatProject,kind:'custom'},'Custom room'),true);assert.equal(seatButton.hidden,true);const beforeCalls=seatCalls.length;seatButton.click();await new Promise(r=>setTimeout(r,0));assert.equal(seatCalls.length,beforeCalls);seatModal.close();
 assert.equal(await seatModal.show({...seatProject,pieces:seatProject.pieces.filter(p=>!['sofa','sectional'].includes(p.type))},'No seating'),true);assert.equal(seatButton.hidden,true);seatModal.close();
 console.log('PASS explicit living seating camera request/actual distinction, EN/AR, style and operation handoff, fallback suppression, eligible-only button and unchanged model.');
+
+// Custom glazing is a model property, not optional styling; disclose only
+// on the actual relevant model or selected detail, including native fallback.
+let standardGlazing=profileEdit(profileProject('custom'),{op:'add',piece:{id:'glass',type:'display',x:500,z:500,w:900,d:450,h:2300,rotation:0,finish:'walnut'}});
+standardGlazing=profileEdit(standardGlazing,{op:'add',piece:{id:'chair',type:'chair',x:2200,z:1500,w:500,d:550,h:840,rotation:0,finish:'sand'}});
+const customGlazing=profileEdit(standardGlazing,{op:'update',id:'glass',patch:{glazingProfile:'bronze-smoked'}});
+lang='en';profileResult={quality:'enhanced',actualView:'room',styled:false};assert.equal(await profileModal.show(customGlazing,'Bronze glass'),true);
+assert.match(profileStage.children[1].textContent,/Custom glass tint and treatment are illustrative.*unquoted/);assert.equal((profileStage.children[1].textContent.match(/Custom glass tint and treatment/g)||[]).length,1);
+lang='ar';profileModal.setLanguage();assert.match(profileStage.children[1].textContent,/لون الزجاج المخصص ومعالجته توضيحيان.*غير مسعّرة/);profileModal.close();
+lang='en';profileResult={quality:'concept',actualView:'perspective',styled:false};assert.equal(await profileModal.show(customGlazing,'Simplified glass'),true);assert.match(profileStage.children[1].textContent,/Custom glass tint and treatment are illustrative.*simplified views/);profileModal.close();
+assert.equal(await profileModal.show(standardGlazing,'Standard glass'),true);assert.doesNotMatch(profileStage.children[1].textContent,/Custom glass tint and treatment/);profileModal.close();
+profileResult={quality:'enhanced',actualView:'room',styled:false};assert.equal(await profileModal.show(customGlazing,'Chair detail',{existing:true,selectedId:'chair',initialView:'detail'}),true);assert.doesNotMatch(profileStage.children[1].textContent,/Custom glass tint and treatment/);profileModal.close();
+assert.equal(await profileModal.show(customGlazing,'Glass detail',{existing:true,selectedId:'glass',initialView:'detail'}),true);assert.match(profileStage.children[1].textContent,/Custom glass tint and treatment are illustrative/);profileModal.close();
+console.log('PASS custom glazing disclosure actual model, pure/fallback, EN/AR and selected detail.');

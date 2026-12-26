@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -533,3 +533,51 @@ assert.equal(estimate(upholsteryRoom).unquotedSectionalHands.length,1);
 assert.match(designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)}),/L-shaped sectional sofa \(right-hand return when facing the sofa\): 1/);
 assert.doesNotMatch(designSpeechSummary(upholsteryRoom,{estimate:estimate(upholsteryRoom)}),/Visual upholstery choices/);
 console.log('PASS: actual three upholstery profiles, independent wood finish and right-hand sectional, unchanged standard baseline, bilingual exact quote limitations, standard restores existing labels.');
+
+
+// Optional glass finishes are on actual effective glass fronts only, not
+// mirrored sliding fronts. Standard visuals return to the original labels.
+let glassRoom=newProject('custom');
+for(const [type,x,id] of [['display',0,'private-glass-display'],['wardrobe',1300,'private-glass-wardrobe'],['wardrobe',2600,'private-mirror-wardrobe']]){
+ glassRoom=applyEdit(glassRoom,{op:'add',piece:{type,id,x,z:0}});
+}
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-wardrobe',patch:{interior:{front:'glass'}}});
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-mirror-wardrobe',patch:{interior:{front:'sliding-mirror'}}});
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-display',patch:{lighting:'vertical-led'}});
+const glazingBase=estimate(glassRoom);
+assert.equal(unquotedGlazingProfileNote(glassRoom),'');
+assert.match(designSpeechSummary(glassRoom,{estimate:glazingBase}),/Glass display cabinet: 1/);
+assert.match(designSpeechSummary(glassRoom,{estimate:glazingBase}),/Glass-front wardrobe: 1/);
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-display',patch:{glazingProfile:'bronze-smoked'}});
+glassRoom=applyEdit(glassRoom,{op:'update',id:'private-glass-wardrobe',patch:{glazingProfile:'soft-frosted'}});
+const glazingQuote=estimate(glassRoom);
+assert.equal(glazingQuote.total,glazingBase.total);
+assert.equal(glazingQuote.unquotedGlazingProfiles.length,2);
+assert.ok(glazingQuote.unquotedGlazingProfiles.every(x=>x.reason==='GLAZING_PROFILE_CONFIGURATION_UNQUOTED'));
+assert.equal(glazingQuote.items.filter(i=>i.glazingProfilePriceStatus==='unquoted-glazing-profile').length,2);
+assert.equal(glazingQuote.unquotedFronts.length,1);assert.equal(glazingQuote.unquotedLighting.length,1);
+assert.throws(()=>applyEdit(glassRoom,{op:'update',id:'private-mirror-wardrobe',patch:{glazingProfile:'bronze-smoked'}}));
+const glazingEn=designSpeechSummary(glassRoom,{estimate:glazingQuote}),glazingAr=designSpeechSummary(glassRoom,{lang:'ar-JO',estimate:glazingQuote});
+assert.match(glazingEn,/Glass display cabinet · Bronze-smoked glass look: 1/);
+assert.match(glazingEn,/Glass-front wardrobe · Soft-frosted glass look: 1/);
+assert.match(glazingEn,/Mirrored sliding-door wardrobe: 1/);
+assert.match(glazingEn,/standard glazing baseline/);
+assert.match(glazingEn,/Selected glass, finish and hardware costs are unquoted/);
+assert.match(glazingEn,/Actual glass samples, thickness and supplier specifications require review/);
+assert.match(glazingEn,/Full budget fit cannot be confirmed/);
+assert.match(glazingEn,/Illustrative priced subtotal/);
+assert.match(glazingEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(glazingEn,/Sliding tracks, mechanisms and mirror or finish surcharges are unquoted/);
+assert.match(glazingAr,/مظهر زجاج برونزي مدخّن: ١/);
+assert.match(glazingAr,/مظهر زجاج مطفأ ناعم: ١/);
+assert.match(glazingAr,/السعر الأساسي للزجاج القياسي/);
+assert.match(glazingAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(glazingEn,/private-glass-display|private-glass-wardrobe|private-mirror-wardrobe/);
+assert.match(designSpeechSummary(glassRoom,{estimate:{total:1250.25}}),/1250 Jordanian dinars and 250 fils/);
+for(const id of ['private-glass-display','private-glass-wardrobe'])glassRoom=applyEdit(glassRoom,{op:'update',id,patch:{glazingProfile:'standard'}});
+assert.equal(unquotedGlazingProfileNote(glassRoom),'');
+assert.equal(estimate(glassRoom).unquotedGlazingProfiles?.length||0,0);
+assert.equal(estimate(glassRoom).unquotedFronts.length,1);assert.equal(estimate(glassRoom).unquotedLighting.length,1);
+assert.match(designSpeechSummary(glassRoom,{estimate:estimate(glassRoom)}),/Glass display cabinet: 1/);
+assert.doesNotMatch(designSpeechSummary(glassRoom,{estimate:estimate(glassRoom)}),/Visual glazing choices/);
+console.log('PASS: actual smoked/frosted glazing profiles on effective glass only, baseline price unchanged, bilingual supplier quote and combined sliding/LED flags, standard restores labels.');

@@ -451,3 +451,22 @@ upholsteryPanelLang='ar';upholsteryPanel.setLanguage();
 assert.match(byClass(upholsteryPanel,'designer-review-note').textContent,/تكلفة الأقمشة المختارة والتنجيد والتشطيب غير مسعّرة/);
 assert.match(byClass(upholsteryPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
 console.log('PASS: selected upholstery quote stays incomplete across actual synthetic edit and bilingual panel.');
+
+
+// Custom glazed cabinet alone proves the missing quote is the glazing itself,
+// not a screen, appliance or decorative furnishing. No live AI connection.
+let glazingPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'display',w:900,d:420,h:2100,x:500,z:500,rotation:0,finish:'walnut',glazingProfile:'bronze-smoked'}}),glazingPanelLang='en';
+const glazingPanel=mountDesignerPanel({root:doc,getProject:()=>glazingPanelProject,getLanguage:()=>glazingPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:glazingPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(glazingPanelProject,2)}});
+assert.match(byClass(glazingPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(glazingPanel,'designer-current-warning').textContent,/Visual glazing choices/);
+await glazingPanel.refreshStatus();byClass(glazingPanel,'designer-prompt').value='Change selected finish';await byClass(glazingPanel,'designer-form').submit();
+assert.equal(byClass(glazingPanel,'designer-review').hidden,false);
+assert.match(byClass(glazingPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(glazingPanel,'designer-review-note').textContent,/Selected glass, finish and hardware costs are unquoted/);
+assert.match(byClass(glazingPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+glazingPanelLang='ar';glazingPanel.setLanguage();
+assert.match(byClass(glazingPanel,'designer-review-note').textContent,/تكلفة الزجاج المختار وتشطيبه وملحقاته غير مسعّرة/);
+assert.match(byClass(glazingPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+console.log('PASS: selected glazing quote stays incomplete across actual synthetic edit and bilingual panel.');
