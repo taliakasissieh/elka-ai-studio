@@ -1,4 +1,4 @@
-import {WALLS,featureZone} from './room-features.mjs';
+import {WALLS,featureZone,UTILITY_TYPES,roomUtilityPosition} from './room-features.mjs';
 const text={north:['North / back','الشمال / الخلف'],south:['South / front','الجنوب / الأمام'],west:['West / left','الغرب / اليسار'],east:['East / right','الشرق / اليمين'],door:['Door opening','فتحة باب'],window:['Window','نافذة']};
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 const label=(lang,key)=>tr(lang,...text[key]);
@@ -109,5 +109,43 @@ export function drawRoomColumns(plan,room,svg,lang){
   const size=Math.max(32,Math.min(65,c.w*.18,c.d*.23)),t=svg('text',{x:c.x+c.w/2,y:c.z+c.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:'#302b24',stroke:'#fbfaf7','stroke-width':3,'paint-order':'stroke','aria-hidden':'true'});
   t.textContent=c.w>=380?label:String(index+1);g.append(t);
   const title=svg('title',{});title.textContent=label+' · '+c.w+' × '+c.d+' '+tr(lang,'mm','مم')+' · X '+c.x+' / Z '+c.z;g.append(title);plan.append(g);
+ }
+}
+
+const utilityLabels={water:['Water reference','مرجع مياه'],drain:['Drain reference','مرجع صرف'],electrical:['Electrical reference','مرجع كهرباء'],ventilation:['Ventilation reference','مرجع تهوية']};
+const utilityColors={water:'#146998',drain:'#477872',electrical:'#8b6020',ventilation:'#785d94'};
+export function mountRoomUtilities({room,lang,onApply,onRemove,createId}){
+ const points=room.utilities??[],details=make('details',{id:'room-utilities',class:'room-features'});
+ details.append(make('summary',{},tr(lang,'Existing utility reference points','نقاط الخدمات المرجعية الحالية')+' ('+points.length+')'));
+ const body=make('div',{class:'room-feature-body'});
+ body.append(make('p',{},tr(lang,'Enter measured existing wall points only. These are reference markers, not verified services or installation/connection designs. No included supply, circuit, piping or construction cost.','أدخل نقاطاً جدارية حالية مقاسة فقط. هذه علامات مرجعية وليست خدمات مؤكدة أو تصميمات تركيب وربط. لا تشمل تكاليف التوريد أو الدوائر أو الأنابيب أو الإنشاء.')));
+ const list=make('ul',{class:'room-feature-list'}),form=make('form',{id:'room-utility-form'}),fields=make('div',{class:'room-feature-fields column-fields'}),inputs={};let editing=null;
+ for(const [key,title,opts] of [['type',tr(lang,'Utility reference','مرجع الخدمة'),UTILITY_TYPES],['wall',tr(lang,'Wall','الجدار'),WALLS]]){
+  const wrap=make('label',{for:'utility-'+key}),select=make('select',{id:'utility-'+key,required:''});select.append(make('option',{value:''},tr(lang,'Select measured type','اختر النوع المقاس')));
+  for(const v of opts)select.append(make('option',{value:v},key==='type'?tr(lang,...utilityLabels[v]):label(lang,v)));
+  wrap.append(make('span',{},title),select);fields.append(wrap);inputs[key]=select;
+ }
+ for(const [key,en,ar,max] of [['offsetMm','Offset along wall (mm)','الإزاحة على الجدار (مم)',Math.max(room.w,room.d)],['heightMm','Height from floor (mm)','الارتفاع من الأرض (مم)',room.h]]){
+  const wrap=make('label',{for:'utility-'+key}),input=make('input',{id:'utility-'+key,type:'number',step:1,min:0,max,required:'',inputmode:'numeric',dir:'ltr'});wrap.append(make('span',{},tr(lang,en,ar)),input);fields.append(wrap);inputs[key]=input;
+ }
+ const submit=make('button',{id:'utility-apply',type:'submit',class:'primary'},tr(lang,'Add measured point','إضافة نقطة مقاسة')),cancel=make('button',{type:'button',class:'outline',id:'utility-cancel'},tr(lang,'Cancel edit','إلغاء التعديل')),status=make('p',{role:'status',id:'utility-status','aria-live':'polite'});
+ function sync(){inputs.offsetMm.max=['north','south'].includes(inputs.wall.value)?room.w:inputs.wall.value?room.d:Math.max(room.w,room.d);submit.disabled=!editing&&points.length>=24;cancel.hidden=!editing;submit.textContent=editing?tr(lang,'Save measured point','حفظ نقطة مقاسة'):tr(lang,'Add measured point','إضافة نقطة مقاسة');}
+ function reset(){editing=null;for(const x of Object.values(inputs))x.value='';status.textContent='';sync();}
+ inputs.wall.addEventListener('change',sync);cancel.addEventListener('click',reset);
+ for(const p of points){const row=make('li',{'data-utility-row':p.id}),description=make('span',{},tr(lang,...utilityLabels[p.type])+' · '+label(lang,p.wall)+' · '+p.offsetMm+' / '+p.heightMm+' '+tr(lang,'mm','مم'));
+  const edit=make('button',{type:'button',class:'outline','data-utility-edit':p.id},tr(lang,'Edit','تعديل'));edit.onclick=()=>{editing=p.id;for(const [key,x] of Object.entries(inputs))x.value=String(p[key]);sync();inputs.type.focus();};
+  const remove=make('button',{type:'button',class:'outline','data-utility-remove':p.id},tr(lang,'Remove','حذف'));remove.onclick=()=>{if(onRemove(p.id)!==true)status.textContent=tr(lang,'Point not removed. Design unchanged.','لم تُحذف النقطة. لم يتغير التصميم.');};
+  row.append(description,edit,remove);list.append(row);
+ }
+ form.addEventListener('submit',e=>{e.preventDefault();if(!form.reportValidity()||submit.disabled)return;const point={id:editing??createId(),type:inputs.type.value,wall:inputs.wall.value,offsetMm:Number(inputs.offsetMm.value),heightMm:Number(inputs.heightMm.value)};if(onApply(point)!==true)status.textContent=tr(lang,'Point not saved. Check wall bounds and duplicate positions.','لم تُحفظ النقطة. تحقّق من حدود الجدار وتكرار المواضع.');});
+ form.append(fields,submit,cancel,status);body.append(list,form);details.append(body);sync();return details;
+}
+export function drawRoomUtilities(plan,room,svg,lang){
+ for(const u of room.utilities??[]){
+  const {x,z,y}=roomUtilityPosition(room,u),name=tr(lang,...utilityLabels[u.type]),color=utilityColors[u.type],g=svg('g',{'data-room-utility':u.id,'data-utility-x':x,'data-utility-z':z,'data-utility-height-mm':y,'pointer-events':'none','aria-label':name+' '+y+' '+tr(lang,'mm above floor','مم فوق الأرض')});
+  g.append(svg('circle',{cx:x,cy:z,r:43,fill:'#fffaf2',stroke:color,'stroke-width':18}));
+  const inwardX=u.wall==='west'?1:u.wall==='east'?-1:0,inwardZ=u.wall==='north'?1:u.wall==='south'?-1:0;
+  const text=svg('text',{x:x+inwardX*95,y:z+inwardZ*115,'font-size':65,'text-anchor':inwardX===1?'start':inwardX===-1?'end':'middle',fill:color,stroke:'#fffaf2','stroke-width':10,'paint-order':'stroke','pointer-events':'none'});
+  text.textContent=name+' · '+y+' '+tr(lang,'mm','مم');g.append(text);const title=svg('title',{});title.textContent=name+' · '+label(lang,u.wall)+' · '+u.offsetMm+' / '+y+' '+tr(lang,'mm','مم');g.append(title);plan.append(g);
  }
 }

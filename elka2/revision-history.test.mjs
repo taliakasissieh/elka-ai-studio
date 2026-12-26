@@ -48,3 +48,18 @@ test('custom wardrobe shelf elevations compare exact canonical underside heights
  const p=add(newProject('custom'),{type:'wardrobe',id:'ward',w:1200,d:600,h:2400,x:300,z:300,finish:'walnut',interior:{front:'open',shelves:2,drawers:0,hanging:'none',panelMm:18}});
  const q=upd(p,'ward',{shelfHeightsMm:[300,1000]});const d=revisionDifference(p,q);assert.equal(d.delta,0);assert.equal(d.pricedScopeIncomplete,true);const heights=d.pieces.modified[0].changes.find(x=>x.key==='shelfHeightsMm');assert.deepEqual(heights.after,[300,1000]);assert.notDeepEqual(heights.before,heights.after);
 });
+
+test('measured utility markers compare additions, removals and exact type, wall, offset and height with no priced or canonical mutation',()=>{
+ const a=newProject('laundry');
+ const u={id:'u-water',type:'water',wall:'north',offsetMm:300,heightMm:400},v={id:'u-drain',type:'drain',wall:'west',offsetMm:450,heightMm:100};
+ const b=applyEdit(a,{op:'room',patch:{utilities:[u,v]}});
+ const changed={...u,type:'electrical',wall:'east',offsetMm:700,heightMm:1050},added={id:'u-vent',type:'ventilation',wall:'south',offsetMm:2400,heightMm:2100};
+ const c=applyEdit(b,{op:'room',patch:{utilities:[changed,added]}}),snapshot=JSON.stringify([a,b,c]);
+ const diff=revisionDifference(b,c);
+ assert.deepEqual(diff.utilities.added,[{after:added}]);assert.deepEqual(diff.utilities.removed,[{before:v}]);
+ assert.deepEqual(diff.utilities.modified,[{before:u,after:changed,changes:[{key:'type',before:'water',after:'electrical'},{key:'wall',before:'north',after:'east'},{key:'offsetMm',before:300,after:700},{key:'heightMm',before:400,after:1050}]}]);
+ assert.deepEqual(diff.room,[]);assert.deepEqual(diff.pieces,{added:[],removed:[],modified:[]});assert.equal(diff.delta,0);assert.deepEqual(estimate(b),estimate(c));assert.deepEqual(bom(b),bom(c));
+ assert.equal(JSON.stringify([a,b,c]),snapshot);
+ const timeline=revisionTimeline(b,[a],[c]);assert.equal(revisionDifference(timeline[2].before,timeline[2].project).utilities.modified.length,1);
+ assert.deepEqual(revisionDifference(null,a).utilities,{added:[],removed:[],modified:[]});assert.equal(revisionDifference(a,b).utilities.added.length,2);
+});

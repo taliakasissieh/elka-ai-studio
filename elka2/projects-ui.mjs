@@ -2,7 +2,7 @@
 // Browsing/quoting never mutates the canonical project, creates a revision,
 // sends data, or asserts an approved quotation or supplier order.
 import {CATALOG,bounds,tableProfilePlan,sectionalPlanFootprints,upholsteryProfilePlan} from './model.mjs';
-import {drawRoomFeatures,drawRoomColumns} from './room-ui.mjs';
+import {drawRoomFeatures,drawRoomColumns,drawRoomUtilities} from './room-ui.mjs';
 import {buildProjectsQuote} from './projects-quote.mjs';
 const NS='http://www.w3.org/2000/svg',catalogue=new Map(CATALOG.map(c=>[c.type,c]));
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
@@ -37,7 +37,7 @@ export function projectPlanMini(project,lang='en'){
   else{if(rounded?.profile==='rounded')g.append(svg('rect',reserve));g.append(svg('rect',{x:b.x,y:b.z,width:b.w,height:b.d,rx:rounded?.profile==='rounded'?rounded.radiusMm:stroke*.1,...paint}));}
   const title=svg('title',{});title.textContent=labelOf(p,lang)+' · '+p.w+' × '+p.d+' × '+p.h+' mm';g.append(title);plan.append(g);
  }
- drawRoomFeatures(plan,room,svg,lang);drawRoomColumns(plan,room,svg,lang);return plan;
+ drawRoomFeatures(plan,room,svg,lang);drawRoomColumns(plan,room,svg,lang);drawRoomUtilities(plan,room,svg,lang);return plan;
 }
 export function mountProjectsDashboard({lang='en',onOpenCurrent,onSave,onOpenSaved,onDuplicate,onStartDesign,onStartEmpty,onResume}={}){
  let locale=lang==='ar'?'ar':'en',state={project:null,records:[],dirty:false,history:[],future:[],budget:null},quote=null,quoteSource='current';

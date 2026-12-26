@@ -1,5 +1,5 @@
 import { bounds, validate, estimate, hasUnquotedOptions, deskConceptPlan } from './model.mjs';
-import {featureZone,roomColumnZones} from './room-features.mjs';
+import {featureZone,roomColumnZones,roomUtilityCoverage} from './room-features.mjs';
 import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
 export const REVIEW_THRESHOLDS=Object.freeze({islandAisleMm:900,islandComfortMm:1000,ceilingGapMm:50,upperGapMm:450,bedSideMm:600,bedFootMm:600,wardrobeAccessMm:800,seatingAccessMm:400,livingStorageAccessMm:800,livingConsoleAccessMm:600,officeDeskAccessMm:800,officeChairRearMm:600,officeStorageAccessMm:800,officeConsoleAccessMm:600,officeDeskKneeMm:600,entryStorageAccessMm:800,entryConsoleAccessMm:600,entryBenchAccessMm:400});
 export const OFFICE_ERGONOMIC_LIMITS=Object.freeze({workSurfaceMinMm:680,workSurfaceMaxMm:800,kneeWidthMinMm:600,kneeHeightMinMm:600,kneeDepthMinMm:450,seatHeightMinMm:400,seatHeightMaxMm:500,desktopSeatMinMm:230,desktopSeatMaxMm:340});
@@ -34,6 +34,10 @@ export function reviewProject(project,budget,site={}){
  const counts=()=>({errors:checks.filter(x=>x.severity==='error').length,warnings:checks.filter(x=>x.severity==='warning').length,info:checks.filter(x=>x.severity==='info').length});
  const errors=validate(project);if(errors.length){for(const detail of errors)add('error','INVALID_MODEL',detail,'هندسة المشروع غير صالحة: '+detail);return {checks,counts:counts(),clearances,estimate:null,limitations,provisional:true};}
  const room=project.room,pieces=project.pieces,zones=roomColumnZones(room),raw=site?.obstacles;
+ if(room.utilities?.length){
+  add('info','MEASURED_UTILITY_POINTS',room.utilities.length+' existing measured utility reference point(s). Markers only; actual service availability, capacity, installation and connection routes require qualified site verification. Not priced or structural geometry.',room.utilities.length+' نقطة خدمات حالية مقاسة. علامات مرجعية فقط؛ توافر الخدمات وسعتها وتركيبها ومسارات الربط تحتاج تحققاً ميدانياً مختصاً. ليست مسعّرة أو هندسة إنشائية.');
+  for(const u of room.utilities)for(const covered of roomUtilityCoverage(room,u))add('warning','UTILITY_POINT_COVERED',u.id+' is located on measured '+covered.type+' '+covered.id+'. Verify the site measurement before specifying services.',u.id+' تقع على '+covered.type+' '+covered.id+' المقاس. تحقّق من قياس الموقع قبل تحديد الخدمات.',{utilityId:u.id,nearestId:covered.id,targetType:covered.type});
+ }
  if(zones.length)add('info','MEASURED_COLUMNS',zones.length+' measured full-height column(s) are existing site obstructions, not quoted furniture. Verify dimensions and structural conditions onsite.',zones.length+' عمود مقاس بارتفاع الغرفة يمثل عوائق قائمة في الموقع، وليس أثاثاً مسعّراً. تحقق من الأبعاد والحالة الإنشائية ميدانياً.');
  if(raw!==undefined&&(!Array.isArray(raw)||raw.length>100))add('warning','INVALID_SITE_DATA','Review obstacle list is invalid; no obstacle zones were accepted.','قائمة العوائق الميدانية غير صالحة؛ لم تُعتمد مناطق عوائق.');
  else if(Array.isArray(raw))for(const [i,o] of raw.entries()){if(!o||![o.x,o.z,o.y??0].every(v=>isInt(v))||![o.w,o.d,o.h].every(v=>isInt(v,1))||o.x+o.w>room.w||o.z+o.d>room.d||(o.y??0)+o.h>room.h){add('warning','INVALID_SITE_ZONE','Obstacle zone '+(i+1)+' is outside the room or invalid.','منطقة العائق '+(i+1)+' خارج الغرفة أو غير صالحة.');continue;}zones.push({physical:true,id:'site-'+(i+1),x:o.x,z:o.z,w:o.w,d:o.d,y:o.y??0,h:o.h});}

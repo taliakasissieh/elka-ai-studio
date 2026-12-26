@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -713,3 +713,38 @@ const allowanceText=designSpeechSummary(allowanceOnly,{estimate:estimate(allowan
 assert.match(allowanceText,/Tumble dryer space allowances: 1/);
 assert.doesNotMatch(allowanceText,/Washing machine space allowances|private-laundry-space|Other excluded items/);
 console.log('PASS: actual laundry model allowances, zero appliance supply prices, separate bilingual installation/services and incomplete budget caveats, precise numeric-only JOD/fils and custom-room privacy.');
+
+
+// Measured utilities are existing point references, not operating services
+// or installation work; unchanged quote and actual prior appliance exclusions.
+const privateUtilities=[
+ {id:'private-utility-water-1',type:'water',wall:'north',offsetMm:1800,heightMm:400},
+ {id:'private-utility-water-2',type:'water',wall:'north',offsetMm:1950,heightMm:400},
+ {id:'private-utility-drain',type:'drain',wall:'north',offsetMm:1850,heightMm:200},
+ {id:'private-utility-electric',type:'electrical',wall:'west',offsetMm:300,heightMm:1000},
+ {id:'private-utility-vent',type:'ventilation',wall:'east',offsetMm:900,heightMm:2200}
+];
+const utilityProject=applyEdit(laundryProject,{op:'room',patch:{utilities:privateUtilities}}),utilityQuote=estimate(utilityProject);
+assert.deepEqual(utilityQuote,laundryQuote);
+assert.equal(utilityProject.pieces.length,laundryProject.pieces.length);
+assert.deepEqual(bom(utilityProject).panels,bom(laundryProject).panels);
+const utilityEn=designSpeechSummary(utilityProject,{estimate:utilityQuote}),utilityAr=designSpeechSummary(utilityProject,{lang:'ar-JO',estimate:utilityQuote});
+assert.match(utilityEn,/Recorded existing measured utility points: 5; water 2, drainage 1, electrical 1, ventilation 1/);
+assert.match(utilityEn,/Site reference points only, not verified functioning services or installation routes/);
+assert.match(utilityEn,/utility work and installation are excluded from the furniture estimate/);
+assert.match(utilityEn,/Tumble dryer space allowances: 1/);
+assert.match(utilityEn,/Illustrative priced subtotal/);
+assert.match(utilityAr,/نقاط الخدمات القائمة المقاسة والمسجّلة: ٥؛ المياه ٢، الصرف ١، الكهرباء ١، التهوية ١/);
+assert.match(utilityAr,/لا تؤكد جاهزية الخدمات للتشغيل أو مسارات التمديدات/);
+assert.match(utilityAr,/أعمال الخدمات والتركيب ليست ضمن تقدير الأثاث/);
+assert.match(utilityAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(utilityEn+utilityAr,/private-utility/);
+assert.match(designSpeechSummary(utilityProject,{estimate:1250.25}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(utilityProject,{lang:'ar-JO',estimate:1250.25}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.equal(measuredUtilityNote({...utilityProject.room,utilities:[{...privateUtilities[0],heightMm:2800}]}),'');
+assert.equal(measuredUtilityNote({...utilityProject.room,utilities:[privateUtilities[0],privateUtilities[0]]}),'');
+assert.equal(measuredUtilityNote(laundryProject.room),'');
+const utilityReset=applyEdit(utilityProject,{op:'room',patch:{utilities:[]}});
+assert.deepEqual(utilityReset,laundryProject);
+assert.equal(designSpeechSummary(utilityReset,{estimate:estimate(utilityReset)}),laundryEn);
+console.log('PASS: actual measured utility points by type and exact bilingual count, unchanged quote/BOM, existing laundry exclusions, invalid records suppressed, absent summary unchanged, local JOD/fils and privacy.');

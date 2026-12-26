@@ -17,7 +17,7 @@ import { reviewProject } from './review.mjs';
 import {mountInteriorControls} from './interior-ui.mjs';
 import {cabinetInteriorSummary} from './interior-accessibility.mjs';
 import {applyLocalizedAccessibility} from './accessibility.mjs';
-import {mountRoomFeatures,drawRoomFeatures,mountRoomColumns,drawRoomColumns} from './room-ui.mjs';
+import {mountRoomFeatures,drawRoomFeatures,mountRoomColumns,drawRoomColumns,mountRoomUtilities,drawRoomUtilities} from './room-ui.mjs';
 import {mountWorktopControls} from './worktop-ui.mjs';
 import {mountTableProfileControls} from './table-profile-ui.mjs';
 import {mountSectionalHandControls} from './sectional-hand-ui.mjs';
@@ -357,6 +357,7 @@ function drawPlan(){
  const dims=[{x:p.room.w/2,y:-100,v:p.room.w+' mm'},{x:-110,y:p.room.d/2,v:p.room.d+' mm'}];for(const [i,d]of dims.entries()){const t=svg('text',{x:d.x,y:d.y,'text-anchor':'middle','font-size':75,fill:'#67716a',...(i?{transform:'rotate(-90 '+d.x+' '+d.y+')'}:{})});t.textContent=d.v;plan.append(t)}
  drawRoomFeatures(plan,p.room,svg,lang);
  drawRoomColumns(plan,p.room,svg,lang);
+ drawRoomUtilities(plan,p.room,svg,lang);
  const cp=current();if(cp){const b=bounds(cp),size=Math.max(48,Math.min(76,Math.min(b.w,b.d)*.14)),g=svg('g',{'data-selected-plan-measurements':cp.id,'pointer-events':'none','aria-label':tr('Selected plan footprint: ','مساحة القطعة في المخطط: ')+b.w+' × '+b.d+' mm'});
  const y=b.z+b.d-Math.min(42,b.d*.13),x=b.x+Math.min(42,b.w*.13),c='#173c36';
  const dim=(x1,y1,x2,y2)=>g.append(svg('line',{x1,y1,x2,y2,stroke:c,'stroke-width':8,'stroke-linecap':'round'}));
@@ -841,10 +842,12 @@ function applyMeasuredColumns(columns,candidateId,removed=false){
 }
 function renderRoomOpenings(){
  const mount=$('#room-features-mount');if(!mount)return;
- const wasOpen=mount.querySelector('#room-features')?.open??false,columnOpen=mount.querySelector('#room-columns')?.open??false;
+ const wasOpen=mount.querySelector('#room-features')?.open??false,columnOpen=mount.querySelector('#room-columns')?.open??false,utilityOpen=mount.querySelector('#room-utilities')?.open??false;
  const controls=mountRoomFeatures({room:project.room,lang,createId:uid,onApply:feature=>{const features=(project.room.features??[]).filter(f=>f.id!==feature.id).concat(feature);return edit({op:'room',patch:{features}});},onRemove:id=>edit({op:'room',patch:{features:(project.room.features??[]).filter(f=>f.id!==id)}})});controls.open=wasOpen;
  const columnControls=mountRoomColumns({room:project.room,lang,createId:uid,onApply:column=>{const columns=[...(project.room.columns??[])],i=columns.findIndex(c=>c.id===column.id);if(i<0)columns.push(column);else columns[i]=column;return applyMeasuredColumns(columns,column.id);},onRemove:id=>applyMeasuredColumns((project.room.columns??[]).filter(c=>c.id!==id),id,true)});
- columnControls.open=columnOpen;mount.replaceChildren(controls,columnControls);
+ columnControls.open=columnOpen;
+ const utilities=mountRoomUtilities({room:project.room,lang,createId:uid,onApply:point=>{const records=[...(project.room.utilities??[])],idx=records.findIndex(x=>x.id===point.id);if(idx<0)records.push(point);else records[idx]=point;return edit({op:'room',patch:{utilities:records}});},onRemove:id=>edit({op:'room',patch:{utilities:(project.room.utilities??[]).filter(u=>u.id!==id)}})});
+ utilities.open=utilityOpen;mount.replaceChildren(controls,columnControls,utilities);
 }
 function render(){if(!project)return;$('#project-name').value=project.name;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();refreshWorkspaceSummary();renderViews();designerView?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});syncWalkUI();}
 const renderer=createRenderer($('#viewport'),id=>choose(id),{onPartPick:frontPicked,onWalkChange:walkChanged,onViewChange:view=>{if(cameras.has(view)||view==='walk'){cameraMode=view;$('#viewport').dataset.cameraMode=view;if(view!=='walk')$('#workspace-view-controls')?.setCamera?.(view);}}});

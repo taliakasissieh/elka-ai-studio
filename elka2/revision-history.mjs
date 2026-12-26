@@ -28,9 +28,10 @@ export function revisionDifference(before,after,{quoteBefore,quoteAfter}={}){
  const pieces=before?changesById(before.pieces,after.pieces,(a,b)=>compareFields(settings(a),settings(b))):{added:[],removed:[],modified:[]};
  const openings=before?changesById(before.room.features,after.room.features,(a,b)=>compareFields(a,b).filter(x=>x.key!=='id')):{added:[],removed:[],modified:[]};
  const columns=before?changesById(before.room.columns,after.room.columns,(a,b)=>compareFields(a,b).filter(x=>x.key!=='id')):{added:[],removed:[],modified:[]};
+ const utilities=before?changesById(before.room.utilities,after.room.utilities,(a,b)=>compareFields(a,b).filter(x=>x.key!=='id')):{added:[],removed:[],modified:[]};
  const room=before?compareFields({w:before.room.w,d:before.room.d,h:before.room.h},{w:after.room.w,d:after.room.d,h:after.room.h}):[];
  const name=before?compareFields({name:before.name,kind:before.kind},{name:after.name,kind:after.kind}):[];
- return {hasBaseline:!!before,pieces,openings,columns,room,name,beforeTotal,afterTotal,delta:difference(beforeTotal,afterTotal),pricedScopeIncomplete:!!(qb&&(hasUnquotedOptions(qb)||qb.excludedItems?.length)),beforeScopeIncomplete:!!(qa&&(hasUnquotedOptions(qa)||qa.excludedItems?.length))};
+ return {hasBaseline:!!before,pieces,openings,columns,utilities,room,name,beforeTotal,afterTotal,delta:difference(beforeTotal,afterTotal),pricedScopeIncomplete:!!(qb&&(hasUnquotedOptions(qb)||qb.excludedItems?.length)),beforeScopeIncomplete:!!(qa&&(hasUnquotedOptions(qa)||qa.excludedItems?.length))};
 }
 export function revisionTimeline(project,history=[],future=[],limit=8){
  if(!project)return [];
@@ -43,7 +44,7 @@ const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 const num=(v,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{maximumFractionDigits:2}).format(v);
 const money=(v,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(v);
 const labels={shelfHeightsMm:['Shelf undersides above cabinet floor','ارتفاع أسفل الأرفف عن أرضية الخزانة'],w:['Width','العرض'],d:['Depth','العمق'],h:['Height','الارتفاع'],x:['X from west wall','X من الجدار الغربي'],z:['Z from north wall','Z من الجدار الشمالي'],y:['Height above floor','الارتفاع عن الأرض'],rotation:['Rotation','الدوران'],finish:['Finish','التشطيب'],type:['Furniture type','نوع الأثاث'],front:['Front','الدرفة'],shelves:['Shelves','الأرفف'],drawers:['Drawers','الأدراج'],hanging:['Hanging','التعليق'],panelMm:['Panel thickness','سماكة اللوح'],worktopMaterial:['Worktop material','خامة سطح العمل'],worktopThickness:['Worktop thickness','سماكة سطح العمل'],lighting:['Integrated lighting','الإضاءة المدمجة'],tableProfile:['Table profile','شكل سطح الطاولة'],sectionalHand:['Chaise side','جهة امتداد الكنبة'],upholsteryProfile:['Upholstery','التنجيد'],glazingProfile:['Glazing','الزجاج'],name:['Project name','اسم المشروع'],kind:['Room type','نوع الغرفة'],wall:['Wall','الجدار'],offsetMm:['Offset','المسافة من طرف الجدار'],widthMm:['Opening width','عرض الفتحة'],heightMm:['Opening height','ارتفاع الفتحة'],sillMm:['Sill height','ارتفاع قاعدة النافذة']};
-const words={walnut:['Warm walnut','جوز دافئ'],oak:['Natural oak','سنديان طبيعي'],white:['Ivory','عاجي'],sage:['Sage','أخضر هادئ'],charcoal:['Charcoal','فحمي'],sand:['Sand','رملي'],hinged:['Hinged','مفصلية'],open:['Open','مفتوحة'],glass:['Glass','زجاج'],sliding:['Sliding','سحّابة'],'sliding-mirror':['Mirror sliding','مرايا سحّابة'],none:['None','بدون'],short:['Short','قصير'],long:['Long','طويل'],quartz:['Quartz','كوارتز'],laminate:['Laminate','لامينيت'],granite:['Granite','جرانيت'],'vertical-led':['Vertical LED','إضاءة LED عمودية'],rectangular:['Rectangular','مستطيل'],rounded:['Rounded corners','زوايا مستديرة'],left:['Left','يسار'],right:['Right','يمين'],standard:['Standard','قياسي'],'linen-ivory':['Ivory linen-look','مظهر كتان عاجي'],'boucle-taupe':['Taupe bouclé-look','مظهر بوكليه رمادي بني'],'linen-charcoal':['Charcoal linen-look','مظهر كتان فحمي'],'bronze-smoked':['Bronze smoked','برونزي مدخّن'],'soft-frosted':['Soft frosted','مصنفر ناعم'],north:['North','شمال'],south:['South','جنوب'],east:['East','شرق'],west:['West','غرب'],door:['Door','باب'],window:['Window','نافذة'],kitchen:['Kitchen','مطبخ'],wardrobe:['Wardrobe','خزانة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة سفرة'],office:['Home office','مكتب منزلي'],dressing:['Dressing room','غرفة ملابس'],entryway:['Entryway','مدخل'],laundry:['Laundry room','غرفة غسيل'],custom:['Custom room','غرفة مخصصة'],full:['Full room','غرفة متكاملة']};
+const words={walnut:['Warm walnut','جوز دافئ'],oak:['Natural oak','سنديان طبيعي'],white:['Ivory','عاجي'],sage:['Sage','أخضر هادئ'],charcoal:['Charcoal','فحمي'],sand:['Sand','رملي'],hinged:['Hinged','مفصلية'],open:['Open','مفتوحة'],glass:['Glass','زجاج'],sliding:['Sliding','سحّابة'],'sliding-mirror':['Mirror sliding','مرايا سحّابة'],none:['None','بدون'],short:['Short','قصير'],long:['Long','طويل'],quartz:['Quartz','كوارتز'],laminate:['Laminate','لامينيت'],granite:['Granite','جرانيت'],'vertical-led':['Vertical LED','إضاءة LED عمودية'],rectangular:['Rectangular','مستطيل'],rounded:['Rounded corners','زوايا مستديرة'],left:['Left','يسار'],right:['Right','يمين'],standard:['Standard','قياسي'],'linen-ivory':['Ivory linen-look','مظهر كتان عاجي'],'boucle-taupe':['Taupe bouclé-look','مظهر بوكليه رمادي بني'],'linen-charcoal':['Charcoal linen-look','مظهر كتان فحمي'],'bronze-smoked':['Bronze smoked','برونزي مدخّن'],'soft-frosted':['Soft frosted','مصنفر ناعم'],north:['North','شمال'],south:['South','جنوب'],east:['East','شرق'],west:['West','غرب'],water:['Water point','نقطة مياه'],drain:['Drain point','نقطة تصريف'],electrical:['Electrical point','نقطة كهرباء'],ventilation:['Ventilation point','نقطة تهوية'],door:['Door','باب'],window:['Window','نافذة'],kitchen:['Kitchen','مطبخ'],wardrobe:['Wardrobe','خزانة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة سفرة'],office:['Home office','مكتب منزلي'],dressing:['Dressing room','غرفة ملابس'],entryway:['Entryway','مدخل'],laundry:['Laundry room','غرفة غسيل'],custom:['Custom room','غرفة مخصصة'],full:['Full room','غرفة متكاملة']};
 const mmKeys=new Set(['w','d','h','x','z','y','panelMm','worktopThickness','offsetMm','widthMm','heightMm','sillMm']);
 function valueLabel(key,value,lang){
  if(key==='shelfHeightsMm'&&Array.isArray(value))return value.length?value.map(v=>num(v,lang)).join(' / ')+tr(lang,' mm',' مم'):tr(lang,'None','بدون');
@@ -60,8 +61,8 @@ function itemName(p,project,lang){
  if(!p)return tr(lang,'Furniture','أثاث');const type=catalogue.get(p.type),name=type?tr(lang,type.label,type.labelAr):tr(lang,'Furniture','أثاث'),sameType=project.pieces.filter(x=>x.type===p.type),index=sameType.findIndex(x=>x.id===p.id);return name+(sameType.length>1&&index>=0?' '+num(index+1,lang):'');
 }
 const dims=(p,lang)=>[p.w,p.d,p.h].map(v=>num(v,lang)).join(' × ')+tr(lang,' mm',' مم');
-function renderField(row,lang){
- const li=el('li','revision-field'),keyLabel=labels[row.key]?tr(lang,...labels[row.key]):tr(lang,'Recorded property','خاصية مسجلة');
+function renderField(row,lang,kind){
+ const li=el('li','revision-field'),utilityLabel=kind==='utilities'?{type:['Utility marker type','نوع علامة الخدمات'],heightMm:['Height above floor','الارتفاع عن الأرض'],offsetMm:['Offset along wall','المسافة على امتداد الجدار']}[row.key]:null,keyLabel=utilityLabel?tr(lang,...utilityLabel):labels[row.key]?tr(lang,...labels[row.key]):tr(lang,'Recorded property','خاصية مسجلة');
  li.append(el('strong','',keyLabel),el('span','',valueLabel(row.key,row.before,lang)+tr(lang,' → ',' ← ')+valueLabel(row.key,row.after,lang)));li.dataset.field=row.key;return li;
 }
 function architectureName(p,kind,project,lang){
@@ -69,6 +70,7 @@ function architectureName(p,kind,project,lang){
  return (kind==='columns'?tr(lang,'Fixed column','عمود ثابت'):valueLabel('type',p.type,lang))+(index>=0?' '+num(index+1,lang):'');
 }
 function architectureDescription(p,kind,lang){
+ if(kind==='utilities')return valueLabel('wall',p.wall,lang)+tr(lang,' · offset ',' · إزاحة ')+num(p.offsetMm,lang)+tr(lang,' mm · height above floor ',' مم · الارتفاع عن الأرض ')+num(p.heightMm,lang)+tr(lang,' mm',' مم');
  return kind==='columns'?num(p.w,lang)+' × '+num(p.d,lang)+tr(lang,' mm · X ',' مم · X ')+num(p.x,lang)+' · Z '+num(p.z,lang):valueLabel('wall',p.wall,lang)+' · '+num(p.widthMm,lang)+' × '+num(p.heightMm,lang)+tr(lang,' mm · offset ',' مم · إزاحة ')+num(p.offsetMm,lang);
 }
 function detailsFor(card,delta,lang){
@@ -82,19 +84,19 @@ function detailsFor(card,delta,lang){
   for(const row of rows){const p=row.after??row.before,from=row.before?before:after,to=row.after?after:before,li=el('li','revision-item');li.dataset.revisionChange=category;li.dataset.component=p.id;
    const name=kind==='pieces'?itemName(p,to,lang):architectureName(p,kind,to,lang),d=kind==='pieces'?dims(p,lang):architectureDescription(p,kind,lang);
    li.append(el('strong','',name),el('span','revision-item-description',d));
-   if(row.changes?.length){const details=el('ul','revision-fields');details.append(...row.changes.map(c=>renderField(c,lang)));li.append(details);}
+   if(row.changes?.length){const details=el('ul','revision-fields');details.append(...row.changes.map(c=>renderField(c,lang,kind)));li.append(details);}
    else if(row.changes&&row.changes.length===0)li.append(el('span','revision-item-description',tr(lang,'Stored record updated; effective modeled values unchanged.','تم تحديث السجل؛ القيم الفعلية للنموذج دون تغيير.')));
    list.append(li);
   }
   return list;
  }
- for(const [key,label]of [['pieces',['Furniture','الأثاث']],['openings',['Measured openings','الفتحات المقاسة']],['columns',['Fixed columns','الأعمدة الثابتة']]]){
+ for(const [key,label]of [['pieces',['Furniture','الأثاث']],['openings',['Measured openings','الفتحات المقاسة']],['columns',['Fixed columns','الأعمدة الثابتة']],['utilities',['Measured utility markers','علامات الخدمات المقاسة']]]){
   const data=delta[key];for(const [type,text]of [['added',['Added','أضيف']],['removed',['Removed','حُذف']],['modified',['Changed','تغيّر']]])if(data[type].length)group(tr(lang,...label)+' · '+tr(lang,...text),[items(data[type],key,type)]);
  }
  const fields=[...delta.room,...delta.name];
  if(fields.length){const l=el('ul','revision-fields');l.append(...fields.map(c=>renderField(c,lang)));group(tr(lang,'Room or project details','تفاصيل الغرفة أو المشروع'),[l]);}
  if(!groups.children.length)groups.append(el('p','revision-note',delta.hasBaseline?tr(lang,'No effective recorded differences from the preceding retained snapshot.','لا توجد فروق فعلية مسجلة عن المراجعة السابقة المتاحة.'):tr(lang,'No earlier retained snapshot to compare.','لا توجد مراجعة أقدم متاحة للمقارنة.')));
- host.append(groups,plan,planNote);return host;
+ host.append(groups,plan,planNote);if(before?.room.utilities?.length||after.room.utilities?.length)host.append(el('p','revision-note',tr(lang,'Utility markers record measured locations and heights only. They do not confirm working services, wiring, connections, capacity or installation costs.','تسجل علامات الخدمات المواقع والارتفاعات المقاسة فقط. ولا تؤكد عمل الخدمات أو التمديدات أو التوصيلات أو السعة أو تكاليف التركيب.')));return host;
 }
 export function mountRevisionHistory(){
  const root=el('section','revision-history');root.id='revision-history';
@@ -110,7 +112,7 @@ export function mountRevisionHistory(){
    const heading=el('div','revision-card-title'),title=card.key==='current'?tr(lang,'Current revision','المراجعة الحالية'):card.key==='past'?tr(lang,'Previous revision ','مراجعة سابقة ')+num(card.offset,lang):tr(lang,'Redo revision ','مراجعة إعادة ')+num(card.offset,lang);
    heading.append(el('strong','',title),el('span','',num(card.project.pieces.length,lang)+tr(lang,card.project.pieces.length===1?' piece':' pieces',' قطعة')));entry.append(heading);
    const changes=el('p','revision-summary');
-   if(delta.hasBaseline){const rows=[];for(const [k,v,en,ar]of [['added',delta.pieces.added.length,'added','مضافة'],['removed',delta.pieces.removed.length,'removed','محذوفة'],['modified',delta.pieces.modified.length,'changed','معدّلة']])if(v)rows.push(num(v,lang)+' '+tr(lang,en,ar));const site=countDiff(delta.openings)+countDiff(delta.columns)+delta.room.length;if(site)rows.push(num(site,lang)+tr(lang,' room changes',' تغييرات في الغرفة'));if(delta.name.length)rows.push(tr(lang,'Project details changed','تغيّرت تفاصيل المشروع'));changes.textContent=rows.join(' · ')||tr(lang,'No effective recorded changes','لا تغييرات فعلية مسجلة');}
+   if(delta.hasBaseline){const rows=[];for(const [k,v,en,ar]of [['added',delta.pieces.added.length,'added','مضافة'],['removed',delta.pieces.removed.length,'removed','محذوفة'],['modified',delta.pieces.modified.length,'changed','معدّلة']])if(v)rows.push(num(v,lang)+' '+tr(lang,en,ar));const site=countDiff(delta.openings)+countDiff(delta.columns)+countDiff(delta.utilities)+delta.room.length;if(site)rows.push(num(site,lang)+tr(lang,' room changes',' تغييرات في الغرفة'));if(delta.name.length)rows.push(tr(lang,'Project details changed','تغيّرت تفاصيل المشروع'));changes.textContent=rows.join(' · ')||tr(lang,'No effective recorded changes','لا تغييرات فعلية مسجلة');}
    else changes.textContent=tr(lang,'Earliest available snapshot · no comparison baseline','أقدم مراجعة متاحة · لا توجد مراجعة للمقارنة');
    entry.append(changes);
    const price=el('div','revision-price');price.append(el('strong','',delta.afterTotal==null?tr(lang,'Price unavailable','السعر غير متاح'):money(delta.afterTotal,lang)),el('small','',tr(lang,'Priced subtotal','المجموع المسعّر')));

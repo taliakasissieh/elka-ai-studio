@@ -5,7 +5,7 @@
  */
 import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
-import { validateRoomColumns } from './room-features.mjs';
+import { validateRoomColumns, validateRoomUtilities } from './room-features.mjs';
 import { reviewProject } from './review.mjs';
 
 const localeFor = lang => /^ar(?:[-_]|$)/i.test(String(lang || '')) ? 'ar-JO' : 'en-US';
@@ -282,6 +282,17 @@ export function measuredColumnNote(room,lang='en',pieces=[]){
   return ar?`الأعمدة القائمة المسجّلة في الغرفة: ${n.format(columns.length)}. عوائق موقع مستطيلة ممثّلة بارتفاع الغرفة كاملاً؛ يلزم التحقق من القياسات والإنشاء الفعلي في الموقع. ليست أثاثاً ولا يشملها تقدير الأثاث أو كميات الإنشاء.`:
     `Recorded existing room columns: ${n.format(columns.length)}. Rectangular site obstructions, modeled as full-height; verify dimensions and actual structure on site. They are not furniture and are excluded from the furniture estimate and construction quantities.`;
 }
+// Measured utility markers identify site reference points, not verified
+// operating services, engineering routes or installation quantities.
+export function measuredUtilityNote(room,lang='en',pieces=[]){
+  const utilities=Array.isArray(room?.utilities)?room.utilities:[];
+  if(!utilities.length||validateRoomUtilities(room,pieces).length)return '';
+  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const types=[['water','water','المياه'],['drain','drainage','الصرف'],['electrical','electrical','الكهرباء'],['ventilation','ventilation','التهوية']];
+  const counts=types.map(([type,en,arabic])=>{const count=utilities.filter(u=>u.type===type).length;return count?(ar?arabic:en)+' '+n.format(count):'';}).filter(Boolean).join(ar?'، ':', ');
+  return ar?`نقاط الخدمات القائمة المقاسة والمسجّلة: ${n.format(utilities.length)}؛ ${counts}. هي نقاط مرجعية للموقع فقط؛ لا تؤكد جاهزية الخدمات للتشغيل أو مسارات التمديدات. يلزم التحقق في الموقع؛ أعمال الخدمات والتركيب ليست ضمن تقدير الأثاث.`:
+    `Recorded existing measured utility points: ${n.format(utilities.length)}; ${counts}. Site reference points only, not verified functioning services or installation routes. Verify on site; utility work and installation are excluded from the furniture estimate.`;
+}
 // A compact accessible description of the current authoritative model.
 // Exclude project names, IDs, notes, user input and other potential personal data.
 export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
@@ -299,6 +310,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   const openings=measuredOpeningCounts(room);
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
+  const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
   const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);

@@ -76,3 +76,33 @@ export function wallSegments(room,wall){
  }}
  return out;
 }
+
+// Existing measured utility reference points only. These are not confirmed
+// services, circuits, pipe routes, outlet specifications or solid obstructions.
+export const UTILITY_TYPES=Object.freeze(['water','drain','electrical','ventilation']);
+const utilityFields=['id','type','wall','offsetMm','heightMm'];
+export function roomUtilityPosition(room,u){
+ return {x:u.wall==='west'?0:u.wall==='east'?room.w:u.offsetMm,
+ z:u.wall==='north'?0:u.wall==='south'?room.d:u.offsetMm,y:u.heightMm};
+}
+export function validateRoomUtilities(room,pieces=[]){
+ if(!room||!Object.hasOwn(room,'utilities'))return [];
+ if(!Array.isArray(room.utilities)||room.utilities.length>24)return ['Room utilities must be a list of at most 24 measured points'];
+ if(![room.w,room.d,room.h].every(Number.isInteger))return ['Invalid room dimensions for measured utilities'];
+ const errors=[],ids=new Set([...(Array.isArray(room.features)?room.features:[]),...(Array.isArray(room.columns)?room.columns:[]),...pieces].map(x=>x?.id).filter(safeId)),positions=new Set();
+ for(const u of room.utilities){
+  if(!plain(u)||Object.keys(u).length!==utilityFields.length||!utilityFields.every(k=>Object.hasOwn(u,k))||!safeId(u.id)||ids.has(u.id)||!UTILITY_TYPES.includes(u.type)||!WALLS.includes(u.wall)){errors.push('Invalid or duplicate room utility');continue;}
+  ids.add(u.id);
+  if(!int(u.offsetMm,0,length(room,u.wall))||!int(u.heightMm,0,room.h)){errors.push(u.id+': utility point exceeds wall bounds or is invalid');continue;}
+  const {x,y,z}=roomUtilityPosition(room,u),key=x+'|'+y+'|'+z;
+  if(positions.has(key))errors.push(u.id+': coincident measured utility point');else positions.add(key);
+ }
+ return errors;
+}
+// A utility marker behind measured furniture is allowed; it is NOT a collision
+// or an engineering confirmation. Opening/column conflicts are review flags.
+export function roomUtilityCoverage(room,u){
+ const p=roomUtilityPosition(room,u),openings=(room.features??[]).filter(f=>f.wall===u.wall&&u.offsetMm>f.offsetMm&&u.offsetMm<f.offsetMm+f.widthMm&&u.heightMm>f.sillMm&&u.heightMm<f.sillMm+f.heightMm);
+ const columns=(room.columns??[]).filter(c=>p.x>=c.x&&p.x<=c.x+c.w&&p.z>=c.z&&p.z<=c.z+c.d);
+ return [...openings.map(f=>({id:f.id,type:f.type})),...columns.map(c=>({id:c.id,type:'column'}))];
+}

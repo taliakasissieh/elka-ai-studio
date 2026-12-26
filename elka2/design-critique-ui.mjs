@@ -30,6 +30,7 @@ export function critiqueCopy(comparison,index,lang='en'){
  const bad=c.access.advisoryWarnings.length+(c.access.dining?.tables.reduce((n,t)=>n+t.rearBelowTargetCount,0)??0);
  lines.push(bad?tr(number(bad)+' concept access / operation advisories. Review clearance.','عدد ملاحظات الحركة والتشغيل: '+number(bad)+'. راجع الخلوص.'):tr('No access / operation advisory detected by these checks.','لم تُكتشف ملاحظات للحركة والتشغيل في هذه الفحوص.'));
  if(c.access.dining?.tables.length){const min=c.access.dining.tables.map(t=>t.rearGapMinimumMm).filter(Number.isFinite);if(min.length)lines.push(tr('Smallest dining chair rear gap: ','أصغر خلوص خلف كرسي الطعام: ')+number(Math.min(...min))+tr(' mm (600 mm advisory target).',' مم (هدف إرشادي 600 مم).'));}
+ if(c.utilityMarkers)lines.push(tr(number(c.utilityMarkers.count)+' measured utility wall markers. Connections and route availability are not verified.',number(c.utilityMarkers.count)+' نقطة خدمات مقاسة على الجدار؛ التوصيلات والمسارات غير مؤكدة.'));
  const p=c.pricing;
  lines.push(tr('Priced model subtotal: ','مجموع النموذج المسعّر: ')+money(p.pricedSubtotalJOD)+(p.overTargetJOD>0?tr(' · already over target by ',' · يتجاوز الهدف بمقدار ')+money(p.overTargetJOD):''));
  lines.push(tr('A full quote and total budget fit are unconfirmed; site work, supplier and installation details need review.','عرض السعر الكامل وملاءمة الميزانية غير مؤكّدين؛ يلزم مراجعة أعمال الموقع والمورد والتركيب.'));

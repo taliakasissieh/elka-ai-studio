@@ -3,6 +3,7 @@
 // native Cabinet Vision import file. No external libraries or network calls.
 import {validate,estimate,bom,bounds} from './model.mjs';
 import {reviewProject} from './review.mjs';
+import {roomUtilityPosition} from './room-features.mjs';
 const STATUS='PRELIMINARY_NOT_FOR_PRODUCTION';
 const encode=s=>new TextEncoder().encode(s);
 const cell=value=>{
@@ -40,10 +41,11 @@ export function buildTechnicalPackage(project,budget=null){
  p.pieces.map(item=>{const line=lines.get(item.id),world=bounds(item),flags=Object.entries(line).filter(([k])=>k.endsWith('PriceStatus')).map(([,v])=>v);return [STATUS,item.id,item.type,item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d,item.finish,1,line.amount,line.priceStatus??'provisional',flags.join('; '),item.shelfHeightsMm?.length?item.shelfHeightsMm:''];}));
  const panels=csv(['status','panel_id','component_id','part','width_mm','height_mm','thickness_mm','quantity','finish','material','track','envelope_only','cutout_concept_json','shelf_underside_elevation_mm'],
  b.panels.map(row=>[STATUS,row.id,row.pieceId,row.part,row.w,row.h,row.thickness,row.qty,row.finish,row.material??'',row.track??'',row.envelopeOnly===true,row.cutout??'',row.elevationMm??'']));
- const room=csv(['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm'],
- [[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'',''],
- ...(p.room.features??[]).map(f=>[STATUS,f.type,f.id,f.wall,'','',f.widthMm,'',f.heightMm,f.offsetMm,f.sillMm]),
- ...(p.room.columns??[]).map(c=>[STATUS,'existing-column',c.id,'',c.x,c.z,c.w,c.d,p.room.h,'',''])]);
+ const room=csv(['status','kind','id','wall','x_mm','z_mm','width_mm','depth_mm','height_mm','offset_mm','sill_mm','utility_height_from_floor_mm'],
+ [[STATUS,'room','', '',0,0,p.room.w,p.room.d,p.room.h,'','',''],
+ ...(p.room.features??[]).map(f=>[STATUS,f.type,f.id,f.wall,'','',f.widthMm,'',f.heightMm,f.offsetMm,f.sillMm,'']),
+ ...(p.room.columns??[]).map(c=>[STATUS,'existing-column',c.id,'',c.x,c.z,c.w,c.d,p.room.h,'','','']),
+ ...(p.room.utilities??[]).map(u=>{const pt=roomUtilityPosition(p.room,u);return [STATUS,'utility-'+u.type,u.id,u.wall,pt.x,pt.z,'','','',u.offsetMm,'',u.heightMm];})]);
  const checks=csv(['status','source','severity','code','component_id','detail_en','detail_ar'],
  [...review.checks.map(x=>[STATUS,'design-review',x.severity,x.code,x.pieceId??x.id??'',x.detail,x.detailAr]),
  ...b.issues.map(x=>[STATUS,'preliminary-bom',x.severity,x.code,x.id,'Factory review required','يلزم تدقيق المصنع'])]);
@@ -58,7 +60,9 @@ world width/depth are cardinal reserved footprints. Column rows are existing
 site geometry, not furniture. Panel rows are preliminary envelopes only. Custom wardrobe shelf elevation is
 from cabinet floor to the underside of the shelf. Custom drilling, attachment
 and support verification are unquoted and require factory review.
-Room opening offsets are measured along their named wall.
+Room opening offsets are measured along their named wall. Utility markers are
+existing measured point references, not confirmed working services, routes,
+connections, circuits, plumbing or installation design. Height is from floor.
 Price: provisional demo JOD, excludes site work, appliance supply and
 unverified hardware. See exact exclusions/unquoted options in project.json.
 CSV textual values beginning with spreadsheet formula characters are escaped

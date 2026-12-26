@@ -49,9 +49,9 @@ test('actual measured window, door, existing column and unusual safe ID; spreads
  assert.deepEqual(d.project,p);assert.equal(d.estimate.unquotedFronts.length,1);assert.equal(d.estimate.unquotedLighting.length,1);
  assert.equal(parseCsv(files.get('components.csv'))[1][1],"'-wardrobe");assert.equal(d.project.pieces[0].id,'-wardrobe');
  const rows=parseCsv(files.get('room-measurements.csv'));
- assert.deepEqual(rows[2].slice(1),['window','north-window','north','','','1600','','1200','1500','950']);
- assert.deepEqual(rows[3].slice(1),['door','south-door','south','','','900','','2100','2000','0']);
- assert.deepEqual(rows[4].slice(1),['existing-column','site-column','','2500','1500','300','350','2700','','']);
+ assert.deepEqual(rows[2].slice(1),['window','north-window','north','','','1600','','1200','1500','950','']);
+ assert.deepEqual(rows[3].slice(1),['door','south-door','south','','','900','','2100','2000','0','']);
+ assert.deepEqual(rows[4].slice(1),['existing-column','site-column','','2500','1500','300','350','2700','','','']);
  assert.match(files.get('panel-envelopes.csv'),/door-1/);assert.match(files.get('review-checks.csv'),/LIGHTING_ELECTRICAL_TEMPLATE_REQUIRED/);
  assert.throws(()=>buildTechnicalPackage({}));assert.throws(()=>buildTechnicalPackage(p,-1));
 });
