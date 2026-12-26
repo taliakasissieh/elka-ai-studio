@@ -26,17 +26,28 @@ function originFor(env){
     return u.protocol==='https:'&&u.origin===env.ELKA2_REVIEW_ORIGIN&&/^elka2-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname)?u.origin:null;
   }catch{return null;}
 }
-function configured(env,fixture){
+// An explicit manual-only review is a separate, fail-closed mode. It uses
+// the same adult approval, free-plan, origin, sign-in, revocation and rate
+// controls, but does not require or use AI or planner bindings. A partially
+// configured *enabled* provider never silently falls back to manual review.
+function reviewMode(env,fixture){
   const a=env.ELKA2_REVIEW_PASSWORD,b=env.ELKA2_SESSION_SECRET;
-  return originFor(env)&&env.ELKA2_ADULT_APPROVED==='true'&&env.ELKA2_FREE_PROVIDER_ENABLED==='true'&&
-    env.ELKA2_FREE_PLAN_CONFIRMED==='true'&&typeof a==='string'&&a.length>=32&&a.length<=512&&
-    typeof b==='string'&&b.length>=32&&b.length<=512&&a!==b&&modelFor(env)&&
-    (fixture||typeof env.ELKA2_AI?.run==='function')&&typeof env.ELKA2_QUOTA?.get==='function'&&
-    typeof env.ELKA2_QUOTA?.idFromName==='function'&&typeof env.ELKA2_PLANNER?.get==='function'&&typeof env.ELKA2_PLANNER?.idFromName==='function'&&typeof env.ELKA2_RATE_LIMITER?.limit==='function'&&typeof env.ELKA2_ASSETS?.fetch==='function';
+  const common=originFor(env)&&env.ELKA2_ADULT_APPROVED==='true'&&env.ELKA2_FREE_PLAN_CONFIRMED==='true'&&
+    typeof a==='string'&&a.length>=32&&a.length<=512&&typeof b==='string'&&b.length>=32&&b.length<=512&&a!==b&&
+    typeof env.ELKA2_QUOTA?.get==='function'&&typeof env.ELKA2_QUOTA?.idFromName==='function'&&
+    typeof env.ELKA2_RATE_LIMITER?.limit==='function'&&typeof env.ELKA2_ASSETS?.fetch==='function';
+  if(!common)return null;
+  if(env.ELKA2_FREE_PROVIDER_ENABLED==='false'&&env.ELKA2_MANUAL_REVIEW_ENABLED==='true')return 'manual';
+  if(env.ELKA2_FREE_PROVIDER_ENABLED!=='true'||(env.ELKA2_MANUAL_REVIEW_ENABLED!==undefined&&env.ELKA2_MANUAL_REVIEW_ENABLED!=='false'))return null;
+  return modelFor(env)&&(fixture||typeof env.ELKA2_AI?.run==='function')&&
+    typeof env.ELKA2_PLANNER?.get==='function'&&typeof env.ELKA2_PLANNER?.idFromName==='function'?'provider':null;
 }
-async function signingKey(env){
+async function signingKey(env,mode){
   const root=await importKey(encoder.encode(env.ELKA2_SESSION_SECRET),['sign']);
-  const derived=await crypto.subtle.sign('HMAC',root,encoder.encode(JSON.stringify(['elka2-private-review-v1',originFor(env),env.ELKA2_REVIEW_PASSWORD])));
+  // Separate session signatures prevent a manual session from becoming a
+  // provider session when the owner changes the explicit runtime flags.
+  const label=mode==='manual'?'elka2-private-review-manual-v1':'elka2-private-review-v1';
+  const derived=await crypto.subtle.sign('HMAC',root,encoder.encode(JSON.stringify([label,originFor(env),env.ELKA2_REVIEW_PASSWORD])));
   return importKey(derived,['sign','verify']);
 }
 const sign=async(key,s)=>hex(await crypto.subtle.sign('HMAC',key,encoder.encode(s)));
@@ -55,13 +66,16 @@ async function auth(req,key){
   if(expiry<=now||expiry>now+TTL||!await crypto.subtle.verify('HMAC',key,bytes(mac),encoder.encode('session:'+id+'.'+ex+'.'+consent)))return null;
   return {id,expiry,consented:consent==='1'};
 }
-function loginPage(status=200,failed=false){
-  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 private adult review</title><main><h1>ELKA 2.0 private adult review</h1><p>Eligible adult account owner only. Sign in privately; online design consent is separate and will be required before a model request.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. سجّل الدخول بشكل خاص، وستُطلب موافقة منفصلة قبل إرسال أي طلب للذكاء الاصطناعي.</p>${failed?'<p role="alert">Sign-in unsuccessful / تعذّر تسجيل الدخول</p>':''}<form action="/review/login" method="post"><label>Private review password / كلمة مرور المراجعة <input type="password" name="password" maxlength="512" required autocomplete="current-password"></label><button type="submit">Sign in / تسجيل الدخول</button></form></main></html>`,
+function loginPage(status=200,failed=false,manual=false){
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 private adult review</title><main><h1>ELKA 2.0 private adult review</h1><p>Eligible adult account owner only. Sign in privately; ${manual?'this review is manual-only and online AI is disabled.':'online design consent is separate and will be required before a model request.'}</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. سجّل الدخول بشكل خاص، ${manual?'هذه مراجعة يدوية فقط والذكاء الاصطناعي عبر الإنترنت معطّل.':'وستُطلب موافقة منفصلة قبل إرسال أي طلب للذكاء الاصطناعي.'}</p>${failed?'<p role="alert">Sign-in unsuccessful / تعذّر تسجيل الدخول</p>':''}<form action="/review/login" method="post"><label>Private review password / كلمة مرور المراجعة <input type="password" name="password" maxlength="512" required autocomplete="current-password"></label><button type="submit">Sign in / تسجيل الدخول</button></form></main></html>`,
     {status,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 function consentPage(consented){
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 cloud design consent</title><main><h1>Online AI design consent / موافقة استخدام الذكاء الاصطناعي</h1><p>Eligible adult account owner only. If you choose to enable genuine online AI for this review session, synthetic demonstration design requests, measured room geometry and anonymous editable component details are sent to Cloudflare Workers AI. Do not submit real customer projects, names, contact details or confidential information. Model responses are proposals only; they require your explicit review before changing any design. The isolated local budget is at most three generation attempts per UTC day, and the verified existing Free account has its own limits. No paid upgrade or fallback is enabled.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. عند اختيار تفعيل الذكاء الاصطناعي عبر الإنترنت لهذه الجلسة، تُرسل طلبات التصميم التجريبية وقياسات الغرفة وتفاصيل الوحدات القابلة للتعديل دون بيانات تعريفية إلى Cloudflare Workers AI. لا ترسل مشاريع عملاء حقيقية أو أسماء أو بيانات اتصال أو معلومات سرّية. نتائج النموذج مقترحات فقط، وتتطلب موافقتك الصريحة قبل تعديل أي تصميم. الحد المحلي ثلاث محاولات توليد في اليوم بتوقيت UTC، وللحساب المجاني المؤكد حدوده الخاصة. لا توجد ترقية مدفوعة أو مزود بديل.</p>${consented?'<p role="status">Online AI consent is already active for this session. / الموافقة مفعّلة لهذه الجلسة.</p><p><a href="/">Return to the studio / العودة إلى الاستوديو</a></p>':'<form method="post" action="/review/consent"><input type="hidden" name="consent" value="elka2-cloud-v1"><button type="submit" name="approved" value="true">I approve online AI for this review / أوافق على استخدام الذكاء الاصطناعي لهذه المراجعة</button></form><p><a href="/">Continue manually without cloud AI / المتابعة يدوياً دون الذكاء الاصطناعي عبر الإنترنت</a></p>'}<form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,
     {status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+}
+function manualReviewPage(){
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 manual review</title><main><h1>Manual-only review / مراجعة يدوية فقط</h1><p>Online AI is disabled. No model request or cloud consent is available in this mode. Only local design tools can be exercised.</p><p lang="ar" dir="rtl">الذكاء الاصطناعي عبر الإنترنت معطّل. لا يمكن إرسال طلب للنموذج أو الموافقة على الخدمة السحابية في هذا الوضع. يمكن تجربة أدوات التصميم المحلية فقط.</p><p><a href="/">Return to studio / العودة إلى الاستوديو</a></p><form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 const redirect=(location,sessionCookie)=>new Response(null,{status:303,headers:{...headers,Location:location,...(sessionCookie?{'Set-Cookie':sessionCookie}:{})}});
 const privateAsset=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
@@ -215,7 +229,7 @@ export function createHandler({fixtureProvider=null}={}){
   const fixture=fixtureProvider!==null;
   return {async fetch(req,env){
     const requestId=crypto.randomUUID(),origin=originFor(env),url=new URL(req.url);
-    if(!configured(env,fixture))return err(503,'not_configured',requestId);
+    const mode=reviewMode(env,fixture);if(!mode)return err(503,'not_configured',requestId);const manual=mode==='manual';
     const api=url.pathname.startsWith('/api/')||req.method==='POST',site=req.headers.get('Sec-Fetch-Site');
     if(url.origin!==origin||url.search||req.headers.get('Origin')&&req.headers.get('Origin')!==origin||
       api&&['cross-site','same-site'].includes(site))return err(403,'origin',requestId);
@@ -227,24 +241,24 @@ export function createHandler({fixtureProvider=null}={}){
     // and static assets at this exact host, but only authenticated sessions
     // can receive protected assets. API CSRF remains strictly enforced.
     if(!['POST','GET','HEAD'].includes(req.method)||api&&req.method==='HEAD')return err(405,'method',requestId);
-    const source=fixture?'fixture':'workers-ai',model=modelFor(env);
+    const source=manual?'manual-review':fixture?'fixture':'workers-ai',model=manual?null:modelFor(env);
     try{
-      const key=await signingKey(env),visitor=(await sign(key,'visitor:'+(req.headers.get('CF-Connecting-IP')||'unknown'))).slice(0,24);
+      const key=await signingKey(env,mode),visitor=(await sign(key,'visitor:'+(req.headers.get('CF-Connecting-IP')||'unknown'))).slice(0,24);
       if(url.pathname==='/review/login'&&req.method==='POST'){
         if(!await rate(env,'elka2-login:'+visitor)||!await rate(env,'elka2-login:global'))return err(429,'rate',requestId);
         const q=await quota(env,'login',visitor);if(!q.allowed)return err(429,'rate',requestId,{resetAt:q.resetAt});
         const form=isForm(req),b=form?await exactForm(req,['password']):await readJSON(req,4096);
         if(!shape(b,['password'])||typeof b.password!=='string'||b.password.length>512)return err(400,'invalid_request',requestId);
         const provided=await crypto.subtle.sign('HMAC',key,encoder.encode('password:'+b.password));
-        if(!await crypto.subtle.verify('HMAC',key,provided,encoder.encode('password:'+env.ELKA2_REVIEW_PASSWORD)))return form?loginPage(401,true):err(401,'auth_required',requestId);
+        if(!await crypto.subtle.verify('HMAC',key,provided,encoder.encode('password:'+env.ELKA2_REVIEW_PASSWORD)))return form?loginPage(401,true,manual):err(401,'auth_required',requestId);
         const expiry=Math.floor(Date.now()/1000)+TTL,v=await mint(key,crypto.randomUUID(),expiry,false);
-        return form?redirect('/review/consent',cookie(v,TTL)):json(200,{adultAuthenticated:true,consented:false,source,requestId},{'Set-Cookie':cookie(v,TTL)});
+        return form?redirect(manual?'/':'/review/consent',cookie(v,TTL)):json(200,{adultAuthenticated:true,consented:false,source,requestId},{'Set-Cookie':cookie(v,TTL)});
       }
       const session=await auth(req,key),sessionQuota=session?await quota(env,'session',visitor,session.id):null,active=sessionQuota?.allowed===true;
       if(!api){
-        if(!active)return ['/', '/index.html','/review/login'].includes(url.pathname)?loginPage():err(401,'auth_required',requestId);
-        if(url.pathname==='/review/login')return redirect(session.consented?'/':'/review/consent');
-        if(url.pathname==='/review/consent')return consentPage(session.consented);
+        if(!active)return ['/', '/index.html','/review/login'].includes(url.pathname)?loginPage(200,false,manual):err(401,'auth_required',requestId);
+        if(url.pathname==='/review/login')return redirect(manual||session.consented?'/':'/review/consent');
+        if(url.pathname==='/review/consent')return manual?manualReviewPage():consentPage(session.consented);
         // Never forward the secret authentication cookie or arbitrary client
         // headers to static asset storage; private no-store response.
         const assetReq=new Request(req.url,{method:req.method});
@@ -256,6 +270,14 @@ export function createHandler({fixtureProvider=null}={}){
         if(form?((await exactForm(req,['logout'])).logout!=='1'):!shape(await readJSON(req,512),[]))return err(400,'invalid_request',requestId);
         await quota(env,'revoke',visitor,session.id);
         return form?redirect('/',cookie('',0)):json(200,{signedOut:true,requestId},{'Set-Cookie':cookie('',0)});
+      }
+      // Reject every cloud endpoint before parsing a body, preparing a
+      // proposal, checking quota usage or contacting a provider. Manual
+      // status is authenticated and intentionally has no model or allowance.
+      if(manual){
+        if(url.pathname==='/api/elka2/status'&&req.method==='GET')return json(200,{enabled:false,adultAuthenticated:true,consented:false,source,model:null,remaining:null,resetAt:null,requestId});
+        if(['/review/consent','/api/elka2/consent','/api/elka2/proposal'].includes(url.pathname))return err(503,'not_configured',requestId);
+        return err(404,'not_found',requestId);
       }
       if(url.pathname==='/review/consent'&&req.method==='POST'){
         if(!isForm(req))return err(400,'invalid_request',requestId);

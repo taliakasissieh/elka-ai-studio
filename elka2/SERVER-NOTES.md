@@ -222,3 +222,7 @@ authorization, genuine provider quality and latency remain unverified.
 
 ### 0.13 sliding scope check
 The real local Wrangler 4.177.0 dry-run and Miniflare workerd smoke now include a measured mirrored sliding wardrobe macro, returned from the SQLite Planner using a synthetic tool result. The exact canonical review has unquoted front/track/hardware surcharge, zero exposed drawers and actual two-track furniture geometry. The model contract validates explicit supported fronts, rejects silent drawer removal/pricing claims, and keeps budget fit unknown while the surcharge is unquoted. All three activation flags remain false; no live provider, real credential, customer data or remote deployment was used.
+
+### Explicit private manual readiness (prepared, not deployed)
+
+The example retains every activation flag false. An eligible adult who specifically authorizes the Free isolated review may choose ELKA2_MANUAL_REVIEW_ENABLED=true with ELKA2_FREE_PROVIDER_ENABLED=false, valid exact origin, adult/Free confirmation, distinct secrets, session ledger/rate/assets. The manual session uses a different signing domain from provider mode; no AI or planner binding, cloud consent, proposal, quota usage or model allowance is accessed. Provider mode is mutually exclusive; incomplete provider setup never silently falls back. A separately authorized model activation still requires the original strict checks, renewed sign-in/consent and owner-only secret rotation. No live inference or account change.

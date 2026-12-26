@@ -82,7 +82,7 @@ function syncWorkspaceShell(){
  for(const [key,selector] of Object.entries(workspaceNodes))$(selector).hidden=key!==leftTab;
  const libraryActive=String(leftTab==='library'&&(!compactWorkspace()||workspaceTab==='chat'));$('#studio-library').setAttribute('aria-pressed',libraryActive);$('#workspace-quick-library').setAttribute('aria-pressed',libraryActive);
  const toggle=$('#studio-mode'),modeLabel=$('#studio-mode-label'),designer=workspaceMode==='designer';toggle.setAttribute('aria-pressed',String(designer));modeLabel.dataset.en=designer?'Designer mode':'Customer mode';modeLabel.dataset.ar=designer?'وضع المصمم':'وضع العميل';modeLabel.textContent=tr(modeLabel.dataset.en,modeLabel.dataset.ar);
- $('#workspace-edit-selected').disabled=!current();
+ $('#workspace-edit-selected').disabled=!current();designerView?.refreshDictation?.();
 }
 function showWorkspace(tab,{left=null,scroll=false,focus=false}={}){
  if(!['chat','design','details'].includes(tab))return false;
@@ -902,7 +902,7 @@ function duplicateSavedProject(id){
  try{const duplicate=projectShelf.duplicate(id,uid(),tr(' · Copy',' · نسخة'));if(openProject(duplicate.project,duplicate.budget??null)){dirty=true;status('Independent copy ready. Save to add it to Projects.','النسخة المستقلة جاهزة. احفظها لإضافتها إلى المشاريع.');return true;}}
  catch{status('Could not duplicate this saved project.','تعذّر نسخ هذا المشروع المحفوظ.',true);}return false;
 }
-function openProjects(){
+function openProjects(){designerView?.stopDictation?.();
  if(!$('#studio').hidden){endFrontPick();endWalk();stopPlanMove();reader.stop();pendingAdd=null;/* Keep current model, selection, history, budget and consultant state. */}
  collectionFurniture?.close?.();$('#studio').hidden=true;$('#welcome').hidden=true;$('#collections-page').hidden=true;$('#projects-page').hidden=false;$('#projects-status').textContent='';
  markNav('projects');renderProjectShelf();window.scrollTo({top:0,behavior:'auto'});return true;
@@ -916,7 +916,7 @@ function syncCollectionTab(tab){
  for(const [key,target]of Object.entries(collectionPanels)){$(target).hidden=key!==tab;const button=$('#collections-tab-'+key);button.setAttribute('aria-selected',String(key===tab));button.tabIndex=key===tab?0:-1;}
  return true;
 }
-function openCollections(tab='furniture',roomKind=null){
+function openCollections(tab='furniture',roomKind=null){designerView?.stopDictation?.();
  if(!Object.hasOwn(collectionPanels,tab))return false;
  if(!$('#studio').hidden){endFrontPick();endWalk();stopPlanMove();reader.stop();pendingAdd=null;/* Pending consultant drafts remain in memory; no project revision or model call. */}
  projectsView?.close?.();$('#studio').hidden=true;$('#welcome').hidden=true;$('#projects-page').hidden=true;$('#collections-page').hidden=false;$('#collections-return-design').hidden=!project;$('#collections-status').textContent='';syncCollectionTab(tab);markNav('collections');
@@ -937,7 +937,7 @@ $('#save').addEventListener('click',save);$('#load').addEventListener('click',lo
 $('#export-technical').addEventListener('click',()=>{if(!project)return;try{const pkg=buildTechnicalPackage(project,activeBudget);const url=URL.createObjectURL(new Blob([pkg.bytes],{type:'application/zip'}));const a=make('a',{href:url,download:pkg.filename});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Preliminary technical ZIP exported. Not for production; factory review required.','تم تصدير الملف التقني المبدئي. غير صالح للتصنيع؛ يلزم تدقيق المصنع.');}catch{status('Could not export the technical review package. Design unchanged.','تعذّر تصدير ملف المراجعة التقنية. لم يتغيّر التصميم.',true);}});
 $('#export').addEventListener('click',()=>{if(!project)return;const data={format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project,estimate:estimate(project),review:reviewProject(project,activeBudget),bom:bom(project)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=make('a',{href:url,download:'elka-concept-'+project.id+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Concept package exported. Factory review required.','تم تصدير ملف التصميم المبدئي. يلزم تدقيق المصنع.')});
 document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||e.defaultPrevented||document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&frontPickEnabled){e.preventDefault();endFrontPick();$('#front-pick-toggle')?.focus({preventScroll:true});return;}if(e.key==='Escape'&&walkState.active){e.preventDefault();endWalk();$('#walk-toggle').focus({preventScroll:true});return;}if(e.key==='Escape'&&$('#plan-group-controls')?.open&&groupUsable()){e.preventDefault();resetGroup(true);return;}if(e.key==='Escape'&&alignment){e.preventDefault();clearAlignment();alignmentStatus('Alignment preview cancelled. Design unchanged.','تم إلغاء معاينة المحاذاة. لم يتغيّر التصميم.');return;}if(e.key==='Escape'&&moveMode){e.preventDefault();if(cancelPlanDrag()){planMoveHint('Movement cancelled. Design unchanged.','تم إلغاء النقل. لم يتغيّر التصميم.');}else stopPlanMove();return;}if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'){pendingAdd=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
-window.addEventListener('resize',()=>{if(frontPickEnabled&&!designVisible())endFrontPick();if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&(readerState==='speaking'||readerState==='paused'))reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
+window.addEventListener('resize',()=>{designerView?.refreshDictation?.();if(frontPickEnabled&&!designVisible())endFrontPick();if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&(readerState==='speaking'||readerState==='paused'))reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
 translate();
 presentationView=mountPresentation({renderPreview,getLanguage:()=>lang,onEdit:(next,details)=>{if(details?.notchDraft){showWorkspace('design');$('#notch-layout-comparison')?.querySelector('summary')?.focus({preventScroll:true});return;}if(details?.aiDraft){showWorkspace('chat',{left:'chat',scroll:true});return;}if(details?.existing){if(project?.id===next.id){mode=details.returnMode==='plan'?'plan':'3d';showWorkspace('design');renderViews();(details.walkPose&&walkState.active?$('#walk-capture'):mode==='plan'?$('#view-plan'):$('#view-3d'))?.focus({preventScroll:true})}return;}if(mayReplace())openProject(next,Number.isFinite(details?.budget)?details.budget:null,details?.draftNote??'');}});
 function renderCurrentDesign(initialView='room'){
@@ -959,7 +959,7 @@ $('#render-selected-detail').addEventListener('click',()=>renderCurrentDesign('d
 $('#walk-capture').addEventListener('click',()=>renderCurrentDesign('walk'));
 const designerMount=$('#ai-panel'),reviewDesignerService=createReviewDesignerService();
 designerView=mountDesignerPanel({
- getProject:()=>project,getLanguage:()=>lang,service:reviewDesignerService,onOpenDesign:()=>showWorkspace('design',{scroll:true}),localActions:['design','plan','estimate','library','materials','compare'],onNavigateLocal:navigateLocalWorkspace,getDesignContext:()=>({budgetJOD:activeBudget,selectedId:selected}),
+ getProject:()=>project,getLanguage:()=>lang,service:reviewDesignerService,dictationOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&(!compactWorkspace()||workspaceTab==='chat')&&!document.querySelector('dialog[open]'),beforeStart:()=>{reader.stop();return true;}},onOpenDesign:()=>showWorkspace('design',{scroll:true}),localActions:['design','plan','estimate','library','materials','compare'],onNavigateLocal:navigateLocalWorkspace,getDesignContext:()=>({budgetJOD:activeBudget,selectedId:selected}),
  onHistory:command=>{if(!project||!['undo','redo'].includes(command))return false;const before=projectRevision(project);command==='undo'?travel(history,future):travel(future,history);return projectRevision(project)!==before;},
  onPrepare:proposal=>validateProposal(project,proposal),
  onPreview:(candidate,title,details)=>presentationView.show(candidate,title,{...details,aiDraft:true}),

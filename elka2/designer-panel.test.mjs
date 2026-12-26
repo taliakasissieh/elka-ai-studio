@@ -628,3 +628,13 @@ await byClass(handlePanel,'designer-preview').click();await byClass(handlePanel,
 assert.equal(handlePanelApplied,1);assert.equal(handlePanelProject.pieces[0].handleSystem,'push-to-open');assert.equal(handlePanelProject.pieces[0].doorHinge,'right');
 assert.notEqual(projectRevision(handlePanelProject),handlePanelRev);
 console.log('PASS: actual handleless-only and combined right hinge remain unquoted through fixture-only finish preview and explicit approval, bilingual budget uncertainty.');
+
+// An authenticated manual-only review is intentionally not a consent flow.
+let manualRequests=0;
+const manualPanel=mountDesignerPanel({root:doc,getProject:()=>project,service:{status:async()=>({enabled:false,adultAuthenticated:true,consented:false,source:'manual-review',model:null,remaining:null,resetAt:null}),proposal:async()=>{manualRequests++;throw Error('must not ask provider');}}});
+assert.equal(await manualPanel.refreshStatus(),false);
+assert.equal(byClass(manualPanel,'designer-request').disabled,true);
+assert.match(byClass(manualPanel,'designer-status').textContent,/not configured/);
+assert.doesNotMatch(byClass(manualPanel,'designer-status').textContent,/must approve/);
+await byClass(manualPanel,'designer-form').submit();assert.equal(manualRequests,0);
+console.log('PASS: authenticated manual review reports disabled provider, not missing consent; no model request enabled.');

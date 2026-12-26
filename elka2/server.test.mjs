@@ -797,3 +797,44 @@ test('actual synthetic authenticated worktop comparison resolves one exact revie
    assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
  }finally{f.db.close();}
 });
+
+test('explicit adult manual-only review signs in, serves private assets, denies every AI endpoint and never reserves model quota',async()=>{
+ const f=fixture();try{
+   f.env.ELKA2_MANUAL_REVIEW_ENABLED='true';f.env.ELKA2_FREE_PROVIDER_ENABLED='false';
+   const planner=f.env.ELKA2_PLANNER;delete f.env.ELKA2_PLANNER;delete f.env.ELKA2_MODEL;
+   const operations=[],quotaBinding=f.env.ELKA2_QUOTA;
+   f.env.ELKA2_QUOTA={...quotaBinding,get:(id)=>{const stub=quotaBinding.get(id);return {fetch:(url,init)=>{operations.push(new URL(url).pathname);return stub.fetch(url,init);}};}};
+   const open=await f.h.fetch(new Request(ORIGIN+'/'),f.env);assert.equal(open.status,200);assert.match(await open.text(),/manual-only/);
+   assert.equal((await f.req('/app.mjs')).status,401);
+   assert.equal((await f.req('/api/elka2/status')).status,401);
+   const signIn=await f.req('/review/login',{password:PASSWORD});assert.equal(signIn.status,200);const loginBody=await signIn.json();assert.equal(loginBody.source,'manual-review');assert.equal(loginBody.consented,false);
+   const s=signIn.headers.get('Set-Cookie').split(';')[0];assert.match(signIn.headers.get('Set-Cookie'),/HttpOnly; Secure; SameSite=Strict/);
+   const asset=await f.req('/app.mjs',undefined,s);assert.equal(asset.status,200);assert.equal(asset.headers.get('Set-Cookie'),null);assert.match(asset.headers.get('Cache-Control'),/no-store/);
+   const st=await f.req('/api/elka2/status',undefined,s);assert.equal(st.status,200);const safe=await st.json();
+   assert.equal(safe.enabled,false);assert.equal(safe.adultAuthenticated,true);assert.equal(safe.consented,false);assert.equal(safe.model,null);assert.equal(safe.remaining,null);assert.equal(safe.resetAt,null);
+   const page=await f.req('/review/consent',undefined,s);assert.equal(page.status,200);const html=await page.text();assert.match(html,/Online AI is disabled/);assert.doesNotMatch(html,/I approve online AI|name="consent"/);
+   for(const [url,data] of [['/api/elka2/consent',{approved:true,consent:CONSENT}],['/review/consent',{approved:true,consent:CONSENT}],['/api/elka2/proposal',body(newProject('kitchen'))]]){
+     const result=await f.req(url,data,s);assert.equal(result.status,503);assert.equal((await result.json()).code,'not_configured');
+   }
+   assert.equal((await f.req('/api/elka2/proposal',body(newProject('kitchen')),s,{Origin:'https://wrong.example'})).status,403);
+   assert.equal(f.calls.length,0);assert.equal(f.plannerCalls.length,0);assert.ok(!operations.includes('/take')&&!operations.includes('/usage'));
+   // A manual cookie cannot become a consented online session on activation.
+   f.env.ELKA2_MANUAL_REVIEW_ENABLED='false';f.env.ELKA2_FREE_PROVIDER_ENABLED='true';f.env.ELKA2_MODEL='@cf/zai-org/glm-4.7-flash';f.env.ELKA2_PLANNER=planner;
+   assert.equal((await f.req('/api/elka2/status',undefined,s)).status,401);
+   assert.equal((await f.req('/api/elka2/proposal',body(newProject('kitchen')),s)).status,401);
+   assert.equal(f.calls.length,0);
+ }finally{f.db.close();}
+});
+test('manual activation is explicit, requires adult Free approval and distinct secrets; mixed or incomplete provider mode fails closed',async()=>{
+ const f=fixture();try{
+   f.env.ELKA2_FREE_PROVIDER_ENABLED='false';
+   assert.equal((await f.req('/review/login',{password:PASSWORD})).status,503);
+   f.env.ELKA2_MANUAL_REVIEW_ENABLED='true';
+   for(const [key,bad] of [['ELKA2_ADULT_APPROVED','false'],['ELKA2_FREE_PLAN_CONFIRMED','false'],['ELKA2_FREE_PROVIDER_ENABLED',undefined],['ELKA2_REVIEW_ORIGIN','https://wrong.example'],['ELKA2_SESSION_SECRET',PASSWORD],['ELKA2_RATE_LIMITER',undefined],['ELKA2_ASSETS',undefined],['ELKA2_QUOTA',undefined]]){
+     const prior=f.env[key];f.env[key]=bad;assert.equal((await f.req('/review/login',{password:PASSWORD})).status,503,key);f.env[key]=prior;
+   }
+   f.env.ELKA2_FREE_PROVIDER_ENABLED='true';assert.equal((await f.req('/review/login',{password:PASSWORD})).status,503,'conflicting flags');
+   f.env.ELKA2_MANUAL_REVIEW_ENABLED='false';delete f.env.ELKA2_PLANNER;assert.equal((await f.req('/review/login',{password:PASSWORD})).status,503,'enabled incomplete provider');
+   assert.equal(f.calls.length,0);assert.equal(f.plannerCalls.length,0);
+ }finally{f.db.close();}
+});

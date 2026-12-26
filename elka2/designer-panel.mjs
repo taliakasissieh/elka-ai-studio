@@ -1,5 +1,6 @@
+import {mountDictation} from './dictation-ui.mjs';
 // ELKA 2.0 designer panel: an explicit, authorized server proposal workflow.
-// No fetch, provider configuration, credentials, login, or microphone lives here.
+// No provider credentials or login lives here; optional dictation has its own local-only module.
 // The owner/minor preview mounts without a service and performs zero requests.
 import { validateClarification } from './ai-contract.mjs';
 import { estimate } from './model.mjs';
@@ -60,7 +61,7 @@ const LOCAL_NAVIGATION=Object.freeze([
   ['estimate','Estimate','التقدير'],['library','Library','المكتبة'],
   ['materials','Materials','المواد'],['compare','Compare finishes','مقارنة التشطيبات']
 ]);
-export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,onNavigateLocal,localActions,renderPreview,onPreview,service=null,testOnly=false}={}){
+export function mountDesignerPanel({root=globalThis.document,getProject,getDesignContext,getLanguage=()=> 'en',onPrepare,onApply,onHistory,onOpenDesign,onNavigateLocal,localActions,renderPreview,onPreview,service=null,testOnly=false,dictationOptions=null}={}){
   if(!root?.createElement||typeof getProject!=='function')throw new TypeError('Designer panel requires document and current project callback');
   const id='elka-designer-'+(++seq),configured=!!service&&typeof service.status==='function'&&typeof service.proposal==='function';
   const el=(tag,cls,text)=>{const e=root.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
@@ -171,8 +172,11 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     if(typeof conversation.scrollTo==='function')conversation.scrollTo({top:conversation.scrollHeight,behavior:'auto'});
   }
   function clearConversation(){messages=[];conversation.replaceChildren();history=[];clarification=null;}
+  const dictation=dictationOptions?mountDictation({getLanguage:lang,isAvailable:()=>!disposed&&!busy()&&!pending&&!clarification&&!!projectOf(getProject)&&dictationOptions.isVisible()===true,beforeStart:dictationOptions.beforeStart,onUse:text=>{const merged=[prompt.value.trim(),text].filter(Boolean).join('\n');if(merged.length>800)return false;return rootEl.setDraftText(merged);}}):null;
+  if(dictation)prompt.after(dictation.element);
   function paint(){
     if(disposed)return;
+    dictation?.update(JSON.stringify([knownRevision,knownContext]));
     rootEl.dir=ar(lang())?'rtl':'ltr';
     eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('ELKA · DESIGN STUDIO','إلكا · استوديو التصميم');
     title.textContent=t('ELKA AI Designer','مصمّم إلكا الذكي');
@@ -252,7 +256,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const n=++ticket;controller=new AbortController();mode='checking';notice='checking';serverStatus=null;paint();
     try{
       const result=await service.status({signal:controller.signal});if(disposed||n!==ticket)return false;
-      if(!authorizedDesignerStatus(result,{testOnly})){clarification=null;notice=result?.adultAuthenticated===true&&!result?.consented?'consent_required':result?.adultAuthenticated===true&&result?.enabled!==true?'not_configured':'auth_required';mode='idle';paint();return false;}
+      if(!authorizedDesignerStatus(result,{testOnly})){clarification=null;notice=result?.adultAuthenticated===true&&result?.enabled!==true?'not_configured':result?.adultAuthenticated===true&&!result?.consented?'consent_required':'auth_required';mode='idle';paint();return false;}
       serverStatus={...result};mode='idle';notice=serverStatus.remaining>0?(clarification?'clarification':'ready'):'quota';paint();return true;
     }catch(error){if(disposed||n!==ticket)return false;mode='idle';notice=errorCode(error);paint();return false;}
     finally{if(n===ticket)controller=null;}
@@ -270,7 +274,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     }catch{if(disposed||n!==ticket||!pending)return false;previewImage.hidden=true;previewImage.removeAttribute('src');mode='idle';notice='preview_failed';paint();return false;}
   }
   async function submit(event){
-    event?.preventDefault?.();syncProject();
+    event?.preventDefault?.();dictation?.stop();syncProject();
     const command=historyIntent();
     if(command&&canType()){
       const beforeProject=projectOf(getProject),prior=revisionOf(beforeProject);let changed=false;
@@ -357,7 +361,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const draft=text.trim().slice(0,800);if(!draft)return false;
     prompt.value=draft;notice='draft_local';paint();return true;
   };
-  rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=cancelPanel;
-  rootEl.dispose=()=>{if(disposed)return;disposed=true;invalidate();clearProposal();clearConversation();};
+  rootEl.refreshProject=syncProject;rootEl.refresh=syncProject;rootEl.setLanguage=paint;rootEl.refreshStatus=refreshStatus;rootEl.cancelPendingRequest=cancelPendingRequest;rootEl.cancel=()=>{dictation?.stop({clear:true});return cancelPanel();};rootEl.stopDictation=()=>dictation?.stop();rootEl.refreshDictation=()=>dictation?.update(JSON.stringify([knownRevision,knownContext]));
+  rootEl.dispose=()=>{if(disposed)return;disposed=true;dictation?.dispose();invalidate();clearProposal();clearConversation();};
   syncProject();return rootEl;
 }

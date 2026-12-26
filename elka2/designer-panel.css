@@ -93,3 +93,13 @@
 .designer-panel .designer-local-action:hover:not(:disabled){background:#ebdec8;border-color:#ab8a61}
 .designer-local-status{margin:0;color:#725638;font-size:12px;line-height:1.45}
 @media(max-width:480px){.designer-panel-compact .designer-local-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.local-dictation{background:#f6f0e5;border:1px solid #d9c8b0;padding:9px;color:#513925;min-width:0}
+.local-dictation summary{min-height:44px;display:flex;align-items:center;font-weight:650;cursor:pointer}
+.local-dictation summary::before{content:'＋';margin-inline-end:8px;color:#9a724b}
+.local-dictation[open] summary::before{content:'−'}
+.local-dictation .dictation-privacy,.local-dictation #dictation-status{font-size:12px;line-height:1.5;margin:8px 0}
+.local-dictation[data-dictation-state=listening] #dictation-status{color:#974123;font-weight:700}
+.local-dictation label{display:block;font-size:13px;margin-top:8px}
+.local-dictation textarea{box-sizing:border-box;width:100%;min-height:85px;background:#fffdf8;border:1px solid #c9b79d;color:#332218;font:inherit;font-size:16px;resize:vertical;padding:8px}
+.dictation-actions{display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
+.dictation-actions button{min-height:44px;flex:1 1 105px}
