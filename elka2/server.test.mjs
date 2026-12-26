@@ -23,6 +23,9 @@ function fixture(){
       if(plannerBehaviour==='strip-lighting-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedLighting;return Response.json(data);
       }
+      if(plannerBehaviour==='strip-rail-quote'&&path==='/resolve'&&response.ok){const data=await response.json();delete data.review.estimate.unquotedRailPositions;return Response.json(data);}
+      if(plannerBehaviour==='strip-rail'&&path==='/resolve'&&response.ok){const data=await response.json();delete data.review.project.pieces[0].railHeightMm;return Response.json(data);}
+      if(plannerBehaviour==='forge-rail-edit'&&path==='/resolve'&&response.ok){const data=await response.json();data.envelope.edits[0]={op:'update',id:data.review.project.pieces[0].id,patch:{railHeightMm:null}};return Response.json(data);}
       if(plannerBehaviour==='strip-handle-system-quote'&&path==='/resolve'&&response.ok){
         const data=await response.json();delete data.review.estimate.unquotedHandleSystems;return Response.json(data);
       }
@@ -837,4 +840,13 @@ test('manual activation is explicit, requires adult Free approval and distinct s
    f.env.ELKA2_MANUAL_REVIEW_ENABLED='false';delete f.env.ELKA2_PLANNER;assert.equal((await f.req('/review/login',{password:PASSWORD})).status,503,'enabled incomplete provider');
    assert.equal(f.calls.length,0);assert.equal(f.plannerCalls.length,0);
  }finally{f.db.close();}
+});
+
+test('custom rail server review preserves exact position and rejects tampering',async()=>{
+ for(const behaviour of ['strip-rail-quote','strip-rail','forge-rail-edit']){
+ const f=fixture();try{
+ const a=await f.consent(await f.login()),p=applyEdit({...newProject('wardrobe'),pieces:[]},{op:'add',piece:{id:'private-rail-server',type:'wardrobe',x:1000,z:1000,w:1200,d:600,h:2600,rotation:0,finish:'walnut',interior:{front:'open',shelves:0,drawers:0,hanging:'long',panelMm:18},railHeightMm:1700}});
+ const b={...body(p),scope:{allowRoomChange:true,allowRemove:true},designContext:{budgetJOD:7000,selectedComponentIndex:0}};f.behave('selected');let r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200);assert.equal(j.review.project.pieces[0].railHeightMm,1700);assert.equal(j.remaining,2);assert.deepEqual(j.review.estimate,estimate(j.review.project));f.plannerBehave(behaviour);r=await f.req('/api/elka2/proposal',b,a);j=await r.json();assert.equal(r.status,503);assert.equal(j.code,'planner_unavailable');assert.equal(j.remaining,1);assert.equal(j.proposal,undefined);
+ }finally{f.db.close();}
+ }
 });

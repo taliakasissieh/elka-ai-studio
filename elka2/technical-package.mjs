@@ -84,6 +84,9 @@ with a leading apostrophe. Exact source text and IDs are in project.json.
 الأسعار إرشادية وليست عرض سعر معتمداً؛ يلزم تدقيق المصنع والمورد.
 ${footprint?'Measured missing-corner footprint: the omitted area is outside the room, not a column or priced construction. Six actual wall runs, net usable floor area and exact outline are in project.json. Inner return openings are not supported. Site measurements and structural verification are required; no structural approval.\n':''}`;
  const hingeNote=customHinges?'Custom hinge side is a visual operation/boring intent only; hardware and fitting unquoted, factory verification required.\n':'';
+ const customRails=b.pieces.filter(row=>row.railEnvelope);
+ const railSchedule=customRails.length?csv(['status','component_id','part','center_height_from_cabinet_floor_mm','local_center_x_mm','local_center_z_mm','visual_span_mm','visual_diameter_mm','hardware_scope'],customRails.map(row=>[STATUS,row.id,row.railEnvelope.part,row.railEnvelope.y,row.railEnvelope.x,row.railEnvelope.z,row.railEnvelope.w,row.railEnvelope.diameter,'visual-only; support and boring unquoted'])):null;
  const files=[{name:'README.txt',text:readme+hingeNote+(customHandles?'Push-to-open is handleless visual intent only; actual mechanism, drilling, fitting and installation unquoted. Supplier/factory verification required.\n':'')},{name:'project.json',text:json(projectData)},{name:'components.csv',text:components},{name:'panel-envelopes.csv',text:panels},{name:'room-measurements.csv',text:room},{name:'review-checks.csv',text:checks}];
+ if(railSchedule){files[0].text+='Custom rail center envelopes are visual-only placement intent, not drilling/hardware specifications. Supports, boring and fitting unquoted; factory review required.\n';files.push({name:'rail-envelopes.csv',text:railSchedule});}
  return {filename:'elka-technical-review-'+p.id+'.zip',files,bytes:storedZip(files)};
 }

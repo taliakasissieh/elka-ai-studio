@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -888,3 +888,29 @@ pauseReader.dispose();
 assert.equal(pauseReader.supportsPause(),false);
 assert.equal(pauseReader.resume(),false);
 console.log('PASS: native pause/resume same utterance, rapid controls guarded, stop/hide/pagehide while paused, stale terminal event ignored, unsupported/no-op fail closed, AR/JOD/fils remains exact and no unwanted restart.');
+
+// Custom actual wardrobe rail centre is localized in mm; independent
+// shelf and LED quote flags remain incomplete and canonical reset is exact.
+let railVoice=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',id:'private-rail-voice',x:1000,z:1000,w:1200,h:2600,d:600,rotation:90,interior:{front:'open',shelves:2,drawers:0,hanging:'long'},shelfHeightsMm:[1800,2200],lighting:'vertical-led'}});
+const railVoiceBase=structuredClone(railVoice),railVoiceQ0=estimate(railVoiceBase);
+assert.equal(unquotedRailPositionNote(railVoice),'');
+railVoice=applyEdit(railVoice,{op:'update',id:'private-rail-voice',patch:{railHeightMm:1700}});
+const railQ=estimate(railVoice),railEn=designSpeechSummary(railVoice,{estimate:railQ}),railAr=designSpeechSummary(railVoice,{lang:'ar-JO',estimate:railQ});
+assert.equal(railQ.total,railVoiceQ0.total);
+assert.deepEqual(railQ.unquotedRailPositions,[{id:'private-rail-voice',type:'wardrobe',railHeightMm:1700,reason:'CUSTOM_RAIL_POSITION_SUPPORT_UNQUOTED'}]);
+assert.match(railEn,/Custom clothes rail centre height from the cabinet base: Custom wardrobe 1: 1700 millimetres/);
+assert.match(railEn,/Actual rail hardware, supports, drilling and fitting are unquoted/);
+assert.match(railEn,/Custom drilling, attachments and shelf supports are unquoted/);
+assert.match(railEn,/LED strips, drivers, wiring and installation are unquoted/);
+assert.match(railEn,/Illustrative priced subtotal/);
+assert.match(railAr,/ارتفاع مركز قضيب تعليق الملابس المخصص من قاعدة الخزانة: خزانة مخصصة ١: ١٧٠٠ مليمتر/);
+assert.match(railAr,/ملحقات قضيب التعليق الفعلية والدعامات والتخريم والتثبيت الخاص غير مسعّرة/);
+assert.match(railAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(railEn+railAr,/private-rail-voice/);
+assert.match(designSpeechSummary(railVoice,{estimate:1250.25}),/1250 Jordanian dinars and 250 fils/);
+assert.match(designSpeechSummary(railVoice,{lang:'ar-JO',estimate:1250.25}),/١٢٥٠ دينار أردني و٢٥٠ فلس/);
+assert.equal(unquotedRailPositionNote({pieces:[{...railVoice.pieces[0],railHeightMm:400}]}),'');
+railVoice=applyEdit(railVoice,{op:'update',id:'private-rail-voice',patch:{railHeightMm:null}});
+assert.deepEqual(railVoice,railVoiceBase);
+assert.equal(designSpeechSummary(railVoice,{estimate:estimate(railVoice)}),designSpeechSummary(railVoiceBase,{estimate:railVoiceQ0}));
+console.log('PASS actual custom rail centre exact bilingual heights, baseline unchanged, concurrent shelf/LED unquoted and exact JOD/fils, invalid suppressed, canonical automatic reset.');

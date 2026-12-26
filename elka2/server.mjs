@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification} from './ai-contract.mjs';
-import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation} from './ai.mjs';
+import {projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -156,6 +156,8 @@ async function plannerCall(env,operation,input){
       validateManualDoorHingePreservation(input.project,r.project);
       validateHandleSystemQuote(r.project,r.estimate);
       validateManualHandleSystemPreservation(input.project,r.project);
+      validateRailPositionQuote(r.project,r.estimate);
+      validateManualRailPositionPreservation(input.project,r.project);
       if(e.edits.some(x=>x.op==='add'&&own(x.piece??{},'lighting')||x.op==='update'&&own(x.patch??{},'lighting'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.lighting==='vertical-led')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'tableProfile')||x.op==='update'&&own(x.patch??{},'tableProfile'))||
@@ -168,6 +170,8 @@ async function plannerCall(env,operation,input){
          own(e,'layout')&&input.project.pieces.some(p=>typeof p.glazingProfile==='string'&&p.glazingProfile!=='standard')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'shelfHeightsMm')||x.op==='update'&&own(x.patch??{},'shelfHeightsMm'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.shelfHeightsMm?.length)||
+         e.edits.some(x=>x.op==='add'&&own(x.piece??{},'railHeightMm')||x.op==='update'&&own(x.patch??{},'railHeightMm'))||
+         own(e,'layout')&&input.project.pieces.some(p=>own(p,'railHeightMm'))||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'handleSystem')||x.op==='update'&&own(x.patch??{},'handleSystem'))||
          own(e,'layout')&&input.project.pieces.some(p=>own(p,'handleSystem'))||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'doorHinge')||x.op==='update'&&own(x.patch??{},'doorHinge'))||

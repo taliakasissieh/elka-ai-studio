@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor } from './model.mjs';
+import { CATALOG, interiorFor, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns, validateRoomUtilities } from './room-features.mjs';
 import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
@@ -189,6 +189,20 @@ export function unquotedHandleSystemNote(project,lang='en'){
   return ar?`وحدات بواجهات دون مقابض (مظهر فتح بالضغط): ${names}. هذا خيار بصري، وليس آلية فتح بالضغط معتمدة. التقدير يعتمد على السعر الأساسي للمقابض القياسية. آليات الفتح بالضغط والتخريم والتركيب الخاص غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
     `Units with handleless fronts (push-to-open appearance): ${names}. This is visual intent, not a verified push-to-open mechanism. The estimate uses the standard handle baseline. Push-to-open hardware, drilling and installation are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
 }
+// Custom rail center positions are conceptual measurements from cabinet
+// base. Actual brackets, hardware and drilling require factory verification.
+export function unquotedRailPositionNote(project,lang='en'){
+  const ar=localeFor(lang)==='ar-JO', heights=[];
+  for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
+    if(p?.type!=='wardrobe'||!Number.isInteger(p.railHeightMm))continue;
+    try{const value=railHeightFor(p);if(value===p.railHeightMm)heights.push(value);}catch{}
+  }
+  if(!heights.length)return '';
+  const n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
+  const names=heights.map((v,i)=>ar?`خزانة مخصصة ${n.format(i+1)}: ${n.format(v)} مليمتر`:`Custom wardrobe ${n.format(i+1)}: ${n.format(v)} millimetres`).join(ar?'؛ ':'; ');
+  return ar?`ارتفاع مركز قضيب تعليق الملابس المخصص من قاعدة الخزانة: ${names}. التقدير يعتمد على السعر الأساسي لموضع قضيب التعليق القياسي. ملحقات قضيب التعليق الفعلية والدعامات والتخريم والتثبيت الخاص غير مسعّرة وتحتاج إلى تحقق وتسعير منفصل من المورد والمصنع. لا يمكن تأكيد ملاءمة الميزانية الإجمالية.`:
+    `Custom clothes rail centre height from the cabinet base: ${names}. The estimate uses the standard rail-position baseline. Actual rail hardware, supports, drilling and fitting are unquoted and require separate supplier and factory verification and pricing. Full budget fit cannot be confirmed.`;
+}
 // Laundry machines are editable space envelopes, not priced appliance
 // purchases or installation/services. Count the actual model, even when a
 // caller supplies only the numeric subtotal rather than full quote metadata.
@@ -347,7 +361,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   text += openings.door||openings.window?(ar?` الفتحات المقاسة المسجّلة: الأبواب ${n.format(openings.door)}، النوافذ ${n.format(openings.window)}.`:` Recorded measured openings: doors ${n.format(openings.door)}, windows ${n.format(openings.window)}.`):(ar?' لا توجد فتحات مقاسة مسجّلة؛ يلزم التحقق من الموقع.':' No measured openings recorded; site verification is required.');
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote);
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote);
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -365,6 +379,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate } = {}) {
   if(shelfPositionNote)text += ' '+shelfPositionNote;
   if(doorHingeNote)text += ' '+doorHingeNote;
   if(handleSystemNote)text += ' '+handleSystemNote;
+  if(railPositionNote)text += ' '+railPositionNote;
   if(laundryNote)text += ' '+laundryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){

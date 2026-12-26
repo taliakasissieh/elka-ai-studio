@@ -629,6 +629,33 @@ assert.equal(handlePanelApplied,1);assert.equal(handlePanelProject.pieces[0].han
 assert.notEqual(projectRevision(handlePanelProject),handlePanelRev);
 console.log('PASS: actual handleless-only and combined right hinge remain unquoted through fixture-only finish preview and explicit approval, bilingual budget uncertainty.');
 
+// Rail-only uncertainty is independent of other unquoted options. Synthetic
+// finish proposal preserves exact manual centre height through explicit apply.
+let railPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',w:1200,d:600,h:2600,x:500,z:500,finish:'walnut',interior:{front:'open',shelves:0,drawers:0,hanging:'short'},railHeightMm:1250}}),railPanelLang='en',railPanelApplied=0;
+const railPanelRev=projectRevision(railPanelProject);
+const railPanel=mountDesignerPanel({root:doc,getProject:()=>railPanelProject,getLanguage:()=>railPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:railPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(railPanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].railHeightMm,1250);return true;},
+ onApply:(proposal,review)=>{railPanelApplied++;railPanelProject=approveProposal(railPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(railPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(railPanel,'designer-current-warning').textContent,/1250 millimetres/);
+await railPanel.refreshStatus();byClass(railPanel,'designer-prompt').value='Change selected finish';await byClass(railPanel,'designer-form').submit();
+assert.equal(projectRevision(railPanelProject),railPanelRev);
+assert.equal(byClass(railPanel,'designer-review').hidden,false);
+assert.match(byClass(railPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(railPanel,'designer-review-note').textContent,/Actual rail hardware, supports, drilling and fitting are unquoted/);
+assert.match(byClass(railPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+assert.doesNotMatch(byClass(railPanel,'designer-budget-note').textContent,/Priced scope is within the target/);
+railPanelLang='ar';railPanel.setLanguage();
+assert.match(byClass(railPanel,'designer-current-warning').textContent,/١٢٥٠ مليمتر/);
+assert.match(byClass(railPanel,'designer-review-note').textContent,/ملحقات قضيب التعليق الفعلية والدعامات والتخريم والتثبيت الخاص غير مسعّرة/);
+assert.match(byClass(railPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(railPanel,'designer-preview').click();await byClass(railPanel,'designer-apply').click();
+assert.equal(railPanelApplied,1);assert.equal(railPanelProject.pieces[0].railHeightMm,1250);
+assert.notEqual(projectRevision(railPanelProject),railPanelRev);
+console.log('PASS rail-only unquoted scope stays incomplete, exact custom centre preserved through fixture-only finish preview and explicit approval, EN/AR budget uncertainty.');
+
 // An authenticated manual-only review is intentionally not a consent flow.
 let manualRequests=0;
 const manualPanel=mountDesignerPanel({root:doc,getProject:()=>project,service:{status:async()=>({enabled:false,adultAuthenticated:true,consented:false,source:'manual-review',model:null,remaining:null,resetAt:null}),proposal:async()=>{manualRequests++;throw Error('must not ask provider');}}});
