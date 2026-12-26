@@ -200,3 +200,25 @@ for(const result of [
  displayModal.close();
 }
 console.log('PASS actual display styling disclosure, pure and fallback suppression, EN/AR.');
+
+// Table styling is measured optional scene detail, not editable products.
+let tableResult={quality:'enhanced',styled:true,tableStyling:true};
+const tableModal=mountPresentation({root,getLanguage:()=>lang,renderPreview:()=>({dataURL:'data:image/png;base64,abc=',...tableResult})});
+lang='en';assert.equal(await tableModal.show(opticsProject,'Table styling'),true);
+const tableStage=root.body.children.at(-1).children[1];
+assert.equal(tableStage.attrs['data-table-styling'],'true');
+assert.equal(tableStage.attrs['data-display-styling'],'false');
+assert.match(tableStage.children[1].textContent,/Table settings and tabletop accessories are illustrative styling only; not editable products, not included in the estimate or BOM, and not proof of seating capacity/);
+lang='ar';tableModal.setLanguage();assert.match(tableStage.children[1].textContent,/تنسيق المائدة وإكسسوارات أسطح الطاولات للعرض التوضيحي فقط/);tableModal.close();
+lang='en';
+for(const result of [
+ {quality:'enhanced',styled:false,tableStyling:true},
+ {quality:'concept',styled:true,tableStyling:true},
+ {quality:'enhanced',styled:true,tableStyling:false}
+]){
+ tableResult=result;assert.equal(await tableModal.show(opticsProject,'No table styling'),true);
+ assert.equal(tableStage.attrs['data-table-styling'],'false');
+ assert.doesNotMatch(tableStage.children[1].textContent,/Table settings and tabletop accessories are illustrative styling only/);
+ tableModal.close();
+}
+console.log('PASS actual table styling disclosure, pure and fallback suppression, EN/AR.');

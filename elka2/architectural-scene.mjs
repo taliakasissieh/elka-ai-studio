@@ -57,6 +57,71 @@ export function displayStylingPlan(project,{excludeIds=[]}={}){
  }
  return props;
 }
+// Original optional tabletop compositions. Derive place settings from
+// actually measured, correctly facing chair/table pairs, never a seat count
+// or a fabricated appliance/furniture item. All coordinates are mm.
+export function tableStylingPlan(project){
+ const settings=[],coffee=[],props=[];
+ if(!Array.isArray(project?.pieces)||!project.room||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0)||!['dining','living'].includes(project.kind))return {settings,coffee,props};
+ const rooms=project.pieces.map(p=>({p,b:bounds(p)})),topY=p=>baseY(p)+p.h,theta=p=>(p.rotation??0)*Math.PI/180;
+ const world=(table,lx,lz)=>{const b=bounds(table),a=theta(table);return {x:b.x+b.w/2+lx*Math.cos(a)+lz*Math.sin(a),z:b.z+b.d/2-lx*Math.sin(a)+lz*Math.cos(a)};};
+ const occupied=(table,x,z,w,d,h,y=topY(table))=>y+h>project.room.h||rooms.some(({p,b})=>p!==table&&overlap(x-w/2,w,b.x,b.w)&&overlap(z-d/2,d,b.z,b.d)&&overlap(y,h,baseY(p),p.h));
+ const footprint=(p)=>p.rotation%180?{w:p.d,d:p.w}:{w:p.w,d:p.d};
+ const conflict=(a,b)=>{const A=footprint(a),B=footprint(b);return overlap(a.x-A.w/2,A.w,b.x-B.w/2,B.w)&&overlap(a.z-A.d/2,A.d,b.z-B.d/2,B.d);};
+ const make=(table,{x,z,y=topY(table),rotation=table.rotation??0,kind,w,h,d,part,chairId=null,support='table',color})=>({tableId:table.id,chairId,part,kind,x,y,z,w,h,d,rotation,support,color});
+ if(project.kind==='dining'){
+  const tables=rooms.filter(q=>q.p.type==='dining-table'&&q.p.w>=1200&&q.p.d>=800).slice(0,2),chairs=rooms.filter(q=>q.p.type==='chair'),candidates=[];
+  for(const {p:table,b} of tables){
+   const a=theta(table),ca=Math.cos(a),sa=Math.sin(a),cx=b.x+b.w/2,cz=b.z+b.d/2;
+   for(const {p:chair,b:cb} of chairs){
+    // The chair's actual +Z forward direction in the table's local frame.
+    const rel=((chair.rotation-table.rotation)%360+360)%360,dx=cb.x+cb.w/2-cx,dz=cb.z+cb.d/2-cz,lx=dx*ca-dz*sa,lz=dx*sa+dz*ca;
+    let side,gap,sx,sz;
+    if(rel===0){side='north';gap=-table.d/2-(lz+chair.d/2);sx=lx;sz=-table.d/2+180;}
+    else if(rel===180){side='south';gap=lz-chair.d/2-table.d/2;sx=lx;sz=table.d/2-180;}
+    else if(rel===90){side='west';gap=-table.w/2-(lx+chair.d/2);sx=-table.w/2+180;sz=lz;}
+    else if(rel===270){side='east';gap=lx-chair.d/2-table.w/2;sx=table.w/2-180;sz=lz;}else continue;
+    if(gap<-.0001||gap>300||baseY(chair)!==baseY(table))continue;
+    const sw=330,sd=290,halfX=(rel%180?sd:sw)/2,halfZ=(rel%180?sw:sd)/2;
+    if(Math.abs(sx)+halfX>table.w/2-30||Math.abs(sz)+halfZ>table.d/2-30)continue;
+    const pos=world(table,sx,sz),r=chair.rotation??0,fp=r%180?{w:sd,d:sw}:{w:sw,d:sd};
+    if(occupied(table,pos.x,pos.z,fp.w,fp.d,125))continue;
+    candidates.push({table,chair,side,gap,lx:sx,lz:sz,...pos,y:topY(table),w:sw,d:sd,rotation:r});
+   }
+  }
+  // Closest eligible table owns a chair. Conservative no-overlap of full
+  // setting rectangles; no automatic scaling or invented place counts.
+  candidates.sort((a,b)=>a.gap-b.gap||String(a.table.id).localeCompare(String(b.table.id))||String(a.chair.id).localeCompare(String(b.chair.id)));
+  const assigned=new Set(),perTable=new Map();
+  for(const s of candidates){
+   if(settings.length>=8||assigned.has(s.chair.id)||(perTable.get(s.table.id)||0)>=6||settings.some(v=>conflict(v,s)))continue;
+   assigned.add(s.chair.id);perTable.set(s.table.id,(perTable.get(s.table.id)||0)+1);
+   const {table,chair,...rest}=s,seatId=table.id+'-'+chair.id;settings.push({...rest,tableId:table.id,chairId:chair.id,seatId});
+   const a=s.rotation*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),part='table-style-'+chair.id;
+   const item=(kind,w,d,h,lx,lz,y,color,support)=>make(table,{x:s.x+lx*ca+lz*sa,z:s.z-lx*sa+lz*ca,y,rotation:s.rotation,kind,w,h,d,part:part+'-'+kind,chairId:chair.id,color,support});
+   props.push(item('placemat',330,290,3,0,0,s.y,'#bcad96','table'));
+   props.push(item('plate',240,240,22,0,-10,s.y+3,'#eee6d5',part+'-placemat'));
+   props.push(item('glass',62,62,109,118,97,s.y+3,'#c4b7a4',part+'-placemat'));
+   props.push(item('fork',14,150,4,-140,-15,s.y+3,'#a99b88',part+'-placemat'));
+   props.push(item('knife',14,150,4,140,-15,s.y+3,'#a99b88',part+'-placemat'));
+  }
+  // One low, unobtrusive ceramic bowl on the actual clear table center,
+  // replacing the previous generic tall vase only when new settings emit.
+  for(const {p:table} of tables){if((perTable.get(table.id)||0)<2)continue;const pos=world(table,0,0),item=make(table,{...pos,kind:'center-bowl',w:192,d:192,h:72,part:'table-style-center',color:'#d6c6ab'});if(!settings.some(v=>conflict(v,item))&&!occupied(table,pos.x,pos.z,192,192,72))props.push(item);}
+ }
+ if(project.kind==='living')for(const {p:table} of rooms.filter(q=>q.p.type==='coffee-table').slice(0,2)){
+  if(table.w<850||table.d<440)continue;
+  const tw=Math.min(380,Math.floor(table.w*.42)),td=Math.min(245,Math.floor(table.d*.52)),lx=-table.w*.15,lz=-table.d*.025;
+  if(tw<300||td<210||Math.abs(lx)+tw/2>table.w/2-35||Math.abs(lz)+td/2>table.d/2-35)continue;
+  const pos=world(table,lx,lz),fp=table.rotation%180?{w:td,d:tw}:{w:tw,d:td};
+  if(occupied(table,pos.x,pos.z,fp.w,fp.d,150))continue;
+  const tray=make(table,{...pos,kind:'tray',w:tw,d:td,h:14,part:'table-style-coffee-tray',color:'#75604d'});
+  const bookPos=world(table,lx-tw*.21,lz),vasePos=world(table,lx+tw*.25,lz+td*.08),book=make(table,{...bookPos,y:tray.y+6,kind:'book-flat',w:150,d:110,h:19,part:'table-style-coffee-book',color:'#c3b29a',support:tray.part}),vase=make(table,{...vasePos,y:tray.y+6,kind:'coffee-vase',w:94,d:94,h:128,part:'table-style-coffee-vase',color:'#e2d6bf',support:tray.part});
+  if(conflict(book,vase))continue;
+  coffee.push({tableId:table.id,...pos,w:tw,d:td,y:tray.y,rotation:table.rotation??0});props.push(tray,book,vase);
+ }
+ return {settings,coffee,props};
+}
 // Deterministic plan uses measured wall cells and actual project footprints.
 // Art never covers doors/windows or the face of existing furniture.
 export function architecturalContext(project, angle=.58, fullWalls=true){
@@ -132,7 +197,14 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   if(w>=350&&d>=350)rug={x,z,w,d};
  }
  const table=f.find(q=>q.p.type==='island')||f.find(q=>q.p.type==='dining-table')||f.find(q=>q.p.type==='coffee-table')||f.find(q=>q.p.type==='console')||f.find(q=>q.p.type==='side-table');
- const accessory=table&&table.b.w>=400&&table.b.d>=350?{x:table.b.x+table.b.w/2,z:table.b.z+table.b.d/2,y:baseY(table.p)+table.p.h,size:Math.min(table.b.w,table.b.d)}:null;
+ let accessory=null;
+ if(table&&table.b.w>=400&&table.b.d>=350){
+  const x=table.b.x+table.b.w/2,z=table.b.z+table.b.d/2,y=baseY(table.p)+table.p.h,size=Math.min(table.b.w,table.b.d),s=Math.min(160,size*.25),rad=Math.max(100,s*.58+6),height=s+140;
+  // The older optional generic centerpiece is still retained where it
+  // genuinely fits; never fall back to a vase through a measured ceiling
+  // or an elevated component when a new table composition is skipped.
+  if(y+height<=r.h&&!f.some(q=>q!==table&&overlap(x-rad,rad*2,q.b.x,q.b.w)&&overlap(z-rad,rad*2,q.b.z,q.b.d)&&overlap(y,height,baseY(q.p),q.p.h)))accessory={id:table.p.id,x,z,y,size};
+ }
  // Optional, unpriced sculptural lamps on actual bedside surfaces. Fit the
  // tabletop and skip any other furniture occupying the candidate lamp volume.
  const bedsideLamps=kind==='bedroom'?f.filter(q=>q.p.type==='bedside').slice(0,4).flatMap(q=>{
@@ -192,8 +264,8 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  const above=f.find(q=>['dining-table','island'].includes(q.p.type));
  const pendant=above&&r.h>=2400?{x:above.b.x+above.b.w/2,z:above.b.z+above.b.d/2,top:r.h,bottom:Math.max(above.p.h+800,r.h-560),width:Math.min(above.b.w,650)}:r.h>=2400&&['bedroom','living','dressing','wardrobe'].includes(kind)?{x:r.w/2,z:r.d/2,top:r.h,bottom:r.h-290,width:470,kind:'ceiling'}:null;
  const pendants=pendant?(above?.p.type==='island'&&Math.max(above.b.w,above.b.d)>=1600?[-1,1].map(sign=>({...pendant,x:pendant.x+(above.b.w>=above.b.d?sign*390:0),z:pendant.z+(above.b.d>above.b.w?sign*390:0),width:360})):[pendant]):[];
- const displayProps=displayStylingPlan(project,{excludeIds:officeBooks.map(b=>b.id)});
- return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces,vanityAccents,displayProps};
+ const displayProps=displayStylingPlan(project,{excludeIds:officeBooks.map(b=>b.id)}),tableProps=tableStylingPlan(project).props;
+ return {walls,palette,fav,art,rug,accessory,pendant,pendants,backsplash,underlights,bedsideLamps,mediaScreens,mediaVignettes,officeAccents,officeBooks,entrySconces,vanityAccents,displayProps,tableProps};
 }
 function canvasTexture(THREE,resources,kind,colors,variant=''){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=kind==='art'?192:256;const c=canvas.getContext('2d');
@@ -248,8 +320,47 @@ export function addDisplayStyling(THREE,scene,props,resources){
  }
  counts.objects=emitted.size;counts.pieces=pieces.size;return counts;
 }
-export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls,siteOpenings=false,displayStyling=true},resources){
- if(!project.pieces.length)return {displayStyling:{pieces:0,objects:0,books:0,ceramics:0,tableware:0}};
+// Actual procedural table objects; all separate from editable/native
+// furniture geometry. Each declared prop bounds encloses the rendered mesh,
+// and the mat/tray support planes are measured from the actual tabletop.
+export function addTableStyling(THREE,scene,props,resources){
+ const tableIds=new Set(),objects=new Set(),seats=new Set(),coffeeTables=new Set(),materials=new Map();
+ const mat=(color,roughness=.72,metalness=0,extra={})=>{const key=color+'|'+roughness+'|'+metalness+'|'+JSON.stringify(extra);if(!materials.has(key)){const m=new THREE.MeshStandardMaterial({color,roughness,metalness,...extra});resources.push(m);materials.set(key,m);}return materials.get(key);};
+ for(const p of props||[]){
+  const x=p.x/1000,y=p.y/1000,z=p.z/1000,w=p.w/1000,h=p.h/1000,d=p.d/1000,a=p.rotation*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+  if(![x,y,z,w,h,d,a].every(Number.isFinite)||Math.min(w,h,d)<=0)continue;
+  const mesh=(geo,material,lx=0,ly=0,lz=0,cast=true)=>{resources.push(geo);const o=new THREE.Mesh(geo,material);o.position.set(x+lx*ca+lz*sa,y+ly,z-lx*sa+lz*ca);o.rotation.y=a;o.castShadow=cast;o.receiveShadow=true;o.userData.tableStyling={tableId:p.tableId,chairId:p.chairId,part:p.part,kind:p.kind};scene.add(o);return o;};
+  const box=(bw,bh,bd,m,lx,ly,lz,cast=true)=>mesh(new THREE.BoxGeometry(bw,bh,bd),m,lx,ly,lz,cast);
+  const m=mat(p.color,p.kind==='placemat'?1:.51),radius=Math.min(w,d)/2;
+  if(p.kind==='placemat'){
+   box(w,h,d,m,0,h/2,0,false);
+  }else if(['plate','center-bowl','coffee-vase','glass'].includes(p.kind)){
+   const profile=p.kind==='plate'?[[0,0],[.48,0],[.56,.14],[.86,.46],[.99,.77],[1,1],[.93,.98],[.78,.48],[.48,.27],[0,.27]]:p.kind==='center-bowl'?[[0,0],[.52,0],[.63,.08],[.90,.44],[1,.94],[.98,1],[.89,.99],[.85,.89],[.70,.43],[.45,.16],[0,.16]]:p.kind==='coffee-vase'?[[0,0],[.48,0],[.78,.055],[1,.29],[.84,.67],[.40,.90],[.46,1],[.33,1],[.31,.91],[.47,.64],[.61,.28],[.42,.10],[0,.10]]:[[0,0],[.66,0],[.71,.035],[.96,.14],[1,.87],[.91,1],[.82,1],[.89,.86],[.85,.16],[.61,.075],[0,.075]];
+   const material=p.kind==='glass'?mat('#e4ded4',.14,.02,{transparent:true,opacity:.18,depthWrite:false,side:THREE.FrontSide}):m;
+   mesh(new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(radius*r,h*y)),32),material,0,0,0,p.kind!=='glass');
+  }else if(p.kind==='fork'||p.kind==='knife'){
+   const metal=mat(p.color,.27,.76),handleH=h*.8;
+   if(p.kind==='fork'){
+    box(w*.60,handleH,d*.59,metal,0,handleH/2,-d*.20);box(w,h,d*.22,metal,0,h/2,d*.18);
+    for(const i of [-1,0,1])box(w*.19,h*.66,d*.21,metal,i*w*.36,h*.33,d*.395);
+   }else{
+    box(w*.80,h,d*.50,metal,0,h/2,-d*.25);box(w,h*.61,d*.50,metal,0,h*.305,d*.25);
+   }
+  }else if(p.kind==='tray'){
+   const floor=.006,rim=.007;box(w,floor,d,m,0,floor/2,0,true);
+   for(const sign of [-1,1]){box(rim,h-floor,d,m,sign*(w-rim)/2,floor+(h-floor)/2,0);box(w-2*rim,h-floor,rim,m,0,floor+(h-floor)/2,sign*(d-rim)/2);}
+   coffeeTables.add(p.tableId);
+  }else if(p.kind==='book-flat'){
+   const cover=.0024,spine=.004,page=mat('#e6ddca',.9);
+   box(w,cover,d,m,0,cover/2,0);box(w,cover,d,m,0,h-cover/2,0);
+   box(w,h-2*cover,spine,m,0,h/2,d/2-spine/2);box(w-.004,h-2*cover,d-spine-.003,page,0,h/2,-spine/2-.0015);
+  }else continue;
+  tableIds.add(p.tableId);objects.add(p.tableId+'|'+p.part);if(p.chairId)seats.add(p.tableId+'|'+p.chairId);
+ }
+ return {pieces:tableIds.size,objects:objects.size,settings:seats.size,coffeeTables:coffeeTables.size};
+}
+export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWalls,siteOpenings=false,displayStyling=true,tableStyling=true},resources){
+ if(!project.pieces.length)return {displayStyling:{pieces:0,objects:0,books:0,ceramics:0,tableware:0},tableStyling:{pieces:0,objects:0,settings:0,coffeeTables:0}};
  const r=project.room,plan=architecturalContext(project,angle,fullWalls),[accent,cream,dark]=plan.palette,materials=new Map();
  const mat=(color,extra={})=>{const key=color+'|'+JSON.stringify(Object.keys(extra));if(!Object.keys(extra).length&&materials.has(key))return materials.get(key);const m=new THREE.MeshStandardMaterial({color,roughness:.78,...extra});resources.push(m);if(!Object.keys(extra).length)materials.set(key,m);return m;};
  const mesh=(g,m,x,y,z)=>{resources.push(g);const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.receiveShadow=true;scene.add(o);return o;};
@@ -304,7 +415,9 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
   plane(a.wall,x+w/2,y+t/2,w,t,frameMat,.006);plane(a.wall,x+w/2,y+h-t/2,w,t,frameMat,.006);
   for(const at of [x+t/2,x+w-t/2,x+w/2])plane(a.wall,at,y+h/2,t,h,frameMat,.006);
  }
- if(plan.accessory){const a=plan.accessory,s=Math.min(.16,a.size/1000*.25),x=a.x/1000,y=a.y/1000,z=a.z/1000;
+ const tableCounts=tableStyling!==false?addTableStyling(THREE,scene,plan.tableProps,resources):{pieces:0,objects:0,settings:0,coffeeTables:0};
+ const styledTableIds=new Set(scene.children.filter(m=>m.userData?.tableStyling).map(m=>m.userData.tableStyling.tableId));
+ if(plan.accessory&&!styledTableIds.has(plan.accessory.id)){const a=plan.accessory,s=Math.min(.16,a.size/1000*.25),x=a.x/1000,y=a.y/1000,z=a.z/1000;
   const vase=mat('#b59673',{roughness:.42}),leaf=mat('#718268');
   const profile=[new THREE.Vector2(0,0),new THREE.Vector2(s*.45,0),new THREE.Vector2(s*.58,s*.20),new THREE.Vector2(s*.49,s*.72),new THREE.Vector2(s*.27,s*.92),new THREE.Vector2(s*.25,s),new THREE.Vector2(0,s)];
   mesh(new THREE.LatheGeometry(profile,22),vase,x,y+.002,z).castShadow=true;
@@ -399,5 +512,5 @@ export function addArchitecturalStyling(THREE,scene,project,{angle,room,fullWall
    }
   }
  }
- return {displayStyling:displayCounts};
+ return {displayStyling:displayCounts,tableStyling:tableCounts};
 }
