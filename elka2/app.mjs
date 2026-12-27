@@ -1,3 +1,5 @@
+import {mountRecordedLocalAI} from './recorded-local-ai.mjs';
+import {recordedLocalAIData} from './recorded-local-ai-data.mjs';
 import {mountDesignExamples} from './design-examples-ui.mjs';
 import {mountKnowledgePreview} from './knowledge-preview.mjs';
 import {mountWorkspaceLayout} from './workspace-layout.mjs';
@@ -67,7 +69,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clone=o=>JSON.parse(JSON.stringify(o));
 const LANG='elka2.lang.v1';
 let projectShelf,checkpointStore;try{projectShelf=createProjectShelf(localStorage);checkpointStore=createRevisionCheckpointStore(localStorage)}catch{projectShelf=createProjectShelf(null);checkpointStore=createRevisionCheckpointStore(null)}
-let operations=Object.create(null),cameraMode='orbit',lightingMode='day',designerView=null,knowledgePreview=null;
+let operations=Object.create(null),cameraMode='orbit',lightingMode='day',designerView=null,knowledgePreview=null,recordedAIExample=null;
 let batchView=null,batchResult=null,batchCapabilitiesRef=null,batchCapabilities=null;
 let frontPickView=null,frontPickEnabled=false,frontChoice=null,frontNotice=null;
 let configureLibrary=false,configuredPlacement=null;
@@ -1253,7 +1255,7 @@ for(const button of $$('[data-walk-action]'))button.addEventListener('click',()=
 for(const b of $$('[data-start]'))b.addEventListener('click',()=>boot(b.dataset.start));
 $('#home').addEventListener('click',()=>{stopPlanMove();reader.stop();clearOperationView(true);designerView?.cancel?.();collectionFurniture?.close?.();projectsView?.close?.();$('#studio').hidden=true;$('#collections-page').hidden=true;$('#projects-page').hidden=true;$('#welcome').hidden=false;$('#continue-project').hidden=!project;pendingAdd=null;markNav('discover');renderProjectShelf()});
 $('#continue-project').addEventListener('click',()=>{if(!project)return;$('#welcome').hidden=true;$('#collections-page').hidden=true;$('#projects-page').hidden=true;$('#studio').hidden=false;showWorkspace('design');render();markNav('designer');status('Current project continued.','تمت متابعة المشروع الحالي.');});
-$('#lang').addEventListener('click',()=>{reader.stop();lang=lang==='en'?'ar':'en';if(!alignment)clearAlignment();translate();briefView?.setLanguage?.(lang);showroomView?.setLanguage?.(lang);collectionFurniture?.setLanguage?.(lang);collectionMaterials?.setLanguage?.(lang);projectsView?.setLanguage?.(lang);$('#collections-tabs')?.setAttribute('aria-label',tr('Collections','المجموعات'));presentationView?.setLanguage?.(lang);designerView?.setLanguage?.(lang);render();renderProjectShelf();status('Language changed.','تم تغيير اللغة.')});
+$('#lang').addEventListener('click',()=>{reader.stop();lang=lang==='en'?'ar':'en';if(!alignment)clearAlignment();translate();briefView?.setLanguage?.(lang);showroomView?.setLanguage?.(lang);collectionFurniture?.setLanguage?.(lang);collectionMaterials?.setLanguage?.(lang);projectsView?.setLanguage?.(lang);$('#collections-tabs')?.setAttribute('aria-label',tr('Collections','المجموعات'));presentationView?.setLanguage?.(lang);designerView?.setLanguage?.(lang);recordedAIExample?.refresh?.();render();renderProjectShelf();status('Language changed.','تم تغيير اللغة.')});
 $('#inspect-selected').addEventListener('click',()=>$('#interior-inspect')?.click());
 $('#view-plan').addEventListener('click',()=>{mode='plan';renderViews()});
 $('#view-3d').addEventListener('click',()=>{endWalk();mode='3d';pendingAdd=null;renderViews()});
@@ -1440,5 +1442,48 @@ $('#home-materials-link')?.addEventListener('click',e=>{e.preventDefault();openC
 projectsView=mountProjectsDashboard({lang,onOpenCurrent:()=>{$('#continue-project').click();window.scrollTo({top:0,behavior:'auto'});},onSave:save,onOpenSaved:load,onDuplicate:duplicateSavedProject,onRemoveSaved:removeSavedProject,onRecoverCheckpoint:recoverDetachedCheckpoint,onStartDesign:()=>openBrief(),onStartEmpty:()=>boot('custom'),onResume:()=>load()});$('#projects-dashboard-mount').append(projectsView.element);
 $('#nav-projects')?.addEventListener('click',openProjects);
 $('#home-projects-link')?.addEventListener('click',openProjects);
+// Original V1 header/menu routes wired only to existing local editor and
+// collection actions. No legacy service, staff authentication or contact links.
+const heritageMenu=$('#heritage-menu'),heritageMenuOpen=$('#heritage-menu-open');
+heritageMenuOpen.addEventListener('click',()=>{if(heritageMenu.open)return;$('#heritage-menu-current').hidden=!project;$('#heritage-menu-examples').hidden=!project;heritageMenu.showModal();heritageMenuOpen.setAttribute('aria-expanded','true');$('#heritage-menu-close').focus();});
+$('#heritage-menu-close').addEventListener('click',()=>heritageMenu.close());
+heritageMenu.addEventListener('close',()=>heritageMenuOpen.setAttribute('aria-expanded','false'));
+heritageMenu.addEventListener('click',e=>{if(e.target===heritageMenu){const b=heritageMenu.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)heritageMenu.close();}});
+$('#heritage-menu-language').addEventListener('click',()=>$('#lang').click());
+function heritageRoute(route){
+ if(heritageMenu.open)heritageMenu.close();
+ if(route==='home')return $('#nav-discover').click();
+ if(route==='studio')return $('#nav-designer').click();
+ if(route==='brief')return openBrief();
+ if(route==='custom')return $('[data-start=custom]').click();
+ if(['rooms','furniture','materials'].includes(route))return openCollections(route);
+ if(route==='projects')return openProjects();
+ if(route==='current'&&project)return $('#continue-project').click();
+ if(route==='inspiration'){showWelcome();markNav('discover');scrollToSection('#inspiration-collections');return;}
+ if(route==='examples'&&project){if($('#studio').hidden)$('#continue-project').click();showWorkspace('chat',{left:'brief',scroll:true});const examples=$('#design-examples');if(examples){examples.open=true;requestAnimationFrame(()=>examples.scrollIntoView({block:'start',behavior:'auto'}));}}
+}
+for(const button of $$('[data-heritage-route]'))button.addEventListener('click',()=>heritageRoute(button.dataset.heritageRoute));
+$('#heritage-header-start').addEventListener('click',()=>heritageRoute('studio'));
+$('#heritage-open-studio').addEventListener('click',()=>heritageRoute('studio'));
+$('#heritage-open-library').addEventListener('click',()=>heritageRoute('furniture'));
+$('#heritage-custom-start').addEventListener('click',()=>heritageRoute('custom'));
+$('#heritage-footer-inspiration').addEventListener('click',()=>heritageRoute('inspiration'));
+$('#heritage-footer-projects').addEventListener('click',()=>heritageRoute('projects'));
+for(const b of $$('[data-heritage-material]'))b.addEventListener('click',()=>{const material=b.dataset.heritageMaterial;openCollections('materials');requestAnimationFrame(()=>$('#collections-materials [data-collection-material="'+material+'"]')?.scrollIntoView({block:'start',behavior:'auto'}));});
+$('#home-design-prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#home-design-start').click();}});
+
+recordedAIExample=mountRecordedLocalAI({root:$('#recorded-local-ai'),data:recordedLocalAIData,getLanguage:()=>lang,openExample:turn=>{
+ if(!mayReplace())return false;
+ try{
+  const parsed=parseConceptPackage(JSON.stringify({format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project:turn.project,budgetJOD:turn.budgetJOD}));
+  const occupied=new Set([parsed.project.id,project?.id]);try{for(const r of projectShelf.list())occupied.add(r.id)}catch{}
+  let id;for(let i=0;i<5;i++){const candidate=uid();if(!occupied.has(candidate)){id=candidate;break}}
+  if(!id)throw Error('unique id unavailable');
+  const next=independentConceptCopy(parsed,id,tr(' · Recorded model example',' · مثال نموذجي مسجل'));
+  if(!openProject(next.project,next.budget))throw Error('open failed');setDirty(true);
+  status('Recorded local model design opened as a new editable copy. No AI call made.','فُتح تصميم النموذج المحلي المسجل كنسخة جديدة قابلة للتعديل. لم يُرسل طلب ذكاء اصطناعي.');return true;
+ }catch{status('Recorded example could not be opened. Design unchanged.','تعذّر فتح المثال المسجّل. لم يتغيّر التصميم.',true);return false;}
+}});
+
 renderProjectShelf();
 // New project model only. No requests to V15, API keys, provider calls or consent bypass.

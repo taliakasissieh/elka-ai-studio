@@ -791,3 +791,11 @@ appends at most ten examples and never replaces the current project. Every
 record requires management review, even if imported. No example data is used
 as live model input, approval, or model training. See
 [ELKA-EXAMPLE-WORKFLOW.md](ELKA-EXAMPLE-WORKFLOW.md). No AI calls or expenditure.
+
+### Private review 0.102 — restored original V1 presentation and recorded genuine local-model proof
+
+- Restored the original V1 Home / AI Designer / Collections / My Designs navigation, original photographic hero, direct header CTA, grouped menu, workspace strip, quick starts and interactive finish links. New room categories, modern editor, local knowledge, design-example intake and manufacturing-aware provisional scope remain available.
+- Two actual accepted local **Qwen3-4B** constrained model outputs now appear as explicitly recorded examples in the manual private review, never as live AI. First: validated measured 16-component kitchen with warm walnut island, 5,332.88 JOD provisional priced subtotal (46.972s). Follow-up: one model-selected exact walnut-to-oak island finish change, 5,220.94 JOD (98.106s); 111.94 JOD less, no other change. Earlier actual output was rejected for an unsupported budget claim. Four appliance-supply exclusions remain in both quotes; not a complete price or factory approval.
+- Both actual editable projects can be opened separately without overwriting saved designs. No model run is triggered by opening the recorded proof. The local experiment did not establish novel floorplan generation, general model quality, customer-facing responsiveness, live GPT-OSS compatibility, physical iPad Safari or native Cabinet Vision import.
+
+See [LOCAL-AI-README.md](LOCAL-AI-README.md), [DAD-GPT-REVIEW-NEXT.md](DAD-GPT-REVIEW-NEXT.md), and [ELKA-EXAMPLE-WORKFLOW.md](ELKA-EXAMPLE-WORKFLOW.md). Production unchanged; additional expenditure $0.
