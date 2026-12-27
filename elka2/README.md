@@ -778,3 +778,16 @@ See [ELKA-AI-INTELLIGENCE.md](ELKA-AI-INTELLIGENCE.md),
 [GPT-OSS-OFFLINE.md](GPT-OSS-OFFLINE.md),
 [DESIGN-KNOWLEDGE-NOTES.md](DESIGN-KNOWLEDGE-NOTES.md), and
 [OFFLINE-AI-EVALUATION.md](OFFLINE-AI-EVALUATION.md).
+
+### Offline candidate 0.101 — design examples and learning intake
+
+Not deployed; v0.99 live private review and production remain unchanged. The
+new bilingual Brief disclosure collects deidentified design examples from a
+valid editable room, including the design reasoning, constraints, lessons and
+corrections, with canonical provisional pricing and BOM references. Draft
+records remain in the current tab only. The locally downloaded review JSON
+requires deliberate privacy/authorization confirmation; validated import
+appends at most ten examples and never replaces the current project. Every
+record requires management review, even if imported. No example data is used
+as live model input, approval, or model training. See
+[ELKA-EXAMPLE-WORKFLOW.md](ELKA-EXAMPLE-WORKFLOW.md). No AI calls or expenditure.

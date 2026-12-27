@@ -1,0 +1,32 @@
+#studio .design-examples{margin-block:16px 0;border:1px solid #d8c6ac;background:#fbf7ef;color:#4e3827;min-width:0;border-radius:3px}
+#studio .design-examples>summary{min-height:44px;font-size:13px;font-weight:650;padding:10px;cursor:pointer;line-height:1.4;background:#ede2d0}
+#studio .design-examples-body{display:grid;gap:9px;padding:10px;min-width:0}
+#studio .design-examples p{font-size:12px;line-height:1.5;margin:0;overflow-wrap:anywhere}
+#studio .design-examples-eyebrow{font-size:10px;letter-spacing:.08em;font-weight:700;color:#806142}
+#studio .design-examples-privacy{padding:9px;border-inline-start:3px solid #ae8251;background:#f1e6d3;color:#523c28}
+#studio .design-examples-context{padding:8px;border:1px solid #d8c6ac;border-radius:3px;background:#fffaf3;font-weight:650}
+#studio .design-examples-form,#studio .design-examples-actions{display:grid;gap:9px;min-width:0}
+#studio .design-examples-field,#studio .design-examples-import{display:grid;gap:4px;min-width:0;font-size:12px;font-weight:650}
+#studio .design-examples :is(input[type=text],input[type=file],textarea,select){box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px;background:#fffdf8;color:#493528;border:1px solid #cdbca4;border-radius:3px;padding:8px}
+#studio .design-examples textarea{resize:vertical;min-height:84px;font-size:14px}
+#studio .design-examples input[type=file]{font-size:12px}
+#studio .design-examples input[type=file]::file-selector-button{min-height:44px;border:1px solid #cdbca4;background:#ede2d0;color:#493528;padding:6px;border-radius:3px}
+#studio .design-examples-confirm{display:flex;align-items:flex-start;gap:8px;min-height:44px;padding:9px;background:#eee4d4;border:1px solid #d8c6ac;font-size:12px;line-height:1.5}
+#studio .design-examples-confirm input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:#69482f}
+#studio .design-examples button{min-height:44px;min-width:0;white-space:normal;font-size:12px;line-height:1.3}
+#studio .design-examples :focus-visible{outline:2px solid #987040;outline-offset:2px}
+#studio .design-examples-count{font-weight:650;color:#654a33;border-block-start:1px solid #d8c6ac;padding-top:10px}
+#studio .design-examples-list{display:grid;gap:8px;min-width:0}
+#studio .design-example-card{display:grid;gap:5px;padding:9px;min-width:0;border:1px solid #d8c6ac;background:#fffaf2;border-radius:3px;overflow-wrap:anywhere}
+#studio .design-example-card h4,#studio .design-example-card h5{margin:0;color:#4f3827;font-weight:650}
+#studio .design-example-card h4{font-family:Georgia,serif;font-size:17px}
+#studio .design-example-card h5{font-size:12px;margin-top:6px}
+#studio .design-example-status{width:max-content;max-width:100%;padding:4px 6px;border:1px solid #b88f55;background:#f7ead3;color:#71502d;font-size:10px;font-weight:700;border-radius:3px}
+#studio .design-example-review{border-block-start:1px solid #e2d4be;padding-block-start:4px}
+#studio .design-example-review summary{min-height:44px;line-height:1.4;padding:8px 0;cursor:pointer;font-size:12px;font-weight:650}
+#studio .design-example-review p{white-space:pre-wrap}
+#studio .design-examples-status[data-error=true]{color:#922f28;font-weight:650}
+#studio .design-examples-status:empty{display:none}
+[dir=rtl] #studio .design-examples-eyebrow{letter-spacing:0}
+[dir=rtl] #studio .design-example-card h4{font-family:Arial,Tahoma,sans-serif}
+#studio .design-example-price{font-weight:650;color:#5e4129}

@@ -1,3 +1,4 @@
+import {mountDesignExamples} from './design-examples-ui.mjs';
 import {mountKnowledgePreview} from './knowledge-preview.mjs';
 import {mountWorkspaceLayout} from './workspace-layout.mjs';
 import {platformBedPlan} from './model.mjs';
@@ -82,6 +83,7 @@ let project=null, savedToken=null, budgetFieldKey=null, pendingAdd=null, selecte
 const referenceUnderlay=mountReferenceUnderlay({panel:$('#plan-reference-controls'),plan:$('#plan'),getRoom:()=>project?.room,getLang:()=>lang});
 try { lang=localStorage.getItem(LANG)==='ar'?'ar':'en'; } catch {}
 const tr=(a,b)=>lang==='ar'?b:a;
+const designExamplesView=mountDesignExamples({getProject:()=>project,getLanguage:()=>lang});$('#design-examples-mount').append(designExamplesView);
 // Native browsers may suppress leave warnings (notably on mobile).
 // Only protect meaningful unsaved working state; never autosave on departure.
 function warnBeforeUnload(e){if(dirty){e.preventDefault();e.returnValue='';}}
@@ -220,7 +222,7 @@ function refreshRevisionHistory(reloadCheckpoints=false){
  revisionHistoryView.update({project,history,future,lang});refreshCheckpointUI(reloadCheckpoints);
 }
 function refreshWorkspaceSummary(){
- if(!project)return;syncWorkspaceShell();
+ if(!project)return;syncWorkspaceShell();designExamplesView.refresh();
  const summary=$('#workspace-brief-summary'),room=project.room,dl=make('dl',{class:'workspace-brief-data'});
  const rows=[[tr('Room','الغرفة'),tr(project.kind.replace(/-/g,' '),({kitchen:'مطبخ',wardrobe:'خزانة ملابس',bedroom:'غرفة نوم',living:'غرفة معيشة',dining:'غرفة سفرة',office:'مكتب',dressing:'غرفة ملابس',entryway:'مدخل',laundry:'غرفة غسيل',custom:'غرفة مخصصة',full:'غرفة'})[project.kind]||project.kind)],[tr('Measured dimensions','القياسات'),room.w+' × '+room.d+' × '+room.h+' '+tr('mm','مم')],[tr('Openings','الفتحات'),String(room.features?.length??0)],[tr('Fixed columns','الأعمدة الثابتة'),String(room.columns?.length??0)],[tr('Furniture','الأثاث'),String(project.pieces.length)],[tr('Budget target','الميزانية المستهدفة'),activeBudget?money(activeBudget):tr('Not set','غير محددة')]];
  for(const [label,value]of rows)dl.append(make('dt',{},label),make('dd',{},value));summary.replaceChildren(dl);
