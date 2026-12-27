@@ -1144,3 +1144,18 @@ assert.equal(interiorFor(approveLocalStorage(rdProject,'divider-local',rdReview)
 assert.equal(rdReview.afterQuote.excludedItems[0].reason,'ROOM_DIVIDER_SUPPLY_AND_INSTALLATION_UNQUOTED');
 for(const invalid of [{key:'drawers',count:1},{key:'shelves',count:0},{key:'shelves',count:7}])assert.throws(()=>prepareLocalStorage(rdProject,'divider-local',invalid));
 console.log('PASS actual room-divider shelf levels manually reviewed; drawers/invalid levels rejected, unquoted supply preserved.');
+
+// Existing explicit selected dimension and finish commands work on the actual
+// headboardless bed, preserving its unquoted supply and no cabinet attributes.
+const platformProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'platform-bed',id:'local-platform',x:800,z:800,upholsteryProfile:'linen-ivory'}});
+const platformBefore=structuredClone(platformProject),platformReview=prepareLocalDimension(platformProject,'local-platform',{key:'w',valueMm:2000});
+assert.deepEqual(platformProject,platformBefore);
+assert.equal(approveLocalDimension(platformProject,'local-platform',platformReview).pieces[0].w,2000);
+assert.equal(platformReview.afterQuote.excludedItems[0].reason,'PLATFORM_BED_SUPPLY_AND_INSTALLATION_UNQUOTED');
+const platformFinish=prepareLocalFinish(platformProject,'local-platform','sand');
+assert.equal(approveLocalFinish(platformProject,'local-platform',platformFinish).pieces[0].finish,'sand');
+assert.equal(platformFinish.candidate.pieces[0].upholsteryProfile,'linen-ivory');
+for(const invalid of [{key:'w',valueMm:2500},{key:'h',valueMm:399},{key:'d',valueMm:1800},{key:'y',valueMm:100}])assert.throws(()=>prepareLocalDimension(platformProject,'local-platform',invalid));
+assert.throws(()=>prepareLocalStorage(platformProject,'local-platform',{key:'shelves',count:3}));
+assert.throws(()=>prepareLocalStorage(platformProject,'local-platform',{key:'drawers',count:2}));
+console.log('PASS platform-bed explicit canonical dimension/finish review, invalid bounds/elevation and cabinet counts rejected, full supply unquoted.');

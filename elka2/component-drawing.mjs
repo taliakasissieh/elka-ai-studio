@@ -1,6 +1,6 @@
 // Selected-component orthographic concept drawing from the same actual mesh
 // as native rendering. Scale-to-fit only; not fabrication or installation.
-import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan,backThicknessFor,plinthPlan,claddingPlan,claddingWallContact,rearWallContact,shoeStoragePlan,blindCornerPlan,roomDividerPlan} from './model.mjs';
+import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan,backThicknessFor,plinthPlan,claddingPlan,claddingWallContact,rearWallContact,shoeStoragePlan,blindCornerPlan,roomDividerPlan,platformBedPlan} from './model.mjs';
 import {detailGeometry} from './render.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&apos;");
@@ -104,6 +104,7 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
   tr(lang,'Confirm actual materials, drilling, support and factory dimensions.','تحقق من المواد والحفر والتثبيت وقياسات المصنع.')
  ];
  const shelfHeights=shelfElevationsMm(p);
+ const platformBed=platformBedPlan(p);if(platformBed)lines.push(tr(lang,'Headboardless · feet / base height / mattress envelope W×D×H (mm): ','بدون رأسية · ارتفاع الأقدام / القاعدة / حيز المرتبة عرض×عمق×ارتفاع (مم): ')+[platformBed.feetHeightMm,platformBed.baseHeightMm,platformBed.mattressWidthMm+'×'+platformBed.mattressDepthMm+'×'+platformBed.mattressHeightMm].join(' / '));
  const roomDivider=roomDividerPlan(p);if(roomDivider)lines.push(tr(lang,'Two-sided open shelf levels / left and right clear bays / depth / gap (mm): ','مستويات الأرفف المفتوحة من الجهتين / عرض الحجرتين / العمق / الخلوص (مم): ')+[roomDivider.shelfLevels,roomDivider.leftClearMm,roomDivider.rightClearMm,roomDivider.shelfDepthMm,roomDivider.minClearGapMm].join(' / '));
  const blindCorner=blindCornerPlan(p);if(blindCorner)lines.push(tr(lang,'Fixed blind front / nominal access bay / actual leaf width (mm): ','الواجهة الثابتة / فتحة الوصول الاسمية / عرض الدرفة الفعلي (مم): ')+[blindCorner.blindFrontWidthMm,blindCorner.accessBayWidthMm,blindCorner.accessDoorWidthMm].join(' / '));
  const shoeStorage=shoeStoragePlan(p);if(shoeStorage)lines.push(tr(lang,'Level shelves / usable depth / minimum clear gap (mm): ','الرفوف الأفقية / العمق المتاح / الخلوص الأدنى (مم): ')+[shoeStorage.shelfCount,shoeStorage.shelfDepthMm,shoeStorage.minClearGapMm].join(' / '));

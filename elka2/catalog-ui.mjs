@@ -3,6 +3,7 @@
 import {COLLECTION_CATALOGUE} from './collection-catalogue.mjs';
 const NS='http://www.w3.org/2000/svg',canonicalPrices=new Map(COLLECTION_CATALOGUE.map(c=>[c.type,c]));
 const descriptions={
+ 'platform-bed':['Upholstered platform with mattress envelope, no integrated headboard','منصة منجدة مع حيز للمرتبة دون رأسية مدمجة'],
  'room-divider':['Two open bays, fixed central divider, adjustable shelf levels; no back or doors','قسمان مفتوحان وفاصل مركزي ثابت ومستويات رفوف قابلة للتعديل؛ دون ظهر أو درف'],
  'blind-corner-base':['Left fixed front and right hinged access bay; no pull-out hardware','واجهة ثابتة يساراً وفتحة وصول بدرفة مفصلية يميناً؛ دون آلية سحب'],
  'shoe-storage':['Shallow shoe cabinet with editable level shelves','خزانة أحذية بعمق صغير وأرفف أفقية قابلة للتعديل'],
@@ -58,6 +59,7 @@ function iconFor(c){
   line(x+5,y+5,x+5,62);line(x+w-11,y+5,x+w-11,62);
   if(t==='desk'||t==='vanity'||t==='console'){rect(x+7,y+5,22,t==='console'?10:26,'#b8946c');line(x+9,y+14,x+26,y+14)}
   if(t==='vanity'){rect(43,5,25,19,'#dce0d9',4)}
+ }else if(t==='platform-bed'){poly('13,42 25,31 81,31 86,51 16,51','#b6a28d');rect(16,51,70,11,'#92775f');poly('19,38 29,28 78,28 82,44 21,44','#e9e1d4');line(21,44,82,44,'#b8ada0');line(21,62,21,65);line(81,62,81,65);
  }else if(t==='bed'){
   rect(17,12,61,38,'#b5a38d',3);poly('17,35 27,28 79,28 84,54 20,54','#e9e1d4');rect(20,51,64,10,'#92775f');rect(26,33,21,10,'#fcf8ef',2);rect(49,33,22,10,'#fcf8ef',2)
  }else if(t==='room-divider'){rect(12,8,72,55,'#cbb091');rect(16,12,64,47,'#f8f4ec');rect(46,12,4,47,'#ab8a68');for(let j=1;j<=3;j++)line(16,12+j*11.75,80,12+j*11.75);
@@ -89,7 +91,7 @@ function iconFor(c){
 export function catalogPriceReference(type,lang='en'){
  const ar=lang==='ar',tr=(en,arabic)=>ar?arabic:en,e=canonicalPrices.get(type);
  if(!e||!Number.isFinite(e.amount))return {text:tr('Estimate unavailable','التقدير غير متاح'),scope:'',amount:null,priceStatus:'unavailable',defaultFinish:null};
- if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base','room-divider'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
+ if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base','room-divider','platform-bed'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
  const text=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(e.amount);
  const label=tr('Default oak · provisional estimate','سنديان طبيعي افتراضي · تقدير مبدئي');
  return {text,scope:label+(e.incomplete?' · '+tr(e.scopeNote,e.scopeNoteAr):''),amount:e.amount,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};

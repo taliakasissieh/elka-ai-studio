@@ -34,7 +34,7 @@ export function materialMapKey(kind,piece,part){
  if(kind===3)return 'floor';
  // Actual editable textile profile affects fabric surfaces only. Presentation-only
  // sofa pillows keep their original linen/color, regardless of selected fabric.
- if(kind===4){const profile=upholsteryProfilePlan(piece);if(profile?.texture&&!String(part||'').startsWith('sofa-styling-pillow-'))return profile.texture;return ['lounge-chair','sectional','bench'].includes(piece?.type)?'boucle':'linen';}
+ if(kind===4){if(piece?.type==='platform-bed'&&part==='platform-mattress')return 'linen';const profile=upholsteryProfilePlan(piece);if(profile?.texture&&!String(part||'').startsWith('sofa-styling-pillow-'))return profile.texture;return ['lounge-chair','sectional','bench'].includes(piece?.type)?'boucle':'linen';}
  if(kind===7)return 'plaster';
  if(kind===8)return 'granite';
  return null;

@@ -559,6 +559,30 @@
       "sha256": "03e14340c5c8d50baddb41d7a93601e0c974a646af9b5bcda7218de791b24c27",
       "width": 320
     },
+    "platform-bed": {
+      "actualView": "detail",
+      "bytes": 1582,
+      "faceCount": 176,
+      "geometrySha256": "d3ddd475d04bfc426d9df6be6449759d89f63c9dcd7b39a0b461cc75b2820d4d",
+      "height": 320,
+      "path": "assets/catalogue/platform-bed.webp",
+      "piece": {
+        "d": 2100,
+        "finish": "oak",
+        "h": 520,
+        "id": "collection-platform-bed",
+        "rotation": 0,
+        "type": "platform-bed",
+        "w": 1900,
+        "x": 1550,
+        "z": 950
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "7aec3e10d852f46920d02c93872d3dab8022e3deb7eb484cd1d0eee118f58440",
+      "sha256": "358a9658f84ba55732eedf968aa61c8a3ef394f2df1bd7a85c1c1d1519b66cdf",
+      "width": 320
+    },
     "room-divider": {
       "actualView": "detail",
       "bytes": 5570,

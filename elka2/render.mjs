@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,handleSystemFor,claddingPlan,validate} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,handleSystemFor,claddingPlan,platformBedPlan,validate} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {resolveOperablePart} from './part-operation.mjs';
 import {wallSegments,roomColumnZones,featureWorldSpan} from './room-features.mjs';
@@ -657,6 +657,19 @@ export function geometry(project,selected,az,options={}){
    if(lowH>t)tagged('oven-door-lower',0,pl+lowH/2,front,w-2*t-3,lowH-3,t,wood,wm);
    if(highH>t)tagged('oven-door-upper',0,upperBottom+highH/2,front,w-2*t-3,highH-3,t,wood,wm);
    tagged('oven-aperture-back',0,apY,-d/2+t*1.4,w-2*t,apH,t,rgb('#494744'),0);
+  }
+  else if(kind==='platform-bed'){
+   // Actual headboard-free fitted platform. The local plan owns every
+   // solid envelope; rounded upholstery changes silhouette only within it.
+   const profile=upholsteryProfilePlan(p),baseCloth=profile?.color?rgb(profile.color):wood.map(v=>clamp(v*.72+.28,0,1));
+   for(const member of platformBedPlan(p)?.boxes||[]){
+    const {part,x,y,z,w:pw,h:ph,d:pd}=member;
+    if(part==='platform-base')soft(x,y,z,pw,ph,pd,baseCloth,Math.min(35,ph*.18),part,4);
+    else if(part==='platform-mattress')soft(x,y,z,pw,ph,pd,rgb('#ede8dd'),Math.min(26,ph*.16),part,4);
+    else tagged(part,x,y,z,pw,ph,pd,tint(wood,.62),wm);
+   }
+   // Loose textiles would extend above this exact measured low-bed height.
+   // No pillows/duvet or headboard invented in this family.
   }
   else if(bed){
    const leg=Math.min(105,h*.115),baseH=Math.min(250,h*.28),matt=Math.min(240,h*.24),headD=Math.min(125,d*.085),gap=Math.min(18,w*.025,d*.025),deckD=d-headD,mattD=deckD-2*gap,deckZ=headD/2,sleepTop=leg+baseH+matt;

@@ -35,3 +35,23 @@ check(exact,'unknown','east',0,null);
 assert.equal(proposeWallAlignment(null,'moving','east',0).valid,false);
 assert.equal(proposeWallAlignment(exact,'moving','west').x,0);
 console.log('PASS',checked,'canonical exact wall alignments, all rotations/gaps, elevated, blocked door/window, collision, no-op, invalid bounds and input');
+
+// Actual measured notched wall runs, all corner orientations and both returns.
+for(const corner of ['north-west','north-east','south-west','south-east']){
+ let room={id:'returns-'+corner,name:'Measured returns',kind:'custom',room:{w:5000,d:4000,h:2700,notch:{corner,w:1600,d:1200}},pieces:[]};
+ const {roomWallRuns}=await import('./room-footprint.mjs');
+ for(const run of roomWallRuns(room.room).filter(r=>r.id.startsWith('notch-'))){
+  const h=run.dx===1,b={w:500,d:550},point={x:h?run.x+200:run.x+(run.nx>0?400:-b.w-400),z:h?run.z+(run.nz>0?400:-b.d-400):run.z+200};
+  const p=applyEdit(room,{op:'add',piece:{id:'chair',type:'chair',...point}});
+  const expected=h?[point.x,run.z+(run.nz>0?100:-b.d-100)]:[run.x+(run.nx>0?100:-b.w-100),point.z];
+  check(p,'chair',run.id,100,expected);
+ }
+}
+const notched={id:'missing-wall',name:'Missing north segment',kind:'custom',room:{w:5000,d:4000,h:2700,notch:{corner:'north-west',w:1600,d:900}},pieces:[{id:'chair',type:'chair',x:100,z:1800,w:500,d:550,h:840,rotation:0,finish:'oak'}]};
+assert.match(check(notched,'chair','north',1000,null).reason,/measured wall run/);
+check(notched,'chair','notch-horizontal',100,[100,1000]);
+const doorReturn=applyEdit(notched,{op:'room',patch:{features:[{id:'return-door',type:'door',wall:'notch-horizontal',offsetMm:0,widthMm:900,sillMm:0,heightMm:2100}]}});
+assert.match(check(doorReturn,'chair','notch-horizontal',100,null).reason,/blocks measured door/);
+check(doorReturn,'chair','notch-horizontal',900,[100,1800]);
+assert.match(check(exact,'moving','notch-horizontal',0,null).reason,/unavailable/);
+console.log('PASS actual measured notch return alignments on all four corners, nonexistent cardinal segment and door reserve fail closed.');

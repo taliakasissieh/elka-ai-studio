@@ -1188,3 +1188,23 @@ const thickSummary=designSpeechSummary(thickDivider,{estimate:estimate(thickDivi
 assert.match(thickSummary,/shelf thickness 36 millimetres/);
 assert.doesNotMatch(thickSummary,/The estimate uses the standard 18 millimetre shelf baseline/);
 console.log('PASS selected divider uses full-project actual adjacent-obstacle clearance on both sides and Arabic digits; optional thick shelves remain wholly unquoted.');
+
+// Actual headboardless platform-bed body/support/mattress dimensions and full unquoted scope.
+const platformVoice=applyEdit(newProject('custom'),{op:'add',piece:{type:'platform-bed',id:'private-platform-bed',x:800,z:800,upholsteryProfile:'boucle-taupe'}});
+const platformQuote=estimate(platformVoice),platformEn=designSpeechSummary(platformVoice,{estimate:platformQuote,budgetJOD:1000}),platformAr=designSpeechSummary(platformVoice,{lang:'ar-JO',estimate:platformQuote,budgetJOD:1000});
+assert.deepEqual(platformQuote.excludedItems,[{id:'private-platform-bed',type:'platform-bed',reason:'PLATFORM_BED_SUPPLY_AND_INSTALLATION_UNQUOTED'}]);
+assert.match(platformEn,/no headboard, overall width 1900, depth 2100 and height 520 millimetres, upholstered base height 280 millimetres on 4 feet 40 millimetres high, mattress envelope width 1800, depth 2000 and height 200 millimetres/);
+assert.match(platformEn,/base upholstery appearance: Taupe bouclé-look upholstery/);
+assert.match(platformEn,/Bed, mattress, cover fabric, upholstery, support hardware, bedding, fixing and installation are unquoted/);
+assert.match(platformAr,/ارتفاع القاعدة المنجدة ٢٨٠ مليمتر على ٤ قوائم بارتفاع ٤٠ مليمتر، أبعاد نموذج المرتبة العرض ١٨٠٠ والعمق ٢٠٠٠ والارتفاع ٢٠٠ مليمتر/);
+const selectedPlatform=selectedFurnitureSpeechSummary(platformVoice,{selectedId:'private-platform-bed'});
+assert.match(selectedPlatform,/Platform bed supply and installation are unquoted/);
+assert.doesNotMatch(platformEn+platformAr+selectedPlatform,/Other excluded items|private-platform-bed|appliance supply|estimate for this piece: 0|standard upholstery baseline|Front: open/);
+assert.match(platformEn,/modeled sleeping-area side clearances toward west 800 millimetres and toward east 2300 millimetres, foot clearance toward south 1100 millimetres/);
+const nextPlatform=applyEdit(platformVoice,{op:'update',id:'private-platform-bed',patch:{w:2000,h:600}});
+assert.match(designSpeechSummary(nextPlatform,{estimate:estimate(nextPlatform)}),/upholstered base height 360 millimetres on 4 feet 40 millimetres high, mattress envelope width 1900/);
+const obstructionPlatform=applyEdit(platformVoice,{op:'add',piece:{type:'base',id:'private-neighbour',x:3000,z:1800}});
+const obstaclePlatform=selectedFurnitureSpeechSummary(obstructionPlatform,{selectedId:'private-platform-bed',lang:'ar-JO'});
+assert.match(obstaclePlatform,/باتجاه الشرق ٣٠٠ مليمتر/);
+assert.doesNotMatch(obstaclePlatform,/private-neighbour|private-platform-bed/);
+console.log('PASS headboardless platform bed exact overall/base/mattress and support geometry, EN/AR supplier scope, no appliance/free or upholstery baseline claim, actual selected clearance includes neighbour.');

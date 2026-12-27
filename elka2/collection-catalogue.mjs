@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'platform-bed':['Headboardless upholstered platform; base, mattress, bedding, load/support and installation unquoted. Mattress envelope is dimensional only, not a supplied mattress or bedding SKU.','منصة سرير منجدة بدون رأسية؛ القاعدة والمرتبة والمفروشات والتحمل والدعم والتركيب غير مسعّرة. حيز المرتبة يوضح الأبعاد فقط وليس مرتبة أو مفروشات مورّدة.'],
  'room-divider':['Freestanding open room divider supply, boards, stability, anchoring and installation unquoted. Two open bays, fixed center divider and editable shelf levels; no doors or back.','توريد فاصل الغرفة المفتوح وألواحه وثباته وتثبيته وتركيبه غير مسعّرة. قسمان مفتوحان وفاصل مركزي ثابت ومستويات رفوف قابلة للتعديل؛ دون درف أو ظهر.'],
  'blind-corner-base':['Blind-corner base cabinet supply, worktop, fitting and installation unquoted; left fixed front and right hinged access bay only. No pull-out or corner mechanism.','توريد خزانة الزاوية السفلية وسطح العمل والتثبيت والتركيب غير مسعّرة؛ واجهة ثابتة يساراً ودرفة مفصلية لفتحة الوصول يميناً فقط. لا آلية سحب أو زاوية.'],
  'shoe-storage':['Shoe storage cabinet supply and installation unquoted; editable level shelves only, no tilt-out shoe mechanism.','توريد خزانة الأحذية وتركيبها غير مسعّرين؛ أرفف أفقية قابلة للتعديل فقط، دون آلية أحذية مائلة.'],

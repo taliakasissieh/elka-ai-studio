@@ -6,7 +6,7 @@ const empty=()=>({...newProject('custom'),room:{w:8000,d:8000,h:3500},pieces:[]}
 const add=(p,piece)=>applyEdit(p,{op:'add',piece});
 const patch=(p,id,value)=>applyEdit(p,{op:'update',id,patch:{upholsteryProfile:value}});
 test('manual upholstery profile changes only conceptual cloth specification, preserves actual dimensions/price and assembly',()=>{
- for(const type of UPHOLSTERY_PROFILE_TYPES)for(const [w,d,h] of [[200,180,150],[200,2500,3000],[3500,180,150],[2200,950,800],[3500,2500,3000]])for(const rotation of [0,90,180,270])for(const profile of ['linen-ivory','boucle-taupe','linen-charcoal']){
+ for(const type of UPHOLSTERY_PROFILE_TYPES.filter(t=>t!=='platform-bed'))for(const [w,d,h] of [[200,180,150],[200,2500,3000],[3500,180,150],[2200,950,800],[3500,2500,3000]])for(const rotation of [0,90,180,270])for(const profile of ['linen-ivory','boucle-taupe','linen-charcoal']){
  const p=add(empty(),{id:'u',type,x:1000,z:1000,w,d,h,rotation,finish:'walnut',...(type==='sectional'?{sectionalHand:'right'}:{})}),before=JSON.stringify([p,estimate(p),bom(p)]),q=patch(p,'u',profile),c=q.pieces[0];
  assert.equal(upholsteryProfileFor(p.pieces[0]),'standard');assert.equal(upholsteryProfileFor(c),profile);assert.deepEqual(upholsteryProfilePlan(c),{profile,texture:UPHOLSTERY_PROFILES[profile].texture,color:UPHOLSTERY_PROFILES[profile].color,visualOnly:true});
  assert.deepEqual(bounds(c),bounds(p.pieces[0]));assert.deepEqual({...c,upholsteryProfile:undefined},{...p.pieces[0],upholsteryProfile:undefined});

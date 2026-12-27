@@ -2,6 +2,7 @@
 // rotated footprint in whole millimetres. No edits, history, provider calls,
 // or guessed geometry: single moves use applyEdit; groups validate one final model.
 import {bounds,applyEdit,validate} from './model.mjs';
+import {roomWallRuns} from './room-footprint.mjs';
 
 const finite=Number.isFinite,integer=Number.isInteger,cmp=(a,b)=>a<b?-1:a>b?1:0;
 const level=p=>p.y??(p.type==='wall'?1450:0);
@@ -83,18 +84,23 @@ export function proposePlanMove(project,id,rawX,rawZ,{gridMm=10,snapEdges=true,s
  */
 export function proposeWallAlignment(project,id,wall,gapMm=0){
  const fail=(reason,x=null,z=null)=>({...result(false,x,z,{rawX:x,rawZ:z,reason}),wall,gapMm});
- if(!['north','south','west','east'].includes(wall))return fail('Invalid wall');
+ if(!['north','south','west','east','notch-horizontal','notch-vertical'].includes(wall))return fail('Invalid wall');
  if(!integer(gapMm)||gapMm<0||gapMm>1000)return fail('Invalid wall gap (0–1000 mm, whole millimetres)');
  const piece=Array.isArray(project?.pieces)?project.pieces.find(p=>p?.id===id):null,room=project?.room;
  if(!piece)return fail('Unknown component ID');
  if(!room||!integer(room.w)||!integer(room.d)||room.w<=0||room.d<=0)return fail('Invalid room dimensions');
  const b=bounds(piece);
  if(![b.x,b.z,b.w,b.d].every(integer)||b.w<=0||b.d<=0)return fail('Invalid component footprint');
+ const run=roomWallRuns(room).find(r=>r.id===wall);
+ if(!run)return fail('Selected measured wall run is unavailable');
+ const horizontal=run.dx===1,along=horizontal?b.x:b.z,span=horizontal?b.w:b.d,start=horizontal?run.x:run.z;
  let x=b.x,z=b.z;
- if(wall==='west')x=gapMm;
- else if(wall==='east')x=room.w-b.w-gapMm;
- else if(wall==='north')z=gapMm;
- else z=room.d-b.d-gapMm;
+ if(horizontal)z=run.nz>0?run.z+gapMm:run.z-b.d-gapMm;
+ else x=run.nx>0?run.x+gapMm:run.x-b.w-gapMm;
+ // A gross bounding-room axis is not a measured wall where a corner is
+ // missing. Full perpendicular span must correspond to this actual run.
+ // Never redirect to a different run or change the preserved coordinate.
+ if(along<start||along+span>start+run.widthMm)return fail('Footprint extends beyond selected measured wall run',x,z);
  return {...proposePlanMove(project,id,x,z,{gridMm:1,snapEdges:false}),wall,gapMm};
 }
 

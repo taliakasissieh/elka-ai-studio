@@ -41,3 +41,12 @@ test('wall alignment preview is detached; only committed exact position invalida
  assert.ok(noOp.valid);assert.equal(noOp.changed,false);assert.equal(projectRevision(noOp.nextProject),projectRevision(next));
  assert.deepEqual(proposalContract(noOp.nextProject,{},focus).context,fresh.context);
 });
+
+test('manual measured return alignment adds no provider tool or wall field',()=>{
+ let p=applyEdit(newProject('custom'),{op:'room',patch:{notch:{corner:'north-west',w:1600,d:900}}});
+ p=applyEdit(p,{op:'add',piece:{id:'chair',type:'chair',x:100,z:1800}});
+ const before=proposalContract(p),r=proposeWallAlignment(p,'chair','notch-horizontal',100);
+ assert.equal(r.valid,true);assert.equal(proposeWallAlignment(p,'chair','north',1000).valid,false);
+ assert.deepEqual(proposalContract(r.nextProject).tool,before.tool);
+ assert.throws(()=>before.read(tool([{op:'update',id:'component-1',patch:{wall:'notch-horizontal'}}]),p),/patch|field|unsupported|invalid/i);
+});

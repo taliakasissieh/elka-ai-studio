@@ -1289,7 +1289,7 @@ function dividedOffice(b){
   'مكتب رحب بكرسي بمحاذاة صحيحة ومكتبة مفتوحة وتخزين زجاجي يشكل منطقة عمل مستقلة. فاصل مفتوح بوجهين يفصلها عن كنبة وكرسي استرخاء وطاولة وسط للاستشارات. توريد الفاصل وتركيبه غير مسعّرين؛ الخلوص على الوجهين تصوري ولا يثبت مسار الحركة أو الثبات الإنشائي.',
   parts,p=>{const rows=dividedOfficeRows(p);return rows?{topology:'partitioned-work-and-consultation',clearances:rows,optionalRoomDivider:true,roomDividerSupplyExcluded:true,fullBudgetFitKnown:false,roomDividerConcept:{dividerCount:1,workstations:1,consultationSeatingUnits:2,structuralApproval:false,verifiedConnectedRoute:false}}:null;});
 }
-export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia=true,allowRoomDivider=true}={}){
+function planOptionsWithDivider(brief,{allowBlindCorner=true,allowArchitecturalMedia=true,allowRoomDivider=true}={}){
  const ordinary=planOptionsWithMedia(brief,{allowBlindCorner,allowArchitecturalMedia});
  if(!allowRoomDivider||!dividedOfficeEligible(brief)||ordinary.length!==3||new Set(ordinary.map(o=>o.review.topology)).size!==3)return ordinary;
  const index=ordinary.findIndex(o=>o.review.topology==='single-workstation');
@@ -1301,6 +1301,52 @@ export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia
   let c=dividedOffice(local);if(!c)continue;
   if(measured){c=orientCandidate(c,brief,angle);if(!c)continue;}
   const rows=dividedOfficeRows(c.project);if(!rows||brief.budget!==undefined&&c.estimate.total>brief.budget)continue;
+  Object.assign(c.review,{...(brief.columns?.length?{measuredColumns:brief.columns.length,notice:c.review.notice+' This is not a connected circulation guarantee.',noticeAr:c.review.noticeAr+' لا يضمن ذلك مسار حركة متصلاً.'}:{}),clearances:rows,withinBudget:null,pricedSubtotalWithinTarget:brief.budget===undefined?null:c.estimate.total<=brief.budget,fullBudgetFitKnown:false,budgetScope:'incomplete-baseline-reference',recommended:index===0});
+  return ordinary.map((o,i)=>i===index?c:o);
+ }
+ return ordinary;
+}
+
+// Optional headboard-free bedroom. The separate wall cladding and low bed
+// remain real editable components, with verified non-overlapping envelopes.
+const platformRetreatEligible=b=>b.kind==='bedroom'&&b.style==='luxury'&&b.w>=6000&&b.d>=5000&&b.h>=2500;
+function platformRetreatRows(p){
+ const r=reviewProject(p);
+ if(r.counts.errors||r.checks.some(c=>c.severity==='warning'&&!['UNQUOTED_PLATFORM_BED','UNQUOTED_FLUTED_CLADDING'].includes(c.code)))return null;
+ const bed=p.pieces.find(c=>c.type==='platform-bed'),cladding=p.pieces.find(c=>c.type==='wall-cladding');
+ if(!bed||!cladding)return null;
+ const bb=bounds(bed),cb=bounds(cladding),back={0:'north',90:'west',180:'south',270:'east'},front={0:'south',90:'east',180:'north',270:'west'};
+ const separation=back[bed.rotation]==='north'?bb.z-cb.z-cb.d:back[bed.rotation]==='south'?cb.z-bb.z-bb.d:back[bed.rotation]==='west'?bb.x-cb.x-cb.w:cb.x-bb.x-bb.w;
+ if(separation<20)return null;
+ const access=r.clearances.map(c=>{const min=c.code==='WARDROBE_FRONT_ACCESS'?900:600;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:min,meetsPlanningMinimum:c.mm>=min};});
+ if(r.clearances.filter(c=>c.pieceId===bed.id&&c.code==='BED_SIDE_ACCESS').length!==2||!r.clearances.some(c=>c.pieceId===bed.id&&c.code==='BED_FOOT_ACCESS'))return null;
+ const extra=p.pieces.filter(c=>['bedside','dresser','bench','chair'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],600));
+ const rows=[...access,...extra];return rows.every(c=>c?.meetsPlanningMinimum)?rows:null;
+}
+function platformRetreat(b){
+ if(!types.has('platform-bed'))return null;
+ const bw=2100,bx=Math.floor((b.w-bw)/2),h=Math.min(2600,b.h-80);
+ const wardrobe=cabinet(item('wardrobe',b.w-600,1750,{w:1800,h,rotation:270}),{front:'hinged',hanging:'long',shelves:1,drawers:0});
+ const parts=[item('platform-bed',bx,60,{w:bw,h:520,d:2100,finish:'sand'}),item('bedside',bx-600,60,{w:600}),item('bedside',bx+bw,60,{w:600}),item('wall-cladding',bx-600,0,{w:3300,h:2400,d:40}),
+  item('bench',0,900,{w:1400,rotation:90}),wardrobe,item('dresser',Math.floor((b.w-1600)/2),b.d-500,{w:1600,rotation:180}),
+  item('vanity',0,b.d-1550,{rotation:90}),item('chair',500,b.d-1210,{rotation:270})];
+ if(parts.some(c=>!c))return null;
+ return build(b,'platform-retreat','Headboard-free fluted bedroom retreat','جناح نوم منخفض بجدار مخدد',
+  'A low headboard-free platform bed with matching bedside storage stands independently in front of a tall fluted wall panel, with a separate upholstered side bench, wardrobe, dresser and seated vanity. The platform bed and cladding supply and installation, bedding and hardware are unquoted. The measured gap is not a construction or load approval.',
+  'سرير منصة منخفض بلا رأسية مع وحدتي تخزين جانبيتين متناسقتين أمام لوح جداري مخدد مستقل، مع مقعد جانبي مبطن وخزانة ملابس ووحدة أدراج وتسريحة وكرسي. توريد السرير والكسوة والتركيب والأغطية والإكسسوارات غير مسعّرة. الخلوص المقاس ليس اعتماداً للتصنيع أو الأحمال.',
+  parts,p=>{const rows=platformRetreatRows(p);return rows?{topology:'platform-bed-and-fluted-wall',clearances:rows,optionalPlatformBed:true,platformBedSupplyExcluded:true,claddingSupplyExcluded:true,fullBudgetFitKnown:false,platformBedConcept:{headboard:false,independentCladding:true,gapMm:20,structuralApproval:false}}:null;});
+}
+export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia=true,allowRoomDivider=true,allowPlatformBed=true}={}){
+ const ordinary=planOptionsWithDivider(brief,{allowBlindCorner,allowArchitecturalMedia,allowRoomDivider});
+ if(!allowPlatformBed||!platformRetreatEligible(brief)||ordinary.length!==3||new Set(ordinary.map(o=>o.review.topology)).size!==3)return ordinary;
+ const index=ordinary.findIndex(o=>o.review.topology==='centred-bed');
+ if(index<0||brief.budget!==undefined&&ordinary[index].estimate.total>brief.budget)return ordinary;
+ const measured=brief.features!==undefined||brief.columns?.length,{features,columns,...source}=brief;
+ for(const angle of measured?[0,90,180,270]:[0]){
+  const local={...source,...(angle%180?{w:brief.d,d:brief.w}:{})};if(!platformRetreatEligible(local))continue;
+  let c=platformRetreat(local);if(!c)continue;
+  if(measured){c=orientCandidate(c,brief,angle);if(!c)continue;}
+  const rows=platformRetreatRows(c.project);if(!rows||brief.budget!==undefined&&c.estimate.total>brief.budget)continue;
   Object.assign(c.review,{...(brief.columns?.length?{measuredColumns:brief.columns.length,notice:c.review.notice+' This is not a connected circulation guarantee.',noticeAr:c.review.noticeAr+' لا يضمن ذلك مسار حركة متصلاً.'}:{}),clearances:rows,withinBudget:null,pricedSubtotalWithinTarget:brief.budget===undefined?null:c.estimate.total<=brief.budget,fullBudgetFitKnown:false,budgetScope:'incomplete-baseline-reference',recommended:index===0});
   return ordinary.map((o,i)=>i===index?c:o);
  }

@@ -1,6 +1,6 @@
 // ELKA concept comparison, based exclusively on canonical editable models.
 // No provider, aesthetic score, quotation, construction or access certification.
-import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor,drawerOpeningHeightsFor,partitionPlan,roomDividerPlan} from './model.mjs';
+import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor,drawerOpeningHeightsFor,partitionPlan,roomDividerPlan,platformBedPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {reviewProject} from './review.mjs';
 import {kitchenPlacementReview} from './kitchen-placement.mjs';
@@ -62,7 +62,7 @@ function aggregateMetrics(pieces,review,dining){
  const interiors=pieces.map(interiorFor).filter(Boolean),storage=pieces.filter(p=>cabinetTypes.includes(p.type));
  const number=(type)=>count(pieces,type),wardrobeInteriors=pieces.filter(p=>p.type==='wardrobe').map(interiorFor);
  return {washerAllowances:number('washer-space'),dryerAllowances:number('dryer-space'),washingZones:number('sink'),cookingZones:number('hob-base'),refrigeratorAllowances:number('fridge'),prepRunMm:longestPrepRun(pieces),
-  livingSeatingUnits:quantity(pieces,['sofa','sectional','lounge-chair']),coffeeTables:number('coffee-table'),beds:number('bed'),bedsides:number('bedside'),wardrobeBays:number('wardrobe'),
+  livingSeatingUnits:quantity(pieces,['sofa','sectional','lounge-chair']),coffeeTables:number('coffee-table'),beds:quantity(pieces,['bed','platform-bed']),bedsides:number('bedside'),wardrobeBays:number('wardrobe'),
   diningTables:number('dining-table'),tableFacingSeats:dining?.tables.reduce((n,t)=>n+t.facingSeats,0)??0,desks:number('desk'),pairedWorkstations:review.clearances.filter(r=>r.code==='OFFICE_CHAIR_REAR_ACCESS').length,
   landingSurfaces:number('console'),shelves:interiors.reduce((n,i)=>n+i.shelves,0),drawers:interiors.reduce((n,i)=>n+i.drawers,0)+pieces.filter(p=>['desk','vanity','console'].includes(p.type)).reduce((n,p)=>n+cabinetOperationPlan(p).drawers.length,0),
   longHangingBays:interiors.filter(i=>i.hanging==='long').length,shortHangingBays:interiors.filter(i=>i.hanging==='short').length,
@@ -77,7 +77,7 @@ function paletteSummary(pieces){
 function quoteScope(project,q,budget){
  const unquoted=Object.entries(q).filter(([k,v])=>k.startsWith('unquoted')&&Array.isArray(v)&&v.length).map(([code,v])=>({code,count:v.length}));
  const illustrative=[];
- if(project.pieces.some(p=>p.type==='bed'))illustrative.push('BEDDING_NOT_QUOTED');
+ if(project.pieces.some(p=>['bed','platform-bed'].includes(p.type)))illustrative.push('BEDDING_NOT_QUOTED');
  if(project.pieces.some(p=>['media-wall','tv','floating-media'].includes(p.type)))illustrative.push('SCREEN_SUPPLY_EXCLUDED');
  if(project.kind==='office'&&project.pieces.some(p=>['desk','shelving'].includes(p.type)))illustrative.push('OFFICE_ACCESSORIES_NOT_QUOTED');
  if(project.pieces.some(p=>['washer-space','dryer-space'].includes(p.type)))illustrative.push('LAUNDRY_APPLIANCE_SERVICES_UNVERIFIED');
@@ -99,6 +99,7 @@ export function critiqueDesign(project,input){
   ...(project.room.notch?{footprint:{shape:'measured-missing-corner',notch:{...project.room.notch},usableFloorAreaMm2:project.room.w*project.room.d-project.room.notch.w*project.room.notch.d,verifiedConnectedRoute:false}}:{}),
   ...(project.pieces.some(p=>['floating-media','wall-cladding'].includes(p.type))?{mountedComposition:{claddingPanels:count(project.pieces,'wall-cladding'),floatingCabinets:count(project.pieces,'floating-media'),glazedDisplays:project.pieces.filter(p=>p.type==='display'&&interiorFor(p)?.front==='glass').length,structuralApproval:false,installationQuoted:false,screenSupplied:false}}:{}),
   ...(project.pieces.some(p=>p.type==='room-divider')?{roomDividerComposition:{dividers:project.pieces.filter(p=>p.type==='room-divider').map(p=>({pieceId:p.id,...roomDividerPlan(p),faceAccess:gaps.filter(r=>r.pieceId===p.id&&['ROOM_DIVIDER_FRONT_ACCESS','ROOM_DIVIDER_REAR_ACCESS'].includes(r.code))})),structuralApproval:false,installationQuoted:false,verifiedConnectedRoute:false}}:{}),
+  ...(project.pieces.some(p=>p.type==='platform-bed')?{platformBedComposition:{beds:project.pieces.filter(p=>p.type==='platform-bed').map(p=>{const a=platformBedPlan(p);return {pieceId:p.id,headboard:false,overallHeightMm:a.overallHeightMm,mattressWidthMm:a.mattressWidthMm,mattressDepthMm:a.mattressDepthMm,mattressHeightMm:a.mattressHeightMm,access:gaps.filter(r=>r.pieceId===p.id&&['BED_SIDE_ACCESS','BED_FOOT_ACCESS'].includes(r.code))};}),claddingPanels:count(project.pieces,'wall-cladding'),structuralApproval:false,installationQuoted:false}}:{}),
   palette:paletteSummary(project.pieces),pricing:quoteScope(project,review.estimate,budgetJOD),aesthetics:{judgment:'human-review-required',score:null},limitations:scopeLimitations};
 }
 // Exact signatures ignore IDs and all presentation-only/finish data. Matching

@@ -8,7 +8,7 @@ import {geometry} from './render.mjs';
 const add=(rotation=0,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'divider',type:'room-divider',x:1200,z:1000,rotation,finish:'oak',...extra}});
 const edit=(p,patch)=>applyEdit(p,{op:'update',id:'divider',patch});
 test('actual open front/rear 38th family, 16 min/odd/default/max cardinal configurations, integer split bays and exact mesh/panel envelopes',()=>{
- assert.equal(CATALOG.length,38);
+ assert.equal(CATALOG.length,39);
  for(const rotation of [0,90,180,270])for(const [w,h,d] of [[900,1200,300],[1601,1801,401],[1600,1800,400],[2200,2400,500]]){
   const p=add(rotation,{w,h,d}),piece=p.pieces[0],ip=interiorPlan(piece),s=roomDividerPlan(piece);
   assert.deepEqual(validate(p),[]);assert.deepEqual(ip.config,{front:'open',shelves:3,drawers:0,hanging:'none',panelMm:18});

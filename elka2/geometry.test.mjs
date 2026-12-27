@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG, newProject,applyEdit,bounds,estimate,bom } from './model.mjs';
 import {geometry} from './render.mjs';
-test('all 38 concept components stay within exact rotated canonical bounds',()=>{
+test('all 39 concept components stay within exact rotated canonical bounds',()=>{
  for(const c of CATALOG)for(const rotation of [0,90,180,270]){
   const p=newProject('custom'),q=applyEdit(p,{op:'add',piece:{type:c.type,...(['wall-cladding','floating-media'].includes(c.type)?claddingFixturePosition(p.room,rotation,100,c.type==='floating-media'?450:40):{x:100,z:100}),rotation}});
   const part=q.pieces[0], b=bounds(part), y=part.y??(part.type==='wall'?1450:0);

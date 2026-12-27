@@ -8,7 +8,7 @@ import {reviewProject} from './review.mjs';
 const add=(rotation=0,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'corner',type:'blind-corner-base',x:1200,z:1000,rotation,finish:'oak',...extra}});
 const edit=(p,patch)=>applyEdit(p,{op:'update',id:'corner',patch});
 test('actual blind panel and one real operable leaf, 12 min/default/max cardinal configurations, worktop and cabinet dimensions',()=>{
- assert.equal(CATALOG.length,38);
+ assert.equal(CATALOG.length,39);
  for(const rotation of [0,90,180,270])for(const [w,h,d] of [[900,750,550],[1100,820,600],[1500,950,700]]){
   const p=add(rotation,{w,h,d}),piece=p.pieces[0],ip=interiorPlan(piece),s=blindCornerPlan(piece),wp=worktopPlan(piece);
   assert.deepEqual(validate(p),[]);assert.deepEqual(ip.config,{front:'hinged',shelves:1,drawers:0,hanging:'none',panelMm:18});
