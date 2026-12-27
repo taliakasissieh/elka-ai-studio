@@ -4,7 +4,7 @@ import {geometry} from './render.mjs';import {cabinetOperationPlan,cabinetOperat
 const add=(rotation=0,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'island',type:'dressing-island',x:1200,z:1000,rotation,finish:'oak',...extra}});
 const edit=(p,patch)=>applyEdit(p,{op:'update',id:'island',patch});
 test('real 35th floor family min/default/max ×4 rotations, 18mm top and actual drawer bodies/fronts no fake worktop',()=>{
- assert.equal(CATALOG.length,35);
+ assert.equal(CATALOG.length,36);
  for(const rotation of [0,90,180,270])for(const [w,h,d] of [[800,700,450],[1200,850,700],[1800,1100,900]]){
   const p=add(rotation,{w,h,d}),piece=p.pieces[0],ip=interiorPlan(piece);
   assert.deepEqual(validate(p),[]);assert.deepEqual(ip.config,{front:'open',shelves:0,drawers:3,hanging:'none',panelMm:18});assert.equal(worktopFor(piece),null);assert.equal(ip.boxes.find(x=>x.part==='top').h,18);assert.equal(ip.boxes.find(x=>x.part==='top').y+9,h);

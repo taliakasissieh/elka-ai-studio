@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote, unquotedDressingIslandNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote, unquotedDressingIslandNote, unquotedShoeStorageNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1118,3 +1118,18 @@ const selectedDressingIsland=selectedFurnitureSpeechSummary(dressingIslandRoom,{
 assert.match(selectedDressingIsland,/Dressing island supply and installation are unquoted/);
 assert.doesNotMatch(selectedDressingIsland,/appliance supply|estimate for this piece: 0|space allowance/);
 console.log('PASS dressing island exact actual drawer/board/single-face model, bilingual unquoted supply/install, no stone/organiser/second face, not appliance/free.');
+
+// Actual shoe-storage geometry, no invented capacity or engineering approval.
+const shoeRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'shoe-storage',id:'private-shoe',x:500,z:500}});
+const shoeQuote=estimate(shoeRoom),shoeEn=designSpeechSummary(shoeRoom,{estimate:shoeQuote,budgetJOD:1000}),shoeAr=designSpeechSummary(shoeRoom,{lang:'ar-JO',estimate:shoeQuote,budgetJOD:1000});
+assert.deepEqual(shoeQuote.excludedItems,[{id:'private-shoe',type:'shoe-storage',reason:'SHOE_STORAGE_SUPPLY_AND_INSTALLATION_UNQUOTED'}]);
+assert.match(shoeEn,/open front, 4 shelves, shelf depth 342 millimetres, minimum clear vertical gap 218 millimetres, access from the cabinet front/);
+assert.match(shoeEn,/Cabinet supply, hardware, fixing and installation are unquoted/);
+assert.match(shoeEn,/No shoe-count capacity, ventilation or load approval is claimed/);
+assert.match(shoeAr,/عمق الرف ٣٤٢ مليمتر، أقل فراغ رأسي صافٍ ٢١٨ مليمتر/);
+assert.match(shoeAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(shoeEn+shoeAr,/Other excluded items|private-shoe|appliance supply/);
+const shoeSelected=selectedFurnitureSpeechSummary(shoeRoom,{selectedId:'private-shoe'});
+assert.match(shoeSelected,/Shoe cabinet supply and installation are unquoted/);
+assert.doesNotMatch(shoeSelected,/appliance supply|estimate for this piece: 0|space allowance/);
+console.log('PASS shoe-storage exact actual shelf depth/clear gap/count/access, EN/AR unquoted supply/install, no shoe capacity or load/ventilation approval, not appliance/free.');

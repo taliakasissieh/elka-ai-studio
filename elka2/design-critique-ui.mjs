@@ -40,6 +40,7 @@ export function critiqueCopy(comparison,index,lang='en'){
   ['OFFICE_CHAIR_REAR_ACCESS','Smallest desk-chair rear gap','أصغر خلوص خلف كرسي المكتب',REVIEW_THRESHOLDS.officeChairRearMm],
   ['LAUNDRY_FRONT_ACCESS','Smallest laundry work-front gap','أصغر خلوص أمام وحدات الغسيل',900],
   ['DRESSING_ISLAND_FRONT_ACCESS','Smallest dressing-island drawer-front gap','أصغر خلوص أمام أدراج جزيرة غرفة الملابس',900],
+  ['SHOE_STORAGE_FRONT_ACCESS','Smallest shoe cabinet front gap','أصغر خلوص أمام خزانة الأحذية',800],
  ]){const values=c.access.clearances.filter(x=>x.code===code&&Number.isFinite(x.gapMm)).map(x=>x.gapMm);
   if(values.length)lines.push(tr(enLabel,arLabel)+': '+number(Math.min(...values))+tr(' mm · '+number(target)+' mm concept target (not certified).',' مم · الهدف التصوري '+number(target)+' مم (غير معتمد).'));
  }
@@ -56,6 +57,7 @@ export function critiqueCopy(comparison,index,lang='en'){
  lines.push(tr('A full quote and total budget fit are unconfirmed; site work, supplier and installation details need review.','عرض السعر الكامل وملاءمة الميزانية غير مؤكّدين؛ يلزم مراجعة أعمال الموقع والمورد والتركيب.'));
  if(p.illustrative.includes('LAUNDRY_APPLIANCE_SERVICES_UNVERIFIED'))lines.push(tr('Washer / dryer supply, plumbing, drainage, ventilation, electrical and installation are not quoted.','توريد الغسالة والنشافة والسباكة والصرف والتهوية والكهرباء والتركيب غير مسعّر.'));
  if(p.excluded.some(x=>x.type==='dressing-island'))lines.push(tr('Dressing island supply, boards, drawer mechanisms and installation are not quoted.','توريد جزيرة غرفة الملابس والألواح وآليات الأدراج والتركيب غير مسعّرة.'));
+ if(p.excluded.some(x=>x.type==='shoe-storage'))lines.push(tr('Shoe cabinet supply, shelf supports, hardware and installation are not quoted.','توريد خزانة الأحذية ودعامات الرفوف والإكسسوارات والتركيب غير مسعّرة.'));
  if(p.excluded.length||p.unquoted.length||p.illustrative.length)lines.push(tr('Model has excluded supply, staged furnishings, or unquoted options; see estimate details.','يتضمن النموذج توريدات مستثناة أو محتويات توضيحية أو خيارات غير مسعّرة؛ راجع تفاصيل التقدير.'));
  const relevant=comparison.pairs.filter(pair=>pair.left===result.id||pair.right===result.id),same=relevant.filter(pair=>!pair.distinctSpatialPlan);
  if(relevant.length)lines.push(same.length?tr('At least one other alternative is not established as a different spatial layout (it may be a finish, configuration or size variation).','لم يثبت أن أحد البدائل الأخرى مختلف مكانياً (قد يكون اختلاف تشطيب أو تقسيم داخلي أو مقاس).'):tr('This option differs in furniture programme, placement or orientation from the others. Judge design quality visually.','يختلف هذا البديل عن البدائل الأخرى في التكوين الوظيفي للأثاث أو موضعه أو اتجاهه. قيّم الجودة بصرياً.'));

@@ -7,7 +7,7 @@ const empty=()=>({...newProject('custom'),room:{w:8000,d:8000,h:3500},pieces:[]}
 const add=(p,piece)=>applyEdit(p,{op:'add',piece});
 const patch=(p,id,value)=>applyEdit(p,{op:'update',id,patch:{glazingProfile:value}});
 test('effective glass only; actual glass panels, dimensions and numeric estimate identical for manual appearance',()=>{
- for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270])for(const profile of ['bronze-smoked','soft-frosted']){
+ for(const type of INTERIOR_TYPES.filter(t=>t!=='shoe-storage'))for(const rotation of [0,90,180,270])for(const profile of ['bronze-smoked','soft-frosted']){
   const room=empty(),p=add(room,{id:'g',type,...(type==='floating-media'?claddingFixturePosition(room.room,rotation,1000,450):{x:1000,z:1000}),rotation,interior:{front:'glass',shelves:0,drawers:0,hanging:'none',panelMm:18}}),before=JSON.stringify([p,estimate(p),bom(p)]),q=patch(p,'g',profile),c=q.pieces[0],plan=glazingProfilePlan(c);
   assert.equal(glazingProfileFor(p.pieces[0]),'standard');assert.equal(glazingProfileFor(c),profile);const {color,treatment,roughness,opacity}=GLAZING_PROFILES[profile];assert.deepEqual(plan,{profile,color,treatment,roughness,opacity,visualOnly:true});
   assert.deepEqual(interiorFor(c),interiorFor(p.pieces[0]));assert.deepEqual(interiorPlan(c),interiorPlan(p.pieces[0]));assert.deepEqual(bounds(c),bounds(p.pieces[0]));assert.deepEqual({...c,glazingProfile:undefined},{...p.pieces[0],glazingProfile:undefined});
@@ -27,7 +27,7 @@ test('effective default display glass, explicit standard saved compatible and no
   assert.equal(JSON.stringify(q),before);
   q=applyEdit(q,{op:'update',id:'w',patch:{interior:{front},glazingProfile:'standard'}});assert.equal(interiorFor(q.pieces[0]).front,front);assert.ok(!Object.hasOwn(q.pieces[0],'glazingProfile'));assert.equal(glazingProfileFor(q.pieces[0]),null);assert.equal(glazingProfilePlan(q.pieces[0]),null);assert.equal(estimate(q).unquotedGlazingProfiles,undefined);
  }
- for(const type of ['sofa','chair','desk','bed','shelving','base']){const q=add(empty(),{id:'x',type,x:1000,z:1000});assert.equal(glazingProfileFor(q.pieces[0]),null);for(const v of ['standard','bronze-smoked']){assert.throws(()=>patch(q,'x',v),/glazing profile/);assert.throws(()=>add(empty(),{id:'x',type,x:1000,z:1000,glazingProfile:v}),/glazing profile/);}}
+ for(const type of ['sofa','chair','desk','bed','shelving','base','shoe-storage']){const q=add(empty(),{id:'x',type,x:1000,z:1000});assert.equal(glazingProfileFor(q.pieces[0]),null);for(const v of ['standard','bronze-smoked']){assert.throws(()=>patch(q,'x',v),/glazing profile/);assert.throws(()=>add(empty(),{id:'x',type,x:1000,z:1000,glazingProfile:v}),/glazing profile/);}}
 });
 test('atomic enter glass + profile, clone, resize/rotate/move and saved explicit standard transition',()=>{
  const p=add(empty(),{id:'g',type:'wardrobe',x:1000,z:1000,w:1200,h:2400,d:600}),q=applyEdit(p,{op:'update',id:'g',patch:{interior:{front:'glass'},glazingProfile:'soft-frosted'}});assert.equal(glazingProfileFor(q.pieces[0]),'soft-frosted');

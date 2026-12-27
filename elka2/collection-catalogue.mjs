@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'shoe-storage':['Shoe storage cabinet supply and installation unquoted; editable level shelves only, no tilt-out shoe mechanism.','توريد خزانة الأحذية وتركيبها غير مسعّرين؛ أرفف أفقية قابلة للتعديل فقط، دون آلية أحذية مائلة.'],
  'dressing-island':['Dressing island cabinet supply and installation unquoted; editable cabinet storage only, no fitted jewellery accessories.','توريد جزيرة غرفة الملابس وتركيبها غير مسعّرين؛ تخزين الخزانة قابل للتعديل فقط دون إكسسوارات مجوهرات مركّبة.'],
  'floating-media':['Floating media cabinet supply, mounting and installation unquoted; screen supply excluded. Actual measured wall contact required.','توريد خزانة التلفاز المعلقة وتثبيتها وتركيبها غير مسعّر؛ توريد الشاشة مستثنى. يلزم تماسها مع الجدار المقاس الفعلي.'],
  'wall-cladding':['Fluted wall cladding supply and installation are unquoted; existing measured wall contact required.','توريد الكسوة الجدارية المخددة وتركيبها غير مسعّرين؛ يلزم اتصالها بالجدار المقاس الحالي.'],
@@ -66,10 +67,10 @@ export function filterCollectionCatalogue({category='all',query=''}={}){
  const term=query.trim().toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');
  return COLLECTION_CATALOGUE.filter(e=>{
   const matchCategory=category==='all'||!category||e.category===category||
-   category==='dressing'&&['wardrobe','dressing-island','vanity','dresser','shelving','bench'].includes(e.type)||
+   category==='dressing'&&['wardrobe','dressing-island','vanity','dresser','shelving','bench','shoe-storage'].includes(e.type)||
    category==='laundry'&&['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(e.type)||
    category==='wall-finishes'&&e.type==='wall-cladding'||
-   category==='storage'&&e.type!=='wall-cladding'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall'].includes(e.type));
+   category==='storage'&&e.type!=='wall-cladding'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall','shoe-storage'].includes(e.type));
   if(!matchCategory)return false;
   const words=[e.label,e.labelAr,e.type,e.category,e.categoryLabel,e.categoryLabelAr].join(' ').toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');
   return term.split(/\s+/).every(t=>words.includes(t));

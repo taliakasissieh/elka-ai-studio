@@ -578,6 +578,30 @@
       "sha256": "80698006074105d75dd05cbc22f5d80d09da3111581bb929d34aded37fbfa3f4",
       "width": 320
     },
+    "shoe-storage": {
+      "actualView": "detail",
+      "bytes": 4828,
+      "faceCount": 54,
+      "geometrySha256": "d7a1171195bb54011674af65f2f3280eb1c7b0b91cabc8350f56dbdb6ceb7999",
+      "height": 320,
+      "path": "assets/catalogue/shoe-storage.webp",
+      "piece": {
+        "d": 350,
+        "finish": "oak",
+        "h": 1200,
+        "id": "collection-shoe-storage",
+        "rotation": 0,
+        "type": "shoe-storage",
+        "w": 900,
+        "x": 2050,
+        "z": 1825
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "4297b11e29686774f53d905eed76e50caee7629c8e9433078a439f00fe7b4194",
+      "sha256": "37d5872a9f835a3c754873482fc304adf73afe9592ce05ee21aa9a3dc5d387e4",
+      "width": 320
+    },
     "side-table": {
       "actualView": "detail",
       "bytes": 3056,

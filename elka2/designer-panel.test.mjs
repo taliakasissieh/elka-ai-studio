@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -981,3 +981,44 @@ assert.match(byClass(islandQuotePanel,'designer-budget-note').textContent,/full 
 islandQuoteLang='ar';islandQuotePanel.setLanguage();assert.match(byClass(islandQuotePanel,'designer-review-note').textContent,/توريد الجزيرة وتركيبها غير مسعّر/);
 await byClass(islandQuotePanel,'designer-preview').click();await byClass(islandQuotePanel,'designer-apply').click();assert.equal(islandQuoteApplied,1);
 console.log('PASS dressing island current/proposed actual EN/AR unquoted scope preserved through synthetic unrelated finish review/approval.');
+
+// Exact single-axis move: physical top-plan axes, integer explicit units,
+// actual canonical placement and one detached local review/approval.
+for(const [phrase,expected] of [['Move selected right 300 mm',{dx:300,dz:0}],['حرّك القطعة المحددة يميناً ٣٠ سم',{dx:300,dz:0}],['Move selected X -300 mm',{dx:-300,dz:0}],['حرّك القطعة المحددة Z +۳۰ سم',{dx:0,dz:300}],['Move selected north 20 cm',{dx:0,dz:-200}],['Move selected south 20 cm',{dx:0,dz:200}]])assert.deepEqual(localMoveIntent(phrase),expected);
+for(const phrase of ['Move selected right','Move selected right 300','Move selected right 0 mm','Move selected X +0 mm','Move selected X 300 mm','Move selected right 2.5 cm','Move selected up 300 mm','Move selected right 300 mm and north 20 mm','Move selected right and rotate'])assert.equal(localMoveIntent(phrase),null);
+let moveProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'chair',id:'move-a',x:1000,z:1000,w:500,d:550}}),moveSelected='move-a',moveLang='en',moveCommits=0,moveCalls=0;
+const moveBase=structuredClone(moveProject);
+const movePanel=mountDesignerPanel({root:doc,getProject:()=>moveProject,getLanguage:()=>moveLang,getDesignContext:()=>({selectedId:moveSelected,budgetJOD:5000}),onLocalMove:r=>{moveProject=approveLocalMove(moveProject,moveSelected,r);moveCommits++;return true;},service:{status:async()=>status('fixture',3),proposal:async()=>{moveCalls++;throw Error('no provider');}},testOnly:true});
+await movePanel.refreshStatus();movePanel.setDraftText('Move selected right 0 mm');assert.equal(byClass(movePanel,'designer-request').disabled,true);await byClass(movePanel,'designer-form').submit();assert.equal(moveCalls,0);
+movePanel.setDraftText('Move selected right 300 mm');await byClass(movePanel,'designer-form').submit();assert.equal(moveCommits,0);assert.deepEqual(moveProject,moveBase);
+assert.match(byClass(movePanel,'local-finish-review').children[0].textContent,/PRECISION MOVE · NOT AI/);
+assert.match(byClass(movePanel,'local-finish-review').children[1].textContent,/Original corner X 1000 · Z 1000 mm → Proposed corner X 1300 · Z 1000 mm/);
+moveLang='ar';movePanel.setLanguage();assert.match(byClass(movePanel,'local-finish-review').children[1].textContent,/الركن الأصلي X ١٠٠٠ · Z ١٠٠٠/);
+await byClass(movePanel,'local-finish-apply').click();assert.equal(moveCommits,1);assert.equal(moveProject.pieces[0].x,1300);assert.equal(moveProject.pieces[0].z,1000);assert.equal(moveProject.pieces[0].rotation,0);assert.equal(moveCalls,0);
+const tamperedMove=prepareLocalMove(moveProject,'move-a',{dx:-300,dz:0});tamperedMove.candidate.pieces[0].x+=1;assert.throws(()=>approveLocalMove(moveProject,'move-a',tamperedMove));
+assert.throws(()=>prepareLocalMove(moveProject,'move-a',{dx:-1301,dz:0}),/PLACEMENT_BLOCKED/);
+const collisionMove=applyEdit(moveBase,{op:'add',piece:{type:'chair',id:'move-b',x:1600,z:1000,w:500,d:550}});
+assert.throws(()=>prepareLocalMove(collisionMove,'move-a',{dx:300,dz:0}),/PLACEMENT_BLOCKED/);
+const wallMove=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'wall-move',x:500,z:0,y:250}});
+assert.throws(()=>prepareLocalMove(wallMove,'wall-move',{dx:0,dz:300}));
+assert.equal(prepareLocalMove(wallMove,'wall-move',{dx:300,dz:0}).position.x,800);
+movePanel.setDraftText('حرّك القطعة المحددة يميناً ٣٠ سم');await byClass(movePanel,'designer-form').submit();moveSelected='missing';movePanel.refresh();await byClass(movePanel,'local-finish-apply').click();assert.equal(moveCommits,1);
+console.log('PASS exact bilingual signed/directional single-axis movement, canonical no snap and no rounding, blocked/contact/stale/tamper rejected, explicit review and one edit, ambiguous no provider.');
+
+// Shoe cabinet supply/install remains unquoted in current/proposed model.
+let shoeQuoteProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'base-shoe-quote',x:0,z:0,finish:'walnut'}});
+shoeQuoteProject=applyEdit(shoeQuoteProject,{op:'add',piece:{type:'shoe-storage',id:'shoe-quote',x:1000,z:1500}});
+let shoeQuoteLang='en',shoeQuoteApplied=0;
+const shoeQuotePanel=mountDesignerPanel({root:doc,getProject:()=>shoeQuoteProject,getLanguage:()=>shoeQuoteLang,getDesignContext:()=>({selectedId:'base-shoe-quote',budgetJOD:10000}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(shoeQuoteProject,2)},
+ onPreview:async candidate=>{assert.deepEqual(candidate.pieces[1],shoeQuoteProject.pieces[1]);return true;},
+ onApply:(proposal,review)=>{shoeQuoteProject=approveProposal(shoeQuoteProject,proposal,review).project;shoeQuoteApplied++;return true;}});
+assert.match(byClass(shoeQuotePanel,'designer-current-warning').textContent,/shelf depth 342 millimetres, minimum clear vertical gap 218 millimetres/);
+await shoeQuotePanel.refreshStatus();byClass(shoeQuotePanel,'designer-prompt').value='Change selected finish';await byClass(shoeQuotePanel,'designer-form').submit();
+assert.equal(byClass(shoeQuotePanel,'designer-review').hidden,false);
+assert.match(byClass(shoeQuotePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(shoeQuotePanel,'designer-review-note').textContent,/No shoe-count capacity, ventilation or load approval is claimed/);
+assert.match(byClass(shoeQuotePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+shoeQuoteLang='ar';shoeQuotePanel.setLanguage();assert.match(byClass(shoeQuotePanel,'designer-review-note').textContent,/توريد الخزانة والإكسسوارات والتثبيت والتركيب غير مسعّر/);
+await byClass(shoeQuotePanel,'designer-preview').click();await byClass(shoeQuotePanel,'designer-apply').click();assert.equal(shoeQuoteApplied,1);
+console.log('PASS shoe-storage current/proposed actual EN/AR unquoted scope preserved through synthetic unrelated finish review/approval.');

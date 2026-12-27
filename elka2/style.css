@@ -445,3 +445,13 @@ footer p{flex:1;margin:0}
 .plan-group-copy-ghost text{fill:#365840}
 .plan-group-copy-ghost[data-valid=false] rect{fill:#c27668;stroke:#ab4034}
 .plan-group-copy-ghost[data-valid=false] text{fill:#8b3023}
+.plan-group-rotation{border-block-start:1px solid #d7c8b0;margin-block-start:12px;padding-block-start:12px}
+.plan-group-rotation h3{font-size:15px;margin:0 0 6px;color:#59412f}
+.plan-group-rotation p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin:5px 0 9px}
+.plan-group-rotation label{display:grid;gap:5px;font-size:12px}
+.plan-group-rotation select{width:100%;min-height:44px;font-size:16px;background:#fffdf7;border:1px solid #cdb99e;padding:5px}
+.plan-group-rotation :is(select,button):focus-visible{outline:2px solid #956d44;outline-offset:2px}
+.plan-group-rotation-ghost{pointer-events:none}
+.plan-group-rotation-ghost rect{fill:#b6cfbd;fill-opacity:.42;stroke:#477053;stroke-width:20;stroke-dasharray:32 18}
+.plan-group-rotation-ghost[data-valid=false] rect{fill:#c27668;stroke:#ab4034}
+.plan-group-rotation-center{fill:#355b47;stroke:#fffaf2;stroke-width:8;pointer-events:none}

@@ -204,7 +204,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   const eyeY=Math.min(1.55,room.y*.76),dir=new THREE.Vector3(Math.sin(az),0,Math.cos(az)),edge=.16;
   // Rank clear camera locations by visibility of model surfaces, not only distance from their centre.
   // Front-face and occlusion checks use the current bounding envelopes and rotations.
-  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','vanity','media-wall','tv','floating-media','fridge','oven-tower','hob-base','dishwasher','sink','console','bed','sectional','sofa','lounge-chair','chair']);
+  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','shoe-storage','vanity','media-wall','tv','floating-media','fridge','oven-tower','hob-base','dishwasher','sink','console','bed','sectional','sofa','lounge-chair','chair']);
   const blocks=(from,to,o)=>{
    let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+(o.site?0:.012),hi=o.hi[axis]-(o.site?0:.012);if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return o.site?near>0&&near<.99999&&far>0:near>.008&&near<.96&&far>.008;
   };
@@ -599,6 +599,56 @@ function cameraFor(project,aspect,az,el,view,options={}){
    candidates.sort((a,b)=>b.score-a.score);const best=candidates[0];
    if(best){const {pos,focal}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(best.half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);return {cam,angle,room,inside:true,officeFocus:{deskId:best.deskId,chairId:best.chairId,deskVisible:true,foreground:best.foreground,facing:best.facing}};}
   }
+  // Actual shoe cabinet in a richer foyer: show its measured level
+  // shelves/hinged fronts and real console/bench from a clear floor viewpoint.
+  // Only the new shoe-storage family activates this camera.
+  if(project.kind==='entryway'&&options.entryStorageContext!==false&&!options.inspectId&&!Object.values(options.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&obstacles.length<=48){
+   const shoes=furniture.filter(o=>o.p.type==='shoe-storage'),consoles=furniture.filter(o=>o.p.type==='console'),benches=furniture.filter(o=>o.p.type==='bench');
+   if(shoes.length){
+    const normal=o=>new THREE.Vector3(Math.sin(o.p.rotation*Math.PI/180),0,Math.cos(o.p.rotation*Math.PI/180)),corners=o=>{const v=[];for(const x of [o.lo.x,o.hi.x])for(const y of [o.lo.y,o.hi.y])for(const z of [o.lo.z,o.hi.z])v.push(new THREE.Vector3(x,y,z));return v;};
+    const up=new THREE.Vector3(0,1,0),mesh=geometry(project,null,az,{styledFurniture:false}),samples=(o,pattern,n)=>{const groups=new Map();for(const f of mesh)if(f.id===o.p.id&&pattern.test(f.part||'')&&new THREE.Vector3(...f.n).dot(n)>.80){const v=f.vs.map(v=>new THREE.Vector3(...v.map(x=>x/1000))),s={point:v.reduce((p,s)=>p.add(s),new THREE.Vector3()).multiplyScalar(1/v.length),area:v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).length(),normal:new THREE.Vector3(...f.n),part:f.part};if(!groups.has(f.part)||groups.get(f.part).area<s.area)groups.set(f.part,s);}return [...groups.values()].sort((a,b)=>b.area-a.area);};
+    const shoeData=shoes.map(o=>{const door=samples(o,/^door-/,normal(o)),shelf=samples(o,/^shelf-/,up),back=samples(o,/^back$/,normal(o));return {o,samples:door.length?door:back.concat(shelf),needed:door.length?1:Math.min(2,shelf.length+back.length),surface:mesh.filter(f=>f.id===o.p.id).map(f=>f.vs.map(v=>new THREE.Vector3(...v.map(x=>x/1000))))};});
+    const related=[...consoles.map(o=>({o,s:samples(o,/^console-drawer-\d+$/,normal(o))[0]??samples(o,/^console-top$/,up)[0]})),...benches.map(o=>({o,s:samples(o,/^bench-top$/,up)[0]}))].filter(a=>a.s);
+    const grid=q=>[.22,...Array.from({length:15},(_,i)=>q*(i+1)/16),q-.22],seen=(pos,s,o)=>s&&s.normal.dot(pos.clone().sub(s.point))>.005&&!obstacles.some(other=>other!==o&&blocks(pos,s.point,other)),candidates=[];
+    const add=(x,z)=>{
+     if(x<.22||z<.22||x>room.x-.22||z>room.z-.22||obstacles.some(o=>(o.lo.y<.35||eyeY>o.lo.y-.12&&eyeY<o.hi.y+.12)&&x>o.lo.x-.22&&x<o.hi.x+.22&&z>o.lo.z-.22&&z<o.hi.z+.22))return;
+     const pos=new THREE.Vector3(x,eyeY,z),available=shoeData.filter(a=>a.samples.filter(s=>seen(pos,s,a.o)).length>=a.needed&&a.needed>0);if(!available.length)return;
+     const context=related.filter(a=>seen(pos,a.s,a.o));
+     if(related.length&&!context.length)return;
+     for(const primary of available)for(const companion of (related.length?context:[null])){
+      const boxes=[primary.o,...(companion?[companion.o]:[])],all=boxes.flatMap(corners),center=new THREE.Box3().setFromPoints(all).getCenter(new THREE.Vector3()),bearing=Math.atan2(center.x-x,center.z-z),angles=all.map(v=>Math.atan2(Math.sin(Math.atan2(v.x-x,v.z-z)-bearing),Math.cos(Math.atan2(v.x-x,v.z-z)-bearing))),heading=bearing+(Math.min(...angles)+Math.max(...angles))/2;
+      if(Math.hypot(pos.x-center.x,pos.z-center.z)<1.35)continue;
+      for(const aimY of [.95,1.13]){
+       const focal=pos.clone().add(new THREE.Vector3(Math.sin(heading)*3,aimY-eyeY,Math.cos(heading)*3)),forward=focal.clone().sub(pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),vertical=new THREE.Vector3().crossVectors(right,forward).normalize(),q=v=>{const r=v.clone().sub(pos),d=r.dot(forward);return[r.dot(right)/Math.max(.05,d),r.dot(vertical)/Math.max(.05,d),d];};
+       for(const half of [.52,.60,.70,.80,.90]){
+        const fit=v=>v[2]>.20&&Math.abs(v[0])<half*aspect*.97&&Math.abs(v[1])<half*.97;
+        if(!corners(primary.o).map(q).every(fit)||primary.samples.filter(s=>seen(pos,s,primary.o)&&fit(q(s.point))).length<primary.needed)continue;
+        if(companion&&(!fit(q(companion.s.point))||corners(companion.o).map(q).filter(fit).length<6))continue;
+        const others=available.filter(a=>a.samples.filter(s=>seen(pos,s,a.o)&&fit(q(s.point))).length>=a.needed&&corners(a.o).map(q).filter(fit).length>=6),contextVisible=context.filter(a=>fit(q(a.s.point))&&corners(a.o).map(q).filter(fit).length>=6);
+        let foreground=0;const nearDepth=Math.min(...boxes.map(o=>q(centerOf(o))[2]));
+        for(const o of obstacles){if(boxes.includes(o))continue;const a=corners(o).map(q);if(a.every(v=>v[2]<.08)||Math.min(...a.map(v=>v[2]))>nearDepth*.72)continue;const xmin=clamp(Math.min(...a.map(v=>v[0]))/(half*aspect),-1,1),xmax=clamp(Math.max(...a.map(v=>v[0]))/(half*aspect),-1,1),ymin=clamp(Math.min(...a.map(v=>v[1]))/half,-1,1),ymax=clamp(Math.max(...a.map(v=>v[1]))/half,-1,1);foreground+=Math.max(0,xmax-xmin)*Math.max(0,ymax-ymin)*.25*(o.hi.y>1.4?1:.60);}
+        if(foreground>.22)continue;
+        const pp=corners(primary.o).map(q),shoeWidth=(Math.max(...pp.map(v=>v[0]))-Math.min(...pp.map(v=>v[0])))/(2*half*aspect);if(shoeWidth<.18)continue;
+        const extraFit=furniture.filter(o=>!shoes.includes(o)&&!related.some(a=>a.o===o)).reduce((s,o)=>s+corners(o).map(q).filter(fit).length/8,0);
+        const score=others.length*2.1+contextVisible.reduce((s,a)=>s+(a.o.p.type==='console'?2.1:.45),0)+Math.min(.27,shoeWidth)*7+extraFit*1.3-foreground*12-half*2.5;
+        candidates.push({pos,focal,half,score,foreground,primary,others,contextVisible,shoeWidth});
+       }
+      }
+     }
+    };
+    for(const x of grid(room.x))for(const z of grid(room.z))add(x,z);
+    candidates.sort((a,b)=>b.score-a.score);const hit=new THREE.Vector3(),ray=new THREE.Ray();
+    for(const best of candidates.slice(0,18)){
+     const forward=best.focal.clone().sub(best.pos).normalize(),right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize(),vertical=new THREE.Vector3().crossVectors(right,forward).normalize();
+     const actual=(a,s)=>{if(!seen(best.pos,s,a.o))return false;const d=s.point.clone().sub(best.pos),depth=d.dot(forward);if(depth<=.2||Math.abs(d.dot(right))>=depth*best.half*aspect*.97||Math.abs(d.dot(vertical))>=depth*best.half*.97)return false;const limit=d.length()-.012;ray.set(best.pos,d.normalize());return !a.surface.some(v=>[[v[0],v[1],v[2]],[v[0],v[2],v[3]]].some(([a,b,c])=>ray.intersectTriangle(a,b,c,false,hit)&&hit.distanceTo(best.pos)<limit));};
+     const visible=best.others.map(a=>({id:a.o.p.id,count:a.samples.filter(s=>actual(a,s)).length,needed:a.needed})).filter(a=>a.count>=a.needed);
+     if(!visible.some(a=>a.id===best.primary.o.p.id))continue;
+     const {pos,focal,half}=best,angle=Math.atan2(pos.x-focal.x,pos.z-focal.z),cam=new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2*Math.atan(half)),aspect,.035,Math.max(30,room.length()*3));cam.position.copy(pos);cam.lookAt(focal);
+     return {cam,angle,room,inside:true,entryStorageContext:{mode:'inside',shoeStorage:visible,consoleIds:best.contextVisible.filter(a=>a.o.p.type==='console').map(a=>a.o.p.id),benchIds:best.contextVisible.filter(a=>a.o.p.type==='bench').map(a=>a.o.p.id),foreground:best.foreground,shoeWidth:best.shoeWidth}};
+    }
+    const result=cameraFor(project,aspect,az,el,'perspective',options);return {...result,inside:false,entryStorageContext:{mode:'full-model-cutaway',shoeStorage:shoes.map(o=>({id:o.p.id})),consoleIds:consoles.map(o=>o.p.id),benchIds:benches.map(o=>o.p.id)}};
+   }
+  }
   // A narrow foyer is best shown from a true standing position, facing
   // the actual console and associated storage, rather than a distant cutaway.
   // Every piece remains present. The full-model view covers both opposing walls.
@@ -812,15 +862,15 @@ function cameraFor(project,aspect,az,el,view,options={}){
 }
 // Presentation metadata uses the very same deterministic camera selection as rendering.
 // An eye-height cutaway retreat must not be described as an actual in-room viewpoint.
-export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47,view='room',diningFocus=true,seatingFocus=false,bedroomContext=true,conversationFocus=true,laundryContext=true,dressingContext=true,operations,inspectId,walkPose}={}){
+export function photographicViewInfo(project,{width=640,height=440,az=.58,el=.47,view='room',diningFocus=true,seatingFocus=false,bedroomContext=true,conversationFocus=true,laundryContext=true,dressingContext=true,entryStorageContext=true,operations,inspectId,walkPose}={}){
  if(view==='walk'){const result=cameraFor(project,width/height,az,el,view,{walkPose,operations});return {actualView:'walk',inside:true,walkPose:result.walkPose};}
  if(view!=='room')return {actualView:view,inside:null};
- const {inside,dressingContext:dressFocus,laundryContext:utilityFocus,conversationFocus:salonFocus,bedroomContext:contextFocus,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{diningFocus,seatingFocus,bedroomContext,conversationFocus,laundryContext,dressingContext,operations,inspectId});return {actualView:inside?'room':'room-cutaway',inside:!!inside,...(focus?{diningFocus:focus}:{}),...(seat?{seatingFocus:seat}:{}),...(contextFocus?{bedroomContext:contextFocus}:{}),...(salonFocus?{conversationFocus:salonFocus}:{}),...(utilityFocus?{laundryContext:utilityFocus}:{}),...(dressFocus?{dressingContext:dressFocus}:{})};
+ const {inside,entryStorageContext:shoeFocus,dressingContext:dressFocus,laundryContext:utilityFocus,conversationFocus:salonFocus,bedroomContext:contextFocus,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{diningFocus,seatingFocus,bedroomContext,conversationFocus,laundryContext,dressingContext,entryStorageContext,operations,inspectId});return {actualView:inside?'room':'room-cutaway',inside:!!inside,...(focus?{diningFocus:focus}:{}),...(seat?{seatingFocus:seat}:{}),...(contextFocus?{bedroomContext:contextFocus}:{}),...(salonFocus?{conversationFocus:salonFocus}:{}),...(utilityFocus?{laundryContext:utilityFocus}:{}),...(dressFocus?{dressingContext:dressFocus}:{}),...(shoeFocus?{entryStorageContext:shoeFocus}:{})};
 }
 // Deterministic actual pose for local composition verification; the render uses this same camera.
-export function photographicCameraPose(project,{width=640,height=440,az=.58,el=.47,view='room',diningFocus=true,seatingFocus=false,bedroomContext=true,conversationFocus=true,laundryContext=true,dressingContext=true,operations,inspectId,walkPose}={}){
- const {cam,inside,walkPose:actualWalkPose,dressingContext:dressFocus,laundryContext:utilityFocus,conversationFocus:salonFocus,bedroomContext:contextFocus,bedroomFocus,livingFocus,officeFocus,entrywayFocus,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{diningFocus,seatingFocus,bedroomContext,conversationFocus,laundryContext,dressingContext,operations,inspectId,walkPose});
- return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,...(actualWalkPose?{walkPose:actualWalkPose,nearMm:cam.near*1000}:{}),bedroomFocus:bedroomFocus??null,bedroomContext:contextFocus??null,conversationFocus:salonFocus??null,laundryContext:utilityFocus??null,dressingContext:dressFocus??null,livingFocus:livingFocus??null,officeFocus:officeFocus??null,entrywayFocus:entrywayFocus??null,diningFocus:focus??null,seatingFocus:seat??null};
+export function photographicCameraPose(project,{width=640,height=440,az=.58,el=.47,view='room',diningFocus=true,seatingFocus=false,bedroomContext=true,conversationFocus=true,laundryContext=true,dressingContext=true,entryStorageContext=true,operations,inspectId,walkPose}={}){
+ const {cam,inside,walkPose:actualWalkPose,entryStorageContext:shoeFocus,dressingContext:dressFocus,laundryContext:utilityFocus,conversationFocus:salonFocus,bedroomContext:contextFocus,bedroomFocus,livingFocus,officeFocus,entrywayFocus,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{diningFocus,seatingFocus,bedroomContext,conversationFocus,laundryContext,dressingContext,entryStorageContext,operations,inspectId,walkPose});
+ return {position:cam.position.toArray(),quaternion:cam.quaternion.toArray(),fov:cam.fov??null,inside:!!inside,...(actualWalkPose?{walkPose:actualWalkPose,nearMm:cam.near*1000}:{}),bedroomFocus:bedroomFocus??null,bedroomContext:contextFocus??null,conversationFocus:salonFocus??null,laundryContext:utilityFocus??null,dressingContext:dressFocus??null,entryStorageContext:shoeFocus??null,livingFocus:livingFocus??null,officeFocus:officeFocus??null,entrywayFocus:entrywayFocus??null,diningFocus:focus??null,seatingFocus:seat??null};
 }
 // A bounded diffuse irradiance approximation. The real directional shadow
 // still uses measured wall apertures. These wide sources supply soft sky or
@@ -857,7 +907,7 @@ export function roomIrradianceSources(project,room,camera,lightingMode='day'){
 export function cabinetInspectionSources(project,focusId,operations,inspectId){
  const p=project.pieces.find(p=>p.id===focusId);if(!p)return [];
  const state=operations?.[focusId],front=p.interior?.front,inspect=inspectId===focusId||state?.door>0||state?.drawer>0||front==='glass'||front==='open';
- if(!inspect||!['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island'].includes(p.type))return [];
+ if(!inspect||!['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','shoe-storage'].includes(p.type))return [];
  const swapped=(p.rotation||0)%180!==0,angle=(p.rotation||0)*Math.PI/180,normal=new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)),baseY=(p.y??(p.type==='wall'?1450:0))/1000;
  const position=new THREE.Vector3((p.x+(swapped?p.d:p.w)/2)/1000,baseY+p.h*.58/1000,(p.z+(swapped?p.w:p.d)/2)/1000).addScaledVector(normal,p.d/2000+.65);
  return [{position,normal:normal.clone().negate(),area:Math.max(.05,p.w*p.h/1e6*.70),strength:.80,tint:new THREE.Color(0xfff2df),kind:'inspection-studio-fill',id:p.id}];
@@ -1472,7 +1522,7 @@ export function eveningLightingProfile({measuredWindow=false,roomView=false,soft
  return {hemisphere:roomView?1.05:1.18,sun:measuredWindow&&roomView?.22:roomView?.82:1.0,fill:roomView?.68:.72,bounce:softInterior?.28:.23,environment:roomView?.37:.40,exposure:roomView?.95:1.01};
 }
 
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,bedroomContext=true,conversationFocus=true,laundryContext=true,dressingContext=true,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true,fabricSheen=true,measuredWindowSoftShadows=true,roomSurfaceFinish=true,glassSceneReflections=true,brushedMetal=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,bedroomContext=true,conversationFocus=true,laundryContext=true,dressingContext=true,entryStorageContext=true,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true,fabricSheen=true,measuredWindowSoftShadows=true,roomSurfaceFinish=true,glassSceneReflections=true,brushedMetal=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail','walk'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -1494,7 +1544,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
  const hasMeasuredWindow=(project.room.features||[]).some(f=>f.type==='window'),ev=evening?eveningLightingProfile({measuredWindow:hasMeasuredWindow,roomView,softInterior}):null;
  if(ev){renderer.toneMappingExposure=ev.exposure;scene.background.set(roomView&&hasMeasuredWindow?'#74849a':'#b7aba0');}
   if(roomView||view==='detail'||softInterior||project.pieces.some(p=>['vanity','fridge','display','sink','hob-base','dishwasher'].includes(p.type)||p.interior?.front==='sliding-mirror')||(project.room.features||[]).some(f=>f.type==='window')){scene.environment=studioEnvironment(renderer,resources);scene.environmentIntensity=ev?ev.environment:roomView?.49:softInterior?.36:.48;}
-  const {cam,angle,room,inside,walkPose:actualWalkPose,detail,target:detailTarget,span:detailSpan,dressingContext:dressFocus,laundryContext:utilityFocus,conversationFocus:salonFocus,bedroomContext:contextFocus,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId,diningFocus,seatingFocus,bedroomContext,conversationFocus,laundryContext,dressingContext,walkPose,tailoredUpholstery});
+  const {cam,angle,room,inside,walkPose:actualWalkPose,detail,target:detailTarget,span:detailSpan,entryStorageContext:shoeFocus,dressingContext:dressFocus,laundryContext:utilityFocus,conversationFocus:salonFocus,bedroomContext:contextFocus,diningFocus:focus,seatingFocus:seat}=cameraFor(project,width/height,az,el,view,{focusId,operations,inspectId,diningFocus,seatingFocus,bedroomContext,conversationFocus,laundryContext,dressingContext,entryStorageContext,walkPose,tailoredUpholstery});
   const useRoomField=roomIllumination!==false&&roomView&&inside,measuredDaylight=useRoomField&&(project.room.features||[]).some(f=>f.type==='window');
   const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,notchStylingOmitted=requestedStyling&&!!roomNotchRect(project.room),furnitureStyling=requestedStyling&&!columnStylingOmitted&&!notchStylingOmitted;
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
@@ -1558,7 +1608,7 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
    if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
    lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,...(!detail&&brushedMetal!==false?{brushedMetal:{...metalDiagnostics}}:{}),...(glassReflectionDiagnostics.mode?{glassReflection:{...glassReflectionDiagnostics}}:{}),...(roomSurfaceDiagnostics.mode?{roomSurface:{...roomSurfaceDiagnostics}}:{}),...(shadowPlan?{measuredWindowShadows:{mode:windowShadowMode,...shadowPlan}}:{}),...(!detail&&fabricSheen!==false?{fabricSurface:{...fabricDiagnostics}}:{}),...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},bedroomContext:contextFocus??null,conversationFocus:salonFocus??null,laundryContext:utilityFocus??null,dressingContext:dressFocus??null,diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(!detail&&brushedMetal!==false?{brushedMetal:{...metalDiagnostics}}:{}),...(glassReflectionDiagnostics.mode?{glassReflection:{...glassReflectionDiagnostics}}:{}),...(roomSurfaceDiagnostics.mode?{roomSurface:{...roomSurfaceDiagnostics}}:{}),...(shadowPlan?{measuredWindowShadows:{mode:windowShadowMode,...shadowPlan}}:{}),...(!detail&&fabricSheen!==false?{fabricSurface:{...fabricDiagnostics}}:{}),...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},bedroomContext:contextFocus??null,conversationFocus:salonFocus??null,laundryContext:utilityFocus??null,dressingContext:dressFocus??null,entryStorageContext:shoeFocus??null,diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

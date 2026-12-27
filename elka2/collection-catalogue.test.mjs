@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {CATALOG,newProject,applyEdit,validate,estimate,bom,bounds} from './model.mjs';
 import {COLLECTION_CATALOGUE,collectionConcept,filterCollectionCatalogue} from './collection-catalogue.mjs';
 
-test('all 35 actual canonical catalogue types have exact editable detached default concept, price and preliminary BOM',()=>{
+test('all 36 actual canonical catalogue types have exact editable detached default concept, price and preliminary BOM',()=>{
  assert.equal(COLLECTION_CATALOGUE.length,CATALOG.length);
- assert.equal(CATALOG.length,35);
+ assert.equal(CATALOG.length,36);
  assert.deepEqual(COLLECTION_CATALOGUE.map(e=>e.id),CATALOG.map(c=>c.type));
  const projectIds=new Set();
  for(const c of CATALOG){
@@ -35,6 +35,7 @@ test('all 35 actual canonical catalogue types have exact editable detached defau
 });
 test('references disclose actual scope; excluded fridge is not a 0 JOD sale and appliance prices reflect only furniture/worktop',()=>{
  const e=t=>collectionConcept(t).entry;
+ assert.equal(e('shoe-storage').amount,0);assert.equal(e('shoe-storage').priceStatus,'excluded');assert.equal(e('shoe-storage').incomplete,true);assert.equal(e('shoe-storage').excludedItems[0].reason,'SHOE_STORAGE_SUPPLY_AND_INSTALLATION_UNQUOTED');assert.match(e('shoe-storage').scopeNote,/shoe|shelf/i);
  assert.equal(e('dressing-island').amount,0);assert.equal(e('dressing-island').priceStatus,'excluded');assert.equal(e('dressing-island').incomplete,true);assert.equal(e('dressing-island').excludedItems[0].reason,'DRESSING_ISLAND_SUPPLY_AND_INSTALLATION_UNQUOTED');assert.match(e('dressing-island').scopeNote,/dressing|island/i);
  assert.equal(e('floating-media').amount,0);assert.equal(e('floating-media').priceStatus,'excluded');assert.equal(e('floating-media').incomplete,true);assert.equal(e('floating-media').excludedItems[0].reason,'FLOATING_MEDIA_SUPPLY_AND_INSTALLATION_UNQUOTED');assert.match(e('floating-media').scopeNote,/floating|mounting|anchor/i);
  assert.equal(e('wall-cladding').amount,0);assert.equal(e('wall-cladding').priceStatus,'excluded');assert.equal(e('wall-cladding').incomplete,true);assert.equal(e('wall-cladding').excludedItems[0].reason,'FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED');assert.match(e('wall-cladding').scopeNote,/cladding|wall.*supply|fabrication/i);
@@ -49,7 +50,7 @@ test('references disclose actual scope; excluded fridge is not a 0 JOD sale and 
  assert.equal(e('wardrobe').amount,987);assert.equal(e('sofa').amount,1363);
 });
 test('bilingual category and search, exact type IDs, shared storage category and immutable records',()=>{
- assert.equal(filterCollectionCatalogue().length,35);
+ assert.equal(filterCollectionCatalogue().length,36);
  assert.deepEqual(filterCollectionCatalogue({query:'  DISHWASHER  '}).map(e=>e.id),['dishwasher']);
  assert.deepEqual(filterCollectionCatalogue({query:'كُونسول'}).map(e=>e.id),['console']);
  assert.deepEqual(filterCollectionCatalogue({query:'كونسول'}).map(e=>e.id),['console']);

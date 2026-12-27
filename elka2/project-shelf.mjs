@@ -87,5 +87,8 @@ export function createProjectShelf(storage){
   }
   return true;
  }
- return Object.freeze({list,save,load,loadWithToken,duplicate,remove});
+ // Check an exact identity, including malformed matching shelf records.
+ // A corrupt/conflicting record must not be treated as an unused ID.
+ function hasIdentity(id){requireStorage();return currentToken(id)!==null;}
+ return Object.freeze({list,save,load,loadWithToken,duplicate,remove,hasIdentity});
 }

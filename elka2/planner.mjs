@@ -715,10 +715,11 @@ function office(b,_all=false,forceLegacy=false){
   }
   return out.filter(Boolean);
 }
+const roomyEntrywayEligible=b=>b.kind==='entryway'&&b.style==='luxury'&&b.w>=4500&&b.d>=3500&&b.h>=2300;
 const premiumEntrywayEligible=b=>b.kind==='entryway'&&b.style==='luxury'&&b.w>=3500&&b.d>=2400&&b.h>=2100;
 function entryReviewRows(p,premium=false){
- const r=reviewProject(p);if(r.counts.errors||r.checks.some(c=>c.severity==='warning'))return null;
- const rows=r.clearances.filter(c=>['ENTRY_STORAGE_FRONT_ACCESS','ENTRY_CONSOLE_FRONT_ACCESS','ENTRY_BENCH_FRONT_ACCESS','WARDROBE_FRONT_ACCESS'].includes(c.code)).map(c=>{const min=c.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(premium?800:600):c.code==='ENTRY_BENCH_FRONT_ACCESS'?(premium?600:400):800;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:min,meetsPlanningMinimum:c.mm>=min};});
+ const r=reviewProject(p);if(r.counts.errors||r.checks.some(c=>c.severity==='warning'&&!['UNQUOTED_SHOE_STORAGE','EXCLUDED_APPLIANCES'].includes(c.code)))return null;
+ const rows=r.clearances.filter(c=>['ENTRY_STORAGE_FRONT_ACCESS','ENTRY_CONSOLE_FRONT_ACCESS','ENTRY_BENCH_FRONT_ACCESS','WARDROBE_FRONT_ACCESS','SHOE_STORAGE_FRONT_ACCESS'].includes(c.code)).map(c=>{const min=c.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(premium?800:600):c.code==='ENTRY_BENCH_FRONT_ACCESS'?(premium?600:400):800;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:min,meetsPlanningMinimum:c.mm>=min};});
  return rows.every(c=>c.meetsPlanningMinimum)?rows:null;
 }
 // Real full drawer movement can intersect a measured doorway reserve even
@@ -726,7 +727,7 @@ function entryReviewRows(p,premium=false){
 // console to the nearest reserve edge; never change size, finish, rotation,
 // door position or other furniture. Recheck the entire authoritative model.
 function adjustEntryConsole(candidate,premium){
- const p=candidate.project,r=reviewProject(p),warnings=r.checks.filter(c=>c.severity==='warning'),console=p.pieces.find(c=>c.type==='console'),doors=p.room.features?.filter(f=>f.type==='door')??[];
+ const p=candidate.project,r=reviewProject(p),warnings=r.checks.filter(c=>c.severity==='warning'&&!['UNQUOTED_SHOE_STORAGE','EXCLUDED_APPLIANCES'].includes(c.code)),console=p.pieces.find(c=>c.type==='console'),doors=p.room.features?.filter(f=>f.type==='door')??[];
  if(r.counts.errors||!console||p.pieces.filter(c=>c.type==='console').length!==1||!warnings.length||!warnings.every(w=>w.code==='POSSIBLE_OPENING_SWEEP'&&w.pieceId===console.id&&w.targetType==='door'))return null;
  const b=bounds(console),alongX=console.rotation%180===0,axis=alongX?'x':'z',size=alongX?b.w:b.d,dim=alongX?p.room.w:p.room.d,backAtWall=console.rotation===0?b.z===0:console.rotation===180?b.z+b.d===p.room.d:console.rotation===90?b.x===0:b.x+b.w===p.room.w;
  if(!backAtWall)return null;
@@ -760,7 +761,30 @@ function luxuryEntryway(b){
   build(b,'gallery','Framed entrance gallery','مدخل عرض متناظر','An oak console framed by two glazed walnut display towers and an independent upholstered bench creates a symmetrical reception arrangement.','كونسول بلوط تحيط به خزانتا عرض زجاجيتان من الجوز ومقعد مبطن مستقل لتوزيع استقبال متناظر.',gallery,p=>entryReview(p,'framed-display-and-bench',true))
  ].filter(Boolean);
 }
+function roomyEntryway(b){
+ const centre=w=>Math.floor((b.w-w)/2),h=Math.min(2500,b.h-80),dh=Math.min(2400,b.h-80),bench=item('bench',centre(1600),b.d-450,{w:1600,rotation:180,accent:true});
+ const drawer=(x,z,w,rotation=0)=>cabinet(item('dresser',x,z,{w,rotation}),{front:'hinged',drawers:3,shelves:0});
+ const coat=(x,z)=>cabinet(item('wardrobe',x,z,{w:1200,h}),{front:'hinged',hanging:'short',drawers:0,shelves:2});
+ const display=(x,z,rotation=0)=>cabinet(item('display',x,z,{w:1000,h:dh,rotation,accent:true}),{front:'glass',drawers:0,shelves:4});
+ const shoe=(x,z,rotation=0,front='open')=>types.has('shoe-storage')?cabinet(item('shoe-storage',x,z,{w:1000,h:1200,d:350,rotation}),{front,shelves:4,drawers:0,hanging:'none'}):null;
+ const welcome=[item('console',centre(1800),0,{w:1800}),bench,shoe(0,1400,90),drawer(b.w-500,1400,1200,270)];
+ const x=centre(4400),storage=[coat(x,0),shoe(x+1200,0,0,'hinged'),item('console',x+2200,0,{w:1200}),drawer(x+3400,0,1000),bench];
+ const galleryX=centre(4000),gallery=[display(galleryX,0),item('console',galleryX+1100,0,{w:1800}),display(galleryX+3000,0),bench,drawer(0,1600,1200,90)];
+ const make=(id,label,ar,desc,descAr,parts,topology)=>parts.some(x=>!x)?null:build(b,id,label,ar,desc,descAr,parts,p=>{const rows=entryReviewRows(p,true);return rows?{topology,clearances:rows,roomyEntryway:true}:null;});
+ const rich=[
+  make('welcome','Arrival and shoe-care reception','مدخل استقبال مع تخزين أحذية','A wide arrival console faces a separate bench, with perpendicular level-shelf shoe storage and a drawer unit for daily articles. Shoe cabinet supply and installation unquoted.','كونسول استقبال رحب يقابل مقعداً مستقلاً مع خزانة أحذية جانبية برفوف مستوية ووحدة أدراج للأغراض اليومية. توريد وتركيب خزانة الأحذية غير مسعّرين.',welcome,'console-and-bench'),
+  make('storage','Coat and shoe arrival wall','جدار تخزين المعاطف والأحذية','Aligned hanging coat wardrobe, hinged shoe cabinet, console and separate drawer storage; an opposing seat keeps the arrival zone usable. Shoe cabinet supply and installation unquoted.','خزانة تعليق معاطف وخزانة أحذية بدرف مفصلية وكونسول ووحدة أدراج متراصة مع مقعد مقابل. توريد وتركيب خزانة الأحذية غير مسعّرين.',storage,'storage-wall-and-bench'),
+  make('gallery','Framed display reception gallery','مدخل عرض واستقبال متناظر','A broad console is framed by aligned glazed display towers, with an independent bench and side drawer storage. No shoe cabinet is included in this alternative.','كونسول رحب تحيط به خزائن عرض زجاجية متراصة مع مقعد مستقل ووحدة أدراج جانبية. لا يتضمن هذا البديل خزانة أحذية.',gallery,'framed-display-and-bench')
+ ].filter(Boolean);
+ const simple=luxuryEntryway(b);
+ return ['welcome','storage','gallery'].flatMap(id=>{const a=rich.find(o=>o.id===id),c=simple.find(o=>o.id===id),rows=c?entryReviewRows(c.project,true):null;
+  if(a&&(b.budget===undefined||a.estimate.total<=b.budget||!rows||a.estimate.total<=c.estimate.total))return [a];
+  if(!rows)return a?[a]:[];
+  c.review.clearances=rows;c.review.simplerPricedAlternative=true;c.label+=' · simpler priced alternative';c.labelAr+=' · بديل مسعّر أبسط';c.project.name=c.label.slice(0,100);return [c];
+ }).map(o=>{if(o.project.pieces.some(p=>p.type==='shoe-storage'))o.review.withinBudget=b.budget===undefined?null:o.estimate.total>b.budget?false:null;return o;});
+}
 function entryway(b,_all=false,forceLegacy=false){
+  if(!forceLegacy&&roomyEntrywayEligible(b))return roomyEntryway(b);
   if(!forceLegacy&&premiumEntrywayEligible(b))return luxuryEntryway(b);
   if(!types.has('console')||!types.has('bench')||b.w<1800||b.d<1500)return [];
   const console=item('console',0,0,{accent:true}),bench=item('bench',b.w-1200,b.d-450,{rotation:180});
@@ -804,7 +828,7 @@ function orientCandidate(o,brief,angle){
  return {...o,id:angle?o.id+'-r'+angle:o.id,label,labelAr,project:p,estimate:estimateNow,
   review:{...o.review,orientationDegrees:angle,measuredFeatures:brief.features?.length??0,
    clearances:o.review.clearances.map(c=>({...c,...(renamed.has(c.component)?{component:renamed.get(c.component)}:{}),side:directional[angle][c.side]??c.side})),
-   excludedItems:estimateNow.excludedItems||[],withinBudget:quoteBudgetFit(estimateNow,budget),...(estimateNow.unquotedFronts?.length?{unquotedFronts:estimateNow.unquotedFronts}:{}),...(estimateNow.unquotedLighting?.length?{unquotedLighting:estimateNow.unquotedLighting}:{}),...(estimateNow.unquotedTableProfiles?.length?{unquotedTableProfiles:estimateNow.unquotedTableProfiles}:{}),...(estimateNow.unquotedSectionalHands?.length?{unquotedSectionalHands:estimateNow.unquotedSectionalHands}:{}),...(estimateNow.unquotedUpholsteryProfiles?.length?{unquotedUpholsteryProfiles:estimateNow.unquotedUpholsteryProfiles}:{}),...(estimateNow.unquotedGlazingProfiles?.length?{unquotedGlazingProfiles:estimateNow.unquotedGlazingProfiles}:{}),
+   excludedItems:estimateNow.excludedItems||[],withinBudget:p.pieces.some(c=>c.type==='shoe-storage')&&budget!==null&&estimateNow.total<=budget?null:quoteBudgetFit(estimateNow,budget),...(estimateNow.unquotedFronts?.length?{unquotedFronts:estimateNow.unquotedFronts}:{}),...(estimateNow.unquotedLighting?.length?{unquotedLighting:estimateNow.unquotedLighting}:{}),...(estimateNow.unquotedTableProfiles?.length?{unquotedTableProfiles:estimateNow.unquotedTableProfiles}:{}),...(estimateNow.unquotedSectionalHands?.length?{unquotedSectionalHands:estimateNow.unquotedSectionalHands}:{}),...(estimateNow.unquotedUpholsteryProfiles?.length?{unquotedUpholsteryProfiles:estimateNow.unquotedUpholsteryProfiles}:{}),...(estimateNow.unquotedGlazingProfiles?.length?{unquotedGlazingProfiles:estimateNow.unquotedGlazingProfiles}:{}),
    aboveBudgetJOD:budget===null?null:Math.max(0,Math.round((estimateNow.total-budget)*100)/100),
    notice:'Measured openings and doorway reserve checked against editable furniture. Concept aisle checks only; actual opening operation, services, installation, appliance access and factory approval require designer review.',
    noticeAr:'تم فحص الفتحات المقاسة ومساحة المدخل مقابل الأثاث القابل للتعديل. فحوصات الممرات مبدئية؛ يجب مراجعة حركة الأبواب والخدمات والتركيب والأجهزة والتصنيع مع المصمم.'}};
@@ -918,13 +942,13 @@ function measuredGalleyIsland(galley,brief){
 // cardinal access distances to all model furniture and measured columns.
 function columnReviewRows(candidate,brief,premium=false){
  const p=candidate.project,r=reviewProject(p);
- const permitted=new Set(['EXCLUDED_APPLIANCES','UNQUOTED_SLIDING_FRONTS','UNQUOTED_CABINET_LIGHTING','UNQUOTED_TABLE_PROFILE','UNQUOTED_SECTIONAL_HAND','UNQUOTED_UPHOLSTERY_PROFILE','UNQUOTED_GLAZING_PROFILE','UNQUOTED_DRESSING_ISLAND']);
+ const permitted=new Set(['EXCLUDED_APPLIANCES','UNQUOTED_SLIDING_FRONTS','UNQUOTED_CABINET_LIGHTING','UNQUOTED_TABLE_PROFILE','UNQUOTED_SECTIONAL_HAND','UNQUOTED_UPHOLSTERY_PROFILE','UNQUOTED_GLAZING_PROFILE','UNQUOTED_DRESSING_ISLAND','UNQUOTED_SHOE_STORAGE']);
  if(r.counts.errors||r.checks.some(c=>c.severity==='warning'&&!permitted.has(c.code)))return null;
  const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'},rows=[],keys=new Map(),templateMin=new Map();
  for(const v of candidate.review.clearances)if(v.component&&['north','south','west','east'].includes(v.side))templateMin.set(v.component+'|'+v.side,Math.max(templateMin.get(v.component+'|'+v.side)??0,v.planningMinimumMm));
  const add=(row)=>{if(!row)return;const k=row.component+'|'+row.side,min=Math.max(row.planningMinimumMm,templateMin.get(k)??0),prior=keys.get(k);if(prior){prior.planningMinimumMm=Math.max(prior.planningMinimumMm,min);prior.gapMm=Math.min(prior.gapMm,row.gapMm);prior.meetsPlanningMinimum=prior.gapMm>=prior.planningMinimumMm;return;}const next={...row,planningMinimumMm:min,meetsPlanningMinimum:row.gapMm>=min};keys.set(k,next);rows.push(next);};
  const actual=(c,side,min)=>add(clearancesForFront(p,c,side,min));
- const storage=new Set(['wardrobe','shelving','display','tall','dresser','sideboard','console','bedside','tv','media-wall']);
+ const storage=new Set(['wardrobe','shelving','display','tall','dresser','sideboard','console','bedside','tv','media-wall','shoe-storage']);
  // Recompute checked directional rows with their actual geometry. Bed side
  // review deliberately uses sleeping-zone footprint, not bedside head overlap.
  for(const row of r.clearances){const c=p.pieces.find(x=>x.id===row.pieceId);if(!c)continue;const min=row.code==='ISLAND_CLEARANCE'||c.type==='island'?1000:row.code==='WARDROBE_FRONT_ACCESS'?(brief.kind==='wardrobe'||brief.kind==='dressing'||premium?900:800):row.code==='SEATING_FRONT_ACCESS'?(premium&&brief.kind==='living'?500:400):row.code==='OFFICE_CHAIR_REAR_ACCESS'?(premium?800:600):row.code==='ENTRY_BENCH_FRONT_ACCESS'?(premium?600:400):row.code==='ENTRY_CONSOLE_FRONT_ACCESS'?(premium?800:600):row.code==='STORAGE_FRONT_ACCESS'||row.code==='OFFICE_STORAGE_FRONT_ACCESS'||row.code==='ENTRY_STORAGE_FRONT_ACCESS'?(c.type==='console'?600:800):row.code==='OFFICE_DESK_FRONT_ACCESS'?800:600;
@@ -954,7 +978,7 @@ function planColumnOptions(brief,planners,finish){
     if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
     const c=orientCandidate(o,brief,angle);if(!c)continue;
     const rows=c.review.roomyBedroom?roomyBedroomRows(c.project):columnReviewRows(c,brief,wantsPremium&&!fallback&&!c.review.simplerPricedAlternative);if(!rows)continue;
-    if(fallback){c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);c.description+=' A separate simpler template respects the measured site obstructions.';c.descriptionAr+=' توزيع بديل أبسط يحترم عوائق الموقع المقاسة.';c.review.simplerMeasuredAlternative=true;}
+    if(fallback||roomyEntrywayEligible(brief)&&!c.review.roomyEntryway&&!c.review.simplerPricedAlternative){c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);c.description+=' A separate simpler template respects the measured site obstructions.';c.descriptionAr+=' توزيع بديل أبسط يحترم عوائق الموقع المقاسة.';c.review.simplerMeasuredAlternative=true;}
     c.review.clearances=rows;c.review.measuredColumns=brief.columns.length;
     c.review.notice='Measured columns, openings, closed furniture and actual directional concept access checked; not a connected circulation or building-code guarantee. Door operation, services, installation and factory approval require site review.';
     c.review.noticeAr='تم فحص الأعمدة والفتحات المقاسة والأثاث ومسافات الوصول الاتجاهية التصورية؛ لا يضمن ذلك مسار حركة متصلاً أو مطابقة كود البناء. يلزم التحقق ميدانياً من الحركة والخدمات والتركيب واعتماد المصنع.';
@@ -1036,7 +1060,7 @@ export function planOptions(brief){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyLivingEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)||o.project.pieces.some(c=>c.type==='dressing-island')?null:true,budgetScope:hasUnquotedOptions(o.estimate)||o.project.pieces.some(c=>c.type==='dressing-island')?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyEntrywayEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:o.project.pieces.some(c=>c.type==='shoe-storage')?null:true,budgetScope:o.project.pieces.some(c=>c.type==='shoe-storage')?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:roomyLivingEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)||o.project.pieces.some(c=>c.type==='dressing-island')?null:true,budgetScope:hasUnquotedOptions(o.estimate)||o.project.pieces.some(c=>c.type==='dressing-island')?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
   if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
@@ -1079,7 +1103,7 @@ export function planOptions(brief){
      if(brief.kind==='living'&&!livingRows)continue;
      if(brief.kind==='office'&&!officeRows)continue;
      if(brief.kind==='entryway'&&!entryRows)continue;
-     if(fallback){
+     if(fallback||roomyEntrywayEligible(brief)&&!c.review.roomyEntryway&&!c.review.simplerPricedAlternative){
       c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);
       c.description+=' A simpler validated furniture arrangement keeps access clear; premium storage/seating elements may be omitted to respect the measured openings.';
       c.descriptionAr+=' توزيع أثاث أبسط تم التحقق منه ليبقى الوصول مفتوحاً؛ قد تُستبعد بعض وحدات التخزين أو الجلوس المميزة احتراماً للفتحات المقاسة.';

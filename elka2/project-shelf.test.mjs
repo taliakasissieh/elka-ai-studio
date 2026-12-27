@@ -81,3 +81,11 @@ test('unrelated save, same snapshot save and legacy-only migration do not cause 
  s.setItem('elka2.saved-project.v1.'+p.id,'bad json');const corrupt=[...s.map];
  assert.throws(()=>a.save(data,{expectedToken:tab.token}),e=>e.code==='SAVED_COPY_CHANGED');assert.deepEqual([...s.map],corrupt);
 });
+
+test('exact identity occupancy includes legacy-only and rejects corrupt matching records',()=>{
+ const data={project:newProject('custom'),history:[],future:[]},raw=new Map(),storage={get length(){return raw.size},key:i=>[...raw.keys()][i]??null,getItem:k=>raw.get(k)??null,setItem:(k,v)=>raw.set(k,v)},shelf=createProjectShelf(storage);
+ assert.equal(shelf.hasIdentity(data.project.id),false);
+ storage.setItem('elka2.project.v1',JSON.stringify(data));assert.equal(shelf.hasIdentity(data.project.id),true);
+ storage.setItem('elka2.saved-project.v1.'+data.project.id,'broken');assert.throws(()=>shelf.hasIdentity(data.project.id),e=>e.code==='SAVED_COPY_CHANGED');
+ assert.equal(raw.get('elka2.saved-project.v1.'+data.project.id),'broken');
+});

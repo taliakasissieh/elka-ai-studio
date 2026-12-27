@@ -60,3 +60,16 @@ test('roomy dressing island review exposes computed real drawer access and exclu
  assert.ok(en.some(x=>x.includes('Dressing island supply')&&x.includes('not quoted')));assert.ok(ar.some(x=>x.includes('توريد جزيرة غرفة الملابس')&&x.includes('غير مسعّرة')));
  assert.equal(c.options[i].critique.pricing.fullBudgetFitKnown,false);
 });
+
+test('roomy shoe cabinet review exposes actual front gap and excluded price before selection, not a capacity or budget-fit claim',()=>{
+ const brief={kind:'entryway',w:5000,d:4000,h:2700,style:'luxury',budget:4000},options=planOptions(brief),c=prepareCritiqueComparison(options,brief);
+ const indexes=options.map((o,i)=>o.project.pieces.some(x=>x.type==='shoe-storage')?i:-1).filter(i=>i>=0);assert.equal(indexes.length,2);
+ for(const i of indexes){
+  const value=Math.min(...c.options[i].critique.access.clearances.filter(x=>x.code==='SHOE_STORAGE_FRONT_ACCESS').map(x=>x.gapMm));assert.ok(Number.isFinite(value)&&value>=800);
+  const en=critiqueCopy(c,i,'en').lines,ar=critiqueCopy(c,i,'ar').lines,f=new Intl.NumberFormat('en-JO').format(value),a=new Intl.NumberFormat('ar-JO').format(value);
+  assert.ok(en.some(x=>x.startsWith('Smallest shoe cabinet front gap: '+f+' mm')&&x.includes('not certified')));
+  assert.ok(ar.some(x=>x.startsWith('أصغر خلوص أمام خزانة الأحذية: '+a+' مم')&&x.includes('غير معتمد')));
+  assert.ok(en.some(x=>x.includes('Shoe cabinet supply')&&x.includes('not quoted')));assert.ok(ar.some(x=>x.includes('توريد خزانة الأحذية')&&x.includes('غير مسعّرة')));
+  assert.equal(c.options[i].critique.pricing.fullBudgetFitKnown,false);
+ }
+});
