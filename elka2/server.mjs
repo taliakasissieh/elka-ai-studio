@@ -11,6 +11,7 @@ const MODELS=new Set(['@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it
 // Candidate is documented as Free-eligible and Chat Completions compatible,
 // but may run only after a separate adult-approved synthetic benchmark.
 const QWEN_BENCHMARK_MODEL='@cf/qwen/qwen3.8-27b';
+const GPT_COMPAT_ORIGIN='https://elka2-ai-review.talia-kasissieh.workers.dev', GPT_COMPAT_MAX_BYTES=24000;
 const encoder=new TextEncoder();
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow'};
 const json=(status,body,extra={})=>Response.json(body,{status,headers:{...headers,...extra}});
@@ -39,6 +40,14 @@ function reviewMode(env,fixture){
     typeof env.ELKA2_QUOTA?.get==='function'&&typeof env.ELKA2_QUOTA?.idFromName==='function'&&
     typeof env.ELKA2_RATE_LIMITER?.limit==='function'&&typeof env.ELKA2_ASSETS?.fetch==='function';
   if(!common)return null;
+  if(env.ELKA2_GPT_OSS_COMPATIBILITY_APPROVED==='true'){
+    return !fixture&&originFor(env)===GPT_COMPAT_ORIGIN&&env.ELKA2_MODEL===GPT_OSS_MODEL&&
+      env.ELKA2_FREE_PROVIDER_ENABLED==='false'&&env.ELKA2_MANUAL_REVIEW_ENABLED==='false'&&
+      env.ELKA2_QWEN_BENCHMARK_APPROVED==='false'&&typeof env.ELKA2_AI?.run==='function'&&
+      typeof env.ELKA2_PLANNER?.get==='function'&&typeof env.ELKA2_PLANNER?.idFromName==='function'?'gpt-compatibility':null;
+  }
+  if(env.ELKA2_GPT_OSS_COMPATIBILITY_APPROVED!==undefined&&env.ELKA2_GPT_OSS_COMPATIBILITY_APPROVED!=='false')return null;
+
   if(env.ELKA2_FREE_PROVIDER_ENABLED==='false'&&env.ELKA2_MANUAL_REVIEW_ENABLED==='true')return 'manual';
   if(env.ELKA2_FREE_PROVIDER_ENABLED!=='true'||(env.ELKA2_MANUAL_REVIEW_ENABLED!==undefined&&env.ELKA2_MANUAL_REVIEW_ENABLED!=='false'))return null;
   return modelFor(env,fixture)&&(fixture||typeof env.ELKA2_AI?.run==='function')&&
@@ -48,7 +57,7 @@ async function signingKey(env,mode){
   const root=await importKey(encoder.encode(env.ELKA2_SESSION_SECRET),['sign']);
   // Separate session signatures prevent a manual session from becoming a
   // provider session when the owner changes the explicit runtime flags.
-  const label=mode==='manual'?'elka2-private-review-manual-v1':'elka2-private-review-v1';
+  const label=mode==='manual'?'elka2-private-review-manual-v1':mode==='gpt-compatibility'?'elka2-gpt-compatibility-v1':'elka2-private-review-v1';
   const derived=await crypto.subtle.sign('HMAC',root,encoder.encode(JSON.stringify([label,originFor(env),env.ELKA2_REVIEW_PASSWORD])));
   return importKey(derived,['sign','verify']);
 }
@@ -78,6 +87,9 @@ function consentPage(consented){
 }
 function manualReviewPage(){
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 manual review</title><main><h1>Manual-only review / مراجعة يدوية فقط</h1><p>Online AI is disabled. No model request or cloud consent is available in this mode. Only local design tools can be exercised.</p><p lang="ar" dir="rtl">الذكاء الاصطناعي عبر الإنترنت معطّل. لا يمكن إرسال طلب للنموذج أو الموافقة على الخدمة السحابية في هذا الوضع. يمكن تجربة أدوات التصميم المحلية فقط.</p><p><a href="/">Return to studio / العودة إلى الاستوديو</a></p><form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+}
+function gptCompatibilityPage(consented,available){
+ return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA isolated GPT compatibility review</title><main><h1>One synthetic GPT-OSS compatibility test / اختبار توافق تجريبي واحد</h1><p>Eligible adult account owner only. Confirm Workers Free and available account quota yourself before proceeding. This sends one fixed fictional cabinet finish request only, never customer data. No general chat, fallback, retries, payments or upgrade. The durable reservation is consumed even if the test fails. Return to disabled mode after the test.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. تأكد من الخطة المجانية والحصة المتاحة. يرسل الاختبار طلباً افتراضياً ثابتاً واحداً، دون بيانات العملاء أو محادثة عامة أو إعادة محاولة أو ترقية مدفوعة.</p>${!consented?'<form method="post" action="/review/consent"><input type="hidden" name="consent" value="elka2-cloud-v1"><button type="submit" name="approved" value="true">I approve this synthetic cloud test / أوافق على هذا الاختبار التجريبي</button></form>':available?'<form method="post" action="/review/gpt-compatibility"><button type="submit" name="confirmed" value="true">Run the single fixed test / تشغيل الاختبار الوحيد</button></form>':'<p role="status">The isolated one-attempt reservation is unavailable. No retry. / المحاولة الوحيدة غير متاحة؛ لا إعادة محاولة.</p>'}<form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 const redirect=(location,sessionCookie)=>new Response(null,{status:303,headers:{...headers,Location:location,...(sessionCookie?{'Set-Cookie':sessionCookie}:{})}});
 const privateAsset=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
@@ -273,12 +285,47 @@ async function realProvider(env,model,payload){
   }catch(e){if(['invalid_response','blocked'].includes(e?.code))throw e;throw safeError(mapProvider(e));}
   finally{clearTimeout(timer);}
 }
+// No user-supplied prompt/project/history/aliases enter this one-off route.
+async function runGptCompatibility(env,visitor,session,requestId){
+ const project={id:'synthetic-gpt-compatibility',name:'Fictional cabinet compatibility example',kind:'kitchen',room:{w:5000,d:4000,h:2700},pieces:[{id:'synthetic-base',type:'base',x:0,z:0,w:600,d:600,h:820,rotation:0,finish:'walnut'}]};
+ const input={project,baseRevision:projectRevision(project),scope:{allowRemove:false,allowRoomChange:false},designContext:{selectedComponentIndex:0}};
+ let payload;
+ try{
+  const c=await plannerCall(env,'prepare',input);
+  payload=gptOssRequest({messages:[{role:'system',content:'This is a fixed fictional ELKA compatibility check. Use the sole propose_design function. Change only the selected base cabinet finish to oak. Return only one update edit and a short qualitative explanation, no price, measurements, approvals, or claims of application. Measured context: '+JSON.stringify(c.context)},{role:'user',content:'Change only the selected walnut cabinet finish to oak.'}],tools:[c.tool]});
+  if(encoder.encode(JSON.stringify(payload)).byteLength>GPT_COMPAT_MAX_BYTES)throw safeError('invalid_request');
+ }catch(e){return err(e?.code==='invalid_request'?400:503,e?.code==='invalid_request'?'invalid_request':'planner_unavailable',requestId);}
+ const q=await quota(env,'take-gpt-compatibility',visitor,session.id);
+ if(!q.allowed)return err(q.code==='revoked'?401:429,q.code==='revoked'?'auth_required':'quota',requestId,{remaining:0});
+ let timer;
+ try{
+  const raw=await Promise.race([env.ELKA2_AI.run(GPT_OSS_MODEL,payload),new Promise((_,reject)=>{timer=setTimeout(()=>reject(safeError('timeout')),45000);})]);
+  if(!plain(raw)||encoder.encode(JSON.stringify(raw)).byteLength>MAX_PLANNER_RESPONSE)throw safeError('invalid_response');
+  const result=normalizeGptOssResponse(raw),usage=raw.usage;
+  if(raw.model!==GPT_OSS_MODEL||!plain(usage)||!Number.isSafeInteger(usage.input_tokens)||usage.input_tokens<1||usage.input_tokens>24000||
+     !Number.isSafeInteger(usage.output_tokens)||usage.output_tokens<1||usage.output_tokens>payload.max_output_tokens||
+     !Number.isSafeInteger(usage.total_tokens)||usage.total_tokens!==usage.input_tokens+usage.output_tokens)throw safeError('invalid_response');
+  const args=result.message.tool_calls[0].function.arguments;
+  if(!shape(args,['edits','explanation'])||!Array.isArray(args.edits)||args.edits.length!==1||
+     !shape(args.edits[0],['op','id','patch'])||args.edits[0].op!=='update'||args.edits[0].id!=='component-1'||
+     !shape(args.edits[0].patch,['finish'])||args.edits[0].patch.finish!=='oak')throw safeError('invalid_response');
+  const resolved=await plannerCall(env,'resolve',{...input,result});
+  const e=resolved.envelope,r=resolved.review;
+  if(!e||!r||e.edits.length!==1||e.edits[0].id!=='synthetic-base'||e.edits[0].op!=='update'||!shape(e.edits[0].patch,['finish'])||e.edits[0].patch.finish!=='oak'||
+    r.project.pieces.length!==1||projectRevision(r.project)!==projectRevision({...project,pieces:[{...project.pieces[0],finish:'oak'}]}))throw safeError('invalid_response');
+  return json(200,{source:'gpt-compatibility',model:GPT_OSS_MODEL,accepted:true,synthetic:true,remaining:0,usage:{inputTokens:usage.input_tokens,outputTokens:usage.output_tokens,totalTokens:usage.total_tokens},proposal:e,review:r,requestId});
+ }catch(e){
+  const code=['invalid_response','blocked','planner_unavailable'].includes(e?.code)?e.code:mapProvider(e);
+  const status=code==='timeout'?504:code==='blocked'?422:code==='provider_quota'||code==='provider_busy'?429:code==='invalid_response'?502:503;
+  return err(status,code,requestId,{remaining:0});
+ }finally{clearTimeout(timer);}
+}
 export function createHandler({fixtureProvider=null}={}){
   if(fixtureProvider!==null&&typeof fixtureProvider!=='function')throw TypeError('Invalid fixture');
   const fixture=fixtureProvider!==null;
   return {async fetch(req,env){
     const requestId=crypto.randomUUID(),origin=originFor(env),url=new URL(req.url);
-    const mode=reviewMode(env,fixture);if(!mode)return err(503,'not_configured',requestId);const manual=mode==='manual';
+    const mode=reviewMode(env,fixture);if(!mode)return err(503,'not_configured',requestId);const manual=mode==='manual',benchmark=mode==='gpt-compatibility';
     const api=url.pathname.startsWith('/api/')||req.method==='POST',site=req.headers.get('Sec-Fetch-Site');
     if(url.origin!==origin||url.search||req.headers.get('Origin')&&req.headers.get('Origin')!==origin||
       api&&['cross-site','same-site'].includes(site))return err(403,'origin',requestId);
@@ -290,7 +337,7 @@ export function createHandler({fixtureProvider=null}={}){
     // and static assets at this exact host, but only authenticated sessions
     // can receive protected assets. API CSRF remains strictly enforced.
     if(!['POST','GET','HEAD'].includes(req.method)||api&&req.method==='HEAD')return err(405,'method',requestId);
-    const source=manual?'manual-review':fixture?'fixture':'workers-ai',model=manual?null:modelFor(env,fixture);
+    const source=manual?'manual-review':benchmark?'gpt-compatibility':fixture?'fixture':'workers-ai',model=manual?null:benchmark?GPT_OSS_MODEL:modelFor(env,fixture);
     try{
       const key=await signingKey(env,mode),visitor=(await sign(key,'visitor:'+(req.headers.get('CF-Connecting-IP')||'unknown'))).slice(0,24);
       if(url.pathname==='/review/login'&&req.method==='POST'){
@@ -306,6 +353,7 @@ export function createHandler({fixtureProvider=null}={}){
       const session=await auth(req,key),sessionQuota=session?await quota(env,'session',visitor,session.id):null,active=sessionQuota?.allowed===true;
       if(!api){
         if(!active)return ['/', '/index.html','/review/login'].includes(url.pathname)?loginPage(200,false,manual):err(401,'auth_required',requestId);
+        if(benchmark){if(!['/','/index.html','/review/login','/review/consent'].includes(url.pathname))return err(404,'not_found',requestId);const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);return gptCompatibilityPage(session.consented,bq.remaining===1);}
         if(url.pathname==='/review/login')return redirect(manual||session.consented?'/':'/review/consent');
         if(url.pathname==='/review/consent')return manual?manualReviewPage():consentPage(session.consented);
         // Never forward the secret authentication cookie or arbitrary client
@@ -327,6 +375,16 @@ export function createHandler({fixtureProvider=null}={}){
         if(url.pathname==='/api/elka2/status'&&req.method==='GET')return json(200,{enabled:false,adultAuthenticated:true,consented:false,source,model:null,remaining:null,resetAt:null,requestId});
         if(['/review/consent','/api/elka2/consent','/api/elka2/proposal'].includes(url.pathname))return err(503,'not_configured',requestId);
         return err(404,'not_found',requestId);
+      }
+      if(benchmark){
+        if(url.pathname==='/api/elka2/status'&&req.method==='GET'){const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);return json(200,{enabled:false,adultAuthenticated:true,consented:session.consented,source,model,remaining:bq.remaining,resetAt:null,requestId});}
+        if(url.pathname==='/review/gpt-compatibility'&&req.method==='POST'){
+          if(!session.consented)return err(403,'consent_required',requestId);
+          if(!await rate(env,'elka2-gpt-compatibility:'+visitor))return err(429,'rate',requestId);
+          if(!isForm(req)||((await exactForm(req,['confirmed'])).confirmed!=='true'))return err(400,'invalid_request',requestId);
+          return await runGptCompatibility(env,visitor,session,requestId);
+        }
+        if(!['/review/consent','/api/elka2/consent'].includes(url.pathname))return err(503,'not_configured',requestId);
       }
       if(url.pathname==='/review/consent'&&req.method==='POST'){
         if(!isForm(req))return err(400,'invalid_request',requestId);
@@ -468,14 +526,15 @@ export class ELKA2Quota {
     const daily=[['day:'+day,resetAt,DAILY],['visitor:'+body.visitor+':'+day,resetAt,DAILY]];
     const remaining=()=>Math.max(0,Math.min(...daily.map(([key,,cap])=>cap-count(key))));
     const revoked=()=>!!this.sql.exec('SELECT session FROM revoked WHERE session=? AND expires>?',body.session,now).toArray()[0];
+    if(path==='/gpt-compatibility-usage')return Response.json({allowed:!revoked(),remaining:Math.min(remaining(),Math.max(0,1-count('gpt-compatibility-once'))),resetAt});
     if(path==='/session'||path==='/usage')return Response.json({allowed:!revoked(),remaining:remaining(),resetAt});
     if(path==='/revoke'){this.storage.transactionSync(()=>{this.sql.exec('DELETE FROM revoked WHERE expires<=?',now);this.sql.exec('INSERT INTO revoked VALUES (?,?) ON CONFLICT(session) DO UPDATE SET expires=excluded.expires',body.session,now+TTL*1000);});return Response.json({allowed:true,remaining:remaining(),resetAt});}
-    if(!['/take','/login'].includes(path))return Response.json({error:'unknown'},{status:404});
+    if(!['/take','/login','/take-gpt-compatibility'].includes(path))return Response.json({error:'unknown'},{status:404});
     const limits=path==='/login'?[['login:visitor:'+body.visitor+':'+minute,nextMinute,6],['login:global:'+minute,nextMinute,30]]:
-      [...daily,['session:'+body.session+':'+minute,nextMinute,2]];
+      [...daily,['session:'+body.session+':'+minute,nextMinute,2],...(path==='/take-gpt-compatibility'?[['gpt-compatibility-once',Number.MAX_SAFE_INTEGER,1]]:[])];
     return Response.json(this.storage.transactionSync(()=>{
       this.sql.exec('DELETE FROM counters WHERE expires<=?',now);
-      if(path==='/take'&&revoked())return {allowed:false,code:'revoked',remaining:remaining(),resetAt};
+      if(path!=='/login'&&revoked())return {allowed:false,code:'revoked',remaining:remaining(),resetAt};
       for(const [key,expires,cap] of limits)if(count(key)>=cap)return {allowed:false,code:expires===nextMinute?'rate':'quota',remaining:remaining(),resetAt};
       for(const [key,expires] of limits)this.sql.exec('INSERT INTO counters VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET count=count+1',key,expires);
       return {allowed:true,remaining:remaining(),resetAt};

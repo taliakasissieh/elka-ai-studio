@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import worker,{createHandler,ELKA2Quota,ELKA2Planner,CONSENT} from './server.mjs';
@@ -994,3 +995,33 @@ test('GPT-OSS fixture removes knowledge whole before quota if a larger measured 
   assert.equal(f.calls.length,1);assert.equal(j.remaining,2);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);assert.deepEqual(j.review.estimate,estimate(j.review.project));
  }finally{f.db.close();}
 });
+
+test('isolated GPT compatibility mode accepts one fixed synthetic finish edit only; disabled default/auth/consent/atomic lifetime cap',async()=>{
+ const f=fixture();try{
+  const origin='https://elka2-ai-review.talia-kasissieh.workers.dev',model='@cf/openai/gpt-oss-120b',calls=[];
+  const env={...f.env,ELKA2_REVIEW_ORIGIN:origin,ELKA2_MODEL:model,ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_MANUAL_REVIEW_ENABLED:'false',ELKA2_QWEN_BENCHMARK_APPROVED:'false',ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'true',ELKA2_AI:{async run(name,payload){calls.push({name,payload});assert.equal(name,model);assert.equal(payload.tools.length,1);assert.equal(payload.tools[0].name,'propose_design');assert.equal(payload.store,false);assert.equal(payload.parallel_tool_calls,false);assert.equal(payload.max_output_tokens,1800);assert.deepEqual(payload.tool_choice,{type:'function',name:'propose_design'});assert.ok(!JSON.stringify(payload).includes(PASSWORD));return {model,status:'completed',usage:{input_tokens:1000,output_tokens:60,total_tokens:1060},output:[{type:'reasoning',ignored:'PRIVATE REASONING'},{type:'function_call',name:'propose_design',status:'completed',call_id:'synthetic-test',arguments:JSON.stringify({edits:[{op:'update',id:'component-1',patch:{finish:'oak'}}],explanation:'Oak creates a warm character.'})}]};}}};
+  const req=(path,body,cookie='',override={},form=false)=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.7',...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'})},...(body===undefined?{}:{body:form?new URLSearchParams(body):JSON.stringify(body)})}),{...env,...override});
+  for(const patch of [{ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'false'},{ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:true},{ELKA2_ADULT_APPROVED:'false'},{ELKA2_FREE_PLAN_CONFIRMED:'false'},{ELKA2_FREE_PROVIDER_ENABLED:'true'},{ELKA2_MANUAL_REVIEW_ENABLED:'true'},{ELKA2_QWEN_BENCHMARK_APPROVED:'true'},{ELKA2_REVIEW_ORIGIN:ORIGIN}])assert.equal((await req('/api/elka2/status',undefined,'',patch)).status,503);
+  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},'',{},true)).status,401);
+  const login=async()=>{const r=await req('/review/login',{password:PASSWORD});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];};
+  const consent=async(cookie)=>{const r=await req('/api/elka2/consent',{approved:true,consent:CONSENT},cookie);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];};
+  const s=await login();assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},s,{},true)).status,403);
+  const a=await consent(s);assert.equal((await req('/api/elka2/proposal',body(newProject('kitchen')),a)).status,503);
+  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true',prompt:'private data'},a,{},true)).status,400);assert.equal(calls.length,0);
+  const attempts=await Promise.all([req('/review/gpt-compatibility',{confirmed:'true'},a,{},true),req('/review/gpt-compatibility',{confirmed:'true'},a,{},true)]);assert.deepEqual(attempts.map(r=>r.status).sort(),[200,429]);assert.equal(calls.length,1);const marker=f.db.prepare('SELECT count,expires FROM counters WHERE key=?').get('gpt-compatibility-once');assert.equal(marker.count,1);assert.equal(marker.expires,Number.MAX_SAFE_INTEGER);
+  const j=await attempts.find(r=>r.status===200).json();assert.equal(j.accepted,true);assert.equal(j.synthetic,true);assert.equal(j.remaining,0);assert.equal(j.review.project.pieces[0].finish,'oak');assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.ok(!JSON.stringify(j).includes('PRIVATE REASONING'));
+  const renewed=await consent(await login());assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},renewed,{},true)).status,429);assert.equal(calls.length,1);
+ }finally{f.db.close();}
+});
+
+test('GPT compatibility failed response consumes the sole reservation; capped usage, refusal, unsupported or forged call fail closed',async()=>{for(const mode of ['oversized','wrong-model','multiple','wrong-edit','incomplete','refused','paid']){
+ const f=fixture();try{
+  const origin='https://elka2-ai-review.talia-kasissieh.workers.dev',model='@cf/openai/gpt-oss-120b';let calls=0;
+  const env={...f.env,ELKA2_REVIEW_ORIGIN:origin,ELKA2_MODEL:model,ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_MANUAL_REVIEW_ENABLED:'false',ELKA2_QWEN_BENCHMARK_APPROVED:'false',ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'true',ELKA2_AI:{async run(){calls++;if(mode==='paid')throw Object.assign(Error('SECRET PROVIDER ERROR'),{code:'5035'});const call={type:'function_call',name:'propose_design',status:'completed',call_id:'test',arguments:JSON.stringify({edits:[{op:'update',id:'component-1',patch:{finish:mode==='wrong-edit'?'white':'oak'}}],explanation:'Oak creates a warm character.'})};return {model:mode==='wrong-model'?'other':model,status:mode==='incomplete'?'incomplete':'completed',usage:{input_tokens:100,output_tokens:mode==='oversized'?1801:50,total_tokens:mode==='oversized'?1901:150},output:mode==='multiple'?[call,call]:mode==='refused'?[{type:'message',content:[{type:'refusal'}]}]:[call]};}}};
+  const req=(path,body,cookie='',form=false)=>worker.fetch(new Request(origin+path,{method:'POST',headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.7',...(cookie?{Cookie:cookie}:{}),'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(body):JSON.stringify(body)}),env);
+  const login=await req('/review/login',{password:PASSWORD}),s=login.headers.get('set-cookie').split(';')[0],consent=await req('/api/elka2/consent',{approved:true,consent:CONSENT},s),a=consent.headers.get('set-cookie').split(';')[0];
+  const r=await req('/review/gpt-compatibility',{confirmed:'true'},a,true),j=await r.json();assert.equal(r.status,mode==='paid'?503:mode==='refused'?422:502,mode);assert.equal(j.remaining,0);assert.ok(!JSON.stringify(j).includes('SECRET PROVIDER ERROR'));assert.equal(j.proposal,undefined);assert.equal(calls,1);
+  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},a,true)).status,429);assert.equal(calls,1);
+ }finally{f.db.close();}
+}});
+test('real isolated Wrangler manifest is byte-identical to example and all activation flags remain false',()=>{const a=readFileSync(new URL('./wrangler.toml',import.meta.url),'utf8'),b=readFileSync(new URL('./wrangler.elka2-review.toml.example',import.meta.url),'utf8');assert.equal(a,b);for(const key of ['ELKA2_ADULT_APPROVED','ELKA2_FREE_PROVIDER_ENABLED','ELKA2_MANUAL_REVIEW_ENABLED','ELKA2_FREE_PLAN_CONFIRMED','ELKA2_QWEN_BENCHMARK_APPROVED','ELKA2_GPT_OSS_COMPATIBILITY_APPROVED'])assert.match(a,new RegExp('^'+key+' = "false"$','m'));assert.match(a,/name = "elka2-ai-review"/);assert.match(a,/run_worker_first = true/);assert.match(a,/preview_urls = false/);});
