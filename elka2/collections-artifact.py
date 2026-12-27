@@ -42,7 +42,7 @@ def run(b,origin):
   assert p.locator('#collections-products').is_visible() and not p.locator('#collections-rooms #showroom-mount').is_visible()
   p.evaluate('window.scrollTo(0,0)');p.screenshot(path=str(OUT/'collections-default.png'))
   catalog=p.evaluate("""async()=>{const m=await import('/collection-catalogue.mjs');return m.COLLECTION_CATALOGUE.map(c=>({...c,quote:m.collectionConcept(c.type).estimate}))}""")
-  ids={x['type'] for x in catalog};assert len(ids)==34 and set(p.locator('[data-collection-product]').evaluate_all('e=>e.map(x=>x.dataset.collectionProduct)'))==ids
+  ids={x['type'] for x in catalog};assert len(ids)==35 and set(p.locator('[data-collection-product]').evaluate_all('e=>e.map(x=>x.dataset.collectionProduct)'))==ids
   # Schematic thumbnails do not instantiate enhanced renders or imply stock.
   before=p.evaluate('window.__qaCollectionsContexts.length')
   assert before==0,'Furniture route should not initialize any hidden enhanced render'
@@ -142,7 +142,7 @@ def run(b,origin):
   tab(p,'rooms');assert p.locator('#collections-rooms #showroom-mount').is_visible()
   tap(p,p.locator('#nav-discover'));tap(p,p.locator('#resume-project'));assert save(p)==two
   assert not errors and not failed and not external,(errors,failed,external)
-  print('PASS Collections actual',ENGINE,WIDTH,'catalog34, search/categories/favorites/compare/detail, safe empty start, canonical add, existing project, UndoRedo/reopen/AR, no external',flush=True)
+  print('PASS Collections actual',ENGINE,WIDTH,'catalog35, search/categories/favorites/compare/detail, safe empty start, canonical add, existing project, UndoRedo/reopen/AR, no external',flush=True)
  finally:ctx.close()
 if __name__=='__main__':
  with a.serve(DIST) as origin,sync_playwright() as pw:

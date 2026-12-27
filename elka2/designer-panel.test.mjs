@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -941,3 +941,43 @@ floatQuoteLang='ar';floatQuotePanel.setLanguage();assert.match(byClass(floatQuot
 await byClass(floatQuotePanel,'designer-preview').click();await byClass(floatQuotePanel,'designer-apply').click();
 assert.equal(floatQuoteApplied,1);assert.equal(floatQuoteProject.pieces[1].y,250);
 console.log('PASS floating-media unquoted current/proposed actual EN/AR scope preserved through unrelated synthetic finish review/approval.');
+
+// Exact local center rotation: signed model angle or explicit top-plan
+// left/right, never unspecified direction, no provider, exact candidate.
+for(const [text,delta] of [['Rotate selected +90 degrees',90],['Rotate selected -90 degrees',-90],['Rotate selected 180 degrees',180],['Turn selected left 90 degrees',90],['Rotate selected right 90 degrees',-90],['دوّر القطعة المحددة +٩٠ درجة',90],['دوّر القطعة المحددة يميناً ۹۰ درجة',-90]])assert.equal(localRotationIntent(text),delta);
+for(const text of ['rotate selected 90 degrees','rotate selected right','rotate selected 180 and move it','دوّر القطعة المحددة ٩٠ درجة','rotate all furniture +90 degrees'])assert.equal(localRotationIntent(text),null);
+let rotateProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'chair',id:'center-chair',x:1000,z:1000,w:500,d:550}}),rotateSelected='center-chair',rotateLang='en',rotateCommits=0,rotateCalls=0;
+const rotateBase=structuredClone(rotateProject);
+const rotatePanel=mountDesignerPanel({root:doc,getProject:()=>rotateProject,getLanguage:()=>rotateLang,getDesignContext:()=>({selectedId:rotateSelected,budgetJOD:5000}),onLocalRotation:r=>{rotateProject=approveLocalRotation(rotateProject,rotateSelected,r);rotateCommits++;return true;},service:{status:async()=>status('fixture',3),proposal:async()=>{rotateCalls++;throw Error('no provider');}},testOnly:true});
+await rotatePanel.refreshStatus();rotatePanel.setDraftText('rotate selected 90 degrees');assert.equal(byClass(rotatePanel,'designer-request').disabled,true);await byClass(rotatePanel,'designer-form').submit();assert.equal(rotateCalls,0);
+rotatePanel.setDraftText('Rotate selected +90 degrees');await byClass(rotatePanel,'designer-form').submit();
+assert.equal(rotateCommits,0);assert.deepEqual(rotateProject,rotateBase);
+assert.match(byClass(rotatePanel,'local-finish-review').children[0].textContent,/CENTER ROTATION · NOT AI/);
+assert.match(byClass(rotatePanel,'local-finish-review').children[1].textContent,/Model angle 0° → 90° · Exact center unchanged X 1250 · Z 1275 mm · Proposed corner X 975 · Z 1025 mm/);
+rotateLang='ar';rotatePanel.setLanguage();assert.match(byClass(rotatePanel,'local-finish-review').children[1].textContent,/المركز الدقيق دون تغيير X ١٢٥٠ · Z ١٢٧٥/);
+await byClass(rotatePanel,'local-finish-apply').click();assert.equal(rotateCommits,1);assert.equal(rotateProject.pieces[0].rotation,90);assert.equal(rotateProject.pieces[0].x,975);assert.equal(rotateProject.pieces[0].z,1025);assert.equal(rotateCalls,0);
+const tamperedRotation=prepareLocalRotation(rotateProject,'center-chair',180);tamperedRotation.candidate.pieces[0].x+=10;assert.throws(()=>approveLocalRotation(rotateProject,'center-chair',tamperedRotation));
+const oddRotate=applyEdit(rotateBase,{op:'update',id:'center-chair',patch:{w:501}});assert.throws(()=>prepareLocalRotation(oddRotate,'center-chair',90),/FRACTIONAL_CENTER/);
+const edgeRotate=applyEdit(rotateBase,{op:'update',id:'center-chair',patch:{x:0,z:0}});assert.throws(()=>prepareLocalRotation(edgeRotate,'center-chair',90),/PLACEMENT_BLOCKED/);
+const wallRotate=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'wall-rot',x:500,z:0,y:250}});assert.throws(()=>prepareLocalRotation(wallRotate,'wall-rot',180),/PLACEMENT_BLOCKED/);
+rotatePanel.setDraftText('دوّر القطعة المحددة يميناً ٩٠ درجة');await byClass(rotatePanel,'designer-form').submit();rotateSelected='missing';rotatePanel.refresh();await byClass(rotatePanel,'local-finish-apply').click();assert.equal(rotateCommits,1);
+console.log('PASS exact signed/left-right EN/AR local rotation, center and corner unchanged review, canonical fractional/blocked/contact rejection, one explicit edit, stale/tamper refused, ambiguous no provider.');
+
+// Dressing island actual current/proposed scope stays unquoted through
+// unrelated synthetic finish edit, never represented as a free appliance.
+let islandQuoteProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'base-island-quote',x:0,z:0,finish:'walnut'}});
+islandQuoteProject=applyEdit(islandQuoteProject,{op:'add',piece:{type:'dressing-island',id:'island-quote',x:1000,z:1500}});
+let islandQuoteLang='en',islandQuoteApplied=0;
+const islandQuotePanel=mountDesignerPanel({root:doc,getProject:()=>islandQuoteProject,getLanguage:()=>islandQuoteLang,getDesignContext:()=>({selectedId:'base-island-quote',budgetJOD:10000}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(islandQuoteProject,2)},
+ onPreview:async candidate=>{assert.deepEqual(candidate.pieces[1],islandQuoteProject.pieces[1]);return true;},
+ onApply:(proposal,review)=>{islandQuoteProject=approveProposal(islandQuoteProject,proposal,review).project;islandQuoteApplied++;return true;}});
+assert.match(byClass(islandQuotePanel,'designer-current-warning').textContent,/Island supply and installation are unquoted/);
+await islandQuotePanel.refreshStatus();byClass(islandQuotePanel,'designer-prompt').value='Change selected finish';await byClass(islandQuotePanel,'designer-form').submit();
+assert.equal(byClass(islandQuotePanel,'designer-review').hidden,false);
+assert.match(byClass(islandQuotePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(islandQuotePanel,'designer-review-note').textContent,/No stone top, jewellery organiser or second access face/);
+assert.match(byClass(islandQuotePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+islandQuoteLang='ar';islandQuotePanel.setLanguage();assert.match(byClass(islandQuotePanel,'designer-review-note').textContent,/توريد الجزيرة وتركيبها غير مسعّر/);
+await byClass(islandQuotePanel,'designer-preview').click();await byClass(islandQuotePanel,'designer-apply').click();assert.equal(islandQuoteApplied,1);
+console.log('PASS dressing island current/proposed actual EN/AR unquoted scope preserved through synthetic unrelated finish review/approval.');

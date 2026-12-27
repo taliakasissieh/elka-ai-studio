@@ -4,7 +4,7 @@ import {geometry,detailGeometry} from './render.mjs';
 import {glazingProfilePlan,applyEdit,validate,estimate,bom,INTERIOR_TYPES,interiorFor} from './model.mjs';
 let cases=0,panes=0;
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
-const dimensions={wardrobe:[1400,600,2400],display:[1000,420,2200],shelving:[1200,400,1800],wall:[800,350,720],base:[800,600,820],drawer:[800,600,820],tall:[900,600,2000],sideboard:[1200,480,800],bedside:[600,400,600],dresser:[1200,500,900],'floating-media':[1200,450,600]};
+const dimensions={wardrobe:[1400,600,2400],display:[1000,420,2200],shelving:[1200,400,1800],wall:[800,350,720],base:[800,600,820],drawer:[800,600,820],tall:[900,600,2000],sideboard:[1200,480,800],bedside:[600,400,600],dresser:[1200,500,900],'floating-media':[1200,450,600],'dressing-island':[1200,700,850]};
 for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270]){
  const [w,d,h]=dimensions[type],piece={id:'glass',type,w,d,h,...(type==='floating-media'?claddingFixturePosition({w:6000,d:6000},rotation,1400,d):{x:1400,z:1700}),rotation,finish:'walnut',...(type==='wall'?{y:1450}:type==='floating-media'?{y:250}:{})};
  piece.interior={...interiorFor(piece),front:'glass',shelves:2,drawers:0,hanging:'none'};

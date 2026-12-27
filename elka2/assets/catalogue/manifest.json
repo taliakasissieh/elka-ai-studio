@@ -311,6 +311,30 @@
       "sha256": "99b00fcd945d64e175d9a6c252c1c98b2e49c45699501dea6cded05c52e30b6a",
       "width": 320
     },
+    "dressing-island": {
+      "actualView": "detail",
+      "bytes": 3876,
+      "faceCount": 66,
+      "geometrySha256": "0863300d096ace9f638a389cc7c4003c1d1db4e637fbdd8959a68e806296f361",
+      "height": 320,
+      "path": "assets/catalogue/dressing-island.webp",
+      "piece": {
+        "d": 700,
+        "finish": "oak",
+        "h": 850,
+        "id": "collection-dressing-island",
+        "rotation": 0,
+        "type": "dressing-island",
+        "w": 1200,
+        "x": 1900,
+        "z": 1650
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "fe8d6c5467cc592159178ce45e0644c966cb7c8c28f4454e10d18a13d55b4d73",
+      "sha256": "75fdc7ca3cbed5183381d0469bb8934d637146f7fe3b89703745fec57e8e3435",
+      "width": 320
+    },
     "dryer-space": {
       "actualView": "detail",
       "bytes": 3326,

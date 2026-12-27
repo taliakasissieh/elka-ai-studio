@@ -211,13 +211,15 @@ function kitchen(b,all=false){
   if(valid.length<3&&economical)valid.push(economical);
   return valid.slice(0,3);
 }
+const luxuryGalleryEligible=b=>b.kind==='dressing'&&b.style==='luxury'&&b.w>=5000&&b.d>=4000&&b.h>=2500;
 const roomyDressingEligible=b=>b.kind==='dressing'&&b.style!=='luxury'&&b.w>=4500&&b.d>=3800&&b.h>=2300;
-const roomyWardrobeEligible=b=>b.kind==='wardrobe'&&b.style!=='luxury'&&b.w>=4000&&b.d>=3000&&b.h>=2300||roomyDressingEligible(b);
+const roomyWardrobeEligible=b=>b.kind==='wardrobe'&&b.style!=='luxury'&&b.w>=4000&&b.d>=3000&&b.h>=2300||roomyDressingEligible(b)||luxuryGalleryEligible(b);
 function wardrobeRows(p){
  const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'};
- const actual=p.pieces.filter(c=>c.type!=='vanity').map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],c.type==='wardrobe'?900:['chair','bench'].includes(c.type)?600:800));
+ const actual=p.pieces.filter(c=>!['vanity','dressing-island'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],c.type==='wardrobe'?900:['chair','bench'].includes(c.type)?600:800));
+ for(const island of p.pieces.filter(c=>c.type==='dressing-island'))actual.push(...clearances(p,island,900));
  const r=reviewProject(p);
- return actual.every(x=>x?.meetsPlanningMinimum)&&!r.counts.errors&&!r.checks.some(c=>c.severity==='warning'&&c.code!=='UNQUOTED_SLIDING_FRONTS')?actual:null;
+ return actual.every(x=>x?.meetsPlanningMinimum)&&!r.counts.errors&&!r.checks.some(c=>c.severity==='warning'&&!['UNQUOTED_SLIDING_FRONTS','EXCLUDED_APPLIANCES','UNQUOTED_DRESSING_ISLAND','DRESSING_ISLAND_SUPPLY_AND_INSTALLATION_UNQUOTED'].includes(c.code))?actual:null;
 }
 function roomyWardrobe(b){
  const intent=b.storageIntent||'balanced',h=Math.min(2600,b.h-80),front=b.frontPreference??(intent==='hanging-shelves'?'open':'hinged');
@@ -275,8 +277,44 @@ function roomyWardrobe(b){
  }
  return out;
 }
+function luxuryGallery(b){
+ const intent=b.storageIntent||'balanced',h=Math.min(2600,b.h-80),front=b.frontPreference??(intent==='hanging-shelves'?'open':'glass'),dressing=intent!=='hanging-shelves';
+ const tower=(x,z,w,hanging,rotation=0,accent=false)=>cabinet(item('wardrobe',x,z,{w,h,rotation,accent}),{
+  front,hanging,shelves:hanging==='long'?1:2,drawers:b.frontPreference||!dressing?0:intent==='drawer-rich'?(hanging==='long'?1:3):0
+ });
+ const n=Math.min(4,Math.floor((b.w-100-900)/1200)),bw=Math.min(1700,Math.floor((b.w-100-900)/n/50)*50),start=Math.floor((b.w-n*bw-900)/2);
+ const bank=[];let x=start;
+ for(let j=0;j<n;j++){bank.push(tower(x,0,bw,j%2?'short':'long',0,j%2===1));x+=bw;if(j===0){bank.push(cabinet(item('shelving',x,0,{w:900,d:450,h,accent:true}),{front:'open',shelves:6,drawers:0}));x+=900;}}
+ const vanity=dressing?[item('vanity',b.w-500,1500,{rotation:270,accent:true}),item('chair',b.w-1050,1860,{rotation:90})]:[];
+ const bench=dressing?[item('bench',Math.floor((b.w-1400)/2),b.d-450,{w:1400,rotation:180,accent:true})]:[];
+ const returnBay=tower(0,1550,Math.min(1700,Math.floor((b.d-1650)/50)*50),'short',90,true);
+ const opposite=[tower(0,b.d-600,1200,'short',180,true),tower(1200,b.d-600,1200,'long',180)];
+ const make=(id,label,ar,desc,descAr,pieces,topology)=>pieces.some(c=>!c)?null:build(b,id,label,ar,desc,descAr,pieces,p=>{
+  const rows=wardrobeRows(p),m=storageMetrics(p);if(!rows||!m.longHanging||!m.shortHanging||!m.shelves||(!dressing&&m.drawers)||(intent==='drawer-rich'&&!m.drawers))return null;
+  return {topology,clearances:rows,storageIntent:intent,luxuryGallery:true,...(b.frontPreference?{frontPreference:b.frontPreference}:{})};
+ });
+ const linear=make('linear','Luxury dressing gallery','غرفة ملابس فاخرة','Aligned long and short hanging bays frame an open folded-storage tower, with an independent seated dressing station, folded-storage dresser and bench where requested.','وحدات تعليق طويلة وقصيرة متراصة تحيط برفوف مفتوحة للملابس المطوية مع تسريحة وكرسي ووحدة أدراج ومقعد عند الطلب.',[...bank,...vanity,...bench,...(dressing&&!b.frontPreference?[item('dresser',0,1800,{w:1400,rotation:90,accent:true})]:[])],'single-wall');
+ const corner=make('corner','L-shaped dressing gallery','غرفة ملابس فاخرة على شكل L','A perpendicular hanging return extends the full tall storage wall, with an independent seated dressing zone where requested.','وحدة تعليق متعامدة تمتد من جدار الخزائن الطويلة مع منطقة تجهيز مستقلة عند الطلب.',[...bank,returnBay,...vanity,...bench],'L-shape');
+ const doubleParts=[...bank,...opposite,...vanity];
+ const benchCentre=dressing?[item('bench',Math.floor((b.w-1200)/2),Math.floor((b.d-450)/2),{accent:true})]:[];
+ let double=make('double','Double-bank dressing salon','غرفة ملابس بخطين','Opposing long and short hanging banks flank measured working space with seating where requested.','صفا خزائن تعليق طويل وقصير متقابلان مع مسافات عمل مقاسة ومقعد عند الطلب.',[...doubleParts,...benchCentre],'opposing-banks');
+ if(types.has('dressing-island')&&dressing&&!b.frontPreference){
+  const island=item('dressing-island',Math.floor((b.w-1200)/2)-100,Math.floor((b.d-700)/2),{accent:true});
+  const candidate=make('double','Dressing salon with central island','غرفة ملابس مع جزيرة وسطية','Opposing tall hanging and shelving banks, a separate seated vanity and an editable central drawer island with checked four-way concept space. Island supply and installation are unquoted.','صفا خزائن تعليق ورفوف طويلة، وتسريحة مستقلة مع كرسي وجزيرة أدراج وسطية قابلة للتعديل مع فحص الخلوص الاتجاهي. توريد وتركيب الجزيرة غير مسعّرين.',[...doubleParts,island],'opposing-banks');
+  if(candidate&&(b.budget===undefined||candidate.estimate.total<=b.budget)){candidate.review.unquotedDressingIsland=true;double=candidate;}
+ }
+ const rich=[linear,corner,double].filter(Boolean),simple=legacyWardrobe(b);
+ const result=['linear','corner','double'].flatMap(id=>{const a=rich.find(o=>o.id===id),c=simple.find(o=>o.id===id),rows=c?wardrobeRows(c.project):null;
+  if(a&&(b.budget===undefined||a.estimate.total<=b.budget||!rows||a.estimate.total<=c.estimate.total))return [a];
+  if(!rows)return a?[a]:[];
+  c.review.clearances=rows;c.review.simplerPricedAlternative=true;c.label+=' · simpler priced alternative';c.labelAr+=' · بديل مسعّر أبسط';c.project.name=c.label.slice(0,100);return [c];
+ });
+ if(b.frontPreference)for(const o of result.filter(o=>o.review.luxuryGallery)){if(o.id==='linear'){o.description=o.description.replace('folded-storage dresser and ','');o.descriptionAr=o.descriptionAr.replace('ووحدة أدراج','');}const mirrored=b.frontPreference==='sliding-mirror';o.label+=mirrored?' · Mirrored sliding fronts':' · Sliding timber fronts';o.labelAr+=mirrored?' · درف سحّابة مرايا':' · درف خشبية سحّابة';o.project.name=o.label.slice(0,100);o.description+=' Front/track hardware is unquoted; the baseline is not the full price.';o.descriptionAr+=' تكلفة الدرف ومسار السحب غير مسعّرة؛ السعر المرجعي ليس الإجمالي.';}
+ return result;
+}
 function wardrobe(b,_all=false,forceLegacy=false){
  if(!roomyWardrobeEligible(b)||forceLegacy)return legacyWardrobe(b);
+ if(luxuryGalleryEligible(b))return luxuryGallery(b);
  const rich=roomyWardrobe(b);
  if(!rich.length||b.budget!==undefined&&!rich.some(o=>o.estimate.total<=b.budget)){
   const simple=legacyWardrobe(b).filter(o=>wardrobeRows(o.project)).sort((a,b)=>a.estimate.total-b.estimate.total)[0];
@@ -880,7 +918,7 @@ function measuredGalleyIsland(galley,brief){
 // cardinal access distances to all model furniture and measured columns.
 function columnReviewRows(candidate,brief,premium=false){
  const p=candidate.project,r=reviewProject(p);
- const permitted=new Set(['EXCLUDED_APPLIANCES','UNQUOTED_SLIDING_FRONTS','UNQUOTED_CABINET_LIGHTING','UNQUOTED_TABLE_PROFILE','UNQUOTED_SECTIONAL_HAND','UNQUOTED_UPHOLSTERY_PROFILE','UNQUOTED_GLAZING_PROFILE']);
+ const permitted=new Set(['EXCLUDED_APPLIANCES','UNQUOTED_SLIDING_FRONTS','UNQUOTED_CABINET_LIGHTING','UNQUOTED_TABLE_PROFILE','UNQUOTED_SECTIONAL_HAND','UNQUOTED_UPHOLSTERY_PROFILE','UNQUOTED_GLAZING_PROFILE','UNQUOTED_DRESSING_ISLAND']);
  if(r.counts.errors||r.checks.some(c=>c.severity==='warning'&&!permitted.has(c.code)))return null;
  const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'},rows=[],keys=new Map(),templateMin=new Map();
  for(const v of candidate.review.clearances)if(v.component&&['north','south','west','east'].includes(v.side))templateMin.set(v.component+'|'+v.side,Math.max(templateMin.get(v.component+'|'+v.side)??0,v.planningMinimumMm));
@@ -897,7 +935,7 @@ function columnReviewRows(candidate,brief,premium=false){
   else if(storage.has(c.type)&&c.type!=='bedside'&&brief.kind!=='kitchen')actual(c,front[c.rotation],c.type==='wardrobe'&&['wardrobe','dressing'].includes(brief.kind)?900:c.type==='console'?600:800);
   if(c.type==='chair'&&['dining','dressing','bedroom','office'].includes(brief.kind))actual(c,back[c.rotation],brief.kind==='office'&&premium?800:600);
   if(c.type==='bench'&&['dressing','bedroom'].includes(brief.kind))actual(c,front[c.rotation],600);
-  if(c.type==='island')for(const row of clearances(p,c,1000))add(row);
+  if(c.type==='island'||c.type==='dressing-island')for(const row of clearances(p,c,c.type==='dressing-island'?900:1000))add(row);
  }
  // Recompute any remaining original component+direction measurements
  // rather than dropping a stricter template-specific access constraint.
@@ -906,7 +944,7 @@ function columnReviewRows(candidate,brief,premium=false){
 }
 function planColumnOptions(brief,planners,finish){
  const all=[],sourceBrief={...brief};delete sourceBrief.features;delete sourceBrief.columns;
- const premium=({bedroom:premiumBedroomEligible,living:premiumLivingEligible,office:premiumOfficeEligible,entryway:premiumEntrywayEligible,wardrobe:roomyWardrobeEligible,dressing:roomyDressingEligible})[brief.kind],wantsPremium=!!premium?.(brief);
+ const premium=({bedroom:premiumBedroomEligible,living:premiumLivingEligible,office:premiumOfficeEligible,entryway:premiumEntrywayEligible,wardrobe:roomyWardrobeEligible,dressing:b=>roomyDressingEligible(b)||luxuryGalleryEligible(b)})[brief.kind],wantsPremium=!!premium?.(brief);
  const run=(fallback=false)=>{
   for(const angle of [0,90,180,270]){
    const source={...sourceBrief,...(angle%180?{w:brief.d,d:brief.w}:{})};
@@ -998,7 +1036,7 @@ export function planOptions(brief){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyLivingEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:hasUnquotedOptions(o.estimate)?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyLivingEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)||o.project.pieces.some(c=>c.type==='dressing-island')?null:true,budgetScope:hasUnquotedOptions(o.estimate)||o.project.pieces.some(c=>c.type==='dressing-island')?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
   if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;

@@ -436,3 +436,12 @@ footer p{flex:1;margin:0}
 .plan-group-edge-ghost rect{fill:#c4d5c5;fill-opacity:.3;stroke:#477053;stroke-width:20;stroke-dasharray:32 18}
 .plan-group-edge-ghost[data-reference=true] rect{fill:none;stroke:#755332;stroke-dasharray:none}
 .plan-group-edge-ghost[data-valid=false][data-reference=false] rect{fill:#c27668;stroke:#ab4034}
+.plan-group-copy{border-block-start:1px solid #d7c8b0;margin-block-start:12px;padding-block-start:12px}
+.plan-group-copy h3{font-size:15px;margin:0 0 6px;color:#59412f}
+.plan-group-copy p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin:5px 0 9px}
+.plan-group-copy button:focus-visible{outline:2px solid #956d44;outline-offset:2px}
+.plan-group-copy-ghost{pointer-events:none}
+.plan-group-copy-ghost rect{fill:#b6cfbd;fill-opacity:.42;stroke:#477053;stroke-width:20;stroke-dasharray:32 18}
+.plan-group-copy-ghost text{fill:#365840}
+.plan-group-copy-ghost[data-valid=false] rect{fill:#c27668;stroke:#ab4034}
+.plan-group-copy-ghost[data-valid=false] text{fill:#8b3023}

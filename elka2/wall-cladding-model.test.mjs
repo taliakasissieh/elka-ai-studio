@@ -6,7 +6,7 @@ const rotation={north:0,west:90,south:180,east:270};
 function place(p,run,w=1200,h=2400,finish='oak'){const shift=100;const x=run.dx?run.x+shift:run.x+(run.nx<0?-40:0),z=run.dz?run.z+shift:run.z+(run.nz<0?-40:0);return applyEdit(p,{op:'add',piece:{id:'cladding',type:'wall-cladding',x,z,w,h,d:40,rotation:rotation[run.wall],finish}});}
 const rect=()=>newProject('custom');
 test('actual all four outer walls and four notch corners/returns, precise 18+22 geometry, integer slat edges and panel count',()=>{
- assert.equal(CATALOG.length,34);
+ assert.equal(CATALOG.length,35);
  for(const corner of [null,...NOTCH_CORNERS]){
   const p=corner?applyEdit(rect(),{op:'room',patch:{notch:{corner,w:1500,d:1500}}}):rect();
   for(const run of roomWallRuns(p.room)){

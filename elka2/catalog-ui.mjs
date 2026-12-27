@@ -3,6 +3,7 @@
 import {COLLECTION_CATALOGUE} from './collection-catalogue.mjs';
 const NS='http://www.w3.org/2000/svg',canonicalPrices=new Map(COLLECTION_CATALOGUE.map(c=>[c.type,c]));
 const descriptions={
+ 'dressing-island':['Floor-standing dressing storage island with editable drawers','جزيرة تخزين لغرفة الملابس قائمة على الأرض بأدراج قابلة للتعديل'],
  'floating-media':['Wall-mounted media storage; measured rear contact and elevation','تخزين تلفاز معلّق؛ تماس مع الجدار المقاس وارتفاع محدد'],
  'wall-cladding':['Fluted decorative wall panel, measured rear contact required','كسوة جدارية مخددة تتطلب تماساً مع الجدار المقاس'],
  base:['Lower storage with worktop','تخزين سفلي مع سطح عمل'],drawer:['Drawer storage with worktop','تخزين أدراج مع سطح عمل'],sink:['Sink cabinet envelope','حيز خزانة الحوض'],wall:['Elevated wall storage','تخزين علوي'],tall:['Full-height pantry storage','تخزين مونة كامل الارتفاع'],island:['Freestanding kitchen work surface','جزيرة وسطح عمل مستقل'],
@@ -11,6 +12,7 @@ const descriptions={
 };
 export function catalogMatches(c,category='all'){
  if(category==='all'||!category)return true;
+ if(category==='dressing')return ['wardrobe','dressing-island','vanity','dresser','shelving','bench'].includes(c.type);
  if(category==='laundry')return ['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(c.type);
  if(category==='wall-finishes')return c.type==='wall-cladding';
  if(category==='storage'&&c.type==='wall-cladding')return false;
@@ -54,6 +56,7 @@ function iconFor(c){
   if(t==='vanity'){rect(43,5,25,19,'#dce0d9',4)}
  }else if(t==='bed'){
   rect(17,12,61,38,'#b5a38d',3);poly('17,35 27,28 79,28 84,54 20,54','#e9e1d4');rect(20,51,64,10,'#92775f');rect(26,33,21,10,'#fcf8ef',2);rect(49,33,22,10,'#fcf8ef',2)
+ }else if(t==='dressing-island'){rect(15,19,66,42,'#ba9470');poly('15,19 24,10 88,10 81,19','#d6bb95');for(let j=1;j<=2;j++)line(15,19+14*j,81,19+14*j);for(let j=0;j<3;j++)line(39,26+14*j,57,26+14*j);
  }else if(t==='floating-media'){rect(14,22,68,23,'#b99670');line(14,45,82,45);line(16,55,80,55,'#9a8d7b');line(36,23,36,43);line(60,23,60,43);
  }else if(t==='wall-cladding'){rect(22,7,50,56,'#b99670');for(let i=0;i<8;i++)line(25+i*6,8,25+i*6,62,'#76563c');
  }else if(t==='washer-space'||t==='dryer-space'){
@@ -79,7 +82,7 @@ function iconFor(c){
 export function catalogPriceReference(type,lang='en'){
  const ar=lang==='ar',tr=(en,arabic)=>ar?arabic:en,e=canonicalPrices.get(type);
  if(!e||!Number.isFinite(e.amount))return {text:tr('Estimate unavailable','التقدير غير متاح'),scope:'',amount:null,priceStatus:'unavailable',defaultFinish:null};
- if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
+ if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media','dressing-island'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
  const text=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(e.amount);
  const label=tr('Default oak · provisional estimate','سنديان طبيعي افتراضي · تقدير مبدئي');
  return {text,scope:label+(e.incomplete?' · '+tr(e.scopeNote,e.scopeNoteAr):''),amount:e.amount,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};

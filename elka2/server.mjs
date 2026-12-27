@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification,validateAdvisory} from './ai-contract.mjs';
-import {validateFloatingMediaQuote,validateManualFloatingMediaPreservation,validateCladdingQuote,validateManualCladdingPreservation,validatePlinthQuote,validateManualPlinthPreservation,validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
+import {validateDressingIslandQuote,validateManualDressingIslandPreservation,validateFloatingMediaQuote,validateManualFloatingMediaPreservation,validateCladdingQuote,validateManualCladdingPreservation,validatePlinthQuote,validateManualPlinthPreservation,validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -165,6 +165,8 @@ async function plannerCall(env,operation,input){
       validatePlinthQuote(r.project,r.estimate);
       validateCladdingQuote(r.project,r.estimate);
       validateFloatingMediaQuote(r.project,r.estimate);
+      validateDressingIslandQuote(r.project,r.estimate);
+      validateManualDressingIslandPreservation(input.project,r.project);
       validateManualFloatingMediaPreservation(input.project,r.project);
       validateManualCladdingPreservation(input.project,r.project);
       validateManualPlinthPreservation(input.project,r.project);
@@ -173,7 +175,8 @@ async function plannerCall(env,operation,input){
       validateDrawerOpeningQuote(r.project,r.estimate);
       validateManualDrawerOpeningPreservation(input.project,r.project);
       validateManualShelfThicknessPreservation(input.project,r.project);
-      if(e.edits.some(x=>x.op==='add'&&x.piece?.type==='floating-media'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='floating-media'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='floating-media')||
+      if(e.edits.some(x=>x.op==='add'&&x.piece?.type==='dressing-island'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='dressing-island'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='dressing-island')||
+         e.edits.some(x=>x.op==='add'&&x.piece?.type==='floating-media'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='floating-media'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='floating-media')||
          e.edits.some(x=>x.op==='add'&&x.piece?.type==='wall-cladding'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='wall-cladding'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='wall-cladding')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'lighting')||x.op==='update'&&own(x.patch??{},'lighting'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.lighting==='vertical-led')||

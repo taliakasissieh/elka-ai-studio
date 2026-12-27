@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote, unquotedDressingIslandNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1103,3 +1103,18 @@ const floatRaised=applyEdit(floatRoom,{op:'update',id:'private-floating',patch:{
 assert.match(unquotedFloatingMediaNote(floatRaised),/bottom elevation 350 millimetres and top elevation 750 millimetres/);
 assert.equal(estimate(floatRaised).total,floatQ.total);
 console.log('PASS actual floating cabinet default and changed bottom/top above room floor, measured rear contact, bilingual supply/installation/anchors unquoted, no screen or free/appliance claim.');
+
+// Actual dressing island is one-face floor storage, not an appliance or
+// free catalogue item; actual drawers and board top, no extra promises.
+const dressingIslandRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'dressing-island',id:'private-dressing-island',x:1000,z:1000}});
+const dressingIslandQ=estimate(dressingIslandRoom),dressingIslandEn=designSpeechSummary(dressingIslandRoom,{estimate:dressingIslandQ,budgetJOD:1000}),dressingIslandAr=designSpeechSummary(dressingIslandRoom,{lang:'ar-JO',estimate:dressingIslandQ,budgetJOD:1000});
+assert.deepEqual(dressingIslandQ.excludedItems,[{id:'private-dressing-island',type:'dressing-island',reason:'DRESSING_ISLAND_SUPPLY_AND_INSTALLATION_UNQUOTED'}]);
+assert.match(dressingIslandEn,/one access face, drawers 3, shelves 0, top board thickness 18 millimetres/);
+assert.match(dressingIslandEn,/Island supply and installation are unquoted. No stone top, jewellery organiser or second access face/);
+assert.match(dressingIslandAr,/واجهة وصول واحدة، الأدراج ٣، الرفوف ٠، سماكة اللوح العلوي ١٨ مليمتر/);
+assert.match(dressingIslandAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(dressingIslandEn+dressingIslandAr,/Other excluded items|private-dressing-island|appliance supply/);
+const selectedDressingIsland=selectedFurnitureSpeechSummary(dressingIslandRoom,{selectedId:'private-dressing-island'});
+assert.match(selectedDressingIsland,/Dressing island supply and installation are unquoted/);
+assert.doesNotMatch(selectedDressingIsland,/appliance supply|estimate for this piece: 0|space allowance/);
+console.log('PASS dressing island exact actual drawer/board/single-face model, bilingual unquoted supply/install, no stone/organiser/second face, not appliance/free.');

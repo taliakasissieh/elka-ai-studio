@@ -48,3 +48,15 @@ test('actual roomy laundry folding spans and minimum work-front clearances appea
  }
  assert.deepEqual(options.map(x=>projectRevision(x.project)),revs);
 });
+
+test('roomy dressing island review exposes computed real drawer access and excluded quote without a budget-fit claim',()=>{
+ const brief={kind:'dressing',w:5000,d:4000,h:2700,style:'luxury',budget:8000},options=planOptions(brief),c=prepareCritiqueComparison(options,brief);
+ const i=options.findIndex(o=>o.project.pieces.some(x=>x.type==='dressing-island'));assert.ok(i>=0);
+ const value=Math.min(...c.options[i].critique.access.clearances.filter(x=>x.code==='DRESSING_ISLAND_FRONT_ACCESS').map(x=>x.gapMm));
+ assert.ok(Number.isFinite(value)&&value>=900);
+ const en=critiqueCopy(c,i,'en').lines,ar=critiqueCopy(c,i,'ar').lines,f=new Intl.NumberFormat('en-JO').format(value),a=new Intl.NumberFormat('ar-JO').format(value);
+ assert.ok(en.some(x=>x.startsWith('Smallest dressing-island drawer-front gap: '+f+' mm')&&x.includes('not certified')));
+ assert.ok(ar.some(x=>x.startsWith('أصغر خلوص أمام أدراج جزيرة غرفة الملابس: '+a+' مم')&&x.includes('غير معتمد')));
+ assert.ok(en.some(x=>x.includes('Dressing island supply')&&x.includes('not quoted')));assert.ok(ar.some(x=>x.includes('توريد جزيرة غرفة الملابس')&&x.includes('غير مسعّرة')));
+ assert.equal(c.options[i].critique.pricing.fullBudgetFitKnown,false);
+});

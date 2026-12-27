@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'dressing-island':['Dressing island cabinet supply and installation unquoted; editable cabinet storage only, no fitted jewellery accessories.','توريد جزيرة غرفة الملابس وتركيبها غير مسعّرين؛ تخزين الخزانة قابل للتعديل فقط دون إكسسوارات مجوهرات مركّبة.'],
  'floating-media':['Floating media cabinet supply, mounting and installation unquoted; screen supply excluded. Actual measured wall contact required.','توريد خزانة التلفاز المعلقة وتثبيتها وتركيبها غير مسعّر؛ توريد الشاشة مستثنى. يلزم تماسها مع الجدار المقاس الفعلي.'],
  'wall-cladding':['Fluted wall cladding supply and installation are unquoted; existing measured wall contact required.','توريد الكسوة الجدارية المخددة وتركيبها غير مسعّرين؛ يلزم اتصالها بالجدار المقاس الحالي.'],
  'washer-space':['Washer allowance only; appliance supply and installation excluded.','حيز الغسالة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],'dryer-space':['Dryer allowance only; appliance supply and installation excluded.','حيز النشافة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],
@@ -65,6 +66,7 @@ export function filterCollectionCatalogue({category='all',query=''}={}){
  const term=query.trim().toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');
  return COLLECTION_CATALOGUE.filter(e=>{
   const matchCategory=category==='all'||!category||e.category===category||
+   category==='dressing'&&['wardrobe','dressing-island','vanity','dresser','shelving','bench'].includes(e.type)||
    category==='laundry'&&['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(e.type)||
    category==='wall-finishes'&&e.type==='wall-cladding'||
    category==='storage'&&e.type!=='wall-cladding'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall'].includes(e.type));

@@ -104,6 +104,7 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
   tr(lang,'Confirm actual materials, drilling, support and factory dimensions.','تحقق من المواد والحفر والتثبيت وقياسات المصنع.')
  ];
  const shelfHeights=shelfElevationsMm(p);
+ if(p.type==='dressing-island')lines.push(tr(lang,'Single access face · board top 18 mm · no stone or jewellery accessories','واجهة وصول واحدة · سطح لوح ١٨ مم · لا حجر أو إكسسوارات مجوهرات'));
  if(p.type==='floating-media')lines.push(tr(lang,'Lower / upper mounting height (mm): ','ارتفاع التركيب أسفل / أعلى (مم): ')+p.y+' / '+(p.y+p.h)+' · '+tr(lang,'wall run ','مسار الجدار ')+rearWallContact(project.room,p).id);
  const cladding=claddingPlan(p);if(cladding)lines.push(tr(lang,'Fluted cladding: ','كسوة مخددة: ')+cladding.slatCount+' '+tr(lang,'slats, width / backing / slat depth (mm): ','شرائح، العرض / اللوح / عمق الشريحة (مم): ')+[cladding.slatWidthMm,cladding.backingThicknessMm,cladding.slatThicknessMm].join(' / ')+' · '+tr(lang,'wall run ','مسار الجدار ')+claddingWallContact(project.room,p).id);
  const plinth=plinthPlan(p);if(plinth)lines.push(tr(lang,'Plinth height / front setback / body height (mm): ','ارتفاع القاعدة / التراجع الأمامي / ارتفاع الجسم (مم): ')+[plinth.heightMm,plinth.setbackMm,plinth.bodyHeightMm].join(' / '));
