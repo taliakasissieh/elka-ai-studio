@@ -204,7 +204,7 @@ function cameraFor(project,aspect,az,el,view,options={}){
   const eyeY=Math.min(1.55,room.y*.76),dir=new THREE.Vector3(Math.sin(az),0,Math.cos(az)),edge=.16;
   // Rank clear camera locations by visibility of model surfaces, not only distance from their centre.
   // Front-face and occlusion checks use the current bounding envelopes and rotations.
-  const frontTypes=new Set(['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','shoe-storage','vanity','media-wall','tv','floating-media','fridge','oven-tower','hob-base','dishwasher','sink','console','bed','sectional','sofa','lounge-chair','chair']);
+  const frontTypes=new Set(['wardrobe','tall','base','blind-corner-base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','shoe-storage','vanity','media-wall','tv','floating-media','fridge','oven-tower','hob-base','dishwasher','sink','console','bed','sectional','sofa','lounge-chair','chair']);
   const blocks=(from,to,o)=>{
    let near=0,far=1;for(const axis of ['x','y','z']){const d=to[axis]-from[axis],lo=o.lo[axis]+(o.site?0:.012),hi=o.hi[axis]-(o.site?0:.012);if(Math.abs(d)<1e-6){if(from[axis]<lo||from[axis]>hi)return false;continue;}const a=(lo-from[axis])/d,b=(hi-from[axis])/d;near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(near>far)return false;}return o.site?near>0&&near<.99999&&far>0:near>.008&&near<.96&&far>.008;
   };
@@ -948,7 +948,7 @@ export function roomIrradianceSources(project,room,camera,lightingMode='day'){
 export function cabinetInspectionSources(project,focusId,operations,inspectId){
  const p=project.pieces.find(p=>p.id===focusId);if(!p)return [];
  const state=operations?.[focusId],front=p.interior?.front,inspect=inspectId===focusId||state?.door>0||state?.drawer>0||front==='glass'||front==='open';
- if(!inspect||!['wardrobe','tall','base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','shoe-storage'].includes(p.type))return [];
+ if(!inspect||!['wardrobe','tall','base','blind-corner-base','drawer','wall','shelving','sideboard','bedside','dresser','display','dressing-island','shoe-storage'].includes(p.type))return [];
  const swapped=(p.rotation||0)%180!==0,angle=(p.rotation||0)*Math.PI/180,normal=new THREE.Vector3(Math.sin(angle),0,Math.cos(angle)),baseY=(p.y??(p.type==='wall'?1450:0))/1000;
  const position=new THREE.Vector3((p.x+(swapped?p.d:p.w)/2)/1000,baseY+p.h*.58/1000,(p.z+(swapped?p.w:p.d)/2)/1000).addScaledVector(normal,p.d/2000+.65);
  return [{position,normal:normal.clone().negate(),area:Math.max(.05,p.w*p.h/1e6*.70),strength:.80,tint:new THREE.Color(0xfff2df),kind:'inspection-studio-fill',id:p.id}];
@@ -1100,7 +1100,7 @@ export function timberGrainLayout(project,faces){
   // Grain follows actual cabinet door/gable height, elongated drawer/front
   // widths, and longest dimension of a horizontal shelf or tabletop. Posts
   // and legs retain vertical fibers. Other real pieces use their actual span.
-  if(/^(door-\d+|back|side-left|side-right|partition-vertical)$|^media-(panel|niche-back|niche-side-|slat-)|^cladding-(backing|slat-)|-(leg|post)-/.test(name))d.axis=1;
+  if(/^(door-\d+|blind-front|back|side-left|side-right|partition-vertical)$|^media-(panel|niche-back|niche-side-|slat-)|^cladding-(backing|slat-)|-(leg|post)-/.test(name))d.axis=1;
   else if(/^drawer-front-|^desk-drawer-front-|^console-drawer-\d+$|^vanity-drawer-\d+$|^media-base-\d+$/.test(name))d.axis=0;
   else if(/^(shelf-\d+(?:-left|-right)?|top|bottom)$|-(top|shelf)(-|$)/.test(name))d.axis=span[0]>=span[2]?0:2;
   else d.axis=span.indexOf(Math.max(...span));

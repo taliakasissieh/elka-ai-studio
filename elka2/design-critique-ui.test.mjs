@@ -73,3 +73,12 @@ test('roomy shoe cabinet review exposes actual front gap and excluded price befo
   assert.equal(c.options[i].critique.pricing.fullBudgetFitKnown,false);
  }
 });
+
+test('optional real blind-corner kitchen reports actual right-leaf measured gap and unquoted complete price',()=>{
+ const brief={kind:'kitchen',w:6000,d:4500,h:2700,style:'luxury',budget:9000},options=planOptions(brief),c=prepareCritiqueComparison(options,brief),i=options.findIndex(o=>o.project.pieces.some(p=>p.type==='blind-corner-base'));assert.ok(i>=0);
+ const value=Math.min(...c.options[i].critique.access.clearances.filter(x=>x.code==='BLIND_CORNER_FRONT_ACCESS').map(x=>x.gapMm));assert.equal(value,950);
+ const en=critiqueCopy(c,i,'en').lines,ar=critiqueCopy(c,i,'ar').lines;
+ assert.ok(en.some(x=>x.startsWith('Smallest blind-corner access-leaf front gap: 950 mm')&&x.includes('not certified')));
+ assert.ok(ar.some(x=>x.startsWith('أصغر خلوص أمام درفة خزانة الزاوية: '+new Intl.NumberFormat('ar-JO').format(value)+' مم')&&x.includes('غير معتمد')));
+ assert.ok(en.some(x=>x.includes('Blind-corner cabinet')&&x.includes('not quoted')&&x.includes('supplier review')));assert.equal(c.options[i].critique.pricing.fullBudgetFitKnown,false);
+});

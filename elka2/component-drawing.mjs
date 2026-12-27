@@ -1,6 +1,6 @@
 // Selected-component orthographic concept drawing from the same actual mesh
 // as native rendering. Scale-to-fit only; not fabrication or installation.
-import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan,backThicknessFor,plinthPlan,claddingPlan,claddingWallContact,rearWallContact,shoeStoragePlan} from './model.mjs';
+import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan,backThicknessFor,plinthPlan,claddingPlan,claddingWallContact,rearWallContact,shoeStoragePlan,blindCornerPlan} from './model.mjs';
 import {detailGeometry} from './render.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&apos;");
@@ -104,6 +104,7 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
   tr(lang,'Confirm actual materials, drilling, support and factory dimensions.','تحقق من المواد والحفر والتثبيت وقياسات المصنع.')
  ];
  const shelfHeights=shelfElevationsMm(p);
+ const blindCorner=blindCornerPlan(p);if(blindCorner)lines.push(tr(lang,'Fixed blind front / nominal access bay / actual leaf width (mm): ','الواجهة الثابتة / فتحة الوصول الاسمية / عرض الدرفة الفعلي (مم): ')+[blindCorner.blindFrontWidthMm,blindCorner.accessBayWidthMm,blindCorner.accessDoorWidthMm].join(' / '));
  const shoeStorage=shoeStoragePlan(p);if(shoeStorage)lines.push(tr(lang,'Level shelves / usable depth / minimum clear gap (mm): ','الرفوف الأفقية / العمق المتاح / الخلوص الأدنى (مم): ')+[shoeStorage.shelfCount,shoeStorage.shelfDepthMm,shoeStorage.minClearGapMm].join(' / '));
  if(p.type==='dressing-island')lines.push(tr(lang,'Single access face · board top 18 mm · no stone or jewellery accessories','واجهة وصول واحدة · سطح لوح ١٨ مم · لا حجر أو إكسسوارات مجوهرات'));
  if(p.type==='floating-media')lines.push(tr(lang,'Lower / upper mounting height (mm): ','ارتفاع التركيب أسفل / أعلى (مم): ')+p.y+' / '+(p.y+p.h)+' · '+tr(lang,'wall run ','مسار الجدار ')+rearWallContact(project.room,p).id);

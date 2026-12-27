@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'blind-corner-base':['Blind-corner base cabinet supply, worktop, fitting and installation unquoted; left fixed front and right hinged access bay only. No pull-out or corner mechanism.','توريد خزانة الزاوية السفلية وسطح العمل والتثبيت والتركيب غير مسعّرة؛ واجهة ثابتة يساراً ودرفة مفصلية لفتحة الوصول يميناً فقط. لا آلية سحب أو زاوية.'],
  'shoe-storage':['Shoe storage cabinet supply and installation unquoted; editable level shelves only, no tilt-out shoe mechanism.','توريد خزانة الأحذية وتركيبها غير مسعّرين؛ أرفف أفقية قابلة للتعديل فقط، دون آلية أحذية مائلة.'],
  'dressing-island':['Dressing island cabinet supply and installation unquoted; editable cabinet storage only, no fitted jewellery accessories.','توريد جزيرة غرفة الملابس وتركيبها غير مسعّرين؛ تخزين الخزانة قابل للتعديل فقط دون إكسسوارات مجوهرات مركّبة.'],
  'floating-media':['Floating media cabinet supply, mounting and installation unquoted; screen supply excluded. Actual measured wall contact required.','توريد خزانة التلفاز المعلقة وتثبيتها وتركيبها غير مسعّر؛ توريد الشاشة مستثنى. يلزم تماسها مع الجدار المقاس الفعلي.'],

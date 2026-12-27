@@ -10,21 +10,21 @@ const witness=p=>({model:JSON.stringify(p),price:estimate(p),bom:bom(p)});
 const same=(p,s)=>{assert.equal(JSON.stringify(p),s.model);assert.deepEqual(estimate(p),s.price);assert.deepEqual(bom(p),s.bom);};
 const run=(p,pieceId,partId,action,operations={})=>planPickedCabinetOperation(p,{operations,pieceId,partId,action});
 test('every actual canonical type and logical part resolver; body/front map one part, fixed/unknown parts never operate',()=>{
- let actual=0,floatingActual=0,dressingActual=0;
+ let actual=0,floatingActual=0,dressingActual=0,blindActual=0;
  for(const c of CATALOG)for(const rotation of [0,90,180,270]){
   const room=seed(),p=add(room,{id:'unit',type:c.type,...(['wall-cladding','floating-media'].includes(c.type)?claddingFixturePosition(room.room,rotation,1000,c.type==='floating-media'?450:40):{x:1000,z:1000}),rotation}),piece=p.pieces[0],plan=cabinetOperationPlan(piece),s=witness(p);
   for(const d of plan.doors){
-   const hit=resolveOperablePart(piece,d.part);assert.equal(hit.kind,'door');assert.equal(hit.part,d.part);assert.equal(hit.pieceId,'unit');if(c.type==='floating-media')floatingActual++;else if(c.type==='dressing-island')dressingActual++;else actual++;
+   const hit=resolveOperablePart(piece,d.part);assert.equal(hit.kind,'door');assert.equal(hit.part,d.part);assert.equal(hit.pieceId,'unit');if(c.type==='floating-media')floatingActual++;else if(c.type==='dressing-island')dressingActual++;else if(c.type==='blind-corner-base')blindActual++;else actual++;
   }
   for(const d of plan.drawers){
    const body=resolveOperablePart(piece,d.part),front=resolveOperablePart(piece,d.frontPart);
-   assert.equal(body.kind,'drawer');assert.equal(body.part,d.part);assert.deepEqual(body,front);if(c.type==='floating-media')floatingActual++;else if(c.type==='dressing-island')dressingActual++;else actual++;
+   assert.equal(body.kind,'drawer');assert.equal(body.part,d.part);assert.deepEqual(body,front);if(c.type==='floating-media')floatingActual++;else if(c.type==='dressing-island')dressingActual++;else if(c.type==='blind-corner-base')blindActual++;else actual++;
   }
-  for(const fixed of ['side-left','shelf-1','hanging-rail','worktop','cladding-backing','cladding-slat-1','unknown','__proto__',undefined])assert.equal(resolveOperablePart(piece,fixed),null);
+  for(const fixed of ['side-left','shelf-1','hanging-rail','worktop','cladding-backing','cladding-slat-1','blind-front','unknown','__proto__',undefined])assert.equal(resolveOperablePart(piece,fixed),null);
   const unsupported=run(p,'unit','worktop','open');assert.equal(unsupported.reason,'UNSUPPORTED_PART');assert.equal(unsupported.changed,false);
   same(p,s);
  }
- assert.equal(actual,108);assert.equal(floatingActual,12);assert.equal(dressingActual,12);console.log('Resolved canonical operating part fixtures:',actual+floatingActual+dressingActual);
+ assert.equal(actual,108);assert.equal(floatingActual,12);assert.equal(dressingActual,12);assert.equal(blindActual,4);console.log('Resolved canonical operating part fixtures:',actual+floatingActual+dressingActual+blindActual);
 });
 test('selected hinged leaf, existing fractional other leaves and unrelated operations remain exact; close only selected',()=>{
  let p=add(seed(),{id:'wardrobe',type:'wardrobe',x:1000,z:1000});

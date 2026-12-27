@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,localRoomDimensionIntent,prepareLocalRoomDimension,approveLocalRoomDimension,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,localRoomDimensionIntent,prepareLocalRoomDimension,approveLocalRoomDimension,localWorktopIntent,prepareLocalWorktop,approveLocalWorktop,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -1052,3 +1052,61 @@ assert.throws(()=>prepareLocalRoomDimension(roomEditProject,{key:'w',valueMm:110
 const detachedRoom=prepareLocalRoomDimension(roomEditProject,{key:'w',valueMm:5400});detachedRoom.candidate.pieces[0].x+=10;assert.throws(()=>approveLocalRoomDimension(roomEditProject,detachedRoom));
 roomEditPanel.setDraftText('Set room height to 2800 mm');await byClass(roomEditPanel,'designer-form').submit();roomEditProject=applyEdit(roomEditProject,{op:'room',patch:{w:5300}});roomEditPanel.refresh();await byClass(roomEditPanel,'local-finish-apply').click();assert.equal(roomCommits,1);
 console.log('PASS exact local room resize EN/AR, no selected piece required, fixed furniture/site coordinates, measured opening/service/mount/notch/fit guards, stale/tamper rejection and no provider.');
+
+// Exact selected worktop commands, local manual review for one property
+// only, actual estimate and canonical body validation, explicit one apply.
+for(const [phrase,change] of [['Set selected worktop material to granite',{material:'granite'}],['غيّر خامة سطح عمل القطعة المحددة إلى جرانيت',{material:'granite'}],['Set selected worktop thickness to 40 mm',{thicknessMm:40}],['غيّر سماكة سطح عمل القطعة المحددة إلى ۴ سم',{thicknessMm:40}]])assert.deepEqual(localWorktopIntent(phrase),change);
+for(const phrase of ['Change selected worktop to granite','Set selected worktop thickness to 40','Set selected worktop material to granite and thickness to 30 mm','set selected worktop material to marble'])assert.equal(localWorktopIntent(phrase),null);
+let worktopProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'worktop-piece',x:500,z:500,w:900,finish:'walnut'}}),worktopSelected='worktop-piece',worktopLang='en',worktopCommits=0,worktopCalls=0;
+const worktopBase=structuredClone(worktopProject);
+const worktopPanel=mountDesignerPanel({root:doc,getProject:()=>worktopProject,getLanguage:()=>worktopLang,getDesignContext:()=>({selectedId:worktopSelected,budgetJOD:4000}),onLocalWorktop:r=>{worktopProject=approveLocalWorktop(worktopProject,worktopSelected,r);worktopCommits++;return true;},service:{status:async()=>status('fixture',3),proposal:async()=>{worktopCalls++;throw Error('no provider');}},testOnly:true});
+await worktopPanel.refreshStatus();
+worktopPanel.setDraftText('Set selected worktop thickness to 40');assert.equal(byClass(worktopPanel,'designer-request').disabled,true);await byClass(worktopPanel,'designer-form').submit();assert.equal(worktopCalls,0);
+worktopPanel.setDraftText('Set selected worktop thickness to 25 mm');await byClass(worktopPanel,'designer-form').submit();assert.equal(worktopCommits,0);assert.equal(byClass(worktopPanel,'local-finish-review').hidden,true);
+worktopPanel.setDraftText('Set selected worktop material to granite');await byClass(worktopPanel,'designer-form').submit();assert.deepEqual(worktopProject,worktopBase);assert.equal(worktopCommits,0);
+assert.match(byClass(worktopPanel,'local-finish-review').children[0].textContent,/WORKTOP REVIEW · NOT AI/);
+assert.match(byClass(worktopPanel,'local-finish-review').children[1].textContent,/Quartz 30 mm → Granite 30 mm/);
+worktopLang='ar';worktopPanel.setLanguage();assert.match(byClass(worktopPanel,'local-finish-review').children[1].textContent,/كوارتز ٣٠ مم → جرانيت ٣٠ مم/);
+await byClass(worktopPanel,'local-finish-apply').click();assert.equal(worktopCommits,1);assert.equal(worktopProject.pieces[0].worktop.material,'granite');
+assert.equal(worktopProject.pieces[0].h,worktopBase.pieces[0].h);assert.equal(worktopCalls,0);
+worktopPanel.setDraftText('غيّر سماكة سطح عمل القطعة المحددة إلى ٤ سم');await byClass(worktopPanel,'designer-form').submit();worktopSelected='missing';worktopPanel.refresh();await byClass(worktopPanel,'local-finish-apply').click();assert.equal(worktopCommits,1);
+const worktopTamper=prepareLocalWorktop(worktopProject,'worktop-piece',{thicknessMm:40});worktopTamper.candidate.pieces[0].x+=1;assert.throws(()=>approveLocalWorktop(worktopProject,'worktop-piece',worktopTamper));
+assert.throws(()=>prepareLocalWorktop(worktopProject,'worktop-piece',{material:'quartz',thicknessMm:40}));
+const noWorktop=applyEdit(newProject('custom'),{op:'add',piece:{type:'chair',id:'chair-not-worktop',x:500,z:500}});assert.throws(()=>prepareLocalWorktop(noWorktop,'chair-not-worktop',{material:'granite'}));
+console.log('PASS exact bilingual selected worktop material/thickness one-property review, no invalid/ambiguous provider fallback, exterior unchanged, explicit one revision, stale/tamper rejected.');
+
+// Actual blind-corner worktop local review may change supported thickness
+// only; stationary front, door bay, shelves and outside dimensions retained.
+let blindPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'blind-corner-base',id:'blind-panel',x:500,z:0}}),blindPanelLang='en',blindPanelCommits=0;
+const blindPanelOrig=structuredClone(blindPanelProject);
+const blindPanel=mountDesignerPanel({root:doc,getProject:()=>blindPanelProject,getLanguage:()=>blindPanelLang,getDesignContext:()=>({selectedId:'blind-panel',budgetJOD:10000}),onLocalWorktop:r=>{blindPanelProject=approveLocalWorktop(blindPanelProject,'blind-panel',r);blindPanelCommits++;return true;}});
+assert.match(byClass(blindPanel,'designer-current-warning').textContent,/stationary left blind front 560 millimetres.*right access bay nominal width 500 millimetres/);
+blindPanel.setDraftText('Set selected worktop thickness to 40 mm');await byClass(blindPanel,'designer-form').submit();
+assert.deepEqual(blindPanelProject,blindPanelOrig);assert.equal(blindPanelCommits,0);
+assert.match(byClass(blindPanel,'local-finish-review').children[1].textContent,/Quartz 30 mm → Quartz 40 mm/);
+assert.match(byClass(blindPanel,'local-finish-review').children[2].textContent,/Supply \/ installation unquoted/);
+assert.match(byClass(blindPanel,'local-finish-review').children[3].textContent,/blind-side reach, capacity/);
+blindPanelLang='ar';blindPanel.setLanguage();assert.match(byClass(blindPanel,'local-finish-review').children[3].textContent,/توريد الخزانة والإكسسوارات والتركيب غير مسعّر/);
+await byClass(blindPanel,'local-finish-apply').click();
+assert.equal(blindPanelCommits,1);assert.equal(blindPanelProject.pieces[0].worktop.thicknessMm,40);
+assert.deepEqual({...blindPanelProject.pieces[0],worktop:blindPanelOrig.pieces[0].worktop},blindPanelOrig.pieces[0]);
+console.log('PASS actual blind corner local worktop review unquoted line, exact access caveat EN/AR, explicit one canonical worktop-only revision.');
+
+// Blind-corner excluded supply/install remain visible through an unrelated
+// approved fixture edit. No claimed blind access or price as zero.
+let blindQuoteProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'base-blind-quote',x:0,z:0,finish:'walnut'}});
+blindQuoteProject=applyEdit(blindQuoteProject,{op:'add',piece:{type:'blind-corner-base',id:'blind-quote',x:1500,z:0}});
+let blindQuoteLang='en',blindQuoteApplied=0;
+const blindQuotePanel=mountDesignerPanel({root:doc,getProject:()=>blindQuoteProject,getLanguage:()=>blindQuoteLang,getDesignContext:()=>({selectedId:'base-blind-quote',budgetJOD:10000}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(blindQuoteProject,2)},
+ onPreview:async candidate=>{assert.deepEqual(candidate.pieces[1],blindQuoteProject.pieces[1]);return true;},
+ onApply:(proposal,review)=>{blindQuoteProject=approveProposal(blindQuoteProject,proposal,review).project;blindQuoteApplied++;return true;}});
+assert.match(byClass(blindQuotePanel,'designer-current-warning').textContent,/right access bay nominal width 500 millimetres with one hinged door 496 millimetres/);
+await blindQuotePanel.refreshStatus();byClass(blindQuotePanel,'designer-prompt').value='Change selected finish';await byClass(blindQuotePanel,'designer-form').submit();
+assert.equal(byClass(blindQuotePanel,'designer-review').hidden,false);
+assert.match(byClass(blindQuotePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(blindQuotePanel,'designer-review-note').textContent,/does not verify blind-side reach, capacity or a corner pull-out mechanism/);
+assert.match(byClass(blindQuotePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+blindQuoteLang='ar';blindQuotePanel.setLanguage();assert.match(byClass(blindQuotePanel,'designer-review-note').textContent,/توريد الخزانة والإكسسوارات والتركيب غير مسعّر/);
+await byClass(blindQuotePanel,'designer-preview').click();await byClass(blindQuotePanel,'designer-apply').click();assert.equal(blindQuoteApplied,1);
+console.log('PASS blind-corner current/proposed actual EN/AR unquoted scope preserved through synthetic unrelated finish review/approval.');

@@ -4,7 +4,7 @@ import {geometry} from './render.mjs';import {cabinetOperationPlan,cabinetOperat
 const add=(rotation=0,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'shoe',type:'shoe-storage',x:1200,z:1000,rotation,finish:'oak',...extra}});
 const edit=(p,patch)=>applyEdit(p,{op:'update',id:'shoe',patch});
 test('actual 36th family all rotations × min/default/max, actual level shelves and hinge operation, no props or flap',()=>{
- assert.equal(CATALOG.length,36);for(const rotation of [0,90,180,270])for(const [w,h,d] of [[600,900,320],[900,1200,350],[1500,1800,450]]){
+ assert.equal(CATALOG.length,37);for(const rotation of [0,90,180,270])for(const [w,h,d] of [[600,900,320],[900,1200,350],[1500,1800,450]]){
   const p=add(rotation,{w,h,d}),piece=p.pieces[0],ip=interiorPlan(piece),s=shoeStoragePlan(piece);
   assert.deepEqual(validate(p),[]);assert.deepEqual(ip.config,{front:'open',shelves:4,drawers:0,hanging:'none',panelMm:18});assert.equal(worktopFor(piece),null);assert.equal(s.shelfDepthMm,d-8);assert.ok(s.minClearGapMm>=150);assert.equal(s.shelfCount,4);
   const faces=geometry(p,null,.58).filter(f=>f.id==='shoe');for(const box of ip.boxes){const f=faces.filter(x=>x.part===box.part),ys=f.flatMap(x=>x.vs.map(v=>v[1]));assert.ok(f.length);assert.ok(Math.abs(Math.min(...ys)-(box.y-box.h/2))<1e-6);assert.ok(Math.abs(Math.max(...ys)-(box.y+box.h/2))<1e-6);}

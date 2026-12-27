@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {newProject,rearWallContact,validate,estimate} from './model.mjs';import {libraryDefaultSpec,validateLibraryDraft} from './library-configure.mjs';import {collectionConcept,COLLECTION_CATALOGUE} from './collection-catalogue.mjs';import {proposeQuickCladding,proposeCladdingTap} from './cladding-placement.mjs';
 test('floating media actual default, 4 wall rotations, explicit elevation and measured contact, rejected central tap',()=>{
- const p=newProject('custom'),s=libraryDefaultSpec('floating-media');assert.equal(COLLECTION_CATALOGUE.length,36);assert.equal(collectionConcept('floating-media').piece.y,250);assert.equal(collectionConcept('floating-media').piece.z,0);
+ const p=newProject('custom'),s=libraryDefaultSpec('floating-media');assert.equal(COLLECTION_CATALOGUE.length,37);assert.equal(collectionConcept('floating-media').piece.y,250);assert.equal(collectionConcept('floating-media').piece.z,0);
  for(const rot of [0,90,180,270]){const spec={...s,y:350,rotation:rot};assert.ok(validateLibraryDraft(p.room,spec).ok);const r=proposeQuickCladding(p,spec,'floating',{fixedRotation:true});assert.ok(r);assert.equal(r.piece.y,350);assert.equal(r.piece.rotation,rot);assert.ok(rearWallContact(p.room,r.piece));assert.deepEqual(validate(r.nextProject),[]);assert.equal(estimate(r.nextProject).items[0].priceStatus,'excluded');}
  assert.equal(proposeCladdingTap(p,s,'new',2500,2000),null);assert.equal(validateLibraryDraft(p.room,{...s,y:149}).ok,false);
 });

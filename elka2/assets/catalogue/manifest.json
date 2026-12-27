@@ -96,6 +96,34 @@
       "sha256": "ad923a748dfcd3f61ae8650823fe260db722d1c60222a141dcfc12ffda15e3e7",
       "width": 320
     },
+    "blind-corner-base": {
+      "actualView": "detail",
+      "bytes": 3432,
+      "faceCount": 54,
+      "geometrySha256": "a9d6043d7391d6edbe62213730baab92facc39ec61aa74ba3aa4406599fe0609",
+      "height": 320,
+      "path": "assets/catalogue/blind-corner-base.webp",
+      "piece": {
+        "d": 600,
+        "finish": "oak",
+        "h": 820,
+        "id": "collection-blind-corner-base",
+        "rotation": 0,
+        "type": "blind-corner-base",
+        "w": 1100,
+        "worktop": {
+          "material": "quartz",
+          "thicknessMm": 30
+        },
+        "x": 1950,
+        "z": 1700
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "b4b024cbd38f988f050be57712d4f361d50e59462b7313178524a76ebbdab70d",
+      "sha256": "fc2f488f4a1d497bc8a67ed2dcdd254369ebdeb4d15020e6c9bac35e3d3a146b",
+      "width": 320
+    },
     "chair": {
       "actualView": "detail",
       "bytes": 2836,

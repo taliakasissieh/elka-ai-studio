@@ -3,17 +3,18 @@
 import {COLLECTION_CATALOGUE,collectionConcept,filterCollectionCatalogue} from './collection-catalogue.mjs';
 import {CATALOG} from './model.mjs';
 import {catalogCardContent} from './catalog-ui.mjs';
-const FAV='elka2.collection-favorites.v1',entries=new Map(COLLECTION_CATALOGUE.map(e=>[e.type,e])),catalog=new Map(CATALOG.map(e=>[e.type,e]));
+import {createCatalogueFavorites} from './catalogue-favorites.mjs';
+const entries=new Map(COLLECTION_CATALOGUE.map(e=>[e.type,e])),catalog=new Map(CATALOG.map(e=>[e.type,e]));
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const button=(cls,text,action)=>{const b=el('button',cls,text);b.type='button';b.addEventListener('click',action);return b};
 const money=(n,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
 const categories=[['all','All furniture','جميع الأثاث'],['living','Living','غرف المعيشة'],['bedroom','Bedroom','غرف النوم'],['dining','Dining','غرف السفرة'],['kitchen','Kitchen','المطابخ'],['storage','Wardrobes & storage','الخزائن والتخزين'],['office','Home office','المكاتب المنزلية'],['entryway','Entryway','المداخل'],['laundry','Laundry & utility','الغسيل والخدمات'],['wall-finishes','Wall finishes','تشطيبات الجدران'],['dressing','Dressing room','غرف الملابس']];
-export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage}={}){
+export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage,favoriteStore,onFavoritesChange}={}){
  if(typeof onAdd!=='function')throw TypeError('Catalogue requires explicit placement callback');
- let locale=lang==='ar'?'ar':'en',favorites=new Set(),compared=[],favOnly=false,selected=null,renderToken=0,detailState=null;
- try{storage??=globalThis.localStorage;const raw=JSON.parse(storage?.getItem(FAV)||'[]');if(Array.isArray(raw))favorites=new Set(raw.filter(v=>entries.has(v)));}catch{}
+ const favorites=favoriteStore??createCatalogueFavorites(entries.keys(),{storage});
+ let locale=lang==='ar'?'ar':'en',compared=[],favOnly=false,selected=null,renderToken=0,detailState=null;
  const t=(en,ar)=>locale==='ar'?ar:en,name=e=>locale==='ar'?e.labelAr:e.label,scope=e=>locale==='ar'?e.scopeNoteAr:e.scopeNote;
- const price=e=>e.priceStatus==='excluded'?(['wall-cladding','floating-media','dressing-island','shoe-storage'].includes(e.type)?t('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):t('Supply excluded','التوريد غير مشمول')):money(e.amount,locale);
+ const price=e=>e.priceStatus==='excluded'?(['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base'].includes(e.type)?t('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):t('Supply excluded','التوريد غير مشمول')):money(e.amount,locale);
  const root=el('section','collection-browser');root.id='collection-catalogue';
  const tools=el('div','collection-tools'),searchLabel=el('label','collection-field'),searchText=el('span',''),search=el('input','');search.id='collection-search';search.type='search';search.autocomplete='off';searchLabel.htmlFor=search.id;searchLabel.append(searchText,search);
  const categoryLabel=el('label','collection-field'),categoryText=el('span',''),category=el('select','');category.id='collection-category';categoryLabel.htmlFor=category.id;categoryLabel.append(categoryText,category);
@@ -28,10 +29,9 @@ export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage
  const detail=el('dialog','collection-dialog collection-detail-dialog');detail.id='collection-detail-dialog';detail.setAttribute('aria-labelledby','collection-detail-title');
  const compare=el('dialog','collection-dialog');compare.id='collection-comparison-dialog';compare.setAttribute('aria-labelledby','collection-comparison-title');
  root.append(detail,compare);
- const persist=()=>{try{storage?.setItem(FAV,JSON.stringify([...favorites]));return true;}catch{return false;}};
  const setStatus=(en,ar)=>status.textContent=t(en,ar);
  const options=(select,list)=>{const previous=select.value;select.replaceChildren(...list.map(([id,en,ar])=>{const o=el('option','',t(en,ar));o.value=id;return o}));if(list.some(([v])=>v===previous))select.value=previous;};
- function toggleFavorite(id){favorites.has(id)?favorites.delete(id):favorites.add(id);if(!persist())setStatus('Favorites kept for this session only; device storage unavailable.','تم الاحتفاظ بالمفضلة لهذه الجلسة فقط؛ تخزين الجهاز غير متاح.');refresh();if(selected&&detail.open)paintDetail();}
+ function toggleFavorite(id){const result=favorites.toggle(id);if(!result.persisted)setStatus('Favorites kept for this session only; device storage unavailable.','تم الاحتفاظ بالمفضلة لهذه الجلسة فقط؛ تخزين الجهاز غير متاح.');refresh();if(selected&&detail.open)paintDetail();onFavoritesChange?.();if(!detail.open){const next=grid.querySelector('[data-collection-favorite='+id+']')??fav;next.focus({preventScroll:true});}}
  function toggleCompare(id){if(compared.includes(id))compared=compared.filter(x=>x!==id);else if(compared.length<3)compared.push(id);else{setStatus('Compare up to three components. Remove one to add another.','قارن ثلاث قطع كحد أقصى. احذف واحدة لإضافة أخرى.');return;}status.textContent='';refresh();}
  function add(id,closeDetail=false){if(!entries.has(id))return;const accepted=onAdd(id);if(accepted===true&&closeDetail)detail.close();else if(accepted!==true&&!closeDetail)setStatus('Placement was not started. Your current design is unchanged.','لم يبدأ وضع القطعة. لم يتغيّر التصميم الحالي.');}
  function card(e){
@@ -61,7 +61,7 @@ export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage
  function refresh(){
   let visible=filterCollectionCatalogue({category:category.value||'all',query:search.value});if(favOnly)visible=visible.filter(e=>favorites.has(e.type));
   if(sort.value==='featured'&&category.value==='all'&&!search.value.trim()){
-   const order=['sofa','bed','dining-table','wardrobe','island','desk','console','sectional','media-wall','floating-media','dressing-island','shoe-storage','vanity','chair','display','sideboard','coffee-table','lounge-chair','dresser','bench','shelving','base','drawer','sink','wall','tall','bedside','tv','side-table','hob-base','oven-tower','dishwasher','washer-space','dryer-space','fridge'],rank=new Map(order.map((id,i)=>[id,i]));visible=[...visible].sort((a,b)=>(rank.get(a.type)??100)-(rank.get(b.type)??100));
+   const order=['sofa','bed','dining-table','wardrobe','island','desk','console','sectional','media-wall','floating-media','dressing-island','shoe-storage','vanity','chair','display','sideboard','coffee-table','lounge-chair','dresser','bench','shelving','base','blind-corner-base','drawer','sink','wall','tall','bedside','tv','side-table','hob-base','oven-tower','dishwasher','washer-space','dryer-space','fridge'],rank=new Map(order.map((id,i)=>[id,i]));visible=[...visible].sort((a,b)=>(rank.get(a.type)??100)-(rank.get(b.type)??100));
   }
   if(sort.value==='name')visible=[...visible].sort((a,b)=>name(a).localeCompare(name(b),locale));
   if(sort.value==='price-asc'||sort.value==='price-desc'){const direction=sort.value==='price-asc'?1:-1;visible=[...visible].sort((a,b)=>a.priceStatus==='excluded'?b.priceStatus==='excluded'?0:1:b.priceStatus==='excluded'?-1:direction*(a.amount-b.amount));}
@@ -92,7 +92,7 @@ export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage
  }
  function openCompare(){if(compared.length<2)return;paintCompare();compare.showModal()}
  search.addEventListener('input',refresh);category.addEventListener('change',refresh);sort.addEventListener('change',refresh);
- labels();return {element:root,setLanguage(next){locale=next==='ar'?'ar':'en';labels();if(detail.open)paintDetail();if(compare.open)paintCompare();},setCategory(value){if(categories.some(([k])=>k===value)){category.value=value;refresh();}},close(){if(detail.open)detail.close();if(compare.open)compare.close();}};
+ labels();return {element:root,refreshFavorites(){refresh();if(detail.open)paintDetail();},setLanguage(next){locale=next==='ar'?'ar':'en';labels();if(detail.open)paintDetail();if(compare.open)paintCompare();},setCategory(value){if(categories.some(([k])=>k===value)){category.value=value;refresh();}},close(){if(detail.open)detail.close();if(compare.open)compare.close();}};
 }
 
 // Genuine existing local finish references: no manufactured sample, durability

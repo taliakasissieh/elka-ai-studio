@@ -6,7 +6,7 @@ test('worktop slabs use exact inclusive height, full width/depth and single BOM 
  const p=applyEdit(newProject('custom'),{op:'add',piece:{type,x:0,z:0}}),piece=p.pieces[0];
  assert.deepEqual(worktopFor(piece),{material:'quartz',thicknessMm:30});
  const q=applyEdit(p,{op:'update',id:piece.id,patch:{worktop:{material:'granite',thicknessMm:40}}}),c=q.pieces[0],plan=worktopPlan(c);
- assert.equal(c.h,piece.h);assert.equal(estimate(q).total,Math.round((estimate(p).total+33*c.w*c.d/1e6)*100)/100);
+ assert.equal(c.h,piece.h);if(type==='blind-corner-base'){assert.equal(estimate(q).total,estimate(p).total);assert.equal(estimate(q).items[0].priceStatus,'excluded');assert.equal(estimate(q).excludedItems[0].reason,'BLIND_CORNER_BASE_SUPPLY_AND_INSTALLATION_UNQUOTED');}else assert.equal(estimate(q).total,Math.round((estimate(p).total+33*c.w*c.d/1e6)*100)/100);
  const b=bom(q),row=b.panels.find(z=>z.part==='worktop');assert.equal(b.panels.filter(z=>z.part==='worktop').length,1);assert.deepEqual([row.w,row.h,row.thickness,row.material],[c.w,c.d,40,'granite']);
  assert.equal(b.nativeImportVerified,false);assert.equal(b.status,'PRELIMINARY_NOT_FOR_PRODUCTION');
  if(['hob-base','dishwasher'].includes(type)){assert.equal(b.panels.length,1);assert.ok(b.pieces[0].applianceSupplyExcluded);}else assert.equal(b.panels.find(z=>z.part==='side-left').h,c.h-40);

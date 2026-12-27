@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote, unquotedDressingIslandNote, unquotedShoeStorageNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote, unquotedDressingIslandNote, unquotedShoeStorageNote, unquotedBlindCornerNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1133,3 +1133,21 @@ const shoeSelected=selectedFurnitureSpeechSummary(shoeRoom,{selectedId:'private-
 assert.match(shoeSelected,/Shoe cabinet supply and installation are unquoted/);
 assert.doesNotMatch(shoeSelected,/appliance supply|estimate for this piece: 0|space allowance/);
 console.log('PASS shoe-storage exact actual shelf depth/clear gap/count/access, EN/AR unquoted supply/install, no shoe capacity or load/ventilation approval, not appliance/free.');
+
+// Actual blind corner stationary face and single right access, separate
+// worktop spec; excluded item is not a zero-price or appliance allowance.
+let blindVoice=applyEdit(newProject('custom'),{op:'add',piece:{type:'blind-corner-base',id:'private-blind',x:500,z:0}});
+const blindQuote=estimate(blindVoice),blindEn=designSpeechSummary(blindVoice,{estimate:blindQuote,budgetJOD:1000}),blindAr=designSpeechSummary(blindVoice,{lang:'ar-JO',estimate:blindQuote,budgetJOD:1000});
+assert.deepEqual(blindQuote.excludedItems,[{id:'private-blind',type:'blind-corner-base',reason:'BLIND_CORNER_BASE_SUPPLY_AND_INSTALLATION_UNQUOTED'}]);
+assert.match(blindEn,/stationary left blind front 560 millimetres wide when facing the cabinet, right access bay nominal width 500 millimetres with one hinged door 496 millimetres wide, shelves 1, quartz worktop 30 millimetres thick/);
+assert.match(blindEn,/Cabinet supply, hardware and installation are unquoted/);
+assert.match(blindEn,/does not verify blind-side reach, capacity or a corner pull-out mechanism/);
+assert.match(blindAr,/واجهة ثابتة يساراً بعرض ٥٦٠ مليمتر.*حيز وصول يميناً بعرض اسمي ٥٠٠ مليمتر وباب مفصلي واحد بعرض ٤٩٦ مليمتر/);
+assert.match(blindAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(blindEn+blindAr,/Other excluded items|private-blind|appliance supply/);
+const blindSelected=selectedFurnitureSpeechSummary(blindVoice,{selectedId:'private-blind'});
+assert.match(blindSelected,/Blind corner cabinet supply and installation are unquoted/);
+assert.doesNotMatch(blindSelected,/appliance supply|estimate for this piece: 0|space allowance/);
+blindVoice=applyEdit(blindVoice,{op:'update',id:'private-blind',patch:{worktop:{thicknessMm:40}}});
+assert.match(unquotedBlindCornerNote(blindVoice),/right access bay nominal width 500 millimetres with one hinged door 496 millimetres wide, shelves 1, quartz worktop 40 millimetres thick/);
+console.log('PASS blind-corner actual stationary front/bay/leaf/shelf/worktop EN/AR, excluded supply/hardware/install, selected readout not zero/appliance, no capacity approval.');

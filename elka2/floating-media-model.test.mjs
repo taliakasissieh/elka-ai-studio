@@ -6,7 +6,7 @@ const rotation={north:0,west:90,south:180,east:270};
 function place(p,run,w=900,extra={}){const d=450,x=run.dx?run.x+100:run.x+(run.nx<0?-d:0),z=run.dz?run.z+100:run.z+(run.nz<0?-d:0);return applyEdit(p,{op:'add',piece:{id:'media',type:'floating-media',x,z,w,h:400,d,rotation:rotation[run.wall],finish:'oak',...extra}});}
 const rect=()=>newProject('custom');
 test('actual four outer walls and all four notch corner returns, explicit y, panel mesh and real door/drawer operations',()=>{
- assert.equal(CATALOG.length,36);
+ assert.equal(CATALOG.length,37);
  for(const corner of [null,...NOTCH_CORNERS]){
   const p=corner?applyEdit(rect(),{op:'room',patch:{notch:{corner,w:1500,d:1500}}}):rect();
   for(const run of roomWallRuns(p.room)){

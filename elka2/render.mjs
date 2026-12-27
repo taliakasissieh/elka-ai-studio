@@ -69,7 +69,7 @@ export function geometry(project,selected,az,options={}){
    const vs=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(([x,y,z])=>transform([cx+x*w/2,cy+y*h/2,cz+z*d/2]));
    faces.forEach((f,i)=>{const [nx,ny,nz]=normals[i],n=[nx*ca+nz*sa,ny,-nx*sa+nz*ca];
     // Surface-only seam cue on the actual outward face of a model door/drawer. No extra mesh or dimensions.
-    const frontEdge=/^(door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-\d+$|console-drawer-\d+$|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
+    const frontEdge=/^(blind-front$|door-|drawer-front-|desk-drawer-front-|dresser-|vanity-drawer-\d+$|console-drawer-\d+$|media-base-|fridge-door-|oven-door-|sink-door-|hob-front-)/.test(part||'');
     // The exposed front end of an existing canonical carcass panel gets the
     // same millimetre-scale surface edge cue, never new trims, grips or mesh.
     const carcassEdge=/^(side-left|side-right|top|bottom|partition-vertical|shelf-\d+(?:-left|-right)?)$/.test(part||'');
