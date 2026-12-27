@@ -1,11 +1,12 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {GPT_OSS_MODEL,gptOssRequest,normalizeGptOssResponse} from './gpt-oss-responses.mjs';
+import {prepareNativeReview,validateNativeReview} from './gpt-native-review.mjs';
 import {formatDesignKnowledge} from './design-knowledge.mjs';
 import {proposalContract,validateDesignContext,validateClarification,validateAdvisory} from './ai-contract.mjs';
 import {validatePlatformBedQuote,validateManualPlatformBedPreservation,validateRoomDividerQuote,validateManualRoomDividerPreservation,validateBlindCornerQuote,validateManualBlindCornerPreservation,validateCooktopWindowPreservation,validateShoeStorageQuote,validateManualShoeStoragePreservation,validateDressingIslandQuote,validateManualDressingIslandPreservation,validateFloatingMediaQuote,validateManualFloatingMediaPreservation,validateCladdingQuote,validateManualCladdingPreservation,validatePlinthQuote,validateManualPlinthPreservation,validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
 
-export const CONSENT='elka2-cloud-v1';
+export const CONSENT='elka2-cloud-v1', NATIVE_CONSENT='elka2-native-living-review-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
 const MODELS=new Set(['@cf/zai-org/glm-4.7-flash','@cf/google/gemma-4-26b-a4b-it']);
 // Candidate is documented as Free-eligible and Chat Completions compatible,
@@ -40,6 +41,16 @@ function reviewMode(env,fixture){
     typeof env.ELKA2_QUOTA?.get==='function'&&typeof env.ELKA2_QUOTA?.idFromName==='function'&&
     typeof env.ELKA2_RATE_LIMITER?.limit==='function'&&typeof env.ELKA2_ASSETS?.fetch==='function';
   if(!common)return null;
+  // A different native-messages design-choice benchmark; not a fallback,
+  // reset or retry of the earlier Responses API compatibility experiment.
+  if(env.ELKA2_GPT_NATIVE_REVIEW_APPROVED==='true'){
+    return !fixture&&originFor(env)===GPT_COMPAT_ORIGIN&&env.ELKA2_MODEL===GPT_OSS_MODEL&&
+      env.ELKA2_GPT_OSS_COMPATIBILITY_APPROVED==='false'&&env.ELKA2_FREE_PROVIDER_ENABLED==='false'&&
+      env.ELKA2_MANUAL_REVIEW_ENABLED==='false'&&env.ELKA2_QWEN_BENCHMARK_APPROVED==='false'&&
+      typeof env.ELKA2_AI?.run==='function'&&typeof env.ELKA2_PLANNER?.get==='function'&&
+      typeof env.ELKA2_PLANNER?.idFromName==='function'?'gpt-native-review':null;
+  }
+  if(env.ELKA2_GPT_NATIVE_REVIEW_APPROVED!==undefined&&env.ELKA2_GPT_NATIVE_REVIEW_APPROVED!=='false')return null;
   if(env.ELKA2_GPT_OSS_COMPATIBILITY_APPROVED==='true'){
     return !fixture&&originFor(env)===GPT_COMPAT_ORIGIN&&env.ELKA2_MODEL===GPT_OSS_MODEL&&
       env.ELKA2_FREE_PROVIDER_ENABLED==='false'&&env.ELKA2_MANUAL_REVIEW_ENABLED==='false'&&
@@ -57,7 +68,7 @@ async function signingKey(env,mode){
   const root=await importKey(encoder.encode(env.ELKA2_SESSION_SECRET),['sign']);
   // Separate session signatures prevent a manual session from becoming a
   // provider session when the owner changes the explicit runtime flags.
-  const label=mode==='manual'?'elka2-private-review-manual-v1':mode==='gpt-compatibility'?'elka2-gpt-compatibility-v1':'elka2-private-review-v1';
+  const label=mode==='manual'?'elka2-private-review-manual-v1':mode==='gpt-compatibility'?'elka2-gpt-compatibility-v1':mode==='gpt-native-review'?'elka2-gpt-native-living-review-v1':'elka2-private-review-v1';
   const derived=await crypto.subtle.sign('HMAC',root,encoder.encode(JSON.stringify([label,originFor(env),env.ELKA2_REVIEW_PASSWORD])));
   return importKey(derived,['sign','verify']);
 }
@@ -95,6 +106,17 @@ function gptCompatibilityPage(consented,available,job){
  const progress=pending?'<p role="status">Working… this page checks the saved result automatically. You can return later; do not submit again. / جارٍ العمل، يمكنك العودة لاحقاً.</p><progress aria-label="Waiting for GPT"></progress>':result?'<p role="status">Validated GPT response saved. / تم حفظ النتيجة.</p><p><a href="/review/gpt-result">View validated test result / عرض النتيجة</a></p>':failed?'<p role="alert">The test did not pass. No retry. / لم ينجح الاختبار.</p><p><a href="/review/gpt-result">View diagnostic result / عرض السبب</a></p>':'<p role="status">The isolated one-attempt reservation is unavailable. No saved result was recorded, and no retry is allowed. / المحاولة الوحيدة غير متاحة؛ لا إعادة محاولة.</p>';
 
  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA isolated GPT compatibility review</title>${consented&&pending?'<meta http-equiv="refresh" content="3;url=/">':''}<main><h1>One synthetic GPT-OSS compatibility test / اختبار توافق تجريبي واحد</h1><p>Eligible adult account owner only. Confirm Workers Free and available account quota yourself before proceeding. This sends one fixed fictional cabinet finish request only, never customer data. No general chat, fallback, retries, payments or upgrade. The durable reservation is consumed even if the test fails. Return to disabled mode after the test.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. تأكد من الخطة المجانية والحصة المتاحة. يرسل الاختبار طلباً افتراضياً ثابتاً واحداً، دون بيانات العملاء أو محادثة عامة أو إعادة محاولة أو ترقية مدفوعة.</p>${!consented?'<form method="post" action="/review/consent"><input type="hidden" name="consent" value="elka2-cloud-v1"><button type="submit" name="approved" value="true">I approve this synthetic cloud test / أوافق على هذا الاختبار التجريبي</button></form>':available?'<form method="post" action="/review/gpt-compatibility"><button type="submit" name="confirmed" value="true">Run the single fixed test / تشغيل الاختبار الوحيد</button></form>':progress}<form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+}
+function nativeReviewPage(consented,available,job){
+  const pending=job&&['queued','running'].includes(job.state)&&Date.now()-job.created<120000;
+  const finished=job?.state==='complete';
+  const controls=!consented?
+   '<form method="post" action="/review/consent"><input type="hidden" name="consent" value="'+NATIVE_CONSENT+'"><button type="submit" name="approved" value="true">I am the eligible adult owner and approve this different one-time test / أوافق بصفتي صاحب الحساب البالغ</button></form>':
+   available?'<form method="post" action="/review/gpt-native"><button type="submit" name="confirmed" value="true">Run the single living-room design-choice test / تشغيل الاختبار الوحيد</button></form>':
+   pending?'<p role="status">Working… leave or return later; this page reads the saved result.</p><progress aria-label="Waiting for GPT"></progress>':
+   finished?'<p role="status">Test completed. No retry.</p><p><a href="/review/gpt-native-result">Read validated result or diagnostic / عرض النتيجة</a></p>':
+   '<p role="alert">Test unavailable. No further attempt authorized.</p>';
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA native GPT review</title>${consented&&pending?'<meta http-equiv="refresh" content="3;url=/">':''}<main><h1>One fixed living-room material coordination review / اختبار خيارات مواد غرفة المعيشة</h1><p>Eligible adult account owner only. Confirm the account is still Workers Free and available account-wide quota before proceeding. This is a different native-messages design decision, not a reset or retry of the previous cabinet Responses API test. Only one fixed fictional request; no customer data, general chat, paid fallback or retries. A failed request consumes this separately approved reservation; return to disabled mode afterwards.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. تأكد من الخطة المجانية والحصة المتاحة. اختبار واحد لخيارات مواد غرفة معيشة افتراضية، وليس إعادة للمحاولة السابقة. لا بيانات عملاء ولا إعادة محاولة أو ترقية مدفوعة.</p>${controls}<form method="post" action="/review/logout"><button name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 const redirect=(location,sessionCookie)=>new Response(null,{status:303,headers:{...headers,Location:location,...(sessionCookie?{'Set-Cookie':sessionCookie}:{})}});
 const privateAsset=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
@@ -323,12 +345,33 @@ async function runGptCompatibility(env,requestId){
   return err(status,code,requestId,{remaining:0});
  }finally{clearTimeout(timer);}
 }
+async function runGptNativeReview(env,requestId){
+ const prepared=prepareNativeReview();let timer;
+ try{
+  const raw=await Promise.race([env.ELKA2_AI.run(prepared.model,prepared.payload),new Promise((_,reject)=>{timer=setTimeout(()=>reject(safeError('timeout')),45000);})]);
+  if(!plain(raw)||encoder.encode(JSON.stringify(raw)).byteLength>MAX_PLANNER_RESPONSE||
+     (own(raw,'model')&&raw.model!==GPT_OSS_MODEL)||!plain(raw.usage))throw safeError('invalid_response');
+  const u=raw.usage, input=u.prompt_tokens??u.input_tokens, output=u.completion_tokens??u.output_tokens;
+  if((own(u,'prompt_tokens')&&own(u,'input_tokens')&&u.prompt_tokens!==u.input_tokens)||
+     (own(u,'completion_tokens')&&own(u,'output_tokens')&&u.completion_tokens!==u.output_tokens)||
+     !Number.isSafeInteger(input)||input<1||input>12000||!Number.isSafeInteger(output)||output<1||output>prepared.payload.max_tokens||
+     !Number.isSafeInteger(u.total_tokens)||u.total_tokens!==input+output)throw safeError('invalid_response');
+  const valid=validateNativeReview(raw);
+  return json(200,{source:'gpt-native-living-review',configuredModel:GPT_OSS_MODEL,providerModelReported:own(raw,'model'),synthetic:true,accepted:true,remaining:0,
+   usage:{inputTokens:input,outputTokens:output,totalTokens:u.total_tokens},proposal:valid.proposal,review:valid.review,requestId});
+ }catch(e){
+  const code=['invalid_response','blocked','planner_unavailable'].includes(e?.code)?e.code:mapProvider(e);
+  const status=code==='timeout'?504:code==='blocked'?422:code==='provider_quota'||code==='provider_busy'?429:code==='invalid_response'?502:503;
+  return err(status,code,requestId,{remaining:0});
+ }finally{clearTimeout(timer);}
+}
 export function createHandler({fixtureProvider=null}={}){
   if(fixtureProvider!==null&&typeof fixtureProvider!=='function')throw TypeError('Invalid fixture');
   const fixture=fixtureProvider!==null;
   return {async fetch(req,env){
     const requestId=crypto.randomUUID(),origin=originFor(env),url=new URL(req.url);
-    const mode=reviewMode(env,fixture);if(!mode)return err(503,'not_configured',requestId);const manual=mode==='manual',benchmark=mode==='gpt-compatibility';
+    const mode=reviewMode(env,fixture);if(!mode)return err(503,'not_configured',requestId);const manual=mode==='manual',native=mode==='gpt-native-review',benchmark=mode==='gpt-compatibility'||native;
+    const consentId=native?NATIVE_CONSENT:CONSENT,benchUsage=native?'gpt-native-review-usage':'gpt-compatibility-usage',benchTake=native?'take-gpt-native-review':'take-gpt-compatibility',benchSubmit=native?'/review/gpt-native':'/review/gpt-compatibility',benchResult=native?'/review/gpt-native-result':'/review/gpt-result';
     const api=url.pathname.startsWith('/api/')||req.method==='POST',site=req.headers.get('Sec-Fetch-Site');
     if(url.origin!==origin||url.search||req.headers.get('Origin')&&req.headers.get('Origin')!==origin||
       api&&['cross-site','same-site'].includes(site))return err(403,'origin',requestId);
@@ -340,7 +383,7 @@ export function createHandler({fixtureProvider=null}={}){
     // and static assets at this exact host, but only authenticated sessions
     // can receive protected assets. API CSRF remains strictly enforced.
     if(!['POST','GET','HEAD'].includes(req.method)||api&&req.method==='HEAD')return err(405,'method',requestId);
-    const source=manual?'manual-review':benchmark?'gpt-compatibility':fixture?'fixture':'workers-ai',model=manual?null:benchmark?GPT_OSS_MODEL:modelFor(env,fixture);
+    const source=manual?'manual-review':benchmark?mode:fixture?'fixture':'workers-ai',model=manual?null:benchmark?GPT_OSS_MODEL:modelFor(env,fixture);
     try{
       const key=await signingKey(env,mode),visitor=(await sign(key,'visitor:'+(req.headers.get('CF-Connecting-IP')||'unknown'))).slice(0,24);
       if(url.pathname==='/review/login'&&req.method==='POST'){
@@ -357,13 +400,13 @@ export function createHandler({fixtureProvider=null}={}){
       if(!api){
         if(!active)return ['/', '/index.html','/review/login'].includes(url.pathname)?loginPage(200,false,manual):err(401,'auth_required',requestId);
         if(benchmark){
-          if(url.pathname==='/review/gpt-result'){
+          if(url.pathname===benchResult){
             if(!session.consented)return err(403,'consent_required',requestId);
-            const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);
+            const bq=await quota(env,benchUsage,visitor,session.id);
             return bq.job?.state==='complete'?json(bq.job.status,bq.job.result):err(409,'result_unavailable',requestId);
           }
           if(!['/','/index.html','/review/login','/review/consent'].includes(url.pathname))return err(404,'not_found',requestId);
-          const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);return gptCompatibilityPage(session.consented,bq.remaining===1,bq.job);
+          const bq=await quota(env,benchUsage,visitor,session.id);return (native?nativeReviewPage:gptCompatibilityPage)(session.consented,bq.remaining===1,bq.job);
         }
         if(url.pathname==='/review/login')return redirect(manual||session.consented?'/':'/review/consent');
         if(url.pathname==='/review/consent')return manual?manualReviewPage():consentPage(session.consented);
@@ -388,12 +431,12 @@ export function createHandler({fixtureProvider=null}={}){
         return err(404,'not_found',requestId);
       }
       if(benchmark){
-        if(url.pathname==='/api/elka2/status'&&req.method==='GET'){const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);return json(200,{enabled:false,adultAuthenticated:true,consented:session.consented,source,model,remaining:bq.remaining,resetAt:null,requestId});}
-        if(url.pathname==='/review/gpt-compatibility'&&req.method==='POST'){
+        if(url.pathname==='/api/elka2/status'&&req.method==='GET'){const bq=await quota(env,benchUsage,visitor,session.id);return json(200,{enabled:false,adultAuthenticated:true,consented:session.consented,source,model,remaining:bq.remaining,resetAt:null,requestId});}
+        if(url.pathname===benchSubmit&&req.method==='POST'){
           if(!session.consented)return err(403,'consent_required',requestId);
-          if(!await rate(env,'elka2-gpt-compatibility:'+visitor))return err(429,'rate',requestId);
+          if(!await rate(env,'elka2-'+mode+':'+visitor))return err(429,'rate',requestId);
           if(!isForm(req)||((await exactForm(req,['confirmed'])).confirmed!=='true'))return err(400,'invalid_request',requestId);
-          const q=await quota(env,'take-gpt-compatibility',visitor,session.id);
+          const q=await quota(env,benchTake,visitor,session.id);
           if(!q.allowed&&q.code==='revoked')return err(401,'auth_required',requestId);
           // Both first submission and repeats navigate to read-only status.
           // The original lifetime reservation is never reset.
@@ -404,7 +447,7 @@ export function createHandler({fixtureProvider=null}={}){
       if(url.pathname==='/review/consent'&&req.method==='POST'){
         if(!isForm(req))return err(400,'invalid_request',requestId);
         const b=await exactForm(req,['approved','consent']);
-        if(b.approved!=='true'||b.consent!==CONSENT)return err(403,'consent_required',requestId);
+        if(b.approved!=='true'||b.consent!==consentId)return err(403,'consent_required',requestId);
         const v=await mint(key,session.id,session.expiry,true);
         return redirect('/',cookie(v,Math.max(0,session.expiry-Math.floor(Date.now()/1000))));
       }
@@ -414,7 +457,7 @@ export function createHandler({fixtureProvider=null}={}){
       }
       if(url.pathname==='/api/elka2/consent'&&req.method==='POST'){
         const b=await readJSON(req,1024);
-        if(!shape(b,['approved','consent'])||b.approved!==true||b.consent!==CONSENT)return err(403,'consent_required',requestId);
+        if(!shape(b,['approved','consent'])||b.approved!==true||b.consent!==consentId)return err(403,'consent_required',requestId);
         const v=await mint(key,session.id,session.expiry,true);
         return json(200,{adultAuthenticated:true,consented:true,source,requestId},{'Set-Cookie':cookie(v,Math.max(0,session.expiry-Math.floor(Date.now()/1000)))});
       }
@@ -532,24 +575,28 @@ export class ELKA2Planner {
 // customer context, raw IP address, password or prompts are stored here.
 export class ELKA2Quota {
   constructor(state,env){this.env=env;this.storage=state.storage;this.sql=state.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (session TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS gpt_review (id INTEGER PRIMARY KEY, state TEXT NOT NULL, created INTEGER NOT NULL, session TEXT NOT NULL, status INTEGER, result TEXT)');}
-  job(){const j=this.sql.exec('SELECT state,created,status,result FROM gpt_review WHERE id=1').toArray()[0];return j?{...j,result:j.result?JSON.parse(j.result):null}:null;}
+  job(id=1){const j=this.sql.exec('SELECT state,created,status,result FROM gpt_review WHERE id=?',id).toArray()[0];return j?{...j,result:j.result?JSON.parse(j.result):null}:null;}
   async alarm(){
+    await this.processReview(1,'gpt-compatibility',runGptCompatibility);
+    await this.processReview(2,'gpt-native-review',runGptNativeReview);
+  }
+  async processReview(id,mode,run){
     // Claim once durably BEFORE any inference. Retried alarms cannot call twice.
     const j=this.storage.transactionSync(()=>{
-      const row=this.sql.exec('SELECT state,created,session FROM gpt_review WHERE id=1').toArray()[0];
+      const row=this.sql.exec('SELECT state,created,session FROM gpt_review WHERE id=?',id).toArray()[0];
       if(!row||row.state!=='queued')return null;
-      this.sql.exec("UPDATE gpt_review SET state='running' WHERE id=1");
+      this.sql.exec("UPDATE gpt_review SET state='running' WHERE id=?",id);
       return row;
     });
     if(!j)return;
     let response;const requestId=crypto.randomUUID();
     try{
       const revoked=this.sql.exec('SELECT session FROM revoked WHERE session=? AND expires>?',j.session,Date.now()).toArray().length>0;
-      response=revoked||Date.now()-j.created>60000||reviewMode(this.env||{},false)!=='gpt-compatibility'?err(503,'not_configured',requestId,{remaining:0}):await runGptCompatibility(this.env,requestId);
+      response=revoked||Date.now()-j.created>60000||reviewMode(this.env||{},false)!==mode?err(503,'not_configured',requestId,{remaining:0}):await run(this.env,requestId);
       const result=await response.json(),value=JSON.stringify(result);
       if(encoder.encode(value).byteLength>MAX_PLANNER_RESPONSE)throw Error('result_size');
-      this.sql.exec("UPDATE gpt_review SET state='complete',status=?,result=? WHERE id=1",response.status,value);
-    }catch{this.sql.exec("UPDATE gpt_review SET state='complete',status=503,result=? WHERE id=1",JSON.stringify({code:'result_unavailable',requestId,remaining:0}));}
+      this.sql.exec("UPDATE gpt_review SET state='complete',status=?,result=? WHERE id=?",response.status,value,id);
+    }catch{this.sql.exec("UPDATE gpt_review SET state='complete',status=503,result=? WHERE id=?",JSON.stringify({code:'result_unavailable',requestId,remaining:0}),id);}
   }
   async fetch(req){
     const path=new URL(req.url).pathname,body=await req.json();
@@ -561,21 +608,23 @@ export class ELKA2Quota {
     const remaining=()=>Math.max(0,Math.min(...daily.map(([key,,cap])=>cap-count(key))));
     const revoked=()=>!!this.sql.exec('SELECT session FROM revoked WHERE session=? AND expires>?',body.session,now).toArray()[0];
     if(path==='/gpt-compatibility-usage')return Response.json({allowed:!revoked(),remaining:Math.min(remaining(),Math.max(0,1-count('gpt-compatibility-once'))),resetAt,job:revoked()?null:this.job()});
+    if(path==='/gpt-native-review-usage')return Response.json({allowed:!revoked(),remaining:Math.min(remaining(),Math.max(0,1-count('gpt-native-living-review-once'))),resetAt,job:revoked()?null:this.job(2)});
     if(path==='/session'||path==='/usage')return Response.json({allowed:!revoked(),remaining:remaining(),resetAt});
     if(path==='/revoke'){this.storage.transactionSync(()=>{this.sql.exec('DELETE FROM revoked WHERE expires<=?',now);this.sql.exec('INSERT INTO revoked VALUES (?,?) ON CONFLICT(session) DO UPDATE SET expires=excluded.expires',body.session,now+TTL*1000);});return Response.json({allowed:true,remaining:remaining(),resetAt});}
-    if(!['/take','/login','/take-gpt-compatibility'].includes(path))return Response.json({error:'unknown'},{status:404});
+    if(!['/take','/login','/take-gpt-compatibility','/take-gpt-native-review'].includes(path))return Response.json({error:'unknown'},{status:404});
+    const jobId=path==='/take-gpt-compatibility'?1:path==='/take-gpt-native-review'?2:0;
     const limits=path==='/login'?[['login:visitor:'+body.visitor+':'+minute,nextMinute,6],['login:global:'+minute,nextMinute,30]]:
-      [...daily,['session:'+body.session+':'+minute,nextMinute,2],...(path==='/take-gpt-compatibility'?[['gpt-compatibility-once',Number.MAX_SAFE_INTEGER,1]]:[])];
+      [...daily,['session:'+body.session+':'+minute,nextMinute,2],...(jobId?[[(jobId===1?'gpt-compatibility-once':'gpt-native-living-review-once'),Number.MAX_SAFE_INTEGER,1]]:[])];
     const decision=this.storage.transactionSync(()=>{
       this.sql.exec('DELETE FROM counters WHERE expires<=?',now);
       if(path!=='/login'&&revoked())return {allowed:false,code:'revoked',remaining:remaining(),resetAt};
       for(const [key,expires,cap] of limits)if(count(key)>=cap)return {allowed:false,code:expires===nextMinute?'rate':'quota',remaining:remaining(),resetAt};
       for(const [key,expires] of limits)this.sql.exec('INSERT INTO counters VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET count=count+1',key,expires);
-      if(path==='/take-gpt-compatibility')this.sql.exec("INSERT INTO gpt_review(id,state,created,session) VALUES (1,'queued',?,?)",now,body.session);
+      if(jobId)this.sql.exec("INSERT INTO gpt_review(id,state,created,session) VALUES (?,'queued',?,?)",jobId,now,body.session);
       return {allowed:true,remaining:remaining(),resetAt};
     });
-    if(path==='/take-gpt-compatibility'&&decision.allowed){
-      try{await this.storage.setAlarm(Date.now());}catch{this.sql.exec("UPDATE gpt_review SET state='complete',status=503,result=? WHERE id=1",JSON.stringify({code:'schedule_failed',requestId:crypto.randomUUID(),remaining:0}));}
+    if(jobId&&decision.allowed){
+      try{await this.storage.setAlarm(Date.now());}catch{this.sql.exec("UPDATE gpt_review SET state='complete',status=503,result=? WHERE id=?",JSON.stringify({code:'schedule_failed',requestId:crypto.randomUUID(),remaining:0}),jobId);}
     }
     return Response.json(decision);
   }

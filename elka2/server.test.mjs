@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import worker,{createHandler,ELKA2Quota,ELKA2Planner,CONSENT} from './server.mjs';
+import worker,{createHandler,ELKA2Quota,ELKA2Planner,CONSENT,NATIVE_CONSENT} from './server.mjs';
 import {newProject,estimate,applyEdit,interiorFor} from './model.mjs';
 import {projectRevision,approveProposal} from './ai.mjs';
 const ORIGIN='https://elka2-review.example.workers.dev', PASSWORD='fixture-password-not-real-1234567890';
@@ -1045,4 +1045,74 @@ test('previously consumed GPT test stays unavailable after result recovery upgra
   assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get('gpt-compatibility-once').count,1);
  }finally{f.db.close();}
 });
-test('real isolated Wrangler manifest is byte-identical to example and all activation flags remain false',()=>{const a=readFileSync(new URL('./wrangler.toml',import.meta.url),'utf8'),b=readFileSync(new URL('./wrangler.elka2-review.toml.example',import.meta.url),'utf8');assert.equal(a,b);for(const key of ['ELKA2_ADULT_APPROVED','ELKA2_FREE_PROVIDER_ENABLED','ELKA2_MANUAL_REVIEW_ENABLED','ELKA2_FREE_PLAN_CONFIRMED','ELKA2_QWEN_BENCHMARK_APPROVED','ELKA2_GPT_OSS_COMPATIBILITY_APPROVED'])assert.match(a,new RegExp('^'+key+' = "false"$','m'));assert.match(a,/name = "elka2-ai-review"/);assert.match(a,/run_worker_first = true/);assert.match(a,/preview_urls = false/);});
+test('real isolated Wrangler manifest is byte-identical to example and all activation flags remain false',()=>{const a=readFileSync(new URL('./wrangler.toml',import.meta.url),'utf8'),b=readFileSync(new URL('./wrangler.elka2-review.toml.example',import.meta.url),'utf8');assert.equal(a,b);for(const key of ['ELKA2_ADULT_APPROVED','ELKA2_FREE_PROVIDER_ENABLED','ELKA2_MANUAL_REVIEW_ENABLED','ELKA2_FREE_PLAN_CONFIRMED','ELKA2_QWEN_BENCHMARK_APPROVED','ELKA2_GPT_OSS_COMPATIBILITY_APPROVED','ELKA2_GPT_NATIVE_REVIEW_APPROVED'])assert.match(a,new RegExp('^'+key+' = "false"$','m'));assert.match(a,/name = "elka2-ai-review"/);assert.match(a,/run_worker_first = true/);assert.match(a,/preview_urls = false/);});
+const nativeOrigin='https://elka2-ai-review.talia-kasissieh.workers.dev',nativeModel='@cf/openai/gpt-oss-120b';
+const nativeArgs={edits:[{op:'update',id:'component-2',patch:{finish:'charcoal'}}],explanation:'A dark accent balances the warm oak.'};
+const nativeRaw=()=>({model:nativeModel,response:JSON.stringify(nativeArgs),usage:{prompt_tokens:1200,completion_tokens:70,total_tokens:1270}});
+function nativeEnv(f,run){return {...f.env,ELKA2_REVIEW_ORIGIN:nativeOrigin,ELKA2_MODEL:nativeModel,ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_MANUAL_REVIEW_ENABLED:'false',ELKA2_QWEN_BENCHMARK_APPROVED:'false',ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'false',ELKA2_GPT_NATIVE_REVIEW_APPROVED:'true',ELKA2_AI:{run}};}
+function nativeRequest(env){
+ return (path,body,cookie='',override={},form=false)=>worker.fetch(new Request(nativeOrigin+path,{method:body===undefined?'GET':'POST',headers:{Origin:nativeOrigin,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.19',...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'})},...(body===undefined?{}:{body:form?new URLSearchParams(body):JSON.stringify(body)})}),{...env,...override});
+}
+async function nativeLogin(req,override={}){const r=await req('/review/login',{password:PASSWORD},'',override);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];}
+async function nativeConsent(req,cookie){const r=await req('/api/elka2/consent',{approved:true,consent:NATIVE_CONSENT},cookie);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];}
+test('native living-room review is disabled unless distinct adult/free/native gates and exclusive mode are enabled',async()=>{
+ const f=fixture();try{
+  let callCount=0;const env=nativeEnv(f,async()=>{callCount++;return nativeRaw();}),req=nativeRequest(env);
+  for(const override of [{ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false'},{ELKA2_GPT_NATIVE_REVIEW_APPROVED:true},{ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'true'},{ELKA2_ADULT_APPROVED:'false'},{ELKA2_FREE_PLAN_CONFIRMED:'false'},{ELKA2_FREE_PROVIDER_ENABLED:'true'},{ELKA2_MANUAL_REVIEW_ENABLED:'true'},{ELKA2_QWEN_BENCHMARK_APPROVED:'true'},{ELKA2_MODEL:'other'},{ELKA2_REVIEW_PASSWORD:'short'}])assert.equal((await req('/',undefined,'',override)).status,503);
+  assert.equal((await req('/review/gpt-native',{confirmed:'true'},'',{},true)).status,401);
+  const old=await nativeLogin(req,{ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false',ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'true'});
+  assert.equal((await req('/review/gpt-native',{confirmed:'true'},old,{},true)).status,401);
+  const s=await nativeLogin(req);assert.equal((await req('/review/gpt-native',{confirmed:'true'},s,{},true)).status,403);
+  assert.equal((await req('/api/elka2/consent',{approved:true,consent:CONSENT},s)).status,403);
+  const a=await nativeConsent(req,s);
+  assert.equal((await req('/api/elka2/proposal',body(newProject('kitchen')),a)).status,503);
+  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},a,{},true)).status,503);
+  assert.equal((await req('/review/gpt-result',undefined,a)).status,404);
+  assert.equal((await req('/review/gpt-native',{confirmed:'true',prompt:'private data'},a,{},true)).status,400);
+  assert.match(await (await req('/',undefined,a)).text(),/living-room material coordination review/);assert.equal(callCount,0);
+ }finally{f.db.close();}
+});
+test('different native design decision uses same daily ledger, preserves old spent marker and saves one validated result',async()=>{
+ const f=fixture();try{
+  const now=Date.now(),day=Math.floor(now/86400000),old={key:'gpt-compatibility-once',expires:Number.MAX_SAFE_INTEGER,count:1};
+  f.db.prepare('INSERT INTO counters VALUES (?,?,?)').run(old.key,old.expires,old.count);
+  f.db.prepare('INSERT INTO counters VALUES (?,?,?)').run('day:'+day,(day+1)*86400000,1);
+  const calls=[],env=nativeEnv(f,async(name,payload)=>{calls.push({name,payload});assert.equal(name,nativeModel);assert.equal(payload.max_tokens,1024);assert.equal(payload.stream,false);assert.ok(!JSON.stringify(payload).includes(PASSWORD));assert.ok(!('tools' in payload));return {...nativeRaw(),reasoning:'PRIVATE REASONING'};}),req=nativeRequest(env);
+  const a=await nativeConsent(req,await nativeLogin(req));
+  const attempts=await Promise.all([req('/review/gpt-native',{confirmed:'true'},a,{},true),req('/review/gpt-native',{confirmed:'true'},a,{},true)]);
+  assert.deepEqual(attempts.map(r=>r.status),[303,303]);assert.equal(f.alarmCount(),1);assert.equal(calls.length,0);
+  assert.match(await (await req('/',undefined,a)).text(),/Working/);assert.equal((await req('/review/gpt-native-result',undefined,a)).status,409);
+  f.ledger.env=env;await f.ledger.alarm();await f.ledger.alarm();assert.equal(calls.length,1);
+  const result=await req('/review/gpt-native-result',undefined,a),j=await result.json();assert.equal(result.status,200);assert.equal(j.accepted,true);assert.equal(j.providerModelReported,true);assert.equal(j.configuredModel,nativeModel);assert.equal(j.review.project.pieces[1].finish,'charcoal');assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.ok(!JSON.stringify(j).includes('PRIVATE REASONING'));
+  assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get('day:'+day).count,2);
+  assert.deepEqual({...f.db.prepare('SELECT key,expires,count FROM counters WHERE key=?').get(old.key)},old);
+  assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get('gpt-native-living-review-once').count,1);
+  assert.equal(f.db.prepare('SELECT state FROM gpt_review WHERE id=1').get(),undefined);
+  const renewed=await nativeConsent(req,await nativeLogin(req));assert.equal((await req('/review/gpt-native',{confirmed:'true'},renewed,{},true)).status,303);await f.ledger.alarm();assert.equal(calls.length,1);assert.equal((await req('/review/gpt-native-result',undefined,renewed)).status,200);
+  assert.equal((await req('/review/gpt-native-result',undefined,'')).status,401);
+ }finally{f.db.close();}
+});
+test('native review still rejects exhausted shared daily budget and does not create its reservation',async()=>{
+ const f=fixture();try{
+  let calls=0;const env=nativeEnv(f,async()=>{calls++;return nativeRaw();}),req=nativeRequest(env),day=Math.floor(Date.now()/86400000);
+  f.db.prepare('INSERT INTO counters VALUES (?,?,?)').run('day:'+day,(day+1)*86400000,3);
+  const a=await nativeConsent(req,await nativeLogin(req));
+  assert.equal((await req('/review/gpt-native',{confirmed:'true'},a,{},true)).status,303);
+  assert.equal(f.alarmCount(),0);assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get('gpt-native-living-review-once'),undefined);
+  f.ledger.env=env;await f.ledger.alarm();assert.equal(calls,0);
+ }finally{f.db.close();}
+});
+test('native failed, missing usage, paid error or unauthorized mode never retries',async()=>{
+ for(const scenario of ['missing-usage','oversized-usage','wrong-model','bad-edit','paid','disabled','revoked']){
+  const f=fixture();try{
+   let calls=0;const env=nativeEnv(f,async()=>{calls++;if(scenario==='paid')throw Object.assign(Error('PRIVATE DATA'),{code:'5035'});const r=nativeRaw();if(scenario==='missing-usage')delete r.usage;if(scenario==='oversized-usage')r.usage={prompt_tokens:1000,completion_tokens:1025,total_tokens:2025};if(scenario==='wrong-model')r.model='other';if(scenario==='bad-edit')r.response=JSON.stringify({...nativeArgs,edits:[{op:'update',id:'component-1',patch:{finish:'charcoal'}}]});return r;}),req=nativeRequest(env);
+   const a=await nativeConsent(req,await nativeLogin(req));assert.equal((await req('/review/gpt-native',{confirmed:'true'},a,{},true)).status,303);
+   if(scenario==='revoked')assert.equal((await req('/review/logout',{logout:'1'},a,{},true)).status,303);
+   f.ledger.env=scenario==='disabled'?{...env,ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false'}:env;
+   await f.ledger.alarm();await f.ledger.alarm();assert.equal(calls,['disabled','revoked'].includes(scenario)?0:1,scenario);
+   const renewed=await nativeConsent(req,await nativeLogin(req)),r=await req('/review/gpt-native-result',undefined,renewed),j=await r.json();
+   assert.ok([502,503].includes(r.status),scenario);assert.equal(j.remaining,0);assert.equal(j.proposal,undefined);assert.ok(!JSON.stringify(j).includes('PRIVATE DATA'));
+   assert.equal((await req('/review/gpt-native',{confirmed:'true'},renewed,{},true)).status,303);f.ledger.env=env;await f.ledger.alarm();assert.equal(calls,['disabled','revoked'].includes(scenario)?0:1);
+  }finally{f.db.close();}
+ }
+});
