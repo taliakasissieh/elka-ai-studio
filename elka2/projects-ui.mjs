@@ -15,6 +15,7 @@ const colors={walnut:'#79553c',oak:'#b99b6c',white:'#ece5d9',sage:'#839282',char
 const kinds={kitchen:['Kitchen','مطبخ'],wardrobe:['Wardrobe','خزانة ملابس'],bedroom:['Bedroom','غرفة نوم'],living:['Living room','غرفة معيشة'],dining:['Dining room','غرفة سفرة'],office:['Home office','مكتب منزلي'],dressing:['Dressing room','غرفة ملابس'],entryway:['Entryway','مدخل'],laundry:['Laundry room','غرفة غسيل'],custom:['Custom room','غرفة مخصصة'],full:['Full room','غرفة متكاملة']};
 const finishes={walnut:['Warm walnut','جوز دافئ'],oak:['Natural oak','سنديان طبيعي'],white:['Ivory','عاجي'],sage:['Sage','أخضر هادئ'],charcoal:['Charcoal','فحمي'],sand:['Sand','رملي']};
 const reasons={
+ CUSTOM_RECESSED_PLINTH_CONFIGURATION_UNQUOTED:['Recessed plinth boards, joinery, fitting and support unquoted','ألواح القاعدة الغاطسة والتجميع والتركيب والدعامات غير مسعّرة'],
  CUSTOM_BACK_BOARD_CONFIGURATION_UNQUOTED:['Custom back board, joinery, edging and support unquoted','لوح الظهر المخصص والتجميع والتلبيس والدعامات غير مسعّرة'],
  CUSTOM_VERTICAL_PARTITION_CONFIGURATION_UNQUOTED:['Custom divider, shelf edges, hardware and machining unquoted','الفاصل المخصص وحواف الأرفف والإكسسوارات والتصنيع غير مسعّرة'],
  CUSTOM_DRAWER_OPENING_CONFIGURATION_UNQUOTED:['Custom drawer openings, runners, machining and fitting unquoted','ارتفاعات فتحات الأدراج المخصصة والمسارات والتصنيع والتركيب غير مسعّرة'],
@@ -28,7 +29,7 @@ const reasonLabel=(reason,lang)=>tr(lang,...(reasons[reason]||['Additional suppl
 const labelOf=(p,lang)=>lang==='ar'?(catalogue.get(p.type)?.labelAr||p.type):(catalogue.get(p.type)?.label||p.type);
 const finishLabel=(finish,lang)=>tr(lang,...(finishes[String(finish).replace(/^m-/,'')]||['Illustrative finish','تشطيب توضيحي']));
 function linePrice(row,lang){return row.priceStatus==='excluded'?tr(lang,'Supply excluded','التوريد غير مشمول'):money(row.amount,lang)+(row.priceStatus==='cabinet-only'?tr(lang,' · cabinet only',' · الخزانة فقط'):row.priceStatus==='worktop-only'?tr(lang,' · worktop only',' · سطح العمل فقط'):'');}
-function lineScope(row,lang){const data=[...(row.excludedItems||[]),...(row.unquotedOptions||[]),...(row.furnishingExclusions||[])];const scope=data.length?[...new Set(data.map(x=>reasonLabel(x.reason,lang)))].join(' · '):tr(lang,'Provisional furniture reference only','مرجع أثاث مبدئي فقط');return scope+(Number.isInteger(row.backThicknessMm)?' · '+tr(lang,'Back board thickness: ','سماكة لوح الظهر: ')+row.backThicknessMm+' mm':'')+(Number.isInteger(row.shelfThicknessMm)?' · '+tr(lang,'Shelf thickness: ','سماكة الرف: ')+row.shelfThicknessMm+' mm':'')+(Number.isInteger(row.railHeightMm)?' · '+tr(lang,'Rail center from base: ','مركز القضيب من القاعدة: ')+row.railHeightMm+' mm':'')+(row.shelfHeightsMm?.length?' · '+tr(lang,'Shelf undersides from floor: ','ارتفاعات أسفل الرفوف من الأرضية: ')+row.shelfHeightsMm.join(', ')+' '+tr(lang,'mm','مم'):'')+(row.drawerOpeningHeightsMm?.length?' · '+tr(lang,'Drawer openings, bottom to top: ','فتحات الأدراج من الأسفل للأعلى: ')+row.drawerOpeningHeightsMm.join(', ')+' '+tr(lang,'mm','مم'):'')+(Number.isInteger(row.partitionCenterMm)?' · '+tr(lang,'Divider centre from left: ','مركز الفاصل من اليسار: ')+row.partitionCenterMm+' '+tr(lang,'mm','مم'):'');}
+function lineScope(row,lang){const data=[...(row.excludedItems||[]),...(row.unquotedOptions||[]),...(row.furnishingExclusions||[])];const scope=data.length?[...new Set(data.map(x=>reasonLabel(x.reason,lang)))].join(' · '):tr(lang,'Provisional furniture reference only','مرجع أثاث مبدئي فقط');return scope+(Number.isInteger(row.plinthHeightMm)?' · '+tr(lang,'Plinth height: ','ارتفاع القاعدة: ')+row.plinthHeightMm+' mm':'')+(Number.isInteger(row.backThicknessMm)?' · '+tr(lang,'Back board thickness: ','سماكة لوح الظهر: ')+row.backThicknessMm+' mm':'')+(Number.isInteger(row.shelfThicknessMm)?' · '+tr(lang,'Shelf thickness: ','سماكة الرف: ')+row.shelfThicknessMm+' mm':'')+(Number.isInteger(row.railHeightMm)?' · '+tr(lang,'Rail center from base: ','مركز القضيب من القاعدة: ')+row.railHeightMm+' mm':'')+(row.shelfHeightsMm?.length?' · '+tr(lang,'Shelf undersides from floor: ','ارتفاعات أسفل الرفوف من الأرضية: ')+row.shelfHeightsMm.join(', ')+' '+tr(lang,'mm','مم'):'')+(row.drawerOpeningHeightsMm?.length?' · '+tr(lang,'Drawer openings, bottom to top: ','فتحات الأدراج من الأسفل للأعلى: ')+row.drawerOpeningHeightsMm.join(', ')+' '+tr(lang,'mm','مم'):'')+(Number.isInteger(row.partitionCenterMm)?' · '+tr(lang,'Divider centre from left: ','مركز الفاصل من اليسار: ')+row.partitionCenterMm+' '+tr(lang,'mm','مم'):'');}
 function budgetSummary(q,lang){if(q.budget.targetJOD===null)return tr(lang,'No budget target set.','لم تُحدد ميزانية مستهدفة.');const prefix=tr(lang,'Target: ','الميزانية: ')+money(q.budget.targetJOD,lang)+' · ';return prefix+(q.budget.pricedScopeStatus==='over'?tr(lang,'Priced reference over target by ','يتجاوز المرجع المسعّر الميزانية بمقدار ')+money(q.budget.gapJOD,lang):tr(lang,'Priced reference within target by ','المرجع المسعّر أقل من الميزانية بمقدار ')+money(q.budget.remainingJOD,lang)+tr(lang,'; full project budget fit is unconfirmed.','؛ لا يمكن تأكيد توافق إجمالي المشروع مع الميزانية.'));}
 const generalScope=lang=>tr(lang,'Demonstration furniture pricing only. Site work, installation, unverified hardware, any excluded appliances and supplier-specific items are not included as applicable. Actual materials, installation, measurements and manufacturing require staff and factory review. This is not an approved ELKA quotation or production order.','أسعار إرشادية للأثاث فقط. لا تشمل أعمال الموقع والتركيب والإكسسوارات غير المتحققة والأجهزة المستثناة والمواد الخاصة بالمورد حسب الحالة. تحتاج الخامات الفعلية والتركيب والقياسات والتصنيع إلى مراجعة المختصين والمصنع. ليس عرض سعر معتمداً من إلكا أو أمر تصنيع.');
 export function projectPlanMini(project,lang='en'){
@@ -45,20 +46,21 @@ export function projectPlanMini(project,lang='en'){
  }
  drawRoomFeatures(plan,room,svg,lang);drawRoomColumns(plan,room,svg,lang);drawRoomUtilities(plan,room,svg,lang);return plan;
 }
-export function mountProjectsDashboard({lang='en',onOpenCurrent,onSave,onOpenSaved,onDuplicate,onRemoveSaved,onStartDesign,onStartEmpty,onResume}={}){
- let locale=lang==='ar'?'ar':'en',state={project:null,records:[],dirty:false,history:[],future:[],budget:null},quote=null,quoteSource='current';
+export function mountProjectsDashboard({lang='en',onOpenCurrent,onSave,onOpenSaved,onDuplicate,onRemoveSaved,onRecoverCheckpoint,onStartDesign,onStartEmpty,onResume}={}){
+ let locale=lang==='ar'?'ar':'en',state={project:null,records:[],detachedCheckpoints:[],unreadableCheckpoints:0,dirty:false,history:[],future:[],budget:null},quote=null,quoteSource='current';
  const t=(en,ar)=>tr(locale,en,ar);
  const root=el('section','projects-dashboard');root.id='projects-dashboard';
  const current=el('section','projects-current');current.id='projects-current';
  const saved=el('section','projects-saved-list');saved.id='projects-saved-list';
  const savedHeading=el('header','projects-section-heading'),savedTitle=el('h2',''),savedCount=el('p','');savedTitle.id='projects-saved-heading';savedTitle.tabIndex=-1;savedHeading.append(savedTitle,savedCount);
  const list=el('div','project-shelf');list.id='projects-mount';list.setAttribute('aria-label',t('Saved local projects','المشاريع المحفوظة محلياً'));saved.append(savedHeading,list);
+ const recovery=el('section','projects-overview-card');recovery.id='projects-checkpoint-recovery';recovery.setAttribute('aria-labelledby','projects-recovery-heading');recovery.hidden=true;
  const dialog=el('dialog','projects-quote-dialog');dialog.id='projects-quote-dialog';dialog.setAttribute('aria-labelledby','projects-quote-title');
  const dhead=el('header','projects-quote-header'),dtitle=el('h2','');dtitle.id='projects-quote-title';const close=button('projects-quote-close','quiet','',()=>dialog.close());dhead.append(dtitle,close);
  const actions=el('div','projects-quote-actions'),copy=button('projects-quote-copy','outline','',copyQuote),print=button('projects-quote-print','primary','',printQuote),download=button('projects-quote-download','outline','',downloadQuote),csv=button('projects-quote-csv','outline','',downloadCsv);actions.append(copy,download,csv,print);
  const quoteStatus=el('p','projects-quote-status');quoteStatus.id='projects-quote-status';quoteStatus.setAttribute('role','status');quoteStatus.setAttribute('aria-live','polite');
  const copyFallback=el('textarea','projects-quote-copy-fallback');copyFallback.id='projects-quote-copy-fallback';copyFallback.readOnly=true;copyFallback.hidden=true;
- const paper=el('article','projects-quote-paper');paper.id='projects-quote-paper';dialog.append(dhead,actions,quoteStatus,copyFallback,paper);root.append(current,saved,dialog);
+ const paper=el('article','projects-quote-paper');paper.id='projects-quote-paper';dialog.append(dhead,actions,quoteStatus,copyFallback,paper);root.append(current,saved,recovery,dialog);
  const kindName=p=>t(...(kinds[p.kind]||['Room','غرفة']));
  function showQuote(project,budget,source){try{quote=buildProjectsQuote(structuredClone(project),budget??null);quoteSource=source;quoteStatus.textContent='';copyFallback.hidden=true;copyFallback.value='';paintQuote();if(!dialog.open)dialog.showModal();return true;}catch{quote=null;return false;}}
  function quoteLabels(){dtitle.textContent=t('Preliminary estimate','تقدير مبدئي');close.textContent=t('Close','إغلاق');copy.textContent=t('Copy estimate','انسخ التقدير');download.textContent=t('Download text','نزّل النص');csv.textContent=t('Download CSV','نزّل CSV');print.textContent=t('Print / Save PDF','اطبع / احفظ PDF');copyFallback.setAttribute('aria-label',t('Copyable preliminary estimate text','نص التقدير المبدئي القابل للنسخ'));dialog.dir=locale==='ar'?'rtl':'ltr';}
@@ -126,6 +128,23 @@ export function mountProjectsDashboard({lang='en',onOpenCurrent,onSave,onOpenSav
    card.append(actions);list.append(card);
   }
  }
- function update(next){state={...state,...next};root.dir=locale==='ar'?'rtl':'ltr';currentOverview();savedCards();}
+ function detachedCards(){
+  recovery.replaceChildren();
+  const rows=Array.isArray(state.detachedCheckpoints)?state.detachedCheckpoints:[],unreadable=state.unreadableCheckpoints||0;
+  recovery.hidden=typeof onRecoverCheckpoint!=='function'||(!rows.length&&!unreadable);if(recovery.hidden)return;
+  const h=el('h2','',t('Retained named checkpoints','نقاط المراجعة المسماة المحتفظ بها'));h.id='projects-recovery-heading';
+  recovery.append(h,el('p','projects-plan-note',t('The saved design was removed, but separately named snapshots are still on this device. Recover one as an independent unsaved design. Original budget and Undo/Redo history are not part of a checkpoint.','أُزيل التصميم المحفوظ، لكن المراجعات المسماة المنفصلة ما زالت على هذا الجهاز. استعد إحداها كتصميم مستقل غير محفوظ. الميزانية الأصلية وسجل التراجع والإعادة ليسا جزءاً من نقطة المراجعة.')));
+  if(unreadable)recovery.append(el('p','projects-plan-note',t('Some retained checkpoints could not be read; their stored data has not been changed.','تعذّرت قراءة بعض نقاط المراجعة المحتفظ بها؛ لم تُغيّر بياناتها المخزنة.')));
+  if(!rows.length)return;
+  const label=el('label','',t('Choose retained checkpoint','اختر نقطة مراجعة محتفظاً بها')),select=el('select','');select.id='projects-recovery-choice';label.htmlFor=select.id;
+  const dateFormat=new Intl.DateTimeFormat(locale==='ar'?'ar-JO':'en-JO',{dateStyle:'medium',timeStyle:'short'});
+  for(const [i,r]of rows.entries()){const option=el('option','',r.project.name+' · '+r.name+' · '+dateFormat.format(r.savedAt));option.value=String(i);select.append(option);}
+  const detail=el('p','projects-current-meta');detail.id='projects-recovery-detail';detail.setAttribute('aria-live','polite');
+  function describe(){const r=rows[Number(select.value)];detail.textContent=r?r.project.room.w+' × '+r.project.room.d+' × '+r.project.room.h+' mm · '+r.project.pieces.length+t(' editable components · no retained budget',' قطعة قابلة للتعديل · لا توجد ميزانية محفوظة هنا'):'';}
+  select.addEventListener('change',describe);describe();
+  const actions=el('div','projects-actions');const recover=button('projects-recover-checkpoint','primary',t('Open independent copy','افتح نسخة مستقلة'),()=>{const r=rows[Number(select.value)];if(r)onRecoverCheckpoint(r);});actions.append(recover);
+  recovery.append(label,select,detail,actions);
+ }
+ function update(next){state={...state,...next};root.dir=locale==='ar'?'rtl':'ltr';currentOverview();savedCards();detachedCards();}
  quoteLabels();update(state);return{element:root,update,setLanguage(next){locale=next==='ar'?'ar':'en';update(state);quoteLabels();if(dialog.open&&quote){paintQuote();if(!copyFallback.hidden)copyFallback.value=quoteText();}},close(){if(dialog.open)dialog.close();}};
 }

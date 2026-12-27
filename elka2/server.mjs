@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification,validateAdvisory} from './ai-contract.mjs';
-import {validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
+import {validatePlinthQuote,validateManualPlinthPreservation,validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -162,6 +162,8 @@ async function plannerCall(env,operation,input){
       validateShelfThicknessQuote(r.project,r.estimate);
       validatePartitionQuote(r.project,r.estimate);
       validateBackThicknessQuote(r.project,r.estimate);
+      validatePlinthQuote(r.project,r.estimate);
+      validateManualPlinthPreservation(input.project,r.project);
       validateManualBackThicknessPreservation(input.project,r.project);
       validateManualPartitionPreservation(input.project,r.project);
       validateDrawerOpeningQuote(r.project,r.estimate);
@@ -179,6 +181,8 @@ async function plannerCall(env,operation,input){
          own(e,'layout')&&input.project.pieces.some(p=>typeof p.glazingProfile==='string'&&p.glazingProfile!=='standard')||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'shelfHeightsMm')||x.op==='update'&&own(x.patch??{},'shelfHeightsMm'))||
          own(e,'layout')&&input.project.pieces.some(p=>p.shelfHeightsMm?.length)||
+         e.edits.some(x=>x.op==='add'&&own(x.piece??{},'plinthHeightMm')||x.op==='update'&&own(x.patch??{},'plinthHeightMm'))||
+         own(e,'layout')&&input.project.pieces.some(p=>own(p,'plinthHeightMm'))||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'backThicknessMm')||x.op==='update'&&own(x.patch??{},'backThicknessMm'))||
          own(e,'layout')&&input.project.pieces.some(p=>own(p,'backThicknessMm'))||
          e.edits.some(x=>x.op==='add'&&own(x.piece??{},'partitionCenterMm')||x.op==='update'&&own(x.patch??{},'partitionCenterMm'))||

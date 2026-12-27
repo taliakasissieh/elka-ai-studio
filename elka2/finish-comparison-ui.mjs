@@ -43,6 +43,7 @@ export function createFinishComparison({root=globalThis.document,worktops=false,
   if(ex.unquotedDrawerOpeningHeights)omitted.push(tr('Custom drawer openings, runners and machining unquoted','فتحات الأدراج المخصصة والمسارات والتصنيع غير مسعّرة'));
   if(ex.unquotedPartitions)omitted.push(tr('Custom divider, shelf edges, hardware and machining unquoted','الفاصل المخصص وحواف الأرفف والإكسسوارات والتصنيع غير مسعّرة'));
   if(ex.unquotedBackThicknesses)omitted.push(tr('Custom back board, joinery, machining and supports unquoted','لوح الظهر المخصص والوصلات والتصنيع والدعامات غير مسعّرة'));
+  if(ex.unquotedPlinths)omitted.push(tr('Custom recessed plinth boards, edging, joinery and supports unquoted','ألواح الوزرة الغائرة المخصصة والحواف والوصلات والدعامات غير مسعّرة'));
   if(ex.unquotedFurnishing)omitted.push(tr('Some furnished-room contents unquoted','بعض محتويات الغرفة غير مسعّرة'));
   if(omitted.length)result.append(el('p','finish-comparison-exclusions',omitted.join(tr(' · ',' · '))));
   const list=el('div','finish-comparison-list');for(const o of data.options){

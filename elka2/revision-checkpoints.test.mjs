@@ -33,3 +33,15 @@ test('same canonical model structural equality recognizes key order but preserve
  copy.pieces[0].finish='white';assert.equal(sameCheckpointProject(p,copy),false);
  assert.equal(sameCheckpointProject(p,newProject('custom')),false);
 });
+
+test('detached checkpoint inventory reads only its exact namespace, preserves corrupt record and excludes active/saved projects',()=>{
+ const m=new Map(),reads=[],storage={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>{reads.push(k);return m.get(k)??null},setItem:(k,v)=>m.set(k,v)};
+ let n=0;const store=createRevisionCheckpointStore(storage,{now:()=>1700000000000+n,createId:()=>`detached-${++n}`}),a=fixture(),b=newProject('bedroom'),c=newProject('custom');
+ const oa=store.save(a,'Retained oak'),ob=store.save(b,'Still saved'),oc=store.save(c,'Still active');
+ m.set('elka2.revision-checkpoints.v1.corrupt','invalid JSON');m.set('unrelated-site-key','do not read');m.set('elka2.saved-project.v1.other','not checkpoint');const before=[...m];reads.length=0;
+ const found=store.listDetached([b.id,c.id]);assert.deepEqual(found.records,[oa]);assert.equal(found.unreadable,1);
+ assert.ok(reads.every(k=>k.startsWith('elka2.revision-checkpoints.v1.')));assert.ok(!reads.some(k=>k.endsWith(b.id)||k.endsWith(c.id)));assert.deepEqual([...m],before);
+ found.records[0].project.pieces[0].finish='white';assert.deepEqual(store.load(a.id,oa.id),oa);
+ assert.deepEqual(store.listDetached([a.id,b.id,c.id]).records,[]);assert.equal(store.listDetached().records.length,3);
+ assert.throws(()=>store.listDetached(['wrong id']),e=>e.code==='INVALID_PROJECT');assert.throws(()=>createRevisionCheckpointStore(null).listDetached([]),e=>e.code==='STORAGE_UNAVAILABLE');
+});

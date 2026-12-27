@@ -3,7 +3,7 @@
 import {validate,estimate,interiorFor,hasUnquotedOptions} from './model.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 
-const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges','unquotedHandleSystems','unquotedRailPositions','unquotedShelfThicknesses','unquotedDrawerOpeningHeights','unquotedPartitions','unquotedBackThicknesses'];
+const categories=['unquotedFronts','unquotedLighting','unquotedTableProfiles','unquotedSectionalHands','unquotedUpholsteryProfiles','unquotedGlazingProfiles','unquotedShelfPositions','unquotedDoorHinges','unquotedHandleSystems','unquotedRailPositions','unquotedShelfThicknesses','unquotedDrawerOpeningHeights','unquotedPartitions','unquotedBackThicknesses','unquotedPlinths'];
 const money=n=>Math.round(n*100)/100;
 const validBudget=n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1000000;
 const copy=x=>structuredClone(x);
@@ -62,7 +62,7 @@ export function buildProjectsQuote(project,budget=null){
    dimensions:{w:p.w,d:p.d,h:p.h},finish:p.finish,
    ...(p.shelfHeightsMm?.length?{shelfHeightsMm:copy(p.shelfHeightsMm)}:{}),...(p.doorHinge==='right'?{doorHinge:'right'}:{}),...(p.handleSystem==='push-to-open'?{handleSystem:'push-to-open'}:{}),...(Object.hasOwn(p,'railHeightMm')?{railHeightMm:p.railHeightMm}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:p.shelfThicknessMm}:{}),
    ...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:copy(p.drawerOpeningHeightsMm)}:{}),
-   ...(Number.isInteger(p.partitionCenterMm)?{partitionCenterMm:p.partitionCenterMm}:{}),...(p.backThicknessMm===18?{backThicknessMm:18}:{}),
+   ...(Number.isInteger(p.partitionCenterMm)?{partitionCenterMm:p.partitionCenterMm}:{}),...(p.backThicknessMm===18?{backThicknessMm:18}:{}),...(p.plinthHeightMm?{plinthHeightMm:p.plinthHeightMm}:{}),
    amount:item.amount,priceStatus:item.priceStatus??'provisional',
    excludedItems:exclusions.filter(x=>x.id===p.id),
    unquotedOptions:unquotedOptions.filter(x=>x.id===p.id),
@@ -96,11 +96,11 @@ function quoteCsvText(value){
 const decimal=n=>Number.isFinite(n)?n.toFixed(2):'';
 export function projectsQuoteCsv(q){
  if(q?.schema!=='elka2-provisional-quotation/1'||q.status!=='PROVISIONAL_NOT_AN_OFFER'||!Array.isArray(q.lines))throw Error('Preliminary quotation required');
- const columns=q.lines.some(row=>Number.isInteger(row.backThicknessMm))?[...quoteCsvColumns,'back_board_thickness_mm']:quoteCsvColumns;
+ const columns=[...quoteCsvColumns,...(q.lines.some(row=>Number.isInteger(row.backThicknessMm))?['back_board_thickness_mm']:[]),...(q.lines.some(row=>Number.isInteger(row.plinthHeightMm))?['recessed_plinth_height_mm']:[])];
  const record=(type,fields)=>columns.map(k=>quoteCsvText(k==='row_type'?type:fields[k])).join(',');
  const meta={revision:q.revisionLabel,project:q.projectName,status:q.status,currency:q.currency,manufacturing_status:q.manufacturingStatus};
  const codes=rows=>[...new Set(rows.map(x=>x.reason))].join('; ');
  const summary=record('summary',{...meta,scope_codes:codes([...q.excludedItems,...q.unquotedOptions,...q.furnishingExclusions]),total_priced_reference_jod:decimal(q.total),budget_target_jod:decimal(q.budget.targetJOD),priced_scope_status:q.budget.pricedScopeStatus,full_budget_status:q.budget.fullStatus,scope_note:q.note,gap_jod:decimal(q.budget.gapJOD),remaining_jod:decimal(q.budget.remainingJOD)});
- const lines=q.lines.map(row=>record('component',{...meta,component_id:row.id,component_type:row.type,label_en:row.label,label_ar:row.labelAr,quantity:row.quantity,width_mm:row.dimensions.w,depth_mm:row.dimensions.d,height_mm:row.dimensions.h,finish:row.finish,price_status:row.priceStatus,priced_amount_jod:row.priceStatus==='excluded'?'':decimal(row.amount),scope_codes:codes([...row.excludedItems,...row.unquotedOptions,...row.furnishingExclusions]),shelf_undersides_mm:row.shelfHeightsMm?.join(';'),shelf_thickness_mm:row.shelfThicknessMm,rail_center_mm:row.railHeightMm,drawer_opening_heights_mm:row.drawerOpeningHeightsMm?.join(';'),partition_center_from_left_mm:row.partitionCenterMm,back_board_thickness_mm:row.backThicknessMm}));
+ const lines=q.lines.map(row=>record('component',{...meta,component_id:row.id,component_type:row.type,label_en:row.label,label_ar:row.labelAr,quantity:row.quantity,width_mm:row.dimensions.w,depth_mm:row.dimensions.d,height_mm:row.dimensions.h,finish:row.finish,price_status:row.priceStatus,priced_amount_jod:row.priceStatus==='excluded'?'':decimal(row.amount),scope_codes:codes([...row.excludedItems,...row.unquotedOptions,...row.furnishingExclusions]),shelf_undersides_mm:row.shelfHeightsMm?.join(';'),shelf_thickness_mm:row.shelfThicknessMm,rail_center_mm:row.railHeightMm,drawer_opening_heights_mm:row.drawerOpeningHeightsMm?.join(';'),partition_center_from_left_mm:row.partitionCenterMm,back_board_thickness_mm:row.backThicknessMm,recessed_plinth_height_mm:row.plinthHeightMm}));
  return '\uFEFF'+[columns.map(quoteCsvText).join(','),summary,...lines].join('\r\n')+'\r\n';
 }

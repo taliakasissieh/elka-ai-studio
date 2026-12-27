@@ -65,6 +65,20 @@ def run(browser,origin):
   if not finish.evaluate('e=>e.open'):click(p,finish.locator('summary').first)
   click(p,p.locator('#finish-compare-room'));assert 'Custom back board' in finish.inner_text()
   assert save(p)==modified
+  # Actual added 100mm recessed plinth is another unquoted construction.
+  choose(p,cabinet['id']);controls=p.locator('#plinth-height-controls')
+  if not controls.evaluate('e=>e.open'):click(p,controls.locator('summary'))
+  p.locator('#plinth-height-mm').select_option('100');click(p,p.locator('#plinth-height-apply'))
+  plinth=save(p);assert plinth['history'][-1]==modified['project']
+  exact=f.d.state(p,plinth['project'])
+  assert exact['quote']['total']==5332.88 and exact['quote']['unquotedPlinths'][0]['plinthHeightMm']==100
+  if not panel.evaluate('e=>e.open'):click(p,panel.locator('summary').first)
+  click(p,p.locator('#worktop-compare-room'))
+  assert 'Custom recessed plinth' in panel.inner_text() and 'Custom back board' in panel.inner_text()
+  assert f.amount(row.locator('.finish-comparison-saving').inner_text())==166.96 and row.get_attribute('data-budget')=='unknown'
+  if not finish.evaluate('e=>e.open'):click(p,finish.locator('summary').first)
+  click(p,p.locator('#finish-compare-room'));assert 'Custom recessed plinth' in finish.inner_text()
+  assert save(p)==plinth
   assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
   print('PASS actual local worktop pricing room/selected, exact 5165.92/166.96 JOD, EN/AR, stale budget/selected invalidation, no change to geometry/history/price, no provider',flush=True)
  finally:

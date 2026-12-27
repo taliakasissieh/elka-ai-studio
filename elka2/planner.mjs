@@ -375,8 +375,43 @@ function luxuryBedroom(b){
    build(b,'suite','Side-oriented dressing suite','جناح نوم جانبي مع تسريحة','A rotated wide bed with matching bedside storage, separate dressing station, wardrobe, upholstered bench and dresser.','سرير رحب باتجاه جانبي مع وحدتي تخزين جانبيتين متناسقتين وتسريحة منفصلة وخزانة ملابس ومقعد مبطن ووحدة أدراج.',suite,p=>review(p,'rotated-bedroom-suite'))
   ].filter(Boolean);
 }
-const premiumBedroomEligible=b=>b.kind==='bedroom'&&b.style==='luxury'&&b.w>=5000&&b.d>=4000&&b.h>=2300;
+const roomyBedroomEligible=b=>b.kind==='bedroom'&&b.style!=='luxury'&&b.w>=5500&&b.d>=4500&&b.h>=2300;
+function roomyBedroomRows(p){
+ const r=reviewProject(p);if(r.counts.errors||r.checks.some(c=>c.severity==='warning'))return null;
+ const front={0:'south',90:'east',180:'north',270:'west'},back={0:'north',90:'west',180:'south',270:'east'};
+ const access=r.clearances.map(c=>({component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:c.code==='WARDROBE_FRONT_ACCESS'?900:600,meetsPlanningMinimum:c.mm>=(c.code==='WARDROBE_FRONT_ACCESS'?900:600)}));
+ const extra=p.pieces.filter(c=>['bedside','dresser','bench','chair'].includes(c.type)).map(c=>clearancesForFront(p,c,c.type==='chair'?back[c.rotation]:front[c.rotation],600));
+ const all=[...access,...extra];return all.every(c=>c?.meetsPlanningMinimum)?all:null;
+}
+function roomyBedroom(b){
+ const bw=2100,h=Math.min(2600,b.h-80),x=Math.floor((b.w-bw)/2),bed=item('bed',x,0,{w:bw,accent:true});
+ const pair=[bed,item('bedside',x-600,0,{w:600}),item('bedside',x+bw,0,{w:600})];
+ const ward=(x,z,w,rotation,hanging='long')=>cabinet(item('wardrobe',x,z,{w,h,rotation}),{front:'hinged',hanging,shelves:hanging==='long'?1:2,drawers:0});
+ const vanity=[item('vanity',0,b.d-1550,{rotation:90,accent:true}),item('chair',500,b.d-1210,{rotation:270})];
+ const rest=[...pair,...vanity,item('bench',0,900,{w:1400,rotation:90,accent:true}),ward(b.w-600,1800,1800,270),item('dresser',Math.floor((b.w-1800)/2),b.d-500,{w:1800,rotation:180})];
+ const storageW=Math.min(1800,Math.floor((b.w-2400)/200)*100),bankX=Math.floor((b.w-2*storageW)/2);
+ const storage=[...pair,ward(bankX,b.d-600,storageW,180),ward(bankX+storageW,b.d-600,storageW,180,'short'),...vanity,item('dresser',b.w-500,b.d-1800,{w:1600,rotation:270})];
+ if(b.d>=4700)storage.push(item('bench',Math.floor((b.w-1200)/2),2700,{accent:true}));
+ const z=Math.floor((b.d-bw)/2),deskW=1800;
+ const suite=[item('bed',b.w-2100,z,{w:bw,rotation:270,accent:true}),item('bedside',b.w-400,z-600,{w:600,rotation:270}),item('bedside',b.w-400,z+bw,{w:600,rotation:270}),item('desk',0,0,{w:deskW,rotation:90}),item('chair',800,Math.floor((deskW-500)/2),{rotation:270}),ward(0,b.d-1700,1600,90,'short'),item('dresser',1800,b.d-500,{w:1600,rotation:180}),item('bench',1800,0,{w:1400,accent:true})];
+ const make=(id,label,ar,desc,descAr,pieces,topology)=>pieces.some(c=>!c)?null:build(b,id,label,ar,desc,descAr,pieces,p=>{const rows=roomyBedroomRows(p);return rows?{topology,clearances:rows,roomyBedroom:true}:null;});
+ return [
+  make('rest','Wide bedroom retreat','غرفة نوم رحبة','A wide bed and paired bedsides, separate seated vanity, dresser, side bench and long-hanging wardrobe.','سرير عريض ووحدتا جانب وتسريحة مع كرسي ووحدة أدراج ومقعد وخزانة تعليق طويلة.',rest,'centred-bed'),
+  make('storage','Paired clothing wall bedroom','غرفة نوم بجدار خزائن مزدوج','A wide bed faces separate long- and short-hanging tall wardrobes; a seated vanity and dresser form independent grooming and folded storage.','سرير عريض يقابل خزانتي تعليق طويل وقصير مع تسريحة وكرسي ووحدة أدراج مستقلة.',storage,'bed-and-opposing-storage'),
+  make('suite','Bedroom and independent work suite','غرفة نوم مع جناح عمل مستقل','A rotated wide bed, separate seated desk, wardrobe, dresser and bench form distinct rest, work and clothing zones.','سرير عريض باتجاه جانبي ومكتب مستقل مع كرسي وخزانة ووحدة أدراج ومقعد لمناطق نوم وعمل وتخزين منفصلة.',suite,'rotated-bed-work-zone')
+ ].filter(Boolean);
+}
+const premiumBedroomEligible=b=>b.kind==='bedroom'&&b.style==='luxury'&&b.w>=5000&&b.d>=4000&&b.h>=2300||roomyBedroomEligible(b);
 function bedroom(b,_all=false,forceLegacy=false){
+  if(!forceLegacy&&roomyBedroomEligible(b)){
+    const rich=roomyBedroom(b);if(b.budget===undefined&&rich.length===3)return rich;
+    const basic=bedroom(b,_all,true);
+    return ['rest','storage','suite'].flatMap(id=>{const a=rich.find(o=>o.id===id),c=basic.find(o=>o.id===id),rows=c?roomyBedroomRows(c.project):null;
+     if(a&&(b.budget===undefined||a.estimate.total<=b.budget||!rows||a.estimate.total<=c.estimate.total))return [a];
+     if(!rows)return a?[a]:[];
+     c.review.clearances=rows;c.review.simplerPricedAlternative=true;c.label+=' · simpler priced alternative';c.labelAr+=' · بديل مسعّر أبسط';c.project.name=c.label.slice(0,100);return [c];
+    });
+  }
   if(!forceLegacy&&premiumBedroomEligible(b))return luxuryBedroom(b);
   const out=[];
   // Actual editable bed platform catalogue footprint: 1900 × 2100.
@@ -855,7 +890,7 @@ function planColumnOptions(brief,planners,finish){
    for(const o of options){
     if(!o.review.clearances.every(c=>c.meetsPlanningMinimum))continue;
     const c=orientCandidate(o,brief,angle);if(!c)continue;
-    const rows=columnReviewRows(c,brief,wantsPremium&&!fallback&&!c.review.simplerPricedAlternative);if(!rows)continue;
+    const rows=c.review.roomyBedroom?roomyBedroomRows(c.project):columnReviewRows(c,brief,wantsPremium&&!fallback&&!c.review.simplerPricedAlternative);if(!rows)continue;
     if(fallback){c.id='simpler-'+c.id;c.label+=' · simpler measured alternative';c.labelAr+=' · بديل مقاس أبسط';c.project.name=c.label.slice(0,100);c.description+=' A separate simpler template respects the measured site obstructions.';c.descriptionAr+=' توزيع بديل أبسط يحترم عوائق الموقع المقاسة.';c.review.simplerMeasuredAlternative=true;}
     c.review.clearances=rows;c.review.measuredColumns=brief.columns.length;
     c.review.notice='Measured columns, openings, closed furniture and actual directional concept access checked; not a connected circulation or building-code guarantee. Door operation, services, installation and factory approval require site review.';
@@ -916,7 +951,7 @@ export function planOptions(brief){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:hasUnquotedOptions(o.estimate)?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:hasUnquotedOptions(o.estimate)?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
   if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
@@ -955,6 +990,7 @@ export function planOptions(brief){
      let entryRows=brief.kind==='entryway'?entryReviewRows(c.project,premiumEntryMeasured&&!fallback):null;
      if(brief.kind==='entryway'&&!entryRows){const adjusted=adjustEntryConsole(c,premiumEntryMeasured&&!fallback);if(adjusted){c=adjusted;entryRows=c.review.clearances;}}
      if(premiumBedroomMeasured&&!checked)continue;
+     if(c.review.roomyBedroom){const actual=roomyBedroomRows(c.project);if(!actual)continue;c.review.clearances=actual;}
      if(brief.kind==='living'&&!livingRows)continue;
      if(brief.kind==='office'&&!officeRows)continue;
      if(brief.kind==='entryway'&&!entryRows)continue;

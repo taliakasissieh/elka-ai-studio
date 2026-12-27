@@ -34,6 +34,22 @@ export function createRevisionCheckpointStore(storage,{now=()=>Date.now(),create
   return data.records;
  }
  function list(projectId){return copy(read(projectId)).sort((a,b)=>b.savedAt-a.savedAt||a.id.localeCompare(b.id));}
+ // Discover retained snapshots only under this feature's exact storage key
+ // prefix. Do not read unrelated browser data or expose raw storage keys.
+ function listDetached(excludedIds=[]){
+  if(!Array.isArray(excludedIds)||excludedIds.some(id=>!validId(id)))throw fail('INVALID_PROJECT');
+  if(!storage||typeof storage.key!=='function'||typeof storage.getItem!=='function')throw fail('STORAGE_UNAVAILABLE');
+  const excluded=new Set(excludedIds),records=[],seen=new Set();let unreadable=0;
+  try{
+   for(let i=0;i<storage.length;i++){
+    const k=storage.key(i);if(typeof k!=='string'||!k.startsWith(PREFIX))continue;
+    const id=k.slice(PREFIX.length);if(!validId(id)||excluded.has(id)||seen.has(id))continue;
+    seen.add(id);try{records.push(...list(id));}catch(e){if(e?.code==='STORAGE_UNAVAILABLE')throw e;unreadable++;}
+   }
+  }catch{throw fail('STORAGE_UNAVAILABLE');}
+  records.sort((a,b)=>b.savedAt-a.savedAt||a.project.name.localeCompare(b.project.name)||a.id.localeCompare(b.id));
+  return {records,unreadable};
+ }
  function save(project,name){
   if(!project||!validId(project.id)||validate(project).length)throw fail('INVALID_PROJECT');
   const clean=checkpointName(name);if(!clean)throw fail('INVALID_NAME');
@@ -52,5 +68,5 @@ export function createRevisionCheckpointStore(storage,{now=()=>Date.now(),create
   if(!validId(checkpointId))throw fail('NOT_FOUND');
   const record=read(projectId).find(r=>r.id===checkpointId);if(!record)throw fail('NOT_FOUND');return copy(record);
  }
- return Object.freeze({list,save,load});
+ return Object.freeze({list,save,load,listDetached});
 }

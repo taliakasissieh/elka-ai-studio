@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -807,3 +807,55 @@ byClass(staleAnswerPanel,'designer-prompt').value='Undo';
 staleAnswerProject=applyEdit(staleAnswerProject,{op:'room',patch:{w:5100}});
 await byClass(staleAnswerPanel,'designer-form').submit();assert.equal(staleAnswerHistory,0);assert.equal(staleAnswerCalls,1);
 console.log('PASS stale clarification answer cannot be reinterpreted as a local command at submit.');
+
+// Exact local finish command: detached manual review and single explicit
+// local commit, no provider, no fabricated model, stale selection/tamper blocked.
+for(const [phrase,finish] of [['Change selected finish to oak','oak'],['غيّر تشطيب القطعة المحددة إلى السنديان الطبيعي','oak'],['Set selected finish to ivory','white'],['غير تشطيب القطعة المحددة الى فحمي','charcoal']])assert.equal(localFinishIntent(phrase),finish);
+for(const phrase of ['change selected finish to oak and move it','do not change selected finish to oak','غير تشطيب القطعة المحددة الى سنديان ثم انقلها','change all cabinets to oak'])assert.equal(localFinishIntent(phrase),null);
+let finishProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'finish-a',x:500,z:500,finish:'walnut'}});
+finishProject=applyEdit(finishProject,{op:'add',piece:{type:'base',id:'finish-b',x:1800,z:500,finish:'walnut'}});
+let finishSelected='finish-a',finishCommits=0,finishCalls=0,finishLang='en';
+const startFinishRevision=projectRevision(finishProject);
+const finishPanel=mountDesignerPanel({root:doc,getProject:()=>finishProject,getLanguage:()=>finishLang,getDesignContext:()=>({selectedId:finishSelected,budgetJOD:5000}),
+ service:{status:async()=>({enabled:false,adultAuthenticated:true,consented:false,source:'manual-review',model:null,remaining:null,resetAt:null}),proposal:async()=>{finishCalls++;throw Error('must not call AI');}},
+ onLocalFinish:r=>{finishProject=approveLocalFinish(finishProject,finishSelected,r);finishCommits++;return true;}});
+await finishPanel.refreshStatus();finishPanel.setDraftText('Change selected finish to oak');
+assert.equal(finishCommits,0);assert.match(byClass(finishPanel,'designer-request').textContent,/Review local finish/);
+await byClass(finishPanel,'designer-form').submit();assert.equal(finishCommits,0);assert.equal(projectRevision(finishProject),startFinishRevision);
+assert.equal(byClass(finishPanel,'local-finish-review').hidden,false);assert.match(byClass(finishPanel,'local-finish-review').children[0].textContent,/NOT AI/);
+assert.match(byClass(finishPanel,'local-finish-review').children[1].textContent,/Warm walnut → Natural oak/);
+finishSelected='finish-b';finishPanel.refresh();assert.equal(byClass(finishPanel,'local-finish-review').hidden,true);
+await byClass(finishPanel,'local-finish-apply').click();assert.equal(finishCommits,0);
+finishSelected='finish-a';finishPanel.refresh();finishLang='ar';finishPanel.setLanguage();finishPanel.setDraftText('غيّر تشطيب القطعة المحددة إلى السنديان الطبيعي');await byClass(finishPanel,'designer-form').submit();
+assert.match(byClass(finishPanel,'local-finish-review').children[0].textContent,/ليست ذكاءً اصطناعياً/);
+assert.match(byClass(finishPanel,'local-finish-review').children[1].textContent,/جوز دافئ → سنديان طبيعي/);
+await byClass(finishPanel,'local-finish-apply').click();assert.equal(finishCommits,1);assert.equal(finishProject.pieces[0].finish,'oak');assert.equal(finishProject.pieces[1].finish,'walnut');
+assert.equal(finishCalls,0);
+const detached=prepareLocalFinish(finishProject,'finish-a','white');detached.candidate.pieces[1].finish='white';
+assert.throws(()=>approveLocalFinish(finishProject,'finish-a',detached));
+assert.throws(()=>approveLocalFinish(finishProject,'finish-b',prepareLocalFinish(finishProject,'finish-a','white')));
+finishPanel.setDraftText('Set selected finish to white');await byClass(finishPanel,'designer-form').submit();
+await byClass(finishPanel,'local-finish-discard').click();assert.equal(finishCommits,1);
+console.log('PASS exact bilingual local manual finish detached review, no provider, explicit one commit, selected-scope tamper/stale/discard rejected.');
+
+// Actual plinth-only uncertainty remains in current/proposed quote.
+let plinthPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',x:500,z:500,finish:'walnut',h:900,plinthHeightMm:100}}),plinthPanelLang='en',plinthPanelApplied=0;
+const plinthPanelRev=projectRevision(plinthPanelProject);
+const plinthPanel=mountDesignerPanel({root:doc,getProject:()=>plinthPanelProject,getLanguage:()=>plinthPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:plinthPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(plinthPanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].plinthHeightMm,100);return true;},
+ onApply:(proposal,review)=>{plinthPanelApplied++;plinthPanelProject=approveProposal(plinthPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(plinthPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(plinthPanel,'designer-current-warning').textContent,/recessed plinth height 100 millimetres, setback 70 millimetres, cabinet body height 770 millimetres/);
+await plinthPanel.refreshStatus();byClass(plinthPanel,'designer-prompt').value='Change selected finish';await byClass(plinthPanel,'designer-form').submit();
+assert.equal(projectRevision(plinthPanelProject),plinthPanelRev);assert.equal(byClass(plinthPanel,'designer-review').hidden,false);
+assert.match(byClass(plinthPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(plinthPanel,'designer-review-note').textContent,/Plinth boards, edging, joinery, supports and fitting are unquoted/);
+assert.match(byClass(plinthPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+plinthPanelLang='ar';plinthPanel.setLanguage();
+assert.match(byClass(plinthPanel,'designer-current-warning').textContent,/ارتفاع القاعدة المرتدة ١٠٠ مليمتر، الارتداد ٧٠ مليمتر/);
+assert.match(byClass(plinthPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(plinthPanel,'designer-preview').click();await byClass(plinthPanel,'designer-apply').click();
+assert.equal(plinthPanelApplied,1);assert.equal(plinthPanelProject.pieces[0].plinthHeightMm,100);assert.notEqual(projectRevision(plinthPanelProject),plinthPanelRev);
+console.log('PASS plinth-only current/proposed exact bilingual dimensions and incomplete quote, synthetic finish review preserves manual plinth.');

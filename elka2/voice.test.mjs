@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1051,3 +1051,22 @@ backRoom=applyEdit(backRoom,{op:'update',id:'private-back-voice',patch:{backThic
 assert.deepEqual(backRoom,backBase);
 assert.equal(designSpeechSummary(backRoom,{estimate:estimate(backRoom)}),designSpeechSummary(backBase,{estimate:backQ0}));
 console.log('PASS actual 18 mm custom back, price and exterior unchanged, 10 mm less interior depth and incomplete EN/AR quote, selected readout, default reset unchanged.');
+
+// Actual recessed plinth preserves outside/worktop height with reduced
+// cabinet body and explicit unquoted baseline, both summary modes.
+let plinthRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'private-plinth',x:500,z:500,w:600,d:600,h:900}});
+const plinthBase=structuredClone(plinthRoom),plinthQ0=estimate(plinthRoom);
+plinthRoom=applyEdit(plinthRoom,{op:'update',id:'private-plinth',patch:{plinthHeightMm:100}});
+const plinthQ=estimate(plinthRoom),plinthEn=designSpeechSummary(plinthRoom,{estimate:plinthQ,budgetJOD:1000}),plinthAr=designSpeechSummary(plinthRoom,{lang:'ar-JO',estimate:plinthQ,budgetJOD:1000});
+assert.equal(plinthQ.total,plinthQ0.total);
+assert.deepEqual(plinthQ.unquotedPlinths,[{id:'private-plinth',type:'base',plinthHeightMm:100,reason:'CUSTOM_RECESSED_PLINTH_CONFIGURATION_UNQUOTED'}]);
+assert.match(plinthEn,/recessed plinth height 100 millimetres, setback 70 millimetres, cabinet body height 770 millimetres/);
+assert.match(plinthEn,/Exterior unit and worktop height are unchanged/);
+assert.match(plinthEn,/Plinth boards, edging, joinery, supports and fitting are unquoted/);
+assert.match(plinthAr,/ارتفاع القاعدة المرتدة ١٠٠ مليمتر، الارتداد ٧٠ مليمتر، ارتفاع الجسم ٧٧٠ مليمتر/);
+assert.match(plinthAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.match(selectedFurnitureSpeechSummary(plinthRoom,{selectedId:'private-plinth'}),/Partial priced reference for this piece.*recessed plinth height 100 millimetres/);
+assert.doesNotMatch(plinthEn+plinthAr,/private-plinth/);
+plinthRoom=applyEdit(plinthRoom,{op:'update',id:'private-plinth',patch:{plinthHeightMm:0}});
+assert.deepEqual(plinthRoom,plinthBase);assert.equal(unquotedPlinthNote(plinthRoom),'');
+console.log('PASS actual recessed plinth exact body/setback/height, unchanged quote/exterior, full and selected bilingual unquoted scope, default reset.');

@@ -410,3 +410,12 @@ footer p{flex:1;margin:0}
 #measured-copy-plan svg{display:block;width:100%;height:auto;background:#fffdf7;border:1px solid #d5c4aa}
 #measured-copy-plan .measured-copy-highlight rect{stroke:#355b47;stroke-width:24;stroke-dasharray:45 20}
 #measured-copy-plan .measured-copy-original rect{stroke:#755332;stroke-width:20}
+.plan-group-distribution{border-block-start:1px solid #d7c8b0;margin-block-start:12px;padding-block-start:12px}
+.plan-group-distribution h3{font-size:15px;margin:0 0 6px;color:#59412f}
+.plan-group-distribution p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin:5px 0 9px}
+.plan-group-distribution label{display:grid;gap:5px;font-size:12px;min-width:0}
+.plan-group-distribution select{width:100%;min-width:0;min-height:44px;font-size:16px;background:#fffdf7;border:1px solid #cdb99e;padding:6px}
+.plan-group-distribution :is(button,select):focus-visible{outline:2px solid #956d44;outline-offset:2px}
+.plan-distribution-ghost{pointer-events:none}
+.plan-distribution-ghost rect{fill:#c4d5c5;fill-opacity:.30;stroke:#477053;stroke-width:20;stroke-dasharray:32 18}
+.plan-distribution-ghost[data-valid=false] rect{fill:#c27668;stroke:#ab4034}

@@ -23,3 +23,16 @@ test('unavailable and invalid critique fail honestly; exact guided hanging and s
  const invalid=structuredClone(options[0]);invalid.project.pieces[0].x=-1;
  assert.match(critiqueCopy(prepareCritiqueComparison([invalid],brief),0).summary,/Geometry issue/);
 });
+test('actual bedroom alternatives report the smallest computed passage and wardrobe gap in both languages',()=>{
+ const brief={kind:'bedroom',w:5500,d:4500,h:2700,style:'warm',budget:7000},options=planOptions(brief),c=prepareCritiqueComparison(options,brief);
+ const revs=options.map(x=>projectRevision(x.project));
+ for(let i=0;i<options.length;i++){const en=critiqueCopy(c,i,'en').lines,ar=critiqueCopy(c,i,'ar').lines,clear=c.options[i].critique.access.clearances;
+  for(const [code,label,arLabel] of [['BED_SIDE_ACCESS','Smallest bed-side passage','أصغر ممر بجانب السرير'],['BED_FOOT_ACCESS','Smallest bed-foot passage','أصغر ممر أمام السرير'],['WARDROBE_FRONT_ACCESS','Smallest wardrobe-front gap','أصغر خلوص أمام الخزانة']]){
+   const n=Math.min(...clear.filter(x=>x.code===code).map(x=>x.gapMm));assert.ok(Number.isFinite(n));
+   const f=new Intl.NumberFormat('en-JO').format(n),a=new Intl.NumberFormat('ar-JO').format(n);
+   assert.ok(en.some(x=>x.startsWith(label+': '+f+' mm')&&x.includes('not certified')));
+   assert.ok(ar.some(x=>x.startsWith(arLabel+': '+a+' مم')&&x.includes('غير معتمد')));
+  }
+ }
+ assert.deepEqual(options.map(x=>projectRevision(x.project)),revs);
+});

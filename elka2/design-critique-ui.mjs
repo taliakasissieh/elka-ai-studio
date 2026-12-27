@@ -1,4 +1,5 @@
 import {compareDesigns} from './design-critique.mjs';
+import {REVIEW_THRESHOLDS} from './review.mjs';
 const labels={
  washerAllowances:['washer spaces','أماكن غسالات الملابس'],dryerAllowances:['dryer spaces','أماكن النشافات'],storageModules:['storage units','وحدات تخزين'],washingZones:['washing zones','مناطق غسيل'],cookingZones:['cooking zones','مناطق طبخ'],refrigeratorAllowances:['fridge spaces','أماكن ثلاجة'],prepRunMm:['continuous prep span (mm)','امتداد التحضير المتصل (مم)'],
  livingSeatingUnits:['seating furniture units','قطع أثاث للجلوس'],coffeeTables:['coffee tables','طاولات قهوة'],beds:['beds','أسرّة'],bedsides:['bedside units','كومودينات'],wardrobeBays:['wardrobe units','وحدات خزانة'],
@@ -30,6 +31,16 @@ export function critiqueCopy(comparison,index,lang='en'){
  const bad=c.access.advisoryWarnings.length+(c.access.dining?.tables.reduce((n,t)=>n+t.rearBelowTargetCount,0)??0);
  lines.push(bad?tr(number(bad)+' concept access / operation advisories. Review clearance.','عدد ملاحظات الحركة والتشغيل: '+number(bad)+'. راجع الخلوص.'):tr('No access / operation advisory detected by these checks.','لم تُكتشف ملاحظات للحركة والتشغيل في هذه الفحوص.'));
  if(c.access.dining?.tables.length){const min=c.access.dining.tables.map(t=>t.rearGapMinimumMm).filter(Number.isFinite);if(min.length)lines.push(tr('Smallest dining chair rear gap: ','أصغر خلوص خلف كرسي الطعام: ')+number(Math.min(...min))+tr(' mm (600 mm advisory target).',' مم (هدف إرشادي 600 مم).'));}
+ // Give customers actual minimum clear spans, not simply a green pass.
+ // The general review targets are concept guidance, not accessibility or installation standards.
+ for(const [code,enLabel,arLabel,target] of [
+  ['BED_SIDE_ACCESS','Smallest bed-side passage','أصغر ممر بجانب السرير',REVIEW_THRESHOLDS.bedSideMm],
+  ['BED_FOOT_ACCESS','Smallest bed-foot passage','أصغر ممر أمام السرير',REVIEW_THRESHOLDS.bedFootMm],
+  ['WARDROBE_FRONT_ACCESS','Smallest wardrobe-front gap','أصغر خلوص أمام الخزانة',REVIEW_THRESHOLDS.wardrobeAccessMm],
+  ['OFFICE_CHAIR_REAR_ACCESS','Smallest desk-chair rear gap','أصغر خلوص خلف كرسي المكتب',REVIEW_THRESHOLDS.officeChairRearMm],
+ ]){const values=c.access.clearances.filter(x=>x.code===code&&Number.isFinite(x.gapMm)).map(x=>x.gapMm);
+  if(values.length)lines.push(tr(enLabel,arLabel)+': '+number(Math.min(...values))+tr(' mm · '+number(target)+' mm concept target (not certified).',' مم · الهدف التصوري '+number(target)+' مم (غير معتمد).'));
+ }
  const placement=c.access.kitchenPlacement;
  if(placement){
   for(const r of placement.landings.slice(0,6)){const name=r.type==='sink'?tr('Sink','الحوض'):tr('Cooktop','سطح الطبخ');lines.push(name+tr(' contiguous adjacent prep, each end: ',' تحضير متصل عند الطرفين: ')+r.adjacentPrepMm.map(number).join(' / ')+tr(' mm; 600 mm concept target per end (not a safety standard).',' مم؛ هدف تصوري 600 مم لكل طرف (ليس معيار سلامة).'));}
