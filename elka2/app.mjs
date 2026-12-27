@@ -1,3 +1,5 @@
+import {mountKnowledgePreview} from './knowledge-preview.mjs';
+import {mountWorkspaceLayout} from './workspace-layout.mjs';
 import {platformBedPlan} from './model.mjs';
 import {roomDividerPlan} from './model.mjs';
 import {createCatalogueFavorites,catalogueScopeMatches} from './catalogue-favorites.mjs';
@@ -64,7 +66,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clone=o=>JSON.parse(JSON.stringify(o));
 const LANG='elka2.lang.v1';
 let projectShelf,checkpointStore;try{projectShelf=createProjectShelf(localStorage);checkpointStore=createRevisionCheckpointStore(localStorage)}catch{projectShelf=createProjectShelf(null);checkpointStore=createRevisionCheckpointStore(null)}
-let operations=Object.create(null),cameraMode='orbit',lightingMode='day',designerView=null;
+let operations=Object.create(null),cameraMode='orbit',lightingMode='day',designerView=null,knowledgePreview=null;
 let batchView=null,batchResult=null,batchCapabilitiesRef=null,batchCapabilities=null;
 let frontPickView=null,frontPickEnabled=false,frontChoice=null,frontNotice=null;
 let configureLibrary=false,configuredPlacement=null;
@@ -109,25 +111,32 @@ const validBudget=n=>typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1000000;
 // Workspace panes are presentation only. They never create a model revision.
 let workspaceTab='design',leftTab='chat',workspaceMode='designer',revisionHistoryView=null,checkpointView=null,checkpointContext=null;
 const compactWorkspace=()=>globalThis.matchMedia?.('(max-width:1179px)').matches??false;
-// Use the same action nodes in both layouts. Desktop stays expanded; compact
-// screens start with core tools visible and deliberate access to secondary tools.
-const workspaceMore=$('#workspace-more-tools');let workspaceMoreCompact=null;
+const workspaceLayout=mountWorkspaceLayout({studio:$('#studio'),controls:$('#workspace-layout-controls'),getTab:()=>workspaceTab,getLanguage:()=>lang,isCompact:compactWorkspace,onChange:nextLayout=>{
+ if(!workspaceLayout.isPaneVisible('chat'))designerView?.stopDictation?.();
+ if(!workspaceLayout.isPaneVisible('details')&&(readerState==='speaking'||readerState==='paused'))reader.stop();
+ cancelPlanDrag();syncWorkspaceShell();syncGroupPickUI();designerView?.refreshDictation?.();
+ if(project&&designVisible())requestAnimationFrame(()=>{if(project&&designVisible()){renderViews();if(nextLayout==='focus')$('#workspace-layout-controls').scrollIntoView({block:'start',behavior:'auto'});}});
+}});
+
+// Original V1 compact tool disclosure on all widths. Preserve the user's
+// deliberate open/close state across rendering and device rotation.
+const workspaceMore=$('#workspace-more-tools');
+workspaceMore.addEventListener('keydown',e=>{if(e.key==='Escape'&&workspaceMore.open){e.preventDefault();workspaceMore.open=false;workspaceMore.querySelector('summary')?.focus();}});
 function syncWorkspaceMore(){
- const compact=compactWorkspace();if(workspaceMoreCompact!==compact){workspaceMoreCompact=compact;workspaceMore.open=!compact;}
  workspaceMore.querySelector('.workspace-more-actions').setAttribute('aria-label',tr('Project and drawing tools','أدوات المشروع والرسومات'));
 }
 
 const designVisible=()=>!$('#studio').hidden&&(!compactWorkspace()||workspaceTab==='design');
 const workspaceNodes={chat:'#workspace-chat-content',brief:'#workspace-brief-content',history:'#workspace-history-content',library:'#workspace-library'};
 function syncWorkspaceShell(){
- syncWorkspaceMore();
+ syncWorkspaceMore();workspaceLayout.refresh();
  const studio=$('#studio');studio.dataset.workspaceTab=workspaceTab;studio.dataset.leftTab=leftTab;studio.dataset.workspaceMode=workspaceMode;
  const local=(selector,en,ar)=>$(selector)?.setAttribute('aria-label',tr(en,ar));
  local('#workspace-tabs','Studio workspace','مساحة عمل الاستوديو');local('#workspace-left-tabs','Consultation sections','أقسام الاستشارة');
  for(const b of $$('#workspace-tabs [data-workspace-tab]')){const active=b.dataset.workspaceTab===workspaceTab;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;}
  for(const b of $$('#workspace-left-tabs [data-left-tab]')){const active=b.dataset.leftTab===leftTab;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;}
  for(const [key,selector] of Object.entries(workspaceNodes))$(selector).hidden=key!==leftTab;
- const libraryActive=String(leftTab==='library'&&(!compactWorkspace()||workspaceTab==='chat'));$('#studio-library').setAttribute('aria-pressed',libraryActive);$('#workspace-quick-library').setAttribute('aria-pressed',libraryActive);
+ const libraryActive=String(leftTab==='library'&&workspaceLayout.isPaneVisible('chat'));$('#studio-library').setAttribute('aria-pressed',libraryActive);$('#workspace-quick-library').setAttribute('aria-pressed',libraryActive);
  const toggle=$('#studio-mode'),modeLabel=$('#studio-mode-label'),designer=workspaceMode==='designer';toggle.setAttribute('aria-pressed',String(designer));modeLabel.dataset.en=designer?'Designer mode':'Customer mode';modeLabel.dataset.ar=designer?'وضع المصمم':'وضع العميل';modeLabel.textContent=tr(modeLabel.dataset.en,modeLabel.dataset.ar);
  $('#workspace-edit-selected').disabled=!current();designerView?.refreshDictation?.();
 }
@@ -135,14 +144,14 @@ function showWorkspace(tab,{left=null,scroll=false,focus=false}={}){
  if(!['chat','design','details'].includes(tab))return false;
  if(tab!=='design'&&compactWorkspace()){cancelPlanDrag();endFrontPick();endWalk();}
  if(compactWorkspace()&&workspaceTab==='details'&&tab!=='details')reader.stop();
- workspaceTab=tab;if(left&&Object.hasOwn(workspaceNodes,left))leftTab=left;syncWorkspaceShell();syncGroupPickUI();if(leftTab==='history')refreshRevisionHistory(true);
+ workspaceTab=tab;if(left&&Object.hasOwn(workspaceNodes,left))leftTab=left;workspaceLayout.reveal(tab);syncWorkspaceShell();syncGroupPickUI();if(leftTab==='history')refreshRevisionHistory(true);
  if(tab==='design'&&project&&!$('#studio').hidden)requestAnimationFrame(()=>{if(designVisible())renderViews()});
  const panel=$('#workspace-'+tab);
  if(scroll)panel?.scrollIntoView({block:'start',behavior:'auto'});
  if(focus)$('#workspace-tab-'+tab)?.focus({preventScroll:true});
  return true;
 }
-function resetWorkspace(){workspaceTab='design';leftTab='chat';syncWorkspaceShell();}
+function resetWorkspace(){workspaceTab='design';leftTab='chat';workspaceLayout.reset();syncWorkspaceShell();}
 function navigateLocalWorkspace(action){
  if(!project)return false;
  if(action==='library'){showWorkspace('chat',{left:'library',scroll:true});$('#workspace-left-library')?.focus({preventScroll:true});return true;}
@@ -224,7 +233,7 @@ function wireWorkspaceTabs(container,attribute,select){
 }
 wireWorkspaceTabs('#workspace-tabs','data-workspace-tab',tab=>showWorkspace(tab,{left:tab==='chat'?'chat':null}));
 wireWorkspaceTabs('#workspace-left-tabs','data-left-tab',left=>showWorkspace('chat',{left}));
-for(const button of [$('#studio-library'),$('#workspace-quick-library')])button.addEventListener('click',()=>showWorkspace('chat',{left:leftTab==='library'&&(!compactWorkspace()||workspaceTab==='chat')?'chat':'library',scroll:compactWorkspace()}));
+for(const button of [$('#studio-library'),$('#workspace-quick-library')])button.addEventListener('click',()=>showWorkspace('chat',{left:leftTab==='library'&&workspaceLayout.isPaneVisible('chat')?'chat':'library',scroll:compactWorkspace()}));
 $('#studio-estimate-link').addEventListener('click',()=>navigateLocalWorkspace('estimate'));
 $('#workspace-edit-selected').addEventListener('click',()=>navigateLocalWorkspace('materials'));
 $('#workspace-open-chat').addEventListener('click',()=>showWorkspace('chat',{left:'chat',scroll:true}));
@@ -1232,7 +1241,7 @@ function renderRoomOpenings(){
  if(project.room.notch){const comparison=mountNotchPlanning({project,getProject:()=>project,getBudget:()=>activeBudget,lang,onPreview:(next,label)=>presentationView.show(next,label,{notchDraft:true,budget:activeBudget}),onApply:(next,revision)=>{if(!project||projectRevision(project)!==revision||JSON.stringify(next.room)!==JSON.stringify(project.room)||next.id!==project.id)return false;if(!confirm(tr('Replace all furniture with this measured layout? Existing manual configurations will be replaced. Room measurements stay unchanged. You can Undo.','استبدال الأثاث بهذا التقسيم؟ ستُستبدل الإعدادات اليدوية. تبقى القياسات دون تغيير ويمكنك التراجع.')))return false;if(projectRevision(project)!==revision)return false;try{stopPlanMove();pendingAdd=null;configuredPlacement=null;selected=null;inspectId=null;commit(next);showWorkspace('design',{scroll:true});status('Measured L-shaped layout applied as one revision.','تم تطبيق التقسيم المقاس كتعديل واحد.');return true;}catch{return false;}}});if(comparison)mount.append(comparison);}
 
 }
-function render(){if(!project)return;$('#project-name').value=project.name;if(roomDraftProject!==project){roomDraftProject=project;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;}$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();refreshWorkspaceSummary();renderViews();designerView?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});syncWalkUI();}
+function render(){if(!project)return;$('#project-name').value=project.name;if(roomDraftProject!==project){roomDraftProject=project;$('#room-w').value=project.room.w;$('#room-d').value=project.room.d;$('#room-h').value=project.room.h;}$('#undo').disabled=!history.length;$('#redo').disabled=!future.length;drawPlan();renderRoomOpenings();renderCatalog();renderProperties();renderQuote();renderReview();refreshPieceSelect();renderOperationUI();refreshWorkspaceSummary();renderViews();designerView?.refresh?.();knowledgePreview?.refresh?.();applyLocalizedAccessibility({lang,project,selected,titleFor});syncWalkUI();}
 const renderer=createRenderer($('#viewport'),id=>choose(id),{onPartPick:frontPicked,onWalkChange:walkChanged,onViewChange:view=>{if(cameras.has(view)||view==='walk'){cameraMode=view;$('#viewport').dataset.cameraMode=view;if(view!=='walk')$('#workspace-view-controls')?.setCamera?.(view);}}});
 for(const b of $$('#studio-lighting-controls [data-lighting-mode]'))b.addEventListener('click',()=>setLightingMode(b.dataset.lightingMode));
 $('#walk-toggle').addEventListener('click',()=>{if(walkState.active){endWalk();$('#walk-toggle').focus({preventScroll:true});}else startWalk();});
@@ -1366,7 +1375,7 @@ $('#drawing-package-open').addEventListener('click',e=>{if(!drawingPackage.show(
 $('#export-technical').addEventListener('click',()=>{if(!project)return;try{const pkg=buildTechnicalPackage(project,activeBudget,{includeSiteSurvey:$('#technical-include-site-survey')?.checked===true,includeMountedSchedule:$('#technical-include-mounted-schedule')?.checked===true});const url=URL.createObjectURL(new Blob([pkg.bytes],{type:'application/zip'}));const a=make('a',{href:url,download:pkg.filename});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Preliminary technical ZIP exported. Not for production; factory review required.','تم تصدير الملف التقني المبدئي. غير صالح للتصنيع؛ يلزم تدقيق المصنع.');}catch{status('Could not export the technical review package. Design unchanged.','تعذّر تصدير ملف المراجعة التقنية. لم يتغيّر التصميم.',true);}});
 $('#export').addEventListener('click',()=>{if(!project)return;const data={format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project,...(validBudget(activeBudget)?{budgetJOD:activeBudget}:{}),estimate:estimate(project),review:reviewProject(project,activeBudget),bom:bom(project)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=make('a',{href:url,download:'elka-concept-'+project.id+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Concept package exported. Factory review required.','تم تصدير ملف التصميم المبدئي. يلزم تدقيق المصنع.')});
 document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||e.defaultPrevented||e.isComposing||e.keyCode===229||document.querySelector('dialog[open]'))return;if(e.target?.closest?.('input,select,textarea')||e.target?.isContentEditable)return;if(e.key==='Escape'&&frontPickEnabled){e.preventDefault();endFrontPick();$('#front-pick-toggle')?.focus({preventScroll:true});return;}if(e.key==='Escape'&&walkState.active){e.preventDefault();endWalk();$('#walk-toggle').focus({preventScroll:true});return;}if(e.key==='Escape'&&$('#plan-group-controls')?.open&&groupUsable()){e.preventDefault();resetGroup(true);return;}if(e.key==='Escape'&&alignment){e.preventDefault();clearAlignment();alignmentStatus('Alignment preview cancelled. Design unchanged.','تم إلغاء معاينة المحاذاة. لم يتغيّر التصميم.');return;}if(e.key==='Escape'&&moveMode){e.preventDefault();if(cancelPlanDrag()){planMoveHint('Movement cancelled. Design unchanged.','تم إلغاء النقل. لم يتغيّر التصميم.');}else stopPlanMove();return;}if(!e.altKey&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if(!e.altKey&&!e.shiftKey&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'&&pendingAdd){e.preventDefault();pendingAdd=null;configuredPlacement=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
-window.addEventListener('resize',()=>{syncWorkspaceMore();syncGroupPickUI();designerView?.refreshDictation?.();if(frontPickEnabled&&!designVisible())endFrontPick();if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&(readerState==='speaking'||readerState==='paused'))reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
+window.addEventListener('resize',()=>{workspaceLayout.refresh();syncWorkspaceShell();syncGroupPickUI();designerView?.refreshDictation?.();if(frontPickEnabled&&!designVisible())endFrontPick();if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&(readerState==='speaking'||readerState==='paused'))reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
 translate();
 presentationView=mountPresentation({renderPreview,getLanguage:()=>lang,onEdit:(next,details)=>{if(details?.notchDraft){showWorkspace('design');$('#notch-layout-comparison')?.querySelector('summary')?.focus({preventScroll:true});return;}if(details?.aiDraft){showWorkspace('chat',{left:'chat',scroll:true});return;}if(details?.existing){if(project?.id===next.id){mode=details.returnMode==='plan'?'plan':'3d';showWorkspace('design');renderViews();(details.walkPose&&walkState.active?$('#walk-capture'):mode==='plan'?$('#view-plan'):$('#view-3d'))?.focus({preventScroll:true})}return;}openTemplateProject(next,Number.isFinite(details?.budget)?details.budget:null,details?.draftNote??'');}});
 function renderCurrentDesign(initialView='room'){
@@ -1387,8 +1396,9 @@ $('#render-current-room').addEventListener('click',()=>renderCurrentDesign());
 $('#render-selected-detail').addEventListener('click',()=>renderCurrentDesign('detail'));
 $('#walk-capture').addEventListener('click',()=>renderCurrentDesign('walk'));
 const designerMount=$('#ai-panel'),reviewDesignerService=createReviewDesignerService();
+knowledgePreview=mountKnowledgePreview({element:$('#knowledge-preview'),getProject:()=>project,getLanguage:()=>lang});
 designerView=mountDesignerPanel({
- getProject:()=>project,getLanguage:()=>lang,service:reviewDesignerService,replyOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&(!compactWorkspace()||workspaceTab==='chat')&&!document.querySelector('dialog[open]'),beforeRead:()=>{reader.stop();return true;}},dictationOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&(!compactWorkspace()||workspaceTab==='chat')&&!document.querySelector('dialog[open]'),beforeStart:()=>{reader.stop();return true;}},onOpenDesign:()=>showWorkspace('design',{scroll:true}),localActions:['design','plan','estimate','library','materials','compare'],onNavigateLocal:navigateLocalWorkspace,getDesignContext:()=>({budgetJOD:activeBudget,selectedId:selected}),
+ getProject:()=>project,getLanguage:()=>lang,service:reviewDesignerService,replyOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&workspaceLayout.isPaneVisible('chat')&&!document.querySelector('dialog[open]'),beforeRead:()=>{reader.stop();return true;}},dictationOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&workspaceLayout.isPaneVisible('chat')&&!document.querySelector('dialog[open]'),beforeStart:()=>{reader.stop();return true;}},onOpenDesign:()=>showWorkspace('design',{scroll:true}),localActions:['design','plan','estimate','library','materials','compare'],onNavigateLocal:navigateLocalWorkspace,getDesignContext:()=>({budgetJOD:activeBudget,selectedId:selected}),
  onHistory:command=>{if(!project||!['undo','redo'].includes(command))return false;const before=projectRevision(project);command==='undo'?travel(history,future):travel(future,history);return projectRevision(project)!==before;},
  onLocalFinish:review=>{try{if(!project||selected!==review.selectedId)return false;const next=approveLocalFinish(project,selected,review);commit(next);return true;}catch{return false;}},
  onLocalDimension:review=>{try{if(!project||selected!==review.selectedId)return false;const next=approveLocalDimension(project,selected,review);commit(next);return true;}catch{return false;}},

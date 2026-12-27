@@ -26,6 +26,7 @@ def run(browser,width,height,lang):
  if lang=='ar':page.locator('#lang').click()
  page.locator('[data-start=custom]').first.click()
  page.evaluate("""async()=>{const {newProject,applyEdit}=await import('/model.mjs');const {createProjectShelf}=await import('/project-shelf.mjs');const p=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'browser-fixture-mounted',x:500,z:0,y:250}});createProjectShelf(localStorage).save({project:p});}""")
+ if not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.on('dialog',lambda d:d.accept());page.locator('#load').click()
  page.locator('#view-plan').click()
  choices=page.locator('#piece-select option').evaluate_all('(els)=>els.filter(e=>e.value).map(e=>e.value)')

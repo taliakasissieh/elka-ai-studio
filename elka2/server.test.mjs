@@ -130,6 +130,14 @@ function fixture(){
  const calls=[];let behaviour='valid';
  const h=createHandler({fixtureProvider:async(model,payload)=>{
    calls.push({model,payload});
+   if(model==='@cf/openai/gpt-oss-120b'){
+     assert.equal(payload.store,false);assert.equal(payload.stream,false);assert.equal(payload.max_output_tokens,1800);assert.equal(payload.parallel_tool_calls,false);
+     assert.deepEqual(payload.tool_choice,{type:'function',name:'propose_design'});assert.equal(payload.reasoning.effort,'low');assert.equal(payload.tools.length,1);assert.equal(payload.tools[0].name,'propose_design');assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);
+     const data=behaviour==='layout'?{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated working zone.'}:behaviour==='clarify'?{edits:[],explanation:'',clarification:'Should the existing island remain?'}:behaviour==='advisory'?{edits:[],explanation:'',advisory:'Warm oak provides a restrained natural palette.'}:behaviour==='illegal'?{edits:[{op:'update',id:'component-1',patch:{x:-100}}],explanation:'Adjust the cabinet.'}:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'White gives the cabinet a lighter character.'};
+     const call={type:'function_call',name:'propose_design',status:'completed',call_id:'test-call',arguments:JSON.stringify(data)};
+     return {status:'completed',output:[{type:'reasoning',id:'opaque-test-reasoning'},call,...(behaviour==='bad'?[{...call,call_id:'second'}]:[])]};
+   }
+
    if(behaviour==='layout'){
      const schema=payload.tools[0].function.parameters.properties;
      assert.ok(schema.layoutCandidate.enum.includes('layout-1'));
@@ -923,3 +931,66 @@ test('manual blind corner synthetic authenticated server preserves exact exclude
 test('manual room divider synthetic authenticated server preserves exact excluded scope and rejects tampering',async()=>{for(const behaviour of ['strip-room-divider-quote','strip-room-divider','forge-room-divider-edit']){const f=fixture();try{const a=await f.consent(await f.login()),base=applyEdit({...newProject('kitchen'),pieces:[]},{op:'add',piece:{id:'private-base',type:'base',x:3200,z:1200,w:600,d:600,h:820,rotation:0,finish:'walnut'}}),p=applyEdit(base,{op:'add',piece:{id:'private-divider',type:'room-divider',x:0,z:1000,w:1600,d:400,h:1800,rotation:0,finish:'walnut'}});const b={...body(p),scope:{allowRoomChange:true,allowRemove:true},designContext:{budgetJOD:7000,selectedComponentIndex:0}};f.behave('selected');let r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200);assert.deepEqual(j.review.project.pieces[1],p.pieces[1]);assert.equal(j.remaining,2);assert.deepEqual(j.review.estimate,estimate(j.review.project));f.plannerBehave(behaviour);r=await f.req('/api/elka2/proposal',b,a);j=await r.json();assert.equal(r.status,503,behaviour);assert.equal(j.remaining,1);assert.equal(j.proposal,undefined);}finally{f.db.close();}}});
 
 test('manual platform bed synthetic authenticated server preserves exact excluded scope and rejects tampering',async()=>{for(const behaviour of ['strip-platform-bed-quote','strip-platform-bed','forge-platform-bed-edit']){const f=fixture();try{const a=await f.consent(await f.login()),base=applyEdit({...newProject('kitchen'),pieces:[]},{op:'add',piece:{id:'private-base',type:'base',x:3200,z:1200,w:600,d:600,h:820,rotation:0,finish:'walnut'}}),p=applyEdit(base,{op:'add',piece:{id:'private-platform',type:'platform-bed',x:0,z:0,w:1900,d:2100,h:520,rotation:0,finish:'walnut'}});const b={...body(p),scope:{allowRoomChange:true,allowRemove:true},designContext:{budgetJOD:7000,selectedComponentIndex:0}};f.behave('selected');let r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200);assert.deepEqual(j.review.project.pieces[1],p.pieces[1]);assert.equal(j.remaining,2);assert.deepEqual(j.review.estimate,estimate(j.review.project));f.plannerBehave(behaviour);r=await f.req('/api/elka2/proposal',b,a);j=await r.json();assert.equal(r.status,503,behaviour);assert.equal(j.remaining,1);assert.equal(j.proposal,undefined);}finally{f.db.close();}}});
+
+test('GPT-OSS candidate is offline fixture only, one Responses call with exact approved schema and canonical multi-turn edits',async()=>{
+ const f=fixture();try{
+  f.env.ELKA2_MODEL='@cf/openai/gpt-oss-120b';
+  assert.equal((await f.req('/api/elka2/status',undefined)).status,503);
+  f.env.ELKA2_GPT_OSS_OFFLINE_FIXTURE='true';
+  let forbiddenCalls=0;
+  const request=new Request(ORIGIN+'/api/elka2/status',{headers:{Origin:ORIGIN,'Sec-Fetch-Site':'same-origin'}});
+  assert.equal((await worker.fetch(request,{...f.env,ELKA2_AI:{run(){forbiddenCalls++;throw Error('must not contact');}}})).status,503);
+  assert.equal(forbiddenCalls,0);
+  const p={...newProject('kitchen'),pieces:[]},b={...body(p),scope:{allowRoomChange:false,allowRemove:true},prompt:'Plan a complete kitchen.'},rev=projectRevision(p);
+  const login=await f.login();assert.equal((await f.req('/api/elka2/proposal',b,login)).status,403);assert.equal(f.calls.length,0);
+  const a=await f.consent(login);f.behave('layout');
+  let r=await f.req('/api/elka2/proposal',b,a),j=await r.json();assert.equal(r.status,200,JSON.stringify(j));assert.equal(j.source,'fixture');assert.equal(j.remaining,2);assert.equal(f.calls.length,1);assert.equal(projectRevision(p),rev);
+  const sent=f.calls[0].payload.input[0].content;
+  assert.match(sent,/ELKA reference knowledge/);
+  assert.match(sent,/elka-offline-design-knowledge\/1 \| kitchen/);
+  assert.match(sent,/\[management-required\] factory-gate/);
+  assert.match(sent,/kitchen-zones/);
+  const measured=JSON.parse(sent.split('\nMeasured design: ')[1]);
+  assert.equal(measured.kind,'kitchen');assert.deepEqual(measured.room,{...p.room,features:[]});
+  const q=approveProposal(p,j.proposal,j.review).project;
+  assert.ok(q.pieces.length>=4);assert.deepEqual(j.review.estimate,estimate(q));
+  f.behave('valid');r=await f.req('/api/elka2/proposal',{...body(q),prompt:'Change the first cabinet to white.'},a);j=await r.json();
+  assert.equal(r.status,200,JSON.stringify(j));assert.equal(j.remaining,1);assert.equal(f.calls.length,2);const next=approveProposal(q,j.proposal,j.review).project;assert.equal(next.pieces[0].finish,'white');assert.deepEqual(j.review.estimate,estimate(next));
+  const renewed=await f.consent(await f.login());f.behave('bad');r=await f.req('/api/elka2/proposal',body(next),renewed);j=await r.json();assert.equal(r.status,502);assert.equal(j.remaining,0);assert.equal(f.calls.length,3);assert.equal(j.proposal,undefined);
+  assert.equal((await f.req('/api/elka2/proposal',body(next),renewed)).status,429);assert.equal(f.calls.length,3);
+ }finally{f.db.close();}
+});
+
+
+test('GPT-OSS fixture retrieves bounded Arabic wardrobe guidance without copying customer data, and the canonical quote remains authoritative',async()=>{
+ const f=fixture();try{
+  f.env.ELKA2_MODEL='@cf/openai/gpt-oss-120b';f.env.ELKA2_GPT_OSS_OFFLINE_FIXTURE='true';
+  const a=await f.consent(await f.login()),p={...newProject('wardrobe'),name:'PRIVATE-project-sentinel'};
+  const rev=projectRevision(p);
+  const r=await f.req('/api/elka2/proposal',{...body(p),prompt:'غيّر لون الخزانة إلى الأبيض، حافظ على الرفوف والتخزين.',designContext:{budgetJOD:6000,selectedComponentIndex:0}},a);
+  assert.equal(r.status,200,await r.clone().text());const j=await r.json(),sent=f.calls[0].payload.input[0].content;
+  assert.match(sent,/elka-offline-design-knowledge\/1 \| wardrobe/);assert.match(sent,/التخزين/);assert.match(sent,/wardrobe-organization/);
+  assert.equal(sent.includes('PRIVATE-project-sentinel'),false);
+  assert.ok(Buffer.byteLength(JSON.stringify(f.calls[0].payload))<=48000);
+  const measured=JSON.parse(sent.split('\nMeasured design: ')[1]);
+  assert.deepEqual(measured.room,{...p.room,features:[]});assert.equal(measured.designContext.targetBudgetJOD,6000);
+  assert.equal(projectRevision(p),rev);
+  const next=approveProposal(p,j.proposal,j.review).project;
+  assert.equal(next.pieces[0].finish,'white');assert.deepEqual(next.pieces.slice(1),p.pieces.slice(1));
+  assert.deepEqual(j.review.estimate,estimate(next));
+ }finally{f.db.close();}
+});
+
+test('GPT-OSS fixture removes knowledge whole before quota if a larger measured request needs the wire budget',async()=>{
+ const f=fixture();try{
+  f.env.ELKA2_MODEL='@cf/openai/gpt-oss-120b';f.env.ELKA2_GPT_OSS_OFFLINE_FIXTURE='true';
+  const a=await f.consent(await f.login()),base=newProject('wardrobe').pieces[0],p={id:'fixture',name:'Fixture',kind:'custom',room:{w:20000,d:20000,h:3000},pieces:Array.from({length:75},(_,i)=>({...base,id:'fixture-'+i,x:(i%10)*1800,z:Math.floor(i/10)*1800}))},focus={budgetJOD:7000,selectedComponentIndex:0};
+  const text='Preserve the measured layout and improve the finish. '.repeat(30).slice(0,1199);
+  const r=await f.req('/api/elka2/proposal',{...body(p),prompt:text,priorRequests:Array(4).fill(text),designContext:focus,clarificationContext:{request:'Keep measured openings and storage. '.repeat(30).slice(0,799),question:'Should the cabinet finish become oak?'}},a);
+  assert.equal(r.status,200,await r.clone().text());const j=await r.json(),payload=f.calls[0].payload,content=payload.input[0].content;
+  assert.doesNotMatch(content,/ELKA reference knowledge/);
+  const measured=JSON.parse(content.split('\nMeasured design: ')[1]);
+  assert.equal(measured.pieces.length,75);assert.equal(measured.designContext.selectedComponent,'component-1');assert.equal(measured.designContext.targetBudgetJOD,7000);
+  assert.equal(f.calls.length,1);assert.equal(j.remaining,2);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);assert.deepEqual(j.review.estimate,estimate(j.review.project));
+ }finally{f.db.close();}
+});

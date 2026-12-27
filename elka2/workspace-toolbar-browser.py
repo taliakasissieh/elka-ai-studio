@@ -27,14 +27,12 @@ def run(browser,width,height,lang):
  compact=width<1180
  primary=['studio-library','undo','redo','save'];secondary=['load','export','room-elevation-open','drawing-package-open','export-technical','studio-mode']
  assert all(page.locator('#'+id).is_visible() for id in primary)
- assert summary.is_visible()==compact
- if compact:
-  assert not group.evaluate('e=>e.open') and all(not page.locator('#'+id).is_visible() for id in secondary)
-  assert summary.bounding_box()['height']>=44
-  page.evaluate('window.scrollTo(0,0)')
-  page.locator('.workspace-heading').screenshot(path=str(PROOF/f'toolbar-closed-{width}-{lang}.png'))
-  summary.focus();page.keyboard.press('Space');assert group.evaluate('e=>e.open')
- else:assert group.evaluate('e=>e.open')
+ assert summary.is_visible()
+ assert not group.evaluate('e=>e.open') and all(not page.locator('#'+id).is_visible() for id in secondary)
+ assert summary.bounding_box()['height']>=44
+ page.evaluate('window.scrollTo(0,0)')
+ page.locator('.workspace-heading').screenshot(path=str(PROOF/f'toolbar-closed-{width}-{lang}.png'))
+ summary.focus();page.keyboard.press('Space');assert group.evaluate('e=>e.open')
  for id in secondary:
   button=page.locator('#'+id);assert button.count()==1 and button.is_visible() and button.bounding_box()['height']>=44
  # All actual actions remain usable, not just visible.
@@ -59,13 +57,18 @@ def run(browser,width,height,lang):
  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.evaluate('window.scrollTo(0,0)')
  page.locator('.workspace-heading').screenshot(path=str(PROOF/f'toolbar-open-{width}-{lang}.png'))
- if compact:
-  summary.focus();page.keyboard.press('Enter');assert not group.evaluate('e=>e.open')
-  page.set_viewport_size({'width':1440,'height':900});page.wait_for_function("document.querySelector('#workspace-more-tools').open")
-  assert not summary.is_visible() and all(page.locator('#'+id).is_visible() for id in secondary)
-  page.set_viewport_size({'width':width,'height':height});page.wait_for_function("!document.querySelector('#workspace-more-tools').open")
+ # Native keyboard dismissal, and user-selected disclosure state survives rotation.
+ page.locator('#load').focus();page.keyboard.press('Escape');assert not group.evaluate('e=>e.open')
+ assert summary.evaluate('e=>document.activeElement===e')
+ summary.focus();page.keyboard.press('Enter');assert group.evaluate('e=>e.open')
+ other={'width':1440,'height':900} if compact else {'width':820,'height':1180}
+ page.set_viewport_size(other);page.wait_for_function("document.querySelector('#workspace-more-tools').open")
+ assert summary.is_visible() and all(page.locator('#'+id).is_visible() for id in secondary)
+ summary.focus();page.keyboard.press('Enter');assert not group.evaluate('e=>e.open')
+ page.set_viewport_size({'width':width,'height':height});page.wait_for_function("!document.querySelector('#workspace-more-tools').open")
+ assert summary.is_visible()
  assert not errors,errors;assert not external,external
- print(f'PASS {width}×{height} {lang}: primary direct, native keyboard group, actual exports/open/mode, responsive desktop restore, unchanged project',flush=True)
+ print(f'PASS {width}×{height} {lang}: primary direct, native keyboard group, actual exports/open/mode, responsive open/close preservation, unchanged project',flush=True)
  page.close()
 with sync_playwright() as p:
  executable=os.environ.get('CHROMIUM','/tmp/chromium')

@@ -17,6 +17,7 @@ with sync_playwright() as pw:
   return r.fulfill(content_type='text/javascript' if f.suffix in ('.js','.mjs') else mimetypes.guess_type(f.name)[0] or 'application/octet-stream',body=f.read_bytes())
  page.route('**/*',route);page.goto(URL,wait_until='domcontentloaded');page.locator('[data-start=custom]').first.click()
  page.evaluate("""async()=>{const {newProject,applyEdit}=await import('/model.mjs');const {createProjectShelf}=await import('/project-shelf.mjs');const p=applyEdit(newProject('custom'),{op:'room',patch:{notch:{corner:'south-east',w:1500,d:1400},features:[{id:'private-h',type:'window',wall:'notch-horizontal',offsetMm:100,widthMm:1000,sillMm:900,heightMm:1000},{id:'private-v',type:'door',wall:'notch-vertical',offsetMm:150,widthMm:850,sillMm:0,heightMm:2100}]}});createProjectShelf(localStorage).save({project:p});}""")
+ if not page.locator('#workspace-more-tools').evaluate('e=>e.open'):page.locator('#workspace-more-tools summary').click()
  page.on('dialog',lambda d:d.accept());page.locator('#load').click()
  caption=page.locator('#reader-summary-text');page.locator('#reader-summary-label').click()
  assert 'horizontal inner return: doors 0, windows 1; vertical inner return: doors 1, windows 0' in caption.inner_text()

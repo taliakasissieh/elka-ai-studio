@@ -6,6 +6,15 @@ claim that any current preview is connected to a real model. Local planner
 options are deterministic geometry, not model inference. Production and V15
 remain unchanged; total additional budget remains $0.
 
+
+> **27 December offline update:** ELKA is preparing GPT-OSS 120B as Talia's
+> first no-spend challenger. See [GPT-OSS-OFFLINE.md](GPT-OSS-OFFLINE.md)
+> and [ELKA-AI-INTELLIGENCE.md](ELKA-AI-INTELLIGENCE.md). An adapter now
+> passes synthetic local contract/server tests; the real provider binding
+> is still unverified and the deployed handler remains fail-closed for
+> GPT-OSS. This does not supersede the existing adult authorization, quota,
+> no-spend or no-deployment gates.
+
 ## Recommended comparison
 
 My recommendation is **Qwen 3.8 27B as the strongest new design challenger**,
