@@ -3,6 +3,7 @@
 import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor,drawerOpeningHeightsFor,partitionPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {reviewProject} from './review.mjs';
+import {kitchenPlacementReview} from './kitchen-placement.mjs';
 import {diningLayoutReview} from './ai-contract.mjs';
 
 const own=(o,k)=>Object.hasOwn(o,k), cents=n=>Math.round(n*100)/100;
@@ -93,7 +94,7 @@ export function critiqueDesign(project,input){
  const gaps=review.clearances.map(c=>({pieceId:c.pieceId,direction:c.direction,gapMm:c.mm,code:c.code??'ISLAND_CLEARANCE',nearestId:c.nearestId}));
  return {hardValid:!geometryErrors.length,geometryErrors,mandatorySatisfied:!geometryErrors.length&&rows.every(r=>r.met),requirements:rows,
   programme:{metrics,conventionalSignals:(programmeMetrics[project.kind]??[]).map(metric=>({metric,actual:metrics[metric],referenceMinimum:conventionalMinimum[metric]??1,present:metrics[metric]>=(conventionalMinimum[metric]??1)})),note:'Signals describe modeled function only, not completeness for every household or request. Living seating counts furniture units, not person capacity; kitchen preparation span excludes sink/cooktop/dishwasher cuts and does not prove service suitability.'},
-  access:{advisoryWarnings:advisory,clearances:gaps,...(dining?{dining}:{}),verifiedConnectedRoute:false},
+  access:{advisoryWarnings:advisory,clearances:gaps,...(dining?{dining}:{}),...(project.kind==='kitchen'?{kitchenPlacement:kitchenPlacementReview(project.pieces,project.room)}:{}),verifiedConnectedRoute:false},
   ...((project.room.utilities??[]).length?{utilityMarkers:{count:project.room.utilities.length,siteWarnings:review.checks.filter(c=>c.code==='UTILITY_POINT_COVERED'),connectionsVerified:false}}:{}),
   ...(project.room.notch?{footprint:{shape:'measured-missing-corner',notch:{...project.room.notch},usableFloorAreaMm2:project.room.w*project.room.d-project.room.notch.w*project.room.notch.d,verifiedConnectedRoute:false}}:{}),
   palette:paletteSummary(project.pieces),pricing:quoteScope(project,review.estimate,budgetJOD),aesthetics:{judgment:'human-review-required',score:null},limitations:scopeLimitations};

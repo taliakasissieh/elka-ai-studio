@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -745,3 +745,65 @@ await byClass(partitionPanel,'designer-preview').click();await byClass(partition
 assert.equal(partitionPanelApplied,1);assert.equal(partitionPanelProject.pieces[0].partitionCenterMm,500);
 assert.notEqual(projectRevision(partitionPanelProject),partitionPanelRev);
 console.log('PASS custom divider centre and bays current/proposed EN/AR incomplete price and preserved through synthetic finish preview and explicit approval.');
+
+// Local commands are not AI requests. Exact supported route/history commands
+// execute only explicit submit, including authenticated manual-only mode.
+for(const [text,key] of [['Show design','design'],['اعرض التصميم','design'],['2D plan','plan'],['المخطط ثنائي الأبعاد','plan'],['افتح المكتبة','library'],['اعرض التقدير','estimate'],['قارن التشطيبات','compare'],['undo','undo'],['أعد آخر تعديل','redo']])assert.equal(localCommandIntent(text),key);
+for(const text of ['show design in oak','do not undo','تراجع وغير اللون','new kitchen plan','compare finishes and replace the room'])assert.equal(localCommandIntent(text),null);
+let manualLocalProject=newProject('custom'),manualLocalPrior=manualLocalProject,manualLocalNext=applyEdit(manualLocalProject,{op:'room',patch:{w:5100}});manualLocalProject=manualLocalNext;
+let localProviderCalls=0,localRoutes=[],localHistory=[];
+const privateLocalPanel=mountDesignerPanel({root:doc,getProject:()=>manualLocalProject,service:{status:async()=>({enabled:false,adultAuthenticated:true,consented:false,source:'manual-review',model:null,remaining:null,resetAt:null}),proposal:async()=>{localProviderCalls++;throw Error('provider forbidden');}},localActions:['design','estimate'],onNavigateLocal:async key=>{localRoutes.push(key);return true;},onHistory:command=>{localHistory.push(command);if(command==='undo'){manualLocalProject=manualLocalPrior;return true;}if(command==='redo'){manualLocalProject=manualLocalNext;return true;}return false;}});
+await privateLocalPanel.refreshStatus();
+const localDraft=byClass(privateLocalPanel,'designer-prompt'),localSend=byClass(privateLocalPanel,'designer-request');
+assert.equal(localDraft.disabled,false);
+privateLocalPanel.setDraftText('show design');assert.equal(localRoutes.length,0);assert.equal(localSend.disabled,false);assert.match(localSend.textContent,/locally/);
+await byClass(privateLocalPanel,'designer-form').submit();assert.deepEqual(localRoutes,['design']);
+privateLocalPanel.setDraftText('اعرض التقدير');assert.equal(localRoutes.length,1);await byClass(privateLocalPanel,'designer-form').submit();assert.deepEqual(localRoutes,['design','estimate']);
+privateLocalPanel.setDraftText('undo');assert.equal(localHistory.length,0);await byClass(privateLocalPanel,'designer-form').submit();assert.deepEqual(localHistory,['undo']);assert.equal(manualLocalProject,manualLocalPrior);
+privateLocalPanel.setDraftText('أعد آخر تعديل');await byClass(privateLocalPanel,'designer-form').submit();assert.deepEqual(localHistory,['undo','redo']);assert.equal(manualLocalProject,manualLocalNext);
+for(const text of ['open library','design an island','undo and redesign']){privateLocalPanel.setDraftText(text);assert.equal(localSend.disabled,true);await byClass(privateLocalPanel,'designer-form').submit();}
+assert.equal(localProviderCalls,0);assert.deepEqual(localRoutes,['design','estimate']);assert.deepEqual(localHistory,['undo','redo']);
+
+// A literal "Undo" answer remains a clarification answer, never a local
+// command. This is only an authorized fixture, not a live AI call.
+let literalCalls=[],literalHistory=0;
+const literalProject=newProject('custom');
+const literalPanel=mountDesignerPanel({root:doc,getProject:()=>literalProject,testOnly:true,onHistory:()=>{literalHistory++;return false;},service:{status:async()=>status('fixture',3),proposal:async request=>{literalCalls.push(request);return {source:'fixture',model:'test-model',remaining:3-literalCalls.length,clarification:{question:'Would you prefer the original design?'}};}}});
+await literalPanel.refreshStatus();byClass(literalPanel,'designer-prompt').value='Which design should I choose?';await byClass(literalPanel,'designer-form').submit();
+byClass(literalPanel,'designer-prompt').value='Undo';byClass(literalPanel,'designer-prompt').handlers.input();
+assert.match(byClass(literalPanel,'designer-request').textContent,/Send answer/);
+await byClass(literalPanel,'designer-form').submit();assert.equal(literalCalls.length,2);assert.equal(literalHistory,0);
+assert.equal(literalCalls[1].prompt,'Undo');assert.equal(literalCalls[1].clarificationContext.request,'Which design should I choose?');
+console.log('PASS exact bilingual command parser, private manual local action explicit only, unsupported/unrecognized drafts no provider, literal clarification answer never treated as history command.');
+
+// Actual custom back board only: current and pending price incomplete;
+// unrelated fixture finish edit preserves 18 mm choice, no production claim.
+let backPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',x:500,z:500,finish:'walnut',backThicknessMm:18}}),backPanelLang='en',backPanelApplied=0;
+const backPanelRev=projectRevision(backPanelProject);
+const backPanel=mountDesignerPanel({root:doc,getProject:()=>backPanelProject,getLanguage:()=>backPanelLang,
+ getDesignContext:()=>({budgetJOD:10000,selectedId:backPanelProject.pieces[0].id}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(backPanelProject,2)},
+ onPreview:async candidate=>{assert.equal(candidate.pieces[0].backThicknessMm,18);return true;},
+ onApply:(proposal,review)=>{backPanelApplied++;backPanelProject=approveProposal(backPanelProject,proposal,review).project;return true;}});
+assert.match(byClass(backPanel,'designer-current-price').textContent,/Priced subtotal/);
+assert.match(byClass(backPanel,'designer-current-warning').textContent,/18 millimetres instead of 8 millimetres/);
+await backPanel.refreshStatus();byClass(backPanel,'designer-prompt').value='Change selected finish';await byClass(backPanel,'designer-form').submit();
+assert.equal(projectRevision(backPanelProject),backPanelRev);assert.equal(byClass(backPanel,'designer-review').hidden,false);
+assert.match(byClass(backPanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(backPanel,'designer-review-note').textContent,/Actual board, edging, joinery, fitting and supports are unquoted/);
+assert.match(byClass(backPanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+backPanelLang='ar';backPanel.setLanguage();assert.match(byClass(backPanel,'designer-current-warning').textContent,/١٨ مليمتر بدلاً من ٨ مليمتر/);
+assert.match(byClass(backPanel,'designer-budget-note').textContent,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+await byClass(backPanel,'designer-preview').click();await byClass(backPanel,'designer-apply').click();
+assert.equal(backPanelApplied,1);assert.equal(backPanelProject.pieces[0].backThicknessMm,18);assert.notEqual(projectRevision(backPanelProject),backPanelRev);
+console.log('PASS actual custom 18 mm back-board incomplete current/proposed EN/AR quote, exact retained through synthetic preview and explicit approval.');
+
+// If the question becomes stale exactly as the user submits an answer,
+// abort the answer instead of reclassifying it as a local command.
+let staleAnswerProject=newProject('custom'),staleAnswerCalls=0,staleAnswerHistory=0;
+const staleAnswerPanel=mountDesignerPanel({root:doc,getProject:()=>staleAnswerProject,testOnly:true,onHistory:()=>{staleAnswerHistory++;return false;},service:{status:async()=>status('fixture',3),proposal:async()=>{staleAnswerCalls++;return {source:'fixture',model:'test-model',remaining:2,clarification:{question:'Would you prefer the original design?'}};}}});
+await staleAnswerPanel.refreshStatus();byClass(staleAnswerPanel,'designer-prompt').value='Clarify design';await byClass(staleAnswerPanel,'designer-form').submit();
+byClass(staleAnswerPanel,'designer-prompt').value='Undo';
+staleAnswerProject=applyEdit(staleAnswerProject,{op:'room',patch:{w:5100}});
+await byClass(staleAnswerPanel,'designer-form').submit();assert.equal(staleAnswerHistory,0);assert.equal(staleAnswerCalls,1);
+console.log('PASS stale clarification answer cannot be reinterpreted as a local command at submit.');

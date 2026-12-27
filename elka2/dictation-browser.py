@@ -27,7 +27,7 @@ def run(browser,width,height,lang):
  page.locator('[data-start=custom]').click();page.locator('#workspace-open-chat').click()
  card=page.locator('#local-dictation');card.locator('summary').click()
  assert page.evaluate('window.__dict.starts')==0
- assert page.locator('.designer-request').is_disabled() and page.locator('.designer-prompt').is_disabled()
+ assert page.locator('.designer-request').is_disabled() and page.locator('.designer-prompt').is_enabled()
  page.locator('#dictation-check').click()
  if os.environ.get('ELKA_DICTATION_UNSUPPORTED')=='1':
   assert card.get_attribute('data-dictation-state')=='unsupported';assert page.locator('#dictation-start').is_disabled()

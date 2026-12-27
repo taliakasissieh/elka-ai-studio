@@ -898,7 +898,7 @@ function calibratedFloorSurface(){
 }
 function calibratedFloorTexture(){const t=new THREE.CanvasTexture(calibratedFloorSurface());t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;t.needsUpdate=true;return t;}
 
-function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true,glazingDiagnostics,groundingShadows=true,groundingDiagnostics,materialGrain=true,grainDiagnostics,tailoredUpholstery=true,quartzVeining=true,quartzDiagnostics,fabricSheen=true,fabricDiagnostics,fabricRestores=[],roomSurfaceFinish=false,roomSurfaceDiagnostics){
+function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operations,styledFurniture,detail,mirrorMap,glassOptics,glassRestores,ledRestores,ledDiagnostics,ledIllumination,mirrorPlanes=null,wardrobeDiagnostics,wardrobeStyling=true,glazingDiagnostics,groundingShadows=true,groundingDiagnostics,materialGrain=true,grainDiagnostics,tailoredUpholstery=true,quartzVeining=true,quartzDiagnostics,fabricSheen=true,fabricDiagnostics,fabricRestores=[],roomSurfaceFinish=false,roomSurfaceDiagnostics,glassPlanes=null){
  const fabricPieces=new Set(),fabricKinds={linen:0,boucle:0};let fabricFaces=0;
  const styledPieceIds=new Set(),styledGarments=new Set(),styledStacks=new Set(),glazedPieces=new Set(),glazedPanes=new Map();
  const groups=new Map(),tex=new Map(),roughTex=new Map(),pieceById=new Map(project.pieces.map(p=>[p.id,p])),contacts=[],windowLight=fullWalls&&(project.room.features||[]).some(f=>f.type==='window');
@@ -948,9 +948,10 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   const cloth=fabricSheen&&!detail?fabricSurfacePlan(piece,f):null;if(cloth){fabricPieces.add(f.id);fabricFaces++;fabricKinds[cloth.texture]++;}
   const veinedQuartz=kind===2&&quartzParts.get(f.id)?.has(f.part);if(veinedQuartz){quartzPieces.add(f.id);quartzFaces++;}
   const loaded=!!materialMapImage(mapKey),ledSources=lit.has(f.id)&&interiorLedFace(f,piece)?lit.get(f.id):null;
-  const mirrorTheta=f.theta??(piece?.rotation||0)*Math.PI/180,mirrorNormal=new THREE.Vector3(Math.sin(mirrorTheta),0,Math.cos(mirrorTheta)),mirrorFront=!!mirrorPlanes&&(kind===10||kind===15)&&new THREE.Vector3(...f.n).dot(mirrorNormal)>.999;
+  const mirrorTheta=f.theta??(piece?.rotation||0)*Math.PI/180,mirrorNormal=new THREE.Vector3(Math.sin(mirrorTheta),0,Math.cos(mirrorTheta)),mirrorFront=!!mirrorPlanes&&(kind===10||kind===15)&&new THREE.Vector3(...f.n).dot(mirrorNormal)>.999,glassFront=!!glassPlanes&&kind===5&&!f.glazing&&f.edge&&new THREE.Vector3(...f.n).dot(mirrorNormal)>.999;
   const key=(fixture?'f':'r')+'|'+kind+'|'+f.c.join(',')+((kind===5||kind===13)?'|'+f.id+'|'+(f.part||''):'')+(wallCast?'|aperture-wall':'')+(f.edge?'|panel-edge':'')+'|'+(mapKey||'procedural')+(veinedQuartz?'|veined-quartz':'')+(cloth?'|cloth-'+cloth.texture:'')+(calibratedFloor?'|room-floor-calibrated':'')+'|'+(f.grip||0)+(ledSources?'|led:'+f.id:'')+(mirrorFront?'|mirror-plane:'+f.id+'|'+f.part:'');
   let g=groups.get(key);if(!g){g={pos:[],norm:[],uv:[],shade:[],edges:f.edge?[]:null,cloth,legacyUV:cloth?[]:null,casts:(fixture&&kind!==5&&kind!==13&&kind!==16)||wallCast,mirror:mirrorFront?{normal:mirrorNormal,point:new THREE.Vector3(...f.vs[0].map(v=>v/1000)),id:f.id,part:f.part}:null,mat:materialFor(f,kind,!!f.edge,mapKey,f.grip||0,ledSources,veinedQuartz,cloth,calibratedFloor)};groups.set(key,g);}
+  if(glassFront)g.glass={normal:mirrorNormal,point:new THREE.Vector3(...f.vs[0].map(v=>v/1000)),corners:f.vs.map(v=>new THREE.Vector3(...v.map(x=>x/1000))),id:f.id,part:f.part};
   const n=new THREE.Vector3(...f.n).normalize(),a=new THREE.Vector3(...f.vs[0]),b=new THREE.Vector3(...f.vs[1]),c=new THREE.Vector3(...f.vs[2]),cross=b.sub(a).cross(c.sub(a));
   const indices=cross.dot(n)>=0?[0,1,2,0,2,3]:[0,2,1,0,3,2];
   for(const i of indices){
@@ -985,7 +986,7 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
   if(!g.pos.length)continue;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(g.pos,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(g.norm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new THREE.Float32BufferAttribute(g.shade,3));if(g.edges)geo.setAttribute('aPanelEdge',new THREE.Float32BufferAttribute(g.edges,4));resources.push(geo);
   const mesh=new THREE.Mesh(geo,g.mat);mesh.castShadow=!!g.casts;mesh.receiveShadow=true;scene.add(mesh);
   if(g.cloth)fabricRestores.push(()=>{const old=new THREE.MeshStandardMaterial({color:g.mat.color,map:g.mat.map,bumpMap:g.mat.bumpMap,bumpScale:.0016,roughness:.84,metalness:0,vertexColors:true,envMapIntensity:.55});resources.push(old);mesh.material=old;geo.setAttribute('uv',new THREE.Float32BufferAttribute(g.legacyUV,2));});
-  if(g.mirror)mirrorPlanes.push({...g.mirror,mesh});
+  if(g.mirror)mirrorPlanes.push({...g.mirror,mesh});if(g.glass)glassPlanes.push({...g.glass,mesh});
  }
  if(!detail&&groundingShadows){
   const result=groundingMap(project,room,actualFaces,operations||{});
@@ -1009,6 +1010,70 @@ function addMeshes(scene,project,angle,resources,inspectId,room,fullWalls,operat
 // One actual planar, oblique-clipped camera pass per visible mirror, limited
 // to two targets. No recursive reflections, ray tracing or optical certification.
 // Additional/hidden mirrors and any failed pass retain the studio example.
+// Bounded true local planar reflection on one visible clear standard glass
+// leaf. The actual pane remains translucent; no new mesh, fake room image,
+// recursive bounce, supplier optical specification or exterior is invented.
+export function clearGlassReflectionEligible(piece){
+ const plan=piece?interiorPlan(piece):null;return !!plan&&!plan.issues?.length&&plan.config.front==='glass'&&(!piece.glazingProfile||piece.glazingProfile==='standard');
+}
+export function glassReflectionBlend(opacity,cosine,mask=1){
+ const a=clamp(opacity,0,1),g=1-clamp(Math.abs(cosine),0,1),r=clamp(mask,0,1)*(.075+.205*g*g*g);
+ return {reflection:r,opacity:a+r*(1-a)};
+}
+function installGlassReflection(material,target,matrix,normal){
+ const previous=material.onBeforeCompile,key=material.customProgramCacheKey,keyValue=key.call(material);
+ material.onBeforeCompile=shader=>{
+  previous.call(material,shader);
+  shader.uniforms.elkaGlassReflection={value:target.texture};shader.uniforms.elkaGlassReflectionMatrix={value:matrix};shader.uniforms.elkaGlassPlaneNormal={value:normal};
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nuniform mat4 elkaGlassReflectionMatrix;varying vec4 vElkaGlassReflection;').replace('#include <begin_vertex>','#include <begin_vertex>\nvElkaGlassReflection=elkaGlassReflectionMatrix*modelMatrix*vec4(transformed,1.0);');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D elkaGlassReflection;uniform vec3 elkaGlassPlaneNormal;varying vec4 vElkaGlassReflection;').replace('#include <opaque_fragment>',`
+   vec2 elkaReflectionUV=vElkaGlassReflection.xy/max(vElkaGlassReflection.w,.0001)*.5+.5;
+   float elkaReflectionInside=step(0.0001,vElkaGlassReflection.w)*step(0.0,elkaReflectionUV.x)*step(elkaReflectionUV.x,1.0)*step(0.0,elkaReflectionUV.y)*step(elkaReflectionUV.y,1.0);
+   float elkaFront=step(.995,dot(inverseTransformDirection(geometryNormal,viewMatrix),elkaGlassPlaneNormal));
+   float elkaGrazing=1.0-clamp(abs(dot(geometryNormal,geometryViewDir)),0.0,1.0);
+   float elkaReflectionWeight=elkaReflectionInside*elkaFront*pf*(.075+.205*elkaGrazing*elkaGrazing*elkaGrazing);
+   vec3 elkaReflected=texture2D(elkaGlassReflection,clamp(elkaReflectionUV,vec2(.001),vec2(.999))).rgb;
+   float elkaA=diffuseColor.a,elkaCombined=elkaA+elkaReflectionWeight*(1.0-elkaA);
+   outgoingLight=(outgoingLight*elkaA*(1.0-elkaReflectionWeight)+elkaReflected*elkaReflectionWeight)/max(elkaCombined,.001);
+   diffuseColor.a=elkaCombined;
+   #include <opaque_fragment>`);
+ };
+ material.customProgramCacheKey=()=>keyValue+'|elka-actual-clear-glass-planar-v1';material.needsUpdate=true;
+ return ()=>{material.onBeforeCompile=previous;material.customProgramCacheKey=key;material.needsUpdate=true;};
+}
+export function sameClearGlassPlane(a,b){
+ const n=new THREE.Vector3(...a.normal).normalize(),q=new THREE.Vector3(...b.normal).normalize(),offset=new THREE.Vector3(...b.point).sub(new THREE.Vector3(...a.point));return n.dot(q)>1-1e-7&&Math.abs(offset.dot(n))<=.001;
+}
+function reflectClearCabinetGlass(renderer,scene,cam,planes,resources,width,height,restores,diagnostics){
+ const gl=renderer.getContext();Object.assign(diagnostics,{visible:0,rendered:0,maxTargets:1,mode:'ordinary-clear'});
+ if(!cam.isPerspectiveCamera||!planes.length||!gl.getExtension('EXT_color_buffer_float'))return;
+ cam.updateMatrixWorld();scene.updateMatrixWorld(true);
+ const frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)),opaque=scene.children.filter(m=>m.isMesh&&m.visible&&!m.material?.transparent),ray=new THREE.Raycaster();
+ const visible=planes.filter(p=>{p.mesh.geometry.computeBoundingSphere();return cam.position.clone().sub(p.point).dot(p.normal)>.04&&frustum.intersectsSphere(p.mesh.geometry.boundingSphere);}).map(p=>{const center=p.corners.reduce((s,v)=>s.add(v),new THREE.Vector3()).multiplyScalar(1/p.corners.length),dist=cam.position.distanceTo(center);return {...p,center,area:p.mesh.geometry.boundingSphere.radius**2/Math.max(.1,dist*dist)};}).filter(p=>p.area>.0004).sort((a,b)=>b.area-a.area).slice(0,6).filter(p=>{
+  // Real visible samples from actual front face, no look-through opaque panel.
+  const samples=[p.center,...p.corners.map(c=>p.center.clone().lerp(c,.55))];
+  return samples.some(v=>{const delta=v.clone().sub(cam.position);ray.set(cam.position,delta.clone().normalize());ray.near=.015;ray.far=Math.max(.016,delta.length()-.012);return !ray.intersectObjects(opaque,false).length;});
+ });
+ diagnostics.visible=visible.length;if(!visible.length)return;
+ const p=visible[0],planeInfo=v=>({normal:v.normal.toArray(),point:v.point.toArray()}),siblings=visible.filter(v=>sameClearGlassPlane(planeInfo(p),planeInfo(v))).slice(0,4),prior=renderer.getRenderTarget(),originalVisibility=new Map(siblings.map(v=>[v.mesh,v.mesh.visible]));
+ try{
+  const virtual=cam.clone(),normal=p.normal.clone().normalize(),point=p.point;
+  virtual.position.copy(cam.position.clone().sub(point).reflect(normal).add(point));
+  const direction=cam.getWorldDirection(new THREE.Vector3()).reflect(normal),up=new THREE.Vector3(0,1,0).applyQuaternion(cam.quaternion).reflect(normal);
+  virtual.up.copy(up);virtual.lookAt(virtual.position.clone().add(direction));virtual.updateMatrixWorld();virtual.projectionMatrix.copy(cam.projectionMatrix);
+  const clip=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,point).applyMatrix4(virtual.matrixWorldInverse),cp=new THREE.Vector4(clip.normal.x,clip.normal.y,clip.normal.z,clip.constant),m=virtual.projectionMatrix.elements,q=new THREE.Vector4((Math.sign(cp.x)+m[8])/m[0],(Math.sign(cp.y)+m[9])/m[5],-1,(1+m[10])/m[14]),den=cp.dot(q);
+  if(!Number.isFinite(den)||Math.abs(den)<1e-5)return;
+  cp.multiplyScalar(2/den);m[2]=cp.x;m[6]=cp.y;m[10]=cp.z+1-.0015;m[14]=cp.w;virtual.projectionMatrixInverse.copy(virtual.projectionMatrix).invert();
+  const tw=Math.min(width,width>=1000?480:384),th=Math.max(80,Math.round(tw*height/width)),target=new THREE.WebGLRenderTarget(tw,th,{type:THREE.HalfFloatType,depthBuffer:true,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});resources.push(target);
+  const matrix=new THREE.Matrix4().multiplyMatrices(virtual.projectionMatrix,virtual.matrixWorldInverse);
+  for(const v of siblings)v.mesh.visible=false;renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,virtual);
+  if(gl.getError()!==gl.NO_ERROR)throw Error('Clear glass reflection framebuffer unavailable');
+  for(const v of siblings)restores.push(installGlassReflection(v.mesh.material,target,matrix,normal));
+  Object.assign(diagnostics,{rendered:1,mode:'scene-planar-clear',pieceId:p.id,part:p.part,paneCount:siblings.length,panes:siblings.map(v=>({pieceId:v.id,part:v.part})),targetWidth:tw,targetHeight:th});
+ }catch{diagnostics.mode='ordinary-clear';}
+ finally{for(const [mesh,visibility] of originalVisibility)mesh.visible=visibility;renderer.setRenderTarget(prior);}
+}
+
 function reflectPlanarMirrors(renderer,scene,cam,planes,resources,width,height,restores,diagnostics){
  const gl=renderer.getContext(),maxTargets=2;
  cam.updateMatrixWorld();const frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
@@ -1182,7 +1247,7 @@ export function eveningLightingProfile({measuredWindow=false,roomView=false,soft
  return {hemisphere:roomView?1.05:1.18,sun:measuredWindow&&roomView?.22:roomView?.82:1.0,fill:roomView?.68:.72,bounce:softInterior?.28:.23,environment:roomView?.37:.40,exposure:roomView?.95:1.01};
 }
 
-export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true,fabricSheen=true,measuredWindowSoftShadows=true,roomSurfaceFinish=true}={}){
+export function renderPhotographicPreview(project,{width=640,height=440,az=.58,el=.47,view='room',inspectId,styled=true,operations,focusId,ambientOcclusion,quality,roomIllumination=true,glassOptics=true,inspectionLighting=true,ledIllumination=true,sceneReflections=true,wardrobeStyling=true,displayStyling=true,tableStyling=true,diningFocus=true,seatingFocus=false,walkPose,lightingMode:requestedLighting,groundingShadows=true,materialGrain=true,tailoredUpholstery=true,quartzVeining=true,fabricSheen=true,measuredWindowSoftShadows=true,roomSurfaceFinish=true,glassSceneReflections=true}={}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<80||height<80||width>1600||height>1600||width*height>2000000)throw new RangeError('Preview size out of range');
  if(!project?.room||!Array.isArray(project.pieces)||![project.room.w,project.room.d,project.room.h].every(v=>Number.isFinite(v)&&v>0))throw new TypeError('Editable project required');
  if(!['room','perspective','front','overhead','detail','walk'].includes(view)||!Number.isFinite(az)||!Number.isFinite(el))throw new TypeError('Invalid preview view');
@@ -1209,8 +1274,11 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   const requestedStyling=view==='room'&&styled!==false&&!inspectId&&!Object.values(operations||{}).some(o=>o?.door>0||o?.drawer>0),columnStylingOmitted=requestedStyling&&roomColumnZones(project.room).length>0,notchStylingOmitted=requestedStyling&&!!roomNotchRect(project.room),furnitureStyling=requestedStyling&&!columnStylingOmitted&&!notchStylingOmitted;
   const hasMirror=project.pieces.some(p=>(p.interior?.front==='sliding-mirror'||p.type==='vanity')&&(!detail||p.id===focusId));
   const mirrorMap=hasMirror?mirrorEnvironment(renderer,resources):null;
+  // Share the existing room-reflection budget: no glass pass in a mirror
+  // project, custom glazing, thumbnail/isolated detail, or unsupported GL.
+  const glassPlanes=!hasMirror&&roomView&&inside&&!detail&&width>=800&&sceneReflections!==false&&glassOptics!==false&&glassSceneReflections!==false&&!!context.getExtension('EXT_color_buffer_float')&&project.pieces.some(clearGlassReflectionEligible)?[]:null,glassReflectionRestores=[],glassReflectionDiagnostics={};
   const roomSurfaceDiagnostics={},fabricDiagnostics={},fabricRestores=[],quartzDiagnostics={},grainDiagnostics={},groundingDiagnostics={},glazingDiagnostics={},glassRestores=[],ledRestores=[],ledDiagnostics={},mirrorRestores=[],mirrorDiagnostics={visible:0,rendered:0,maxTargets:2,mode:hasMirror?'studio-example':'standard'},mirrorPlanes=hasMirror&&roomView&&inside&&sceneReflections!==false?[]:null,wardrobeDiagnostics={pieces:0,garments:0,foldedStacks:0},inspectionSources=detail&&inspectionLighting!==false?cabinetInspectionSources(project,focusId,operations,inspectId):[];
-  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics,groundingShadows!==false,groundingDiagnostics,materialGrain!==false,grainDiagnostics,tailoredUpholstery!==false,quartzVeining!==false,quartzDiagnostics,fabricSheen!==false,fabricDiagnostics,fabricRestores,roomSurfaceFinish!==false&&roomView&&inside,roomSurfaceDiagnostics);
+  const plaster=addMeshes(scene,project,angle,resources,inspectId,room,roomView&&inside,operations,furnitureStyling,detail,mirrorMap,glassOptics!==false,glassRestores,ledRestores,ledDiagnostics,ledIllumination!==false,mirrorPlanes,wardrobeDiagnostics,wardrobeStyling!==false,glazingDiagnostics,groundingShadows!==false,groundingDiagnostics,materialGrain!==false,grainDiagnostics,tailoredUpholstery!==false,quartzVeining!==false,quartzDiagnostics,fabricSheen!==false,fabricDiagnostics,fabricRestores,roomSurfaceFinish!==false&&roomView&&inside,roomSurfaceDiagnostics,glassPlanes);
   if(detail){
    // Neutral studio backdrop, not model furniture or a claim of actual room placement.
    scene.background=new THREE.Color(evening?0xb7aba0:0xebe5dd);const geo=new THREE.PlaneGeometry(70,70),mat=new THREE.MeshStandardMaterial({color:0xd8d1c7,roughness:.95});resources.push(geo,mat);const ground=new THREE.Mesh(geo,mat);ground.rotation.x=-Math.PI/2;ground.position.set(detailTarget.x,detail.min[1]/1000-.006,detailTarget.z);ground.receiveShadow=true;scene.add(ground);
@@ -1249,22 +1317,23 @@ export function renderPhotographicPreview(project,{width=640,height=440,az=.58,e
   if(restoreWindowShadows)shadow.radius=shadowPlan.radius;
   const useAO=ambientOcclusion!==false&&(ambientOcclusion===true||width>=800||quality==='feature'||quality==='full')&&['room','perspective','detail','walk'].includes(view);lastRenderInfo={ambientOcclusion:useAO?'standard-fallback':'not-requested'};
   const shaderDebug=renderer.debug.onShaderError;let fieldFailed=false,lightingMode=useRoomField?(measuredDaylight?(evening?'evening-measured-window-bounce':'measured-window-bounce'):(evening?'evening-studio-bounce':'studio-bounce')):inspectionSources.length?'inspection-studio-bounce':'standard',glassMode=glassRestores.length?'clear-pane-concept':'standard';
-  if(restoreWindowShadows||restoreRoomField||glassRestores.length||ledRestores.length||fabricRestores.length||mirrorPlanes?.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
+  if(restoreWindowShadows||restoreRoomField||glassRestores.length||ledRestores.length||fabricRestores.length||mirrorPlanes?.length||glassPlanes?.length)renderer.debug.onShaderError=()=>{fieldFailed=true;throw Error('Room diffuse shader unavailable');};
   try{
    if(mirrorPlanes?.length)reflectPlanarMirrors(renderer,scene,cam,mirrorPlanes,resources,width,height,mirrorRestores,mirrorDiagnostics);
+   if(glassPlanes?.length)reflectClearCabinetGlass(renderer,scene,cam,glassPlanes,resources,width,height,glassReflectionRestores,glassReflectionDiagnostics);
    const enhanced=useAO&&renderWithGeometryAO(renderer,scene,cam,width,height,!!detail);
    if(fieldFailed)throw Error('Room diffuse shader unavailable');
    if(!enhanced)renderer.render(scene,cam);
   }catch(e){
-   if(!restoreWindowShadows&&!restoreRoomField&&!glassRestores.length&&!ledRestores.length&&!fabricRestores.length&&!mirrorPlanes?.length)throw e;
+   if(!restoreWindowShadows&&!restoreRoomField&&!glassRestores.length&&!ledRestores.length&&!fabricRestores.length&&!mirrorPlanes?.length&&!glassPlanes?.length)throw e;
    // A failed optional lighting shader must not erase the existing enhanced
    // concept render. Restore original materials and conventional light levels.
-   restoreWindowShadows?.();if(restoreWindowShadows){shadow.radius=roomView?7:3;windowShadowMode='standard-fallback';}restoreRoomField?.();fabricRestores.forEach(restore=>restore());if(fabricRestores.length)fabricDiagnostics.mode='standard-fallback';mirrorRestores.forEach(restore=>restore());if(mirrorDiagnostics.rendered){mirrorDiagnostics.rendered=0;mirrorDiagnostics.mode='studio-example';}ledRestores.forEach(restore=>restore());glassRestores.forEach(restore=>restore());if(ledDiagnostics.illuminated){ledDiagnostics.illuminated=0;ledDiagnostics.mode='surface-lines-only';}renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
+   glassReflectionRestores.forEach(restore=>restore());if(glassReflectionDiagnostics.rendered){glassReflectionDiagnostics.rendered=0;glassReflectionDiagnostics.mode='ordinary-clear-fallback';}restoreWindowShadows?.();if(restoreWindowShadows){shadow.radius=roomView?7:3;windowShadowMode='standard-fallback';}restoreRoomField?.();fabricRestores.forEach(restore=>restore());if(fabricRestores.length)fabricDiagnostics.mode='standard-fallback';mirrorRestores.forEach(restore=>restore());if(mirrorDiagnostics.rendered){mirrorDiagnostics.rendered=0;mirrorDiagnostics.mode='studio-example';}ledRestores.forEach(restore=>restore());glassRestores.forEach(restore=>restore());if(ledDiagnostics.illuminated){ledDiagnostics.illuminated=0;ledDiagnostics.mode='surface-lines-only';}renderer.debug.onShaderError=shaderDebug;renderer.setRenderTarget(null);
    hemisphere.intensity=roomView?(softInterior?.92:1.08):softInterior?1.28:1.54;sun.intensity=roomView?(softInterior?1.82:2.02):softInterior?1.62:1.92;fill.intensity=roomView?.58:softInterior?.66:.72;
    if(ev){hemisphere.intensity=ev.hemisphere;sun.intensity=ev.sun;fill.intensity=ev.fill;}
    lightingMode=evening?'evening-standard-fallback':'standard-fallback';glassMode='standard-fallback';lastRenderInfo={ambientOcclusion:'standard-fallback'};renderer.render(scene,cam);
   }finally{renderer.debug.onShaderError=shaderDebug;}
-  lastRenderInfo={...lastRenderInfo,...(roomSurfaceDiagnostics.mode?{roomSurface:{...roomSurfaceDiagnostics}}:{}),...(shadowPlan?{measuredWindowShadows:{mode:windowShadowMode,...shadowPlan}}:{}),...(!detail&&fabricSheen!==false?{fabricSurface:{...fabricDiagnostics}}:{}),...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
+  lastRenderInfo={...lastRenderInfo,...(glassReflectionDiagnostics.mode?{glassReflection:{...glassReflectionDiagnostics}}:{}),...(roomSurfaceDiagnostics.mode?{roomSurface:{...roomSurfaceDiagnostics}}:{}),...(shadowPlan?{measuredWindowShadows:{mode:windowShadowMode,...shadowPlan}}:{}),...(!detail&&fabricSheen!==false?{fabricSurface:{...fabricDiagnostics}}:{}),...(!detail&&quartzVeining!==false?{quartzVeining:{...quartzDiagnostics}}:{}),...(!detail&&materialGrain!==false?{materialGrain:{...grainDiagnostics}}:{}),...(!detail&&groundingShadows!==false?{grounding:{...groundingDiagnostics}}:{}),...(requestedLighting!==undefined?{lightingMode:requestedLighting}:{}),roomIllumination:lightingMode,glassOptics:glassMode,columnStylingOmitted,...(notchStylingOmitted?{notchStylingOmitted:true}:{}),glazingProfiles:{...glazingDiagnostics},reflectionMode:mirrorDiagnostics.mode,optics:mirrorDiagnostics.rendered?'scene-reflection':hasMirror?'studio':'standard',mirrorReflection:{...mirrorDiagnostics},wardrobeStyling:{...wardrobeDiagnostics},displayStyling:{...displayDiagnostics},tableStyling:{...tableDiagnostics},cabinetLighting:{...ledDiagnostics},diningFocus:focus??null,seatingFocus:seat??null,...(actualWalkPose?{walkPose:actualWalkPose}: {})};
   const data=canvas.toDataURL('image/png');if(!data.startsWith('data:image/png;base64,'))throw new Error('PBR capture failed');return data;
  } finally{
   for(const r of resources)r.dispose?.();shadow?.map?.dispose();

@@ -56,3 +56,28 @@ test('same-millisecond saves and backward clock use persisted logical newest ord
   assert.equal(shelf.list()[0].savedAt,1699999999999);
  }finally{Date.now=originalNow;}
 });
+
+test('observed saved snapshot guard refuses stale two-tab edits and stale deletion without overwriting geometry/history/budget',()=>{
+ const s=new Storage(),a=createProjectShelf(s),b=createProjectShelf(s),p=newProject('wardrobe'),id=p.pieces[0].id;
+ const original=projectData(p,7000),saved=a.save(original,{expectedToken:null}),tabA=a.loadWithToken(p.id),tabB=b.loadWithToken(p.id);
+ assert.equal(tabA.token,saved.token);assert.equal(tabA.token,tabB.token);
+ const white=applyEdit(p,{op:'update',id,patch:{finish:'white'}}),sage=applyEdit(p,{op:'update',id,patch:{finish:'sage'}});
+ const wa=a.save({project:white,history:[p],future:[],budget:7100},{expectedToken:tabA.token}),prior=[...s.map];
+ assert.throws(()=>b.save({project:sage,history:[p],future:[],budget:7200},{expectedToken:tabB.token}),e=>e.code==='SAVED_COPY_CHANGED');assert.deepEqual([...s.map],prior);
+ assert.throws(()=>b.remove(p.id,{expectedToken:tabB.token}),e=>e.code==='SAVED_COPY_CHANGED');assert.deepEqual([...s.map],prior);
+ const newest=b.loadWithToken(p.id);assert.equal(newest.token,wa.token);assert.deepEqual(newest.data.project,white);assert.equal(newest.data.budget,7100);
+ // Deletion by a different tab cannot silently resurrect an old saved record.
+ a.remove(p.id,{expectedToken:newest.token});assert.throws(()=>b.save(newest.data,{expectedToken:newest.token}),e=>e.code==='SAVED_COPY_CHANGED');assert.equal(a.list().length,0);
+ assert.equal(b.save(newest.data,{expectedToken:null}).data.project.id,p.id); // Explicit new save after own confirmed removal can re-save working copy.
+});
+test('unrelated save, same snapshot save and legacy-only migration do not cause false stale conflicts',()=>{
+ const s=new Storage(),a=createProjectShelf(s),b=createProjectShelf(s),p=newProject('custom'),q=newProject('living'),data=projectData(p,7000);
+ s.setItem(LEGACY_PROJECT_KEY,JSON.stringify(data));const tab=a.loadWithToken(p.id);
+ b.save(projectData(q,8000),{expectedToken:null});assert.equal(a.loadWithToken(p.id).token,tab.token);
+ const r=a.save(tab.data,{expectedToken:tab.token});assert.equal(r.token,tab.token);
+ assert.equal(b.save(tab.data,{expectedToken:tab.token}).token,tab.token);
+ const raw=[...s.map];assert.throws(()=>a.save(tab.data,{expectedToken:null}),e=>e.code==='SAVED_COPY_CHANGED');assert.deepEqual([...s.map],raw);
+ // A corrupted record with a matching ID fails closed rather than being overwritten.
+ s.setItem('elka2.saved-project.v1.'+p.id,'bad json');const corrupt=[...s.map];
+ assert.throws(()=>a.save(data,{expectedToken:tab.token}),e=>e.code==='SAVED_COPY_CHANGED');assert.deepEqual([...s.map],corrupt);
+});

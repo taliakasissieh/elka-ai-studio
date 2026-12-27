@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1030,3 +1030,24 @@ const selectedReader=createLocalReader();
 const speakBefore=speakCount;assert.equal(selectedReader.readSelected(selectRoom,{selectedId:'missing'}),false);assert.equal(speakCount,speakBefore);
 assert.equal(selectedReader.readSelected(selectRoom,{selectedId:'private-select',lang:'ar-JO'}),true);assert.equal(lastUtterance.text,selAr);selectedReader.stop();selectedReader.dispose();
 console.log('PASS selected actual furniture exact dimensions, finish, price and model partition bays in EN/AR, appliance allowance not zero price quote, explicit same local reader and no IDs.');
+
+// Actual 18 mm custom back, unchanged outside/price and reduced inside.
+let backRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'wardrobe',id:'private-back-voice',x:500,z:500,w:1200,h:2400,d:600,interior:{front:'open',shelves:3,drawers:0,hanging:'none'}}});
+const backBase=structuredClone(backRoom),backQ0=estimate(backRoom);
+assert.equal(unquotedBackThicknessNote(backRoom),'');
+backRoom=applyEdit(backRoom,{op:'update',id:'private-back-voice',patch:{backThicknessMm:18}});
+const backQuote=estimate(backRoom),backEn=designSpeechSummary(backRoom,{estimate:backQuote,budgetJOD:1500}),backAr=designSpeechSummary(backRoom,{lang:'ar-JO',estimate:backQuote,budgetJOD:1500});
+assert.equal(backQuote.total,backQ0.total);
+assert.deepEqual(backQuote.unquotedBackThicknesses,[{id:'private-back-voice',type:'wardrobe',backThicknessMm:18,reason:'CUSTOM_BACK_BOARD_CONFIGURATION_UNQUOTED'}]);
+assert.match(backEn,/Custom back-board thickness 18 millimetres instead of 8 millimetres/);
+assert.match(backEn,/Interior depth is reduced by 10 millimetres with unchanged exterior dimensions/);
+assert.match(backEn,/Actual board, edging, joinery, fitting and supports are unquoted/);
+assert.match(backAr,/لوح الظهر المخصص بسماكة ١٨ مليمتر بدلاً من ٨ مليمتر/);
+assert.match(backAr,/يقل العمق الداخلي بمقدار ١٠ مليمتر دون تغيير الأبعاد الخارجية/);
+assert.match(backAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.match(selectedFurnitureSpeechSummary(backRoom,{selectedId:'private-back-voice'}),/Partial priced reference for this piece.*Custom back-board thickness 18 millimetres/);
+assert.doesNotMatch(backEn+backAr,/private-back-voice/);
+backRoom=applyEdit(backRoom,{op:'update',id:'private-back-voice',patch:{backThicknessMm:8}});
+assert.deepEqual(backRoom,backBase);
+assert.equal(designSpeechSummary(backRoom,{estimate:estimate(backRoom)}),designSpeechSummary(backBase,{estimate:backQ0}));
+console.log('PASS actual 18 mm custom back, price and exterior unchanged, 10 mm less interior depth and incomplete EN/AR quote, selected readout, default reset unchanged.');

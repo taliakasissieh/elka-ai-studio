@@ -396,3 +396,17 @@ footer p{flex:1;margin:0}
 .plan-group-finish label{display:grid;gap:5px;font-size:12px;min-width:0}
 .plan-group-finish select{width:100%;min-width:0;min-height:44px;font-size:16px;background:#fffdf7;border:1px solid #cdb99e;padding:6px}
 .plan-group-finish :is(button,select):focus-visible{outline:2px solid #956d44;outline-offset:2px}
+.measured-copy-controls{margin-block:10px;padding:10px;background:#faf6ed;border:1px solid #d5c4aa;color:#513c2a}
+.measured-copy-controls summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650}
+.measured-copy-controls summary::before{content:'＋';margin-inline-end:8px;color:#946a43}
+.measured-copy-controls[open] summary::before{content:'−'}
+.measured-copy-controls p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin:6px 0}
+.measured-copy-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.measured-copy-fields label{min-width:0;display:grid;gap:5px;font-size:12px}
+.measured-copy-fields :is(input,select){width:100%;min-width:0;min-height:44px;box-sizing:border-box;font-size:16px;border:1px solid #cdb99e;background:#fffdf7;padding:5px}
+.measured-copy-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.measured-copy-actions button{min-height:44px;flex:1 1 115px}
+.measured-copy-controls :is(summary,button,select,input):focus-visible{outline:2px solid #956d44;outline-offset:2px}
+#measured-copy-plan svg{display:block;width:100%;height:auto;background:#fffdf7;border:1px solid #d5c4aa}
+#measured-copy-plan .measured-copy-highlight rect{stroke:#355b47;stroke-width:24;stroke-dasharray:45 20}
+#measured-copy-plan .measured-copy-original rect{stroke:#755332;stroke-width:20}

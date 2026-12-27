@@ -14,6 +14,18 @@ const parse=s=>{try{return JSON.parse(s??'null')}catch{return null}};
 export function createProjectShelf(storage){
  const requireStorage=()=>{if(!storage||typeof storage.getItem!=='function')throw Error('Local storage unavailable');};
  const getLegacy=(checkHistory=true)=>{try{const prior=parse(storage.getItem(LEGACY_PROJECT_KEY));return prior?snapshot(prior,checkHistory):null}catch{return null}};
+ // This is an exact saved snapshot comparison, not an authorization token
+ // or a cross-tab atomic lock. It ignores metadata-only clock/order changes.
+ const conflict=()=>Object.assign(Error('The saved copy changed since it was opened'),{code:'SAVED_COPY_CHANGED'});
+ const tokenOf=data=>data==null?null:JSON.stringify(data);
+ function currentToken(id){
+  const raw=storage.getItem(PREFIX+id);
+  if(raw!==null){try{const data=snapshot(parse(raw)?.data,false);if(data.project.id!==id)throw Error('Invalid saved ID');return tokenOf(data);}catch{throw conflict();}}
+  const prior=getLegacy(false);return prior?.project.id===id?tokenOf(prior):null;
+ }
+ function checkExpected(id,expected){
+  if(expected!==undefined&&((expected!==null&&typeof expected!=='string')||currentToken(id)!==expected))throw conflict();
+ }
  function list(){
   requireStorage();const found=new Map();
   for(let i=0;i<storage.length;i++){const k=storage.key(i);if(typeof k!=='string'||!k.startsWith(PREFIX))continue;
@@ -22,8 +34,9 @@ export function createProjectShelf(storage){
   const prior=getLegacy(false);if(prior&&!found.has(prior.project.id))found.set(prior.project.id,{id:prior.project.id,savedAt:0,saveOrder:0,data:prior});
   return [...found.values()].sort((a,b)=>b.saveOrder-a.saveOrder||b.savedAt-a.savedAt||Number(b.id===prior?.project.id)-Number(a.id===prior?.project.id)||a.id.localeCompare(b.id));
  }
- function save(data){
+ function save(data,{expectedToken}={}){
   requireStorage();const next=snapshot(data),records=list(),id=next.project.id;
+  checkExpected(id,expectedToken);
   if(records.length>=MAX_PROJECTS&&!records.some(x=>x.id===id))throw Object.assign(Error('Project shelf is full; export a copy and remove a saved project before creating another saved room'),{code:'SHELF_FULL'});
   // Save legacy-only snapshots before replacing quick resume. If quota is
   // insufficient, stop without overwriting the sole copy of a different room.
@@ -35,14 +48,17 @@ export function createProjectShelf(storage){
   // or a denied compatibility quick-resume write. Existing records order by time.
   const at=Date.now(),saveOrder=Math.max(0,...records.map(r=>r.saveOrder||0))+1;
   if(!Number.isSafeInteger(saveOrder))throw Error('Invalid local save sequence');
+  checkExpected(id,expectedToken);
   storage.setItem(PREFIX+id,JSON.stringify({savedAt:at,saveOrder,data:next}));
   let quickResume=true;try{storage.setItem(LEGACY_PROJECT_KEY,JSON.stringify(next))}catch{quickResume=false}
-  return {data:next,savedAt:at,quickResume};
+  return {data:next,savedAt:at,quickResume,token:tokenOf(next)};
  }
- function load(id){requireStorage();if(typeof id==='string'){const r=list().find(x=>x.id===id);if(!r)throw Error('No valid saved project');return snapshot(r.data);}
-  // Preserve the previous single-slot resume workflow; if its compatibility
-  // write failed, the newer shelf record still survives and can be opened.
-  const records=list();if(records.length)return snapshot(records[0].data);throw Error('No valid saved project');}
+ function loadWithToken(id){
+  requireStorage();const records=list(),r=typeof id==='string'?records.find(x=>x.id===id):records[0];
+  if(!r)throw Error('No valid saved project');
+  return {data:snapshot(r.data),token:tokenOf(r.data)};
+ }
+ function load(id){return loadWithToken(id).data;}
  function duplicate(id,newId,suffix){
   const data=load(id);if(typeof suffix!=='string'||!suffix.trim())throw Error('Invalid duplicate label');
   const source=data.project;const p={...source,id:newId,name:(source.name+suffix).slice(0,100)};if(validate(p).length||p.id===source.id)throw Error('Invalid duplicate project');
@@ -51,20 +67,25 @@ export function createProjectShelf(storage){
  // Delete only the explicitly selected saved copy. Remove its stale quick
  // resume first: if the authoritative shelf removal fails, that design is
  // still recoverable in Projects. Never clear other saves or named checkpoints.
- function remove(id){
+ function remove(id,{expectedToken}={}){
   requireStorage();
-  if(typeof id!=='string'||!list().some(x=>x.id===id))throw Error('No valid saved project');
+  if(typeof id!=='string')throw Error('No valid saved project');
+  checkExpected(id,expectedToken);
+  if(!list().some(x=>x.id===id))throw Error('No valid saved project');
+  const key=PREFIX+id,hadShelf=storage.getItem(key)!==null;
   if(typeof storage.removeItem!=='function')throw Error('Local storage removal unavailable');
   if(getLegacy(false)?.project.id===id){
    storage.removeItem(LEGACY_PROJECT_KEY);
    if(storage.getItem(LEGACY_PROJECT_KEY)!==null)throw Error('Quick resume removal failed');
   }
-  const key=PREFIX+id;
   if(storage.getItem(key)!==null){
+   // A newly written shelf copy must never be removed as part of deleting an
+   // older legacy-only copy, or a changed authoritative record after cleanup.
+   if(expectedToken!==undefined){if(!hadShelf)throw conflict();checkExpected(id,expectedToken);}
    storage.removeItem(key);
    if(storage.getItem(key)!==null)throw Error('Saved project removal failed');
   }
   return true;
  }
- return Object.freeze({list,save,load,duplicate,remove});
+ return Object.freeze({list,save,load,loadWithToken,duplicate,remove});
 }

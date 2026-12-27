@@ -1,3 +1,4 @@
+import {kitchenPlacementSummary} from './kitchen-placement.mjs';
 import {reviewProject} from './review.mjs';
 // Deterministic design proposals for measured rooms, not model-generated AI.
 import {estimate,CATALOG,bounds,interiorFor,interiorPlan,WORKTOP_TYPES,worktopFor,hasUnquotedOptions} from './model.mjs';
@@ -785,7 +786,8 @@ function budgetKitchenOrder(all,brief){
 }
 const rankKitchen=(a,b)=>{
  const x=a.review.kitchenCompleteness,y=b.review.kitchenCompleteness;
- return y.coreZoneCount-x.coreZoneCount||y.additionalApplianceCount-x.additionalApplianceCount||y.longestWorktopRunMm-x.longestWorktopRunMm||y.storageWidthMm-x.storageWidthMm||y.longestPrepRunMm-x.longestPrepRunMm||y.storageModules-x.storageModules;
+ const primary=y.coreZoneCount-x.coreZoneCount||y.additionalApplianceCount-x.additionalApplianceCount||y.longestWorktopRunMm-x.longestWorktopRunMm||y.storageWidthMm-x.storageWidthMm||y.longestPrepRunMm-x.longestPrepRunMm||y.storageModules-x.storageModules;if(primary)return primary;
+ const score=o=>{const s=kitchenPlacementSummary(o.project.pieces,o.project.room);return (s.sink?.zonesWithBothTargetEnds??0)+(s.hob?.zonesWithBothTargetEnds??0);};return score(b)-score(a);
 };
 // One bounded additional measured option only: a complete validated galley
 // can gain an independent island when the actual center can preserve every
