@@ -8,7 +8,8 @@ import {projectRevision,approveProposal} from './ai.mjs';
 const ORIGIN='https://elka2-review.example.workers.dev', PASSWORD='fixture-password-not-real-1234567890';
 function fixture(){
  const db=new DatabaseSync(':memory:');
- const storage={sql:{exec:(sql,...args)=>{const stmt=db.prepare(sql);return {toArray:()=>stmt.all(...args),...(sql.startsWith('SELECT')?{}:(stmt.run(...args),{}))};}},
+ let alarmCount=0;
+ const storage={setAlarm:async()=>{alarmCount++;},sql:{exec:(sql,...args)=>{const stmt=db.prepare(sql);return {toArray:()=>stmt.all(...args),...(sql.startsWith('SELECT')?{}:(stmt.run(...args),{}))};}},
    transactionSync:fn=>{db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
  const ledger=new ELKA2Quota({storage});
  const planner=new ELKA2Planner(),plannerCalls=[];let plannerBehaviour='normal';
@@ -190,7 +191,7 @@ function fixture(){
  };
  const login=async()=>{const r=await req('/review/login',{password:PASSWORD});assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);return r.headers.get('set-cookie').split(';')[0];};
  const consent=async(s)=>{const r=await req('/api/elka2/consent',{approved:true,consent:CONSENT},s);assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0];};
- return {env,h,req,login,consent,calls,plannerCalls,planner,db,behave:v=>behaviour=v,plannerBehave:v=>plannerBehaviour=v};
+ return {env,h,req,login,consent,calls,plannerCalls,planner,db,ledger,alarmCount:()=>alarmCount,behave:v=>behaviour=v,plannerBehave:v=>plannerBehaviour=v};
 }
 const body=p=>({project:p,baseRevision:projectRevision(p),prompt:'Use a warmer oak finish.',scope:{allowRoomChange:false,allowRemove:false},demoOnly:true});
 test('disabled by default, separate exact origin, adult private authentication and explicit consent',async()=>{
@@ -1008,9 +1009,9 @@ test('isolated GPT compatibility mode accepts one fixed synthetic finish edit on
   const s=await login();assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},s,{},true)).status,403);
   const a=await consent(s);assert.equal((await req('/api/elka2/proposal',body(newProject('kitchen')),a)).status,503);
   assert.equal((await req('/review/gpt-compatibility',{confirmed:'true',prompt:'private data'},a,{},true)).status,400);assert.equal(calls.length,0);
-  const attempts=await Promise.all([req('/review/gpt-compatibility',{confirmed:'true'},a,{},true),req('/review/gpt-compatibility',{confirmed:'true'},a,{},true)]);assert.deepEqual(attempts.map(r=>r.status).sort(),[200,429]);assert.equal(calls.length,1);const marker=f.db.prepare('SELECT count,expires FROM counters WHERE key=?').get('gpt-compatibility-once');assert.equal(marker.count,1);assert.equal(marker.expires,Number.MAX_SAFE_INTEGER);
-  const j=await attempts.find(r=>r.status===200).json();assert.equal(j.accepted,true);assert.equal(j.synthetic,true);assert.equal(j.remaining,0);assert.equal(j.review.project.pieces[0].finish,'oak');assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.ok(!JSON.stringify(j).includes('PRIVATE REASONING'));
-  const renewed=await consent(await login());assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},renewed,{},true)).status,429);assert.equal(calls.length,1);
+  const attempts=await Promise.all([req('/review/gpt-compatibility',{confirmed:'true'},a,{},true),req('/review/gpt-compatibility',{confirmed:'true'},a,{},true)]);assert.deepEqual(attempts.map(r=>r.status).sort(),[303,303]);assert.equal(calls.length,0);assert.equal(f.alarmCount(),1);assert.match(await (await req('/',undefined,a)).text(),/Working…/);assert.equal((await req('/review/gpt-result',undefined,a)).status,409);f.ledger.env=env;await f.ledger.alarm();await f.ledger.alarm();assert.equal(calls.length,1);const marker=f.db.prepare('SELECT count,expires FROM counters WHERE key=?').get('gpt-compatibility-once');assert.equal(marker.count,1);assert.equal(marker.expires,Number.MAX_SAFE_INTEGER);
+  const j=await (await req('/review/gpt-result',undefined,a)).json();assert.equal(j.accepted,true);assert.equal(j.synthetic,true);assert.equal(j.remaining,0);assert.equal(j.review.project.pieces[0].finish,'oak');assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.ok(!JSON.stringify(j).includes('PRIVATE REASONING'));
+  const renewed=await consent(await login());assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},renewed,{},true)).status,303);assert.equal(calls.length,1);assert.equal(f.alarmCount(),1);assert.equal((await req('/review/gpt-result',undefined,renewed)).status,200);assert.equal((await req('/review/gpt-result',undefined,'')).status,401);
  }finally{f.db.close();}
 });
 
@@ -1018,10 +1019,30 @@ test('GPT compatibility failed response consumes the sole reservation; capped us
  const f=fixture();try{
   const origin='https://elka2-ai-review.talia-kasissieh.workers.dev',model='@cf/openai/gpt-oss-120b';let calls=0;
   const env={...f.env,ELKA2_REVIEW_ORIGIN:origin,ELKA2_MODEL:model,ELKA2_FREE_PROVIDER_ENABLED:'false',ELKA2_MANUAL_REVIEW_ENABLED:'false',ELKA2_QWEN_BENCHMARK_APPROVED:'false',ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'true',ELKA2_AI:{async run(){calls++;if(mode==='paid')throw Object.assign(Error('SECRET PROVIDER ERROR'),{code:'5035'});const call={type:'function_call',name:'propose_design',status:'completed',call_id:'test',arguments:JSON.stringify({edits:[{op:'update',id:'component-1',patch:{finish:mode==='wrong-edit'?'white':'oak'}}],explanation:'Oak creates a warm character.'})};return {model:mode==='wrong-model'?'other':model,status:mode==='incomplete'?'incomplete':'completed',usage:{input_tokens:100,output_tokens:mode==='oversized'?1801:50,total_tokens:mode==='oversized'?1901:150},output:mode==='multiple'?[call,call]:mode==='refused'?[{type:'message',content:[{type:'refusal'}]}]:[call]};}}};
-  const req=(path,body,cookie='',form=false)=>worker.fetch(new Request(origin+path,{method:'POST',headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.7',...(cookie?{Cookie:cookie}:{}),'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(body):JSON.stringify(body)}),env);
+  const req=(path,body,cookie='',form=false)=>worker.fetch(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','CF-Connecting-IP':'203.0.113.7',...(cookie?{Cookie:cookie}:{}),'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},...(body===undefined?{}:{body:form?new URLSearchParams(body):JSON.stringify(body)})}),env);
   const login=await req('/review/login',{password:PASSWORD}),s=login.headers.get('set-cookie').split(';')[0],consent=await req('/api/elka2/consent',{approved:true,consent:CONSENT},s),a=consent.headers.get('set-cookie').split(';')[0];
-  const r=await req('/review/gpt-compatibility',{confirmed:'true'},a,true),j=await r.json();assert.equal(r.status,mode==='paid'?503:mode==='refused'?422:502,mode);assert.equal(j.remaining,0);assert.ok(!JSON.stringify(j).includes('SECRET PROVIDER ERROR'));assert.equal(j.proposal,undefined);assert.equal(calls,1);
-  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},a,true)).status,429);assert.equal(calls,1);
+  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},a,true)).status,303);f.ledger.env=env;await f.ledger.alarm();const r=await req('/review/gpt-result',undefined,a),j=await r.json();assert.equal(r.status,mode==='paid'?503:mode==='refused'?422:502,mode);assert.equal(j.remaining,0);assert.ok(!JSON.stringify(j).includes('SECRET PROVIDER ERROR'));assert.equal(j.proposal,undefined);assert.equal(calls,1);
+  assert.equal((await req('/review/gpt-compatibility',{confirmed:'true'},a,true)).status,303);await f.ledger.alarm();assert.equal(calls,1);
  }finally{f.db.close();}
 }});
+test('queued GPT job refuses inference when adult mode is disabled before the alarm; repeated alarms never retry',async()=>{
+ const f=fixture();try{
+  let calls=0;f.ledger.env={...f.env,ELKA2_GPT_OSS_COMPATIBILITY_APPROVED:'false',ELKA2_AI:{async run(){calls++;throw Error('must not run');}}};
+  const session='00000000-0000-0000-0000-000000000001',visitor='0123456789abcdef01234567';
+  const r=await f.ledger.fetch(new Request('https://quota.internal/take-gpt-compatibility',{method:'POST',body:JSON.stringify({session,visitor})}));
+  assert.equal((await r.json()).allowed,true);assert.equal(f.alarmCount(),1);
+  await f.ledger.alarm();await f.ledger.alarm();
+  assert.equal(calls,0);assert.equal(f.ledger.job().state,'complete');assert.equal(f.ledger.job().result.code,'not_configured');
+  assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get('gpt-compatibility-once').count,1);
+ }finally{f.db.close();}
+});
+test('previously consumed GPT test stays unavailable after result recovery upgrade',async()=>{
+ const f=fixture();try{
+  f.db.prepare('INSERT INTO counters VALUES (?,?,?)').run('gpt-compatibility-once',Number.MAX_SAFE_INTEGER,1);
+  const session='00000000-0000-0000-0000-000000000001',visitor='0123456789abcdef01234567';
+  const r=await f.ledger.fetch(new Request('https://quota.internal/take-gpt-compatibility',{method:'POST',body:JSON.stringify({session,visitor})}));
+  assert.equal((await r.json()).allowed,false);assert.equal(f.alarmCount(),0);assert.equal(f.ledger.job(),null);
+  assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get('gpt-compatibility-once').count,1);
+ }finally{f.db.close();}
+});
 test('real isolated Wrangler manifest is byte-identical to example and all activation flags remain false',()=>{const a=readFileSync(new URL('./wrangler.toml',import.meta.url),'utf8'),b=readFileSync(new URL('./wrangler.elka2-review.toml.example',import.meta.url),'utf8');assert.equal(a,b);for(const key of ['ELKA2_ADULT_APPROVED','ELKA2_FREE_PROVIDER_ENABLED','ELKA2_MANUAL_REVIEW_ENABLED','ELKA2_FREE_PLAN_CONFIRMED','ELKA2_QWEN_BENCHMARK_APPROVED','ELKA2_GPT_OSS_COMPATIBILITY_APPROVED'])assert.match(a,new RegExp('^'+key+' = "false"$','m'));assert.match(a,/name = "elka2-ai-review"/);assert.match(a,/run_worker_first = true/);assert.match(a,/preview_urls = false/);});

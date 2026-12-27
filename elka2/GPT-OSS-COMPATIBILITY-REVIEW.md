@@ -15,3 +15,13 @@ Official evidence:
 - [Binding Responses announcement](https://developers.cloudflare.com/changelog/post/2025-08-05-openai-open-models/)
 
 The model-specific binding parameter table still does not document exact forced function/output-cap/store support. A nominal 10,000 input tokens and 1,800 output tokens consumes about 441 neurons using documented current token rates, but actual tokenization, cap adherence and reasoning usage must be measured in the dashboard; this is not a billing guarantee. Do not authorize a paid plan or attach payment credentials. No provider was called in developing this gate. All tests use an injected synthetic binding locally.
+
+## Interrupted browser request recovery
+
+The initial deployed review had an HTTP 499 at the first fixed-test POST and a later quota rejection. The owner dashboard displayed 0/10,000 neurons; that does not establish whether the original provider request completed. The review was disabled and all checked routes failed closed. Do not reset the original lifetime marker.
+
+This revision submits once, returns a 303 to the authenticated status page, and uses the existing SQLite quota Durable Object alarm to perform the fixed test independently of Safari. The status page refreshes only by GET and never performs inference. The reservation and queued job are inserted together; the alarm commits its running state before any provider request, so at-least-once alarm delivery cannot cause a second call. Completion persists only the validated fictional result or sanitized error, accessible after authenticated adult consent. Logout before the job starts, a delayed queue, or disabled runtime flags fail closed. A stalled job or failed scheduling never releases the original reservation. A previous reservation without a result remains spent and explicitly reports that no saved result is available.
+
+The updated code does not recover an already lost response, authorize another live test, or change general AI access. Keep all activation flags disabled. A separately reviewed and authorized future live verification would require its own explicit adult decision and usage safeguards. No existing quota marker may be erased or bypassed. No provider calls were made in development; scheduled background processing is exercised using local injected bindings only.
+
+References: [Cloudflare alarms](https://developers.cloudflare.com/durable-objects/api/alarms/) and [Worker wall-time limits](https://developers.cloudflare.com/workers/platform/limits/).

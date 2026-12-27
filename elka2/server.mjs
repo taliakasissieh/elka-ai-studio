@@ -88,8 +88,13 @@ function consentPage(consented){
 function manualReviewPage(){
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA 2.0 manual review</title><main><h1>Manual-only review / مراجعة يدوية فقط</h1><p>Online AI is disabled. No model request or cloud consent is available in this mode. Only local design tools can be exercised.</p><p lang="ar" dir="rtl">الذكاء الاصطناعي عبر الإنترنت معطّل. لا يمكن إرسال طلب للنموذج أو الموافقة على الخدمة السحابية في هذا الوضع. يمكن تجربة أدوات التصميم المحلية فقط.</p><p><a href="/">Return to studio / العودة إلى الاستوديو</a></p><form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{status:200,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
-function gptCompatibilityPage(consented,available){
- return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA isolated GPT compatibility review</title><main><h1>One synthetic GPT-OSS compatibility test / اختبار توافق تجريبي واحد</h1><p>Eligible adult account owner only. Confirm Workers Free and available account quota yourself before proceeding. This sends one fixed fictional cabinet finish request only, never customer data. No general chat, fallback, retries, payments or upgrade. The durable reservation is consumed even if the test fails. Return to disabled mode after the test.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. تأكد من الخطة المجانية والحصة المتاحة. يرسل الاختبار طلباً افتراضياً ثابتاً واحداً، دون بيانات العملاء أو محادثة عامة أو إعادة محاولة أو ترقية مدفوعة.</p>${!consented?'<form method="post" action="/review/consent"><input type="hidden" name="consent" value="elka2-cloud-v1"><button type="submit" name="approved" value="true">I approve this synthetic cloud test / أوافق على هذا الاختبار التجريبي</button></form>':available?'<form method="post" action="/review/gpt-compatibility"><button type="submit" name="confirmed" value="true">Run the single fixed test / تشغيل الاختبار الوحيد</button></form>':'<p role="status">The isolated one-attempt reservation is unavailable. No retry. / المحاولة الوحيدة غير متاحة؛ لا إعادة محاولة.</p>'}<form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+function gptCompatibilityPage(consented,available,job){
+ const pending=job&&['queued','running'].includes(job.state)&&Date.now()-job.created<120000;
+ const result=job?.state==='complete'&&job.result?.accepted===true;
+ const failed=job?.state==='complete'&&!result;
+ const progress=pending?'<p role="status">Working… this page checks the saved result automatically. You can return later; do not submit again. / جارٍ العمل، يمكنك العودة لاحقاً.</p><progress aria-label="Waiting for GPT"></progress>':result?'<p role="status">Validated GPT response saved. / تم حفظ النتيجة.</p><p><a href="/review/gpt-result">View validated test result / عرض النتيجة</a></p>':failed?'<p role="alert">The test did not pass. No retry. / لم ينجح الاختبار.</p><p><a href="/review/gpt-result">View diagnostic result / عرض السبب</a></p>':'<p role="status">The isolated one-attempt reservation is unavailable. No saved result was recorded, and no retry is allowed. / المحاولة الوحيدة غير متاحة؛ لا إعادة محاولة.</p>';
+
+ return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELKA isolated GPT compatibility review</title>${consented&&pending?'<meta http-equiv="refresh" content="3;url=/">':''}<main><h1>One synthetic GPT-OSS compatibility test / اختبار توافق تجريبي واحد</h1><p>Eligible adult account owner only. Confirm Workers Free and available account quota yourself before proceeding. This sends one fixed fictional cabinet finish request only, never customer data. No general chat, fallback, retries, payments or upgrade. The durable reservation is consumed even if the test fails. Return to disabled mode after the test.</p><p lang="ar" dir="rtl">لصاحب الحساب البالغ المؤهل فقط. تأكد من الخطة المجانية والحصة المتاحة. يرسل الاختبار طلباً افتراضياً ثابتاً واحداً، دون بيانات العملاء أو محادثة عامة أو إعادة محاولة أو ترقية مدفوعة.</p>${!consented?'<form method="post" action="/review/consent"><input type="hidden" name="consent" value="elka2-cloud-v1"><button type="submit" name="approved" value="true">I approve this synthetic cloud test / أوافق على هذا الاختبار التجريبي</button></form>':available?'<form method="post" action="/review/gpt-compatibility"><button type="submit" name="confirmed" value="true">Run the single fixed test / تشغيل الاختبار الوحيد</button></form>':progress}<form method="post" action="/review/logout"><button type="submit" name="logout" value="1">Sign out / تسجيل الخروج</button></form></main></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 const redirect=(location,sessionCookie)=>new Response(null,{status:303,headers:{...headers,Location:location,...(sessionCookie?{'Set-Cookie':sessionCookie}:{})}});
 const privateAsset=r=>{const h=new Headers(r.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
@@ -286,7 +291,7 @@ async function realProvider(env,model,payload){
   finally{clearTimeout(timer);}
 }
 // No user-supplied prompt/project/history/aliases enter this one-off route.
-async function runGptCompatibility(env,visitor,session,requestId){
+async function runGptCompatibility(env,requestId){
  const project={id:'synthetic-gpt-compatibility',name:'Fictional cabinet compatibility example',kind:'kitchen',room:{w:5000,d:4000,h:2700},pieces:[{id:'synthetic-base',type:'base',x:0,z:0,w:600,d:600,h:820,rotation:0,finish:'walnut'}]};
  const input={project,baseRevision:projectRevision(project),scope:{allowRemove:false,allowRoomChange:false},designContext:{selectedComponentIndex:0}};
  let payload;
@@ -295,8 +300,6 @@ async function runGptCompatibility(env,visitor,session,requestId){
   payload=gptOssRequest({messages:[{role:'system',content:'This is a fixed fictional ELKA compatibility check. Use the sole propose_design function. Change only the selected base cabinet finish to oak. Return only one update edit and a short qualitative explanation, no price, measurements, approvals, or claims of application. Measured context: '+JSON.stringify(c.context)},{role:'user',content:'Change only the selected walnut cabinet finish to oak.'}],tools:[c.tool]});
   if(encoder.encode(JSON.stringify(payload)).byteLength>GPT_COMPAT_MAX_BYTES)throw safeError('invalid_request');
  }catch(e){return err(e?.code==='invalid_request'?400:503,e?.code==='invalid_request'?'invalid_request':'planner_unavailable',requestId);}
- const q=await quota(env,'take-gpt-compatibility',visitor,session.id);
- if(!q.allowed)return err(q.code==='revoked'?401:429,q.code==='revoked'?'auth_required':'quota',requestId,{remaining:0});
  let timer;
  try{
   const raw=await Promise.race([env.ELKA2_AI.run(GPT_OSS_MODEL,payload),new Promise((_,reject)=>{timer=setTimeout(()=>reject(safeError('timeout')),45000);})]);
@@ -353,7 +356,15 @@ export function createHandler({fixtureProvider=null}={}){
       const session=await auth(req,key),sessionQuota=session?await quota(env,'session',visitor,session.id):null,active=sessionQuota?.allowed===true;
       if(!api){
         if(!active)return ['/', '/index.html','/review/login'].includes(url.pathname)?loginPage(200,false,manual):err(401,'auth_required',requestId);
-        if(benchmark){if(!['/','/index.html','/review/login','/review/consent'].includes(url.pathname))return err(404,'not_found',requestId);const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);return gptCompatibilityPage(session.consented,bq.remaining===1);}
+        if(benchmark){
+          if(url.pathname==='/review/gpt-result'){
+            if(!session.consented)return err(403,'consent_required',requestId);
+            const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);
+            return bq.job?.state==='complete'?json(bq.job.status,bq.job.result):err(409,'result_unavailable',requestId);
+          }
+          if(!['/','/index.html','/review/login','/review/consent'].includes(url.pathname))return err(404,'not_found',requestId);
+          const bq=await quota(env,'gpt-compatibility-usage',visitor,session.id);return gptCompatibilityPage(session.consented,bq.remaining===1,bq.job);
+        }
         if(url.pathname==='/review/login')return redirect(manual||session.consented?'/':'/review/consent');
         if(url.pathname==='/review/consent')return manual?manualReviewPage():consentPage(session.consented);
         // Never forward the secret authentication cookie or arbitrary client
@@ -382,7 +393,11 @@ export function createHandler({fixtureProvider=null}={}){
           if(!session.consented)return err(403,'consent_required',requestId);
           if(!await rate(env,'elka2-gpt-compatibility:'+visitor))return err(429,'rate',requestId);
           if(!isForm(req)||((await exactForm(req,['confirmed'])).confirmed!=='true'))return err(400,'invalid_request',requestId);
-          return await runGptCompatibility(env,visitor,session,requestId);
+          const q=await quota(env,'take-gpt-compatibility',visitor,session.id);
+          if(!q.allowed&&q.code==='revoked')return err(401,'auth_required',requestId);
+          // Both first submission and repeats navigate to read-only status.
+          // The original lifetime reservation is never reset.
+          return redirect('/');
         }
         if(!['/review/consent','/api/elka2/consent'].includes(url.pathname))return err(503,'not_configured',requestId);
       }
@@ -516,7 +531,26 @@ export class ELKA2Planner {
 // Durable Object SQLite ledger for isolated ELKA2 review. No provider or
 // customer context, raw IP address, password or prompts are stored here.
 export class ELKA2Quota {
-  constructor(state){this.storage=state.storage;this.sql=state.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (session TEXT PRIMARY KEY, expires INTEGER NOT NULL)');}
+  constructor(state,env){this.env=env;this.storage=state.storage;this.sql=state.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (session TEXT PRIMARY KEY, expires INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS gpt_review (id INTEGER PRIMARY KEY, state TEXT NOT NULL, created INTEGER NOT NULL, session TEXT NOT NULL, status INTEGER, result TEXT)');}
+  job(){const j=this.sql.exec('SELECT state,created,status,result FROM gpt_review WHERE id=1').toArray()[0];return j?{...j,result:j.result?JSON.parse(j.result):null}:null;}
+  async alarm(){
+    // Claim once durably BEFORE any inference. Retried alarms cannot call twice.
+    const j=this.storage.transactionSync(()=>{
+      const row=this.sql.exec('SELECT state,created,session FROM gpt_review WHERE id=1').toArray()[0];
+      if(!row||row.state!=='queued')return null;
+      this.sql.exec("UPDATE gpt_review SET state='running' WHERE id=1");
+      return row;
+    });
+    if(!j)return;
+    let response;const requestId=crypto.randomUUID();
+    try{
+      const revoked=this.sql.exec('SELECT session FROM revoked WHERE session=? AND expires>?',j.session,Date.now()).toArray().length>0;
+      response=revoked||Date.now()-j.created>60000||reviewMode(this.env||{},false)!=='gpt-compatibility'?err(503,'not_configured',requestId,{remaining:0}):await runGptCompatibility(this.env,requestId);
+      const result=await response.json(),value=JSON.stringify(result);
+      if(encoder.encode(value).byteLength>MAX_PLANNER_RESPONSE)throw Error('result_size');
+      this.sql.exec("UPDATE gpt_review SET state='complete',status=?,result=? WHERE id=1",response.status,value);
+    }catch{this.sql.exec("UPDATE gpt_review SET state='complete',status=503,result=? WHERE id=1",JSON.stringify({code:'result_unavailable',requestId,remaining:0}));}
+  }
   async fetch(req){
     const path=new URL(req.url).pathname,body=await req.json();
     if(!shape(body,['visitor','session'])||typeof body.visitor!=='string'||!/^[a-f0-9]{24}$/.test(body.visitor)||
@@ -526,18 +560,23 @@ export class ELKA2Quota {
     const daily=[['day:'+day,resetAt,DAILY],['visitor:'+body.visitor+':'+day,resetAt,DAILY]];
     const remaining=()=>Math.max(0,Math.min(...daily.map(([key,,cap])=>cap-count(key))));
     const revoked=()=>!!this.sql.exec('SELECT session FROM revoked WHERE session=? AND expires>?',body.session,now).toArray()[0];
-    if(path==='/gpt-compatibility-usage')return Response.json({allowed:!revoked(),remaining:Math.min(remaining(),Math.max(0,1-count('gpt-compatibility-once'))),resetAt});
+    if(path==='/gpt-compatibility-usage')return Response.json({allowed:!revoked(),remaining:Math.min(remaining(),Math.max(0,1-count('gpt-compatibility-once'))),resetAt,job:revoked()?null:this.job()});
     if(path==='/session'||path==='/usage')return Response.json({allowed:!revoked(),remaining:remaining(),resetAt});
     if(path==='/revoke'){this.storage.transactionSync(()=>{this.sql.exec('DELETE FROM revoked WHERE expires<=?',now);this.sql.exec('INSERT INTO revoked VALUES (?,?) ON CONFLICT(session) DO UPDATE SET expires=excluded.expires',body.session,now+TTL*1000);});return Response.json({allowed:true,remaining:remaining(),resetAt});}
     if(!['/take','/login','/take-gpt-compatibility'].includes(path))return Response.json({error:'unknown'},{status:404});
     const limits=path==='/login'?[['login:visitor:'+body.visitor+':'+minute,nextMinute,6],['login:global:'+minute,nextMinute,30]]:
       [...daily,['session:'+body.session+':'+minute,nextMinute,2],...(path==='/take-gpt-compatibility'?[['gpt-compatibility-once',Number.MAX_SAFE_INTEGER,1]]:[])];
-    return Response.json(this.storage.transactionSync(()=>{
+    const decision=this.storage.transactionSync(()=>{
       this.sql.exec('DELETE FROM counters WHERE expires<=?',now);
       if(path!=='/login'&&revoked())return {allowed:false,code:'revoked',remaining:remaining(),resetAt};
       for(const [key,expires,cap] of limits)if(count(key)>=cap)return {allowed:false,code:expires===nextMinute?'rate':'quota',remaining:remaining(),resetAt};
       for(const [key,expires] of limits)this.sql.exec('INSERT INTO counters VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET count=count+1',key,expires);
+      if(path==='/take-gpt-compatibility')this.sql.exec("INSERT INTO gpt_review(id,state,created,session) VALUES (1,'queued',?,?)",now,body.session);
       return {allowed:true,remaining:remaining(),resetAt};
-    }));
+    });
+    if(path==='/take-gpt-compatibility'&&decision.allowed){
+      try{await this.storage.setAlarm(Date.now());}catch{this.sql.exec("UPDATE gpt_review SET state='complete',status=503,result=? WHERE id=1",JSON.stringify({code:'schedule_failed',requestId:crypto.randomUUID(),remaining:0}));}
+    }
+    return Response.json(decision);
   }
 }
