@@ -2,6 +2,7 @@
 // This validates a future authenticated, server-wrapped model proposal against
 // the current editable project. The deterministic model is the only price and
 // geometry authority.
+import {cooktopWindowAdjacency} from './kitchen-placement.mjs';
 import {planOptions} from './planner.mjs';
 import {roomNotchRect} from './room-footprint.mjs';
 import {wallMountingDimensions} from './wall-mounting.mjs';
@@ -436,6 +437,13 @@ export function validateManualShoeStoragePreservation(original,result){
  const warnings=project=>new Set(project.pieces.filter(manualShoeStorage).flatMap(p=>cabinetOperationClearance(project,p.id,{door:1,drawer:1}).warnings.map(w=>canonical([p.id,w.part,w.code,w.targetId??null]))));
  const existing=warnings(original);for(const w of warnings(result))if(!existing.has(w))fail('shoe storage would gain a new modeled operation obstruction');
 }
+export function validateCooktopWindowPreservation(original,result){
+ const existing=new Map(cooktopWindowAdjacency(original.pieces,original.room).map(x=>[canonical([x.hobId,x.windowId]),x.overlapMm]));
+ for(const x of cooktopWindowAdjacency(result.pieces,result.room)){
+  const prior=existing.get(canonical([x.hobId,x.windowId]));
+  if(prior===undefined||x.overlapMm>prior)fail('cooktop would gain or worsen measured window adjacency; choose separate placement for qualified heat/operation review');
+ }
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -541,6 +549,7 @@ export function layoutCandidates(project){
   // Normalize shared geometry only once. Palette variants reference this
   // same immutable internal component array; no per-variant expansion.
   const geometryFor=({option,storageIntent,frontPreference},index)=>{
+    if(cooktopWindowAdjacency(option.project.pieces,option.project.room).length)return [];
     if(option.project.pieces.some(manualDressingIsland)||option.project.pieces.some(manualShoeStorage)||project.pieces.some(manualShoeStorage)||project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
     try{validateWallMounting(project,option.project,true);}catch{return [];}
     const componentAliases=option.project.pieces.map((piece,i)=>{
@@ -550,7 +559,7 @@ export function layoutCandidates(project){
       return {alias:'selected-piece-'+(i+1),piece:copy};
     });
     return [{geometryKey:'geometry-'+(index+1),topology:option.review.topology,label:option.label,storageIntent,frontPreference,
-      baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases,
+      baseEstimate:option.estimate,clearances:option.review.clearances,componentAliases,...(option.review.measuredWindowAdaptation?{windowAdaptation:{omittedUpperCount:option.review.measuredWindowAdaptation.omittedUpperCount,windowHeatOperationVerified:false}}:{}),
       ...(project.kind==='living'&&option.review.clearances.some(c=>c.component&&c.planningMinimumMm===500)?{premiumLiving:true}:{}),
       ...(project.kind==='office'&&option.review.clearances.some(c=>c.planningMinimumMm===800&&option.project.pieces.some(p=>p.id===c.component&&p.type==='chair'))?{premiumOffice:true}:{}),
       ...(project.kind==='entryway'&&option.review.clearances.some(c=>option.project.pieces.some(p=>p.id===c.component&&(p.type==='bench'&&c.planningMinimumMm===600||p.type==='console'&&c.planningMinimumMm===800)))?{premiumEntryway:true}:{})}];
@@ -945,6 +954,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateManualFloatingMediaPreservation(project,candidate);
   validateManualDressingIslandPreservation(project,candidate);
   validateManualShoeStoragePreservation(project,candidate);
+  validateCooktopWindowPreservation(project,candidate);
   validateHingeOperation(project,candidate);
   validateWallMounting(project,candidate,selected);
   validateConceptDrawerOperation(project,candidate,selected);

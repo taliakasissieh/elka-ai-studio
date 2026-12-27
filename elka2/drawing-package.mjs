@@ -1,3 +1,4 @@
+import {buildSiteSurvey} from './site-survey.mjs';
 import {wallMountingDimensions} from './wall-mounting.mjs';
 // Separate measured drawing review bundle. All views share one validated snapshot.
 // No production drawings, supplier approval, CAD import, or printing-scale promise.
@@ -52,7 +53,7 @@ function planSVG(data,lang){
  text(35,925,tr(lang,'No door swing, structural, services, access or installation approval. Verify all measurements on site.','لا اعتماد لحركة الأبواب أو الهيكل أو الخدمات أو الوصول أو التركيب. تحقق من القياسات في الموقع.'),'font-size="13"'),'</g></svg>');
  return out.join('');
 }
-export function buildDrawingPackage(project,{lang='en',componentIds=[]}={}){
+export function buildDrawingPackage(project,{lang='en',componentIds=[],includeSiteSurvey=false}={}){
  if(!['en','ar'].includes(lang))throw Error('Unsupported drawing language');
  if(validate(project).length)throw Error('Valid editable project required');
  if(project.pieces.length>DRAWING_PACKAGE_LIMITS.pieces)throw Error('Drawing package room exceeds 120 components');
@@ -63,6 +64,7 @@ export function buildDrawingPackage(project,{lang='en',componentIds=[]}={}){
  add('plan.svg',planSVG(data,lang));manifest.drawings.push({file:'plan.svg',view:'reserved-footprint-plan'});
  for(const wall of ['north','south','west','east']){const result=buildRoomElevation(p,{wall,lang}),file='elevation-'+wall+'.svg';add(file,result.svg);manifest.drawings.push({file,view:'room-elevation',wall,dimensions:result.dimensions,wallRuns:result.wallRuns,openings:result.openings,utilities:result.utilities});}
  for(const [i,id] of componentIds.entries()){const piece=p.pieces.find(x=>x.id===id),n=String(i+1).padStart(2,'0');for(const view of ['closed',...(supportsComponentInteriorDrawing(piece)?['inside']:[])]){const result=buildComponentDrawing(p,id,{view,lang}),file='component-'+n+'-'+view+'.svg';add(file,result.svg);manifest.drawings.push({file,view:'component-'+view,componentId:id,dimensions:result.dimensions});}}
+ if(includeSiteSurvey){const survey=buildSiteSurvey(p,{lang});add('site-survey.svg',survey.svg);add('site-survey.csv',survey.csv);add('site-survey.json',JSON.stringify(survey.data,null,2)+'\n');manifest.drawings.push({file:'site-survey.svg',view:'measured-site-schedule'});}
  add('measurements.json',JSON.stringify(manifest,null,2)+'\n');
  add('README.txt',`ELKA measured drawing review bundle
 ${STATUS}

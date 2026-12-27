@@ -1,6 +1,6 @@
 // Deterministic placement evidence, not a provider, installation or code check.
 import {bounds,worktopFor} from './model.mjs';
-import {roomUtilityPosition} from './room-features.mjs';
+import {roomUtilityPosition,featureZone,featureWorldSpan} from './room-features.mjs';
 const prepTypes=new Set(['base','drawer','island']);
 const landingTargetMm=600; // ELKA concept comparison target, not a regulatory minimum.
 function run(p){
@@ -11,6 +11,17 @@ function run(p){
 }
 const gap=(a,b)=>Math.round(Math.hypot(Math.max(0,a.x-b.x-b.w,b.x-a.x-a.w),Math.max(0,a.z-b.z-b.d,b.z-a.z-a.d)));
 const utilityTypes={water:['sink'],drain:['sink','dishwasher'],electrical:['dishwasher','fridge','hob-base','oven-tower'],ventilation:['hob-base']};
+// A measured window immediately behind a cooktop envelope is not a verified
+// heat/operation-safe placement. Conservative geometric projection only.
+export function cooktopWindowAdjacency(pieces,room){
+ const rows=[];
+ for(const f of room.features??[]){if(f.type!=='window')continue;const z=featureZone(room,f,100),span=featureWorldSpan(room,f);if(!z||!span)continue;
+  for(const p of pieces.filter(x=>x.type==='hob-base')){const b=bounds(p),x=Math.min(b.x+b.w,z.x+z.w)-Math.max(b.x,z.x),d=Math.min(b.z+b.d,z.z+z.d)-Math.max(b.z,z.z);
+   if(x>0&&d>0)rows.push({hobId:p.id,windowId:f.id,overlapMm:span.run.dx?x:d});
+  }
+ }
+ return rows;
+}
 export function kitchenPlacementReview(pieces,room){
  const prep=pieces.filter(p=>prepTypes.has(p.type)).map(run).filter(Boolean);
  const landings=pieces.filter(p=>['sink','hob-base'].includes(p.type)).map(p=>{
@@ -36,5 +47,5 @@ export function kitchenPlacementSummary(pieces,room){
  const r=kitchenPlacementReview(pieces,room),rows=type=>r.landings.filter(x=>x.type===type);
  const group=type=>{const x=rows(type);return x.length?{zoneCount:x.length,minimumAdjacentPrepMm:Math.min(...x.flatMap(y=>y.adjacentPrepMm)),zonesWithBothTargetEnds:x.filter(y=>y.adjacentPrepMm.every(n=>n>=r.targetMm)).length}:null;};
  return {targetMm:r.targetMm,sink:group('sink'),hob:group('hob-base'),dishwasherNearestSinkGapMm:r.dishwasherGaps.some(x=>x.gapMm!==null)?Math.min(...r.dishwasherGaps.filter(x=>x.gapMm!==null).map(x=>x.gapMm)):null,
-  ...(r.utilities.length?{measuredMarkerCount:r.utilities.length,markerTypes:r.utilities.slice(0,24).map(({type,pieceType,horizontalGapMm})=>[type,pieceType,horizontalGapMm])}:{}),serviceConnectionsVerified:false};
+  ...(r.utilities.length?{measuredMarkerCount:r.utilities.length,markerTypes:r.utilities.slice(0,24).map(({type,pieceType,horizontalGapMm})=>[type,pieceType,horizontalGapMm])}:{}),...(room.features?.some(x=>x.type==='window')?{cooktopWindowAdjacencyCount:cooktopWindowAdjacency(pieces,room).length,windowHeatOperationVerified:false}:{}),serviceConnectionsVerified:false};
 }

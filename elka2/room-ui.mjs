@@ -4,6 +4,21 @@ const text={'notch-horizontal':['Inner horizontal return · offset from left end
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 const label=(lang,key)=>tr(lang,...text[key]);
 const make=(tag,attrs={},content='')=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));e.textContent=content;return e;};
+// Transient DOM-only form drafts. The caller restores these only on a
+// redraw of the same canonical project object; never persisted or applied.
+const captureFields=fields=>Object.fromEntries(Object.entries(fields).filter(([,el])=>!el.validity?.badInput).map(([k,el])=>[k,el.value]));
+function restoreFields(fields,values){
+ if(!values||typeof values!=='object')return;
+ for(const [key,el] of Object.entries(fields)){
+  if(typeof values[key]!=='string')continue;
+  if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===values[key]))continue;
+  el.value=values[key];
+ }
+}
+function bindDraft(details,fields,getEdit,restoreEdit,sync){
+ details.getDraft=()=>({editing:getEdit(),values:captureFields(fields)});
+ details.restoreDraft=draft=>{if(!draft||!restoreEdit(draft.editing))return false;restoreFields(fields,draft.values);sync();return true;};
+}
 export function mountRoomFeatures({room,lang,onApply,onRemove,createId}){
  const details=make('details',{id:'room-features',class:'room-features'}),features=room.features??[];
  details.append(make('summary',{},tr(lang,'Measured windows & door openings','النوافذ وفتحات الأبواب المقاسة')+' ('+features.length+')'));
@@ -47,7 +62,9 @@ export function mountRoomFeatures({room,lang,onApply,onRemove,createId}){
   const proposed={id:editing??createId(),type:type.value,wall:wall.value,offsetMm:Number(offset.value),widthMm:Number(width.value),sillMm:Number(sill.value),heightMm:Number(height.value)};
   if(!featureWorldSpan(room,proposed)||onApply(proposed)!==true){submitNote.textContent=tr(lang,'Opening not applied. Check wall range, other openings and furniture or fixed-column reserves. The design is unchanged.','لم تُطبّق الفتحة. تحقّق من امتداد الجدار والفتحات الأخرى وحيز الأثاث أو الأعمدة الثابتة. لم يتغيّر التصميم.');submitNote.dataset.error='true';}
  });
- f.append(fields,spanNote,submit,discard,submitNote);body.append(list,f);details.append(body);return details;
+ f.append(fields,spanNote,submit,discard,submitNote);body.append(list,f);details.append(body);
+ bindDraft(details,{type,wall,offset,width,sill,height},()=>editing,id=>{if(id!==null&&!features.some(a=>a.id===id))return false;editing=id;return true;},()=>{syncDoor();discard.hidden=!editing;submit.textContent=editing?tr(lang,'Save opening','حفظ الفتحة'):tr(lang,'Add opening','إضافة فتحة');});
+ return details;
 }
 export function drawRoomFeatures(plan,room,svg,lang){
  for(const a of room.features??[]){
@@ -107,7 +124,7 @@ export function mountRoomColumns({room,lang,onApply,onRemove,createId}){
    status.dataset.error='true';status.textContent=tr(lang,'Column not saved. Check room bounds, furniture, other columns and measured door/window reserves. The design is unchanged.','لم يُحفظ العمود. تحقّق من حدود الغرفة والأثاث والأعمدة الأخرى والمساحات المحجوزة للأبواب والنوافذ المقاسة. لم يتغيّر التصميم.');
   }
  });
- actions.append(submit,cancel);f.append(fields,actions,status);body.append(intro,list,make('p',{},tr(lang,'Up to 12 measured columns. Remove only if the obstruction is absent at the real site.','حتى ١٢ عموداً مقاساً. احذف العمود فقط إذا لم يكن العائق موجوداً في الموقع الفعلي.')),f);details.append(body);sync();return details;
+ actions.append(submit,cancel);f.append(fields,actions,status);body.append(intro,list,make('p',{},tr(lang,'Up to 12 measured columns. Remove only if the obstruction is absent at the real site.','حتى ١٢ عموداً مقاساً. احذف العمود فقط إذا لم يكن العائق موجوداً في الموقع الفعلي.')),f);details.append(body);sync();bindDraft(details,inputs,()=>editing,id=>{if(id!==null&&!columns.some(c=>c.id===id))return false;editing=id;return true;},sync);return details;
 }
 let columnHatchSequence=0;
 export function drawRoomColumns(plan,room,svg,lang){
@@ -149,7 +166,7 @@ export function mountRoomUtilities({room,lang,onApply,onRemove,createId}){
   row.append(description,edit,remove);list.append(row);
  }
  form.addEventListener('submit',e=>{e.preventDefault();if(!form.reportValidity()||submit.disabled)return;const point={id:editing??createId(),type:inputs.type.value,wall:inputs.wall.value,offsetMm:Number(inputs.offsetMm.value),heightMm:Number(inputs.heightMm.value)};if(onApply(point)!==true)status.textContent=tr(lang,'Point not saved. Check wall bounds and duplicate positions.','لم تُحفظ النقطة. تحقّق من حدود الجدار وتكرار المواضع.');});
- form.append(fields,submit,cancel,status);body.append(list,form);details.append(body);sync();return details;
+ form.append(fields,submit,cancel,status);body.append(list,form);details.append(body);sync();bindDraft(details,inputs,()=>editing,id=>{if(id!==null&&!points.some(p=>p.id===id))return false;editing=id;return true;},sync);return details;
 }
 export function drawRoomUtilities(plan,room,svg,lang){
  for(const u of room.utilities??[]){
@@ -196,5 +213,5 @@ export function mountRoomFootprint({room,lang,onApply}){
  }
  for(const f of [shape,corner,w,d])f.addEventListener('input',sync);
  form.addEventListener('submit',e=>{e.preventDefault();const n=draft();if(!validDraft(n))return;if(onApply(n)!==true)msg('Shape not applied. Check furniture, fixed columns, openings and utility markers against the measured missing corner. The design is unchanged.','لم يُطبّق الشكل. تحقق من الأثاث والأعمدة الثابتة والفتحات وعلامات الخدمات بالنسبة للزاوية الناقصة. لم يتغيّر التصميم.',true);else msg('Measured room shape saved in this design.','تم تطبيق شكل الغرفة المقاس في التصميم.');});
- form.append(fields,preview,apply,status);body.append(form);details.append(body);sync();return details;
+ form.append(fields,preview,apply,status);body.append(form);details.append(body);sync();bindDraft(details,{shape,corner,w,d},()=>null,id=>id===null,sync);return details;
 }

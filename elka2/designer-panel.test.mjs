@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,localRoomDimensionIntent,prepareLocalRoomDimension,approveLocalRoomDimension,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -1022,3 +1022,33 @@ assert.match(byClass(shoeQuotePanel,'designer-budget-note').textContent,/full bu
 shoeQuoteLang='ar';shoeQuotePanel.setLanguage();assert.match(byClass(shoeQuotePanel,'designer-review-note').textContent,/توريد الخزانة والإكسسوارات والتثبيت والتركيب غير مسعّر/);
 await byClass(shoeQuotePanel,'designer-preview').click();await byClass(shoeQuotePanel,'designer-apply').click();assert.equal(shoeQuoteApplied,1);
 console.log('PASS shoe-storage current/proposed actual EN/AR unquoted scope preserved through synthetic unrelated finish review/approval.');
+
+// Measured room resize is a single local manual geometry change; site
+// coordinates and every furniture record must remain unchanged.
+for(const [phrase,key,mm] of [['Set room width to 5200 mm','w',5200],['غيّر عرض الغرفة إلى ٥٢٠ سم','w',5200],['حدد ارتفاع الغرفة إلى ۲۸۰ سم','h',2800],['Change the room depth to 410 cm','d',4100]])assert.deepEqual(localRoomDimensionIntent(phrase),{key,valueMm:mm});
+for(const phrase of ['Set room width to 5200','Set room width to 5.2 m','Set room width to 5200 mm and depth to 4000 mm','do not change room width to 5200 mm','resize entire room'])assert.equal(localRoomDimensionIntent(phrase),null);
+let roomEditProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'room-fixed-piece',x:1000,z:0}});
+roomEditProject=applyEdit(roomEditProject,{op:'room',patch:{features:[{id:'fixed-window',type:'window',wall:'north',offsetMm:3000,widthMm:750,heightMm:900,sillMm:1000}],utilities:[{id:'fixed-electric',type:'electrical',wall:'north',offsetMm:2000,heightMm:800}]}});
+const roomEditOrig=structuredClone(roomEditProject);let roomLang='en',roomCommits=0,roomProvider=0,roomSelected;
+const roomEditPanel=mountDesignerPanel({root:doc,getProject:()=>roomEditProject,getLanguage:()=>roomLang,getDesignContext:()=>({selectedId:roomSelected,budgetJOD:2000}),onLocalRoomDimension:r=>{roomEditProject=approveLocalRoomDimension(roomEditProject,r);roomCommits++;return true;},testOnly:true,service:{status:async()=>status('fixture',3),proposal:async()=>{roomProvider++;throw Error('no provider');}}});
+await roomEditPanel.refreshStatus();roomEditPanel.setDraftText('Set room width to 5200');assert.equal(byClass(roomEditPanel,'designer-request').disabled,true);await byClass(roomEditPanel,'designer-form').submit();assert.equal(roomProvider,0);
+roomEditPanel.setDraftText('Set room width to 5200 mm');await byClass(roomEditPanel,'designer-form').submit();
+assert.deepEqual(roomEditProject,roomEditOrig);assert.equal(roomCommits,0);
+assert.match(byClass(roomEditPanel,'local-finish-review').children[0].textContent,/ROOM DIMENSION · NOT AI/);
+assert.match(byClass(roomEditPanel,'local-finish-review').children[1].textContent,/Measured room Width: 5000 mm → 5200 mm/);
+assert.match(byClass(roomEditPanel,'local-finish-review').children[3].textContent,/No furniture, measured opening or utility point moves/);
+roomLang='ar';roomEditPanel.setLanguage();assert.match(byClass(roomEditPanel,'local-finish-review').children[1].textContent,/الغرفة المقاسة العرض: ٥٠٠٠ مم → ٥٢٠٠ مم/);
+await byClass(roomEditPanel,'local-finish-apply').click();assert.equal(roomCommits,1);assert.equal(roomEditProject.room.w,5200);assert.deepEqual(roomEditProject.pieces,roomEditOrig.pieces);assert.deepEqual(roomEditProject.room.features,roomEditOrig.room.features);assert.deepEqual(roomEditProject.room.utilities,roomEditOrig.room.utilities);assert.equal(roomProvider,0);
+const eastWindow=applyEdit(newProject('custom'),{op:'room',patch:{features:[{id:'east-window',type:'window',wall:'east',offsetMm:1000,widthMm:750,heightMm:900,sillMm:1000}]}});
+assert.throws(()=>prepareLocalRoomDimension(eastWindow,{key:'w',valueMm:5200}),/MEASURED_OPENING_MOVED/);
+const southUtility=applyEdit(newProject('custom'),{op:'room',patch:{utilities:[{id:'south-water',type:'water',wall:'south',offsetMm:1000,heightMm:300}]}});
+assert.throws(()=>prepareLocalRoomDimension(southUtility,{key:'d',valueMm:4200}),/MEASURED_UTILITY_MOVED/);
+const eastMounted=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'east-mounted',x:4550,z:1000,rotation:270,y:250}});
+assert.throws(()=>prepareLocalRoomDimension(eastMounted,{key:'w',valueMm:5200}));
+const notchRoom=applyEdit(newProject('custom'),{op:'room',patch:{notch:{corner:'south-east',w:1000,d:1000}}});
+assert.throws(()=>prepareLocalRoomDimension(notchRoom,{key:'w',valueMm:5200}),/NOTCH_REMEASURE_REQUIRED/);
+assert.equal(prepareLocalRoomDimension(notchRoom,{key:'h',valueMm:2800}).candidate.room.h,2800);
+assert.throws(()=>prepareLocalRoomDimension(roomEditProject,{key:'w',valueMm:1100}));
+const detachedRoom=prepareLocalRoomDimension(roomEditProject,{key:'w',valueMm:5400});detachedRoom.candidate.pieces[0].x+=10;assert.throws(()=>approveLocalRoomDimension(roomEditProject,detachedRoom));
+roomEditPanel.setDraftText('Set room height to 2800 mm');await byClass(roomEditPanel,'designer-form').submit();roomEditProject=applyEdit(roomEditProject,{op:'room',patch:{w:5300}});roomEditPanel.refresh();await byClass(roomEditPanel,'local-finish-apply').click();assert.equal(roomCommits,1);
+console.log('PASS exact local room resize EN/AR, no selected piece required, fixed furniture/site coordinates, measured opening/service/mount/notch/fit guards, stale/tamper rejection and no provider.');

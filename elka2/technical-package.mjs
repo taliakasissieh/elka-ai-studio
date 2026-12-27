@@ -1,3 +1,4 @@
+import {buildSiteSurvey} from './site-survey.mjs';
 import {wallMountingDimensions} from './wall-mounting.mjs';
 import {roomNotchRect,roomFloorRectangles,roomOutline,roomWallRuns} from './room-footprint.mjs';
 // Neutral technical review package. All files are derived from the same
@@ -34,7 +35,7 @@ export function storedZip(files){
  for(const bytes of [...locals,...central,end.bytes]){out.set(bytes,at);at+=bytes.length;}
  return out;
 }
-export function buildTechnicalPackage(project,budget=null){
+export function buildTechnicalPackage(project,budget=null,{includeSiteSurvey=false}={}){
  if(validate(project).length)throw Error('Valid editable project required');
  if(budget!==null&&!(Number.isFinite(budget)&&budget>0&&budget<=1000000))throw Error('Invalid budget');
  const p=structuredClone(project),q=estimate(p),b=bom(p),review=reviewProject(p,budget),lines=new Map(q.items.map(x=>[x.id,x]));
@@ -129,5 +130,6 @@ ${footprint?'Measured missing-corner footprint: the omitted area is outside the 
  }
  if(q.unquotedShelfThicknesses?.length)files[0].text+='Custom shelf board thickness is recorded as the actual concept panel envelope. Board, edging, machining and support verification are unquoted; no span/load approval. Supplier and factory review required.\n';
  if(railSchedule){files[0].text+='Custom rail center envelopes are visual-only placement intent, not drilling/hardware specifications. Supports, boring and fitting unquoted; factory review required.\n';files.push({name:'rail-envelopes.csv',text:railSchedule});}
+ if(includeSiteSurvey){const survey=buildSiteSurvey(p);files.push({name:'site-survey.csv',text:survey.csv},{name:'site-survey.json',text:json(survey.data)});files[0].text+='Optional measured site survey: exact wall-run offsets, openings, utility markers and column footprints. Surface areas are geometric only, not finish quantities or installation approval.\n';}
  return {filename:'elka-technical-review-'+p.id+'.zip',files,bytes:storedZip(files)};
 }
