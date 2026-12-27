@@ -33,7 +33,7 @@ function audit(brief,result){
   assert.ok([0,90,180,270].includes(o.review.orientationDegrees));
   assert.equal(o.review.measuredColumns,brief.columns.length);
   assert.deepEqual(o.estimate,estimate(p));
-  assert.equal(o.review.withinBudget,brief.budget==null?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true);
+  assert.equal(o.review.withinBudget,brief.budget==null?null:o.estimate.total>brief.budget?false:(hasUnquotedOptions(o.estimate)||o.estimate.excludedItems.some(x=>['wall-cladding','floating-media'].includes(x.type)))?null:true);
   assert.ok(o.review.clearances.length);
   for(const row of o.review.clearances){
    const piece=p.pieces.find(q=>q.id===row.component);

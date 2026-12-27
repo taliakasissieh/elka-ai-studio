@@ -1151,3 +1151,12 @@ assert.doesNotMatch(blindSelected,/appliance supply|estimate for this piece: 0|s
 blindVoice=applyEdit(blindVoice,{op:'update',id:'private-blind',patch:{worktop:{thicknessMm:40}}});
 assert.match(unquotedBlindCornerNote(blindVoice),/right access bay nominal width 500 millimetres with one hinged door 496 millimetres wide, shelves 1, quartz worktop 40 millimetres thick/);
 console.log('PASS blind-corner actual stationary front/bay/leaf/shelf/worktop EN/AR, excluded supply/hardware/install, selected readout not zero/appliance, no capacity approval.');
+
+// Mounted cladding readout uses actual physical wall contact and elevations.
+const mountedCladRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'wall-cladding',id:'private-mounted-clad',x:700,z:0,w:1200,d:40,h:2400,rotation:0}});
+const mountedCladEn=designSpeechSummary(mountedCladRoom,{estimate:estimate(mountedCladRoom)}),mountedCladAr=selectedFurnitureSpeechSummary(mountedCladRoom,{selectedId:'private-mounted-clad',lang:'ar-JO'});
+assert.match(mountedCladEn,/full modeled rear contact with the north wall, bottom elevation 0 and top elevation 2400 millimetres above room floor/);
+assert.match(mountedCladEn,/No structural mounting approval/);
+assert.match(mountedCladAr,/تلامس خلفي كامل في النموذج مع الجدار الشمالي، الحافة السفلية ٠ والعلوية ٢٤٠٠ مليمتر/);
+assert.doesNotMatch(mountedCladEn+mountedCladAr,/private-mounted-clad/);
+console.log('PASS actual mounted cladding wall-contact/elevation bilingual readout, no anchor/structural approval or private ID.');

@@ -261,7 +261,10 @@ export function unquotedPlinthNote(project,lang='en'){
 export function unquotedCladdingNote(project,lang='en'){
  const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),parts=[];
  for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
-  try{const v=claddingPlan(p);if(!v)continue;parts.push(ar?`وحدة كسوة ${n.format(parts.length+1)}: ${n.format(v.slatCount)} شريحة، لوح خلفي ${n.format(v.backingThicknessMm)} مليمتر وسماكة الشرائح ${n.format(v.slatThicknessMm)} مليمتر`:`Cladding unit ${n.format(parts.length+1)}: ${n.format(v.slatCount)} slats, ${n.format(v.backingThicknessMm)} millimetre backing and ${n.format(v.slatThicknessMm)} millimetre slat thickness`);}catch{}
+  try{const v=claddingPlan(p);if(!v)continue;let note=ar?`وحدة كسوة ${n.format(parts.length+1)}: ${n.format(v.slatCount)} شريحة، لوح خلفي ${n.format(v.backingThicknessMm)} مليمتر وسماكة الشرائح ${n.format(v.slatThicknessMm)} مليمتر`:`Cladding unit ${n.format(parts.length+1)}: ${n.format(v.slatCount)} slats, ${n.format(v.backingThicknessMm)} millimetre backing and ${n.format(v.slatThicknessMm)} millimetre slat thickness`;
+   const run=rearWallContact(project.room,p),walls={north:['north wall','الجدار الشمالي'],south:['south wall','الجدار الجنوبي'],west:['west wall','الجدار الغربي'],east:['east wall','الجدار الشرقي'],'notch-horizontal':['horizontal inner return','الجدار الداخلي الأفقي للزاوية المستقطعة'],'notch-vertical':['vertical inner return','الجدار الداخلي العمودي للزاوية المستقطعة']},wall=walls[run?.id];
+   if(wall){const lo=p.y??0,hi=lo+p.h;note+=ar?`؛ تلامس خلفي كامل في النموذج مع ${wall[1]}، الحافة السفلية ${n.format(lo)} والعلوية ${n.format(hi)} مليمتر من أرض الغرفة`:`; full modeled rear contact with the ${wall[0]}, bottom elevation ${n.format(lo)} and top elevation ${n.format(hi)} millimetres above room floor`;}
+   parts.push(note);}catch{}
  }
  if(!parts.length)return '';
  return parts.join(ar?'؛ ':'. ')+'. '+(ar?'توريد الكسوة وتركيبها وتثبيتها غير مسعّر؛ يلزم تحقق وتسعير المورد والمصنع والموقع. لا اعتماد للتثبيت الإنشائي، ولا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'Cladding supply, installation and mounting are unquoted, requiring separate supplier, factory and site verification and pricing. No structural mounting approval; full budget fit cannot be confirmed.');

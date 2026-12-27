@@ -395,6 +395,11 @@ export function validateManualFloatingMediaPreservation(original,result){
  const warnings=project=>new Set(project.pieces.filter(manualFloatingMedia).flatMap(p=>cabinetOperationClearance(project,p.id,{door:1,drawer:1}).warnings.map(w=>canonical([p.id,w.part,w.code,w.targetId??null]))));
  const existing=warnings(original);
  for(const w of warnings(result))if(!existing.has(w))fail('manual floating-media would gain a new modeled operation obstruction');
+ if(!before.length)return;
+ const access=project=>new Map(reviewProject(project).clearances.filter(c=>c.code==='STORAGE_FRONT_ACCESS'&&project.pieces.some(p=>p.id===c.pieceId&&manualFloatingMedia(p))).map(c=>[c.pieceId,c.mm]));
+ const old=access(original),next=access(result);
+ for(const [id,gap] of next)if(gap<800&&gap<(old.get(id)??800))fail('manual floating-media would lose measured front access');
+
 }
 const manualDressingIsland=p=>p.type==='dressing-island';
 export function validateDressingIslandQuote(project,quote){
@@ -568,7 +573,7 @@ export function layoutCandidates(project){
   // same immutable internal component array; no per-variant expansion.
   const geometryFor=({option,storageIntent,frontPreference},index)=>{
     if(cooktopWindowAdjacency(option.project.pieces,option.project.room).length)return [];
-    if(option.project.pieces.some(manualDressingIsland)||option.project.pieces.some(manualShoeStorage)||option.project.pieces.some(manualBlindCorner)||project.pieces.some(manualBlindCorner)||project.pieces.some(manualShoeStorage)||project.pieces.some(manualBlindCorner)||project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
+    if(option.project.pieces.some(manualCladding)||option.project.pieces.some(manualFloatingMedia)||option.project.pieces.some(manualDressingIsland)||option.project.pieces.some(manualShoeStorage)||option.project.pieces.some(manualBlindCorner)||project.pieces.some(manualBlindCorner)||project.pieces.some(manualShoeStorage)||project.pieces.some(manualBlindCorner)||project.pieces.length+option.project.pieces.length>68||canonical(option.project.room)!==roomRevision)return [];
     try{validateWallMounting(project,option.project,true);}catch{return [];}
     const componentAliases=option.project.pieces.map((piece,i)=>{
       const copy={...piece};
@@ -596,7 +601,7 @@ export function layoutCandidates(project){
   if(['dressing','dining','bedroom','living','office','entryway'].includes(project.kind)){
     const geometrySignature=g=>canonical(g.componentAliases.map(({piece:{id,finish,...piece}})=>canonical(piece)).sort());
     const signatures=new Set(geometries.map(geometrySignature));
-    const luxuryOptions=planOptions({...brief,style:'luxury'},{allowBlindCorner:false});
+    const luxuryOptions=planOptions({...brief,style:'luxury'},{allowBlindCorner:false,allowArchitecturalMedia:false});
     if(project.kind==='dining'){
       // The formal service/display programme adds purposeful editable
       // storage and seating; prefer it over a second small table variant.

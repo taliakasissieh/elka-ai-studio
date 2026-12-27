@@ -12,11 +12,20 @@ function at(run,spec,start,id){
 function checked(project,p){if(!p)return null;try{return {piece:p,nextProject:applyEdit(project,{op:'add',piece:p})}}catch{return null;}}
 export function proposeCladdingTap(project,spec,id,x,z,{fixedRotation=false}={}){
  if(!['wall-cladding','floating-media'].includes(spec?.type)||![x,z].every(Number.isFinite))return null;
- const candidates=roomWallRuns(project.room).filter(r=>r.widthMm>=spec.w&&(!fixedRotation||rotationFor(r)===spec.rotation)).map(run=>{
+ // Resolve the actual nearest wall first. A shorter or incompatible nearest
+ // wall must not silently redirect the tap onto a neighbouring run.
+ const candidates=roomWallRuns(project.room).map(run=>{
   const axis=axisFor(run),along=(axis==='x'?x:z)-run[axis],distance=Math.abs(axis==='x'?z-run.z:x-run.x);return {run,along,distance};
  }).filter(r=>r.along>=0&&r.along<=r.run.widthMm&&r.distance<=200).sort((a,b)=>a.distance-b.distance);
- if(!candidates.length||candidates[1]&&Math.abs(candidates[1].distance-candidates[0].distance)<1)return null;
- const {run,along}=candidates[0];return checked(project,at(run,spec,Math.round(along-spec.w/2),id));
+ // Real plan clicks are quantized to screen pixels. Do not resolve a
+ // near tie (under 20 mm) to an arbitrary wall at a corner.
+ if(!candidates.length||candidates[1]&&Math.abs(candidates[1].distance-candidates[0].distance)<20)return null;
+ const {run,along}=candidates[0];
+ if(run.widthMm<spec.w||(fixedRotation&&rotationFor(run)!==spec.rotation))return null;
+ // A tap near an unambiguous wall end means flush to that measured end,
+ // not an impossible centered footprint extending beyond the same run.
+ const start=Math.max(0,Math.min(run.widthMm-spec.w,Math.round(along-spec.w/2)));
+ return checked(project,at(run,spec,start,id));
 }
 export function proposeQuickCladding(project,spec,id,{fixedRotation=false}={}){
  if(!['wall-cladding','floating-media'].includes(spec?.type))return null;

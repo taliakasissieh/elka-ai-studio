@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,localRoomDimensionIntent,prepareLocalRoomDimension,approveLocalRoomDimension,localWorktopIntent,prepareLocalWorktop,approveLocalWorktop,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,localRotationIntent,prepareLocalRotation,approveLocalRotation,localMoveIntent,prepareLocalMove,approveLocalMove,localRoomDimensionIntent,prepareLocalRoomDimension,approveLocalRoomDimension,localWorktopIntent,prepareLocalWorktop,approveLocalWorktop,localStorageIntent,prepareLocalStorage,approveLocalStorage,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -1110,3 +1110,28 @@ assert.match(byClass(blindQuotePanel,'designer-budget-note').textContent,/full b
 blindQuoteLang='ar';blindQuotePanel.setLanguage();assert.match(byClass(blindQuotePanel,'designer-review-note').textContent,/توريد الخزانة والإكسسوارات والتركيب غير مسعّر/);
 await byClass(blindQuotePanel,'designer-preview').click();await byClass(blindQuotePanel,'designer-apply').click();assert.equal(blindQuoteApplied,1);
 console.log('PASS blind-corner current/proposed actual EN/AR unquoted scope preserved through synthetic unrelated finish review/approval.');
+
+// One exact selected shelf or drawer count. Actual interior geometry and
+// all unrelated settings validated; custom array or fixed type rejected.
+for(const [phrase,key,count] of [['Set selected shelf count to 3','shelves',3],['غيّر عدد رفوف القطعة المحددة إلى ٣','shelves',3],['Set selected drawer count to 2','drawers',2],['حدد عدد أدراج القطعة المحددة إلى ۲','drawers',2]])assert.deepEqual(localStorageIntent(phrase),{key,count});
+for(const phrase of ['Set selected shelves to many','Set selected shelf count to 3.5','Set selected shelf count to 3 and drawers to 2','Set selected drawer count to two'])assert.equal(localStorageIntent(phrase),null);
+let storageProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'storage-piece',x:500,z:500,w:900,finish:'walnut'}}),storageSelected='storage-piece',storageLang='en',storageCommits=0,storageCalls=0;
+const storageBase=structuredClone(storageProject);
+const storagePanel=mountDesignerPanel({root:doc,getProject:()=>storageProject,getLanguage:()=>storageLang,getDesignContext:()=>({selectedId:storageSelected,budgetJOD:4000}),onLocalStorage:r=>{storageProject=approveLocalStorage(storageProject,storageSelected,r);storageCommits++;return true;},service:{status:async()=>status('fixture',3),proposal:async()=>{storageCalls++;throw Error('no provider');}},testOnly:true});
+await storagePanel.refreshStatus();storagePanel.setDraftText('Set selected shelf count to 3.5');assert.equal(byClass(storagePanel,'designer-request').disabled,true);await byClass(storagePanel,'designer-form').submit();assert.equal(storageCalls,0);
+storagePanel.setDraftText('Set selected shelf count to 99');await byClass(storagePanel,'designer-form').submit();assert.equal(storageCommits,0);assert.equal(byClass(storagePanel,'local-finish-review').hidden,true);
+storagePanel.setDraftText('Set selected shelf count to 2');await byClass(storagePanel,'designer-form').submit();assert.deepEqual(storageProject,storageBase);assert.equal(storageCommits,0);
+assert.match(byClass(storagePanel,'local-finish-review').children[0].textContent,/STORAGE REVIEW · NOT AI/);
+assert.match(byClass(storagePanel,'local-finish-review').children[1].textContent,/Shelf count: 1 → 2/);
+storageLang='ar';storagePanel.setLanguage();assert.match(byClass(storagePanel,'local-finish-review').children[1].textContent,/عدد الرفوف: ١ → ٢/);
+await byClass(storagePanel,'local-finish-apply').click();assert.equal(storageCommits,1);assert.equal(interiorFor(storageProject.pieces[0]).shelves,2);
+assert.equal(storageProject.pieces[0].h,storageBase.pieces[0].h);assert.equal(storageCalls,0);
+const storageTamper=prepareLocalStorage(storageProject,'storage-piece',{key:'shelves',count:3});storageTamper.candidate.pieces[0].x+=1;assert.throws(()=>approveLocalStorage(storageProject,'storage-piece',storageTamper));
+storagePanel.setDraftText('غيّر عدد رفوف القطعة المحددة إلى ٣');await byClass(storagePanel,'designer-form').submit();storageSelected='missing';storagePanel.refresh();await byClass(storagePanel,'local-finish-apply').click();assert.equal(storageCommits,1);
+const fixedStorage=applyEdit(newProject('custom'),{op:'add',piece:{type:'desk',id:'fixed-desk',x:500,z:500}});assert.throws(()=>prepareLocalStorage(fixedStorage,'fixed-desk',{key:'drawers',count:2}));
+const drawerStorage=applyEdit(newProject('custom'),{op:'add',piece:{type:'drawer',id:'drawer-storage',x:500,z:500}});
+const drawerCandidate=prepareLocalStorage(drawerStorage,'drawer-storage',{key:'drawers',count:2});
+assert.equal(interiorFor(drawerCandidate.candidate.pieces[0]).drawers,2);
+const customStorage=applyEdit(drawerStorage,{op:'update',id:'drawer-storage',patch:{drawerOpeningHeightsMm:[231,271,251]}});
+assert.throws(()=>prepareLocalStorage(customStorage,'drawer-storage',{key:'drawers',count:2}),/CUSTOM_STORAGE_REQUIRES_EDITOR/);
+console.log('PASS exact EN/AR selected shelf/drawer counts, actual geometry, fixed/custom array rejection, detached quote review, explicit one revision, stale/tamper/no provider.');

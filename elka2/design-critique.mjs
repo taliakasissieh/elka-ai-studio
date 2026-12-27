@@ -78,7 +78,7 @@ function quoteScope(project,q,budget){
  const unquoted=Object.entries(q).filter(([k,v])=>k.startsWith('unquoted')&&Array.isArray(v)&&v.length).map(([code,v])=>({code,count:v.length}));
  const illustrative=[];
  if(project.pieces.some(p=>p.type==='bed'))illustrative.push('BEDDING_NOT_QUOTED');
- if(project.pieces.some(p=>['media-wall','tv'].includes(p.type)))illustrative.push('SCREEN_SUPPLY_EXCLUDED');
+ if(project.pieces.some(p=>['media-wall','tv','floating-media'].includes(p.type)))illustrative.push('SCREEN_SUPPLY_EXCLUDED');
  if(project.kind==='office'&&project.pieces.some(p=>['desk','shelving'].includes(p.type)))illustrative.push('OFFICE_ACCESSORIES_NOT_QUOTED');
  if(project.pieces.some(p=>['washer-space','dryer-space'].includes(p.type)))illustrative.push('LAUNDRY_APPLIANCE_SERVICES_UNVERIFIED');
  const excluded=q.excludedItems?.map(x=>({type:x.type,reason:x.reason}))??[];
@@ -97,6 +97,7 @@ export function critiqueDesign(project,input){
   access:{advisoryWarnings:advisory,clearances:gaps,...(dining?{dining}:{}),...(project.kind==='kitchen'?{kitchenPlacement:kitchenPlacementReview(project.pieces,project.room)}:{}),verifiedConnectedRoute:false},
   ...((project.room.utilities??[]).length?{utilityMarkers:{count:project.room.utilities.length,siteWarnings:review.checks.filter(c=>c.code==='UTILITY_POINT_COVERED'),connectionsVerified:false}}:{}),
   ...(project.room.notch?{footprint:{shape:'measured-missing-corner',notch:{...project.room.notch},usableFloorAreaMm2:project.room.w*project.room.d-project.room.notch.w*project.room.notch.d,verifiedConnectedRoute:false}}:{}),
+  ...(project.pieces.some(p=>['floating-media','wall-cladding'].includes(p.type))?{mountedComposition:{claddingPanels:count(project.pieces,'wall-cladding'),floatingCabinets:count(project.pieces,'floating-media'),glazedDisplays:project.pieces.filter(p=>p.type==='display'&&interiorFor(p)?.front==='glass').length,structuralApproval:false,installationQuoted:false,screenSupplied:false}}:{}),
   palette:paletteSummary(project.pieces),pricing:quoteScope(project,review.estimate,budgetJOD),aesthetics:{judgment:'human-review-required',score:null},limitations:scopeLimitations};
 }
 // Exact signatures ignore IDs and all presentation-only/finish data. Matching

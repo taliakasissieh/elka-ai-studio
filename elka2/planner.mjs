@@ -1129,7 +1129,7 @@ function laundryOptions(brief){
  if(chosen.length<3)for(const o of all){const s=signature(o);if(sig.has(s))continue;chosen.push(o);sig.add(s);if(chosen.length===3)break;}
  return chosen.map((o,i)=>({...o,review:{...o.review,recommended:i===0}}));
 }
-export function planOptions(brief,{allowBlindCorner=true}={}){
+function ordinaryPlanOptions(brief,{allowBlindCorner=true}={}){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen:(b,all)=>kitchen(b,all,allowBlindCorner),wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
@@ -1207,4 +1207,57 @@ export function planOptions(brief,{allowBlindCorner=true}={}){
   if(chosen.length<3)for(const o of all){const sig=signature(o);if(signatures.has(sig))continue;signatures.add(sig);chosen.push(o);if(chosen.length===3)break;}
   if(brief.kind==='kitchen'){const opt=all.find(o=>o.review.optionalBlindCorner),base=chosen.filter(o=>!o.review.optionalBlindCorner&&o.review.kitchenCompleteness.completeCore);if(opt&&base.length>=2&&!chosen.slice(2).some(o=>['island','galley-with-island'].includes(o.review.topology)))return finish([...base.slice(0,2),opt]);}
   return finish(chosen);
+}
+
+// A measured, optional mounted composition. It is intentionally not a model
+// macro: the two unquoted mounted families require explicit manual selection.
+const architecturalMediaEligible=b=>b.kind==='living'&&b.style==='luxury'&&b.w>=6000&&b.d>=4800&&b.h>=2500;
+const architecturalMediaWarnings=new Set(['UNQUOTED_FLUTED_CLADDING','UNQUOTED_FLOATING_MEDIA_MOUNTING']);
+function architecturalMediaRows(project){
+ const report=reviewProject(project);
+ if(report.counts.errors||report.checks.some(c=>c.severity==='warning'&&!architecturalMediaWarnings.has(c.code)))return null;
+ const rows=report.clearances.filter(c=>['SEATING_FRONT_ACCESS','STORAGE_FRONT_ACCESS','FLOATING_MEDIA_FRONT_ACCESS'].includes(c.code)).map(c=>({component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:c.code==='SEATING_FRONT_ACCESS'?500:800,meetsPlanningMinimum:c.mm>=(c.code==='SEATING_FRONT_ACCESS'?500:800)}));
+ // Require a separate explicit front clearance for the suspended cabinet;
+ // only physical floor envelopes/columns are considered, not a route approval.
+ for(const c of project.pieces.filter(c=>c.type==='floating-media')){
+  const row=clearancesForFront(project,c,{0:'south',90:'east',180:'north',270:'west'}[c.rotation],800);
+  if(!row?.meetsPlanningMinimum)return null;
+  if(!rows.some(r=>r.component===c.id))rows.push(row);
+ }
+ return rows.length&&rows.every(c=>c.meetsPlanningMinimum)?rows:null;
+}
+function architecturalMedia(b){
+ const center=w=>Math.floor((b.w-w)/2),sw=2600,fw=1800,fx=center(fw),z=b.d;
+ const display=x=>cabinet(item('display',x,z-420,{w:900,h:Math.min(2500,b.h-80),rotation:180}),{front:'glass',shelves:4,drawers:0});
+ const parts=[item('sofa',center(sw),0,{w:sw}),item('side-table',center(sw)-500,100),item('side-table',center(sw)+sw,100),
+  item('coffee-table',center(1500),1500,{w:1500,d:700}),item('lounge-chair',0,1800,{rotation:90}),item('lounge-chair',b.w-860,1800,{rotation:270}),
+  item('floating-media',fx,z-450,{w:fw,h:400,d:450,y:250,rotation:180,finish:'charcoal'}),
+  item('wall-cladding',fx-750,z-40,{w:700,h:2400,rotation:180}),item('wall-cladding',fx+fw+50,z-40,{w:700,h:2400,rotation:180}),
+  display(fx-1750),display(fx+fw+850)];
+ if(parts.some(c=>!c))return null;
+ return build(b,'architectural-media','Fluted and floating media salon','صالون بجدار مخدد ووحدة معلقة',
+  'Two tall fluted panels flank an independent suspended cabinet, with paired glazed displays and a sofa-and-chair conversation group. Cabinet and cladding supply, fixing and installation are unquoted; the screen is not supplied. Measured rear contact does not approve mounting or load.',
+  'لوحان مخددان يحيطان بوحدة معلقة مستقلة مع خزانتَي عرض زجاجيتين وجلسة كنبة وكرسيين. توريد الوحدة والكسوة والتثبيت والتركيب غير مسعّر؛ الشاشة غير مشمولة. تطابق الظهر المقاس لا يعتمد التثبيت أو الأحمال.',
+  parts,p=>{const rows=architecturalMediaRows(p);return rows?{topology:'architectural-media-lounge',clearances:rows,optionalArchitecturalMedia:true,claddingSupplyExcluded:true,floatingMediaSupplyExcluded:true,fullBudgetFitKnown:false,architecturalMediaConcept:{claddingPanels:2,floatingCabinets:1,displayCabinets:2,screenSupplied:false,structuralApproval:false}}:null;});
+}
+export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia=true}={}){
+ const ordinary=ordinaryPlanOptions(brief,{allowBlindCorner});
+ if(!allowArchitecturalMedia||!architecturalMediaEligible(brief)||ordinary.length!==3)return ordinary;
+ const mediaIndex=ordinary.findIndex(o=>o.review.topology==='media-lounge');
+ if(new Set(ordinary.map(o=>o.review.topology)).size!==3||mediaIndex<0||brief.budget!==undefined&&ordinary[mediaIndex].estimate.total>brief.budget)return ordinary;
+ const measured=brief.features!==undefined||brief.columns?.length;
+ const {features,columns,...source}=brief;
+ for(const angle of measured?[0,90,180,270]:[0]){
+  const local={...source,...(angle%180?{w:brief.d,d:brief.w}:{})};
+  if(!architecturalMediaEligible(local))continue;
+  let c=architecturalMedia(local);if(!c)continue;
+  if(measured){c=orientCandidate(c,brief,angle);if(!c)continue;}
+  const rows=architecturalMediaRows(c.project);if(!rows)continue;
+  if(brief.budget!==undefined&&c.estimate.total>brief.budget)continue;
+  Object.assign(c.review,{...(brief.columns?.length?{measuredColumns:brief.columns.length,notice:c.review.notice+' This is not a connected circulation guarantee.',noticeAr:c.review.noticeAr+' لا يضمن ذلك مسار حركة متصلاً.'}:{}),clearances:rows,withinBudget:null,pricedSubtotalWithinTarget:brief.budget===undefined?null:c.estimate.total<=brief.budget,fullBudgetFitKnown:false,budgetScope:'incomplete-baseline-reference',storageCount:c.project.pieces.filter(p=>['floating-media','display'].includes(p.type)).length,recommended:mediaIndex===0});
+  // Preserve the two independent ordinary alternatives. Never claim that
+  // the lower accounting subtotal is a cheaper total room cost.
+  return ordinary.map((o,i)=>i===mediaIndex?c:o);
+ }
+ return ordinary;
 }

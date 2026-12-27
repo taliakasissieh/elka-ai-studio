@@ -51,7 +51,7 @@ import {mountOperationControls,mountViewControls,mountBatchOperationControls,mou
 import {planBatchCabinetOperations} from './batch-operation.mjs';
 import {resolveOperablePart,planPickedCabinetOperation} from './part-operation.mjs';
 import {validateProposal,approveProposal,projectRevision} from './ai.mjs';
-import {mountDesignerPanel,approveLocalFinish,approveLocalDimension,approveLocalRotation,approveLocalMove,approveLocalRoomDimension,approveLocalWorktop} from './designer-panel.mjs';
+import {mountDesignerPanel,approveLocalFinish,approveLocalDimension,approveLocalRotation,approveLocalMove,approveLocalRoomDimension,approveLocalWorktop,approveLocalStorage} from './designer-panel.mjs';
 import {createReviewDesignerService} from './designer-service.mjs';
 import {createProjectShelf} from './project-shelf.mjs';
 import {parseConceptPackage,independentConceptCopy,MAX_CONCEPT_BYTES} from './project-import.mjs';
@@ -69,6 +69,7 @@ let configureLibrary=false,configuredPlacement=null;
 const catalogueFavorites=createCatalogueFavorites(CATALOG.map(c=>c.type));
 let walkState={active:false,blocked:false,reason:null,pose:null};
 let moveMode=false,planDrag=null,ignorePlanClickUntil=0,alignment=null;
+let groupPicking=false;
 let groupRotationPreview=null,groupCopyPreview=null,groupEdgePreview=null,groupDistributionPreview=null,groupFinishPreview=null,groupIds=new Set(),groupPreview=null,groupListRef=null,groupListLang=null;
 // Pure transient 2D viewing state, never persisted in a project or history.
 let planCamera=null,planCameraKey=null;
@@ -132,7 +133,7 @@ function showWorkspace(tab,{left=null,scroll=false,focus=false}={}){
  if(!['chat','design','details'].includes(tab))return false;
  if(tab!=='design'&&compactWorkspace()){cancelPlanDrag();endFrontPick();endWalk();}
  if(compactWorkspace()&&workspaceTab==='details'&&tab!=='details')reader.stop();
- workspaceTab=tab;if(left&&Object.hasOwn(workspaceNodes,left))leftTab=left;syncWorkspaceShell();if(leftTab==='history')refreshRevisionHistory(true);
+ workspaceTab=tab;if(left&&Object.hasOwn(workspaceNodes,left))leftTab=left;syncWorkspaceShell();syncGroupPickUI();if(leftTab==='history')refreshRevisionHistory(true);
  if(tab==='design'&&project&&!$('#studio').hidden)requestAnimationFrame(()=>{if(designVisible())renderViews()});
  const panel=$('#workspace-'+tab);
  if(scroll)panel?.scrollIntoView({block:'start',behavior:'auto'});
@@ -450,7 +451,7 @@ function drawPlan(){
  }
  // The plan marks only the actual glass-front edge; the cabinet carcass retains its finish.
  if(glazing?.color){const inset=18,edge=piece.rotation===90?[b.x+b.w-inset,b.z,b.x+b.w-inset,b.z+b.d]:piece.rotation===180?[b.x,b.z+inset,b.x+b.w,b.z+inset]:piece.rotation===270?[b.x+inset,b.z,b.x+inset,b.z+b.d]:[b.x,b.z+b.d-inset,b.x+b.w,b.z+b.d-inset];g.append(svg('line',{x1:edge[0],y1:edge[1],x2:edge[2],y2:edge[3],stroke:glazing.color,'stroke-width':36,'pointer-events':'none','data-glazing-front':'true','aria-hidden':'true'}));}
- const size=Math.max(38,Math.min(110,b.w*.15,b.d*.20));const txt=svg('text',{x:b.x+b.w/2,y:b.z+b.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:upholstery?.profile==='linen-charcoal'?'#fbfaf7':'#222a22','pointer-events':'none'});txt.textContent=titleFor(piece);g.append(txt);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(piece.id)}});plan.append(g)}
+ const size=Math.max(38,Math.min(110,b.w*.15,b.d*.20));const txt=svg('text',{x:b.x+b.w/2,y:b.z+b.d/2,'font-size':size,'text-anchor':'middle','dominant-baseline':'middle',fill:upholstery?.profile==='linen-charcoal'?'#fbfaf7':'#222a22','pointer-events':'none'});txt.textContent=titleFor(piece);g.append(txt);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!pickGroupPiece(piece.id))choose(piece.id)}});plan.append(g)}
  const dims=[{x:p.room.w/2,y:-100,v:p.room.w+' mm'},{x:-110,y:p.room.d/2,v:p.room.d+' mm'}];for(const [i,d]of dims.entries()){const t=svg('text',{x:d.x,y:d.y,'text-anchor':'middle','font-size':75,fill:'#67716a',...(i?{transform:'rotate(-90 '+d.x+' '+d.y+')'}:{})});t.textContent=d.v;plan.append(t)}
  drawRoomFeatures(plan,p.room,svg,lang);
  drawRoomColumns(plan,p.room,svg,lang);
@@ -706,7 +707,7 @@ const groupUsable=()=>!!project&&mode==='plan'&&!pendingAdd&&!$('#studio').hidde
 const groupBoxes=()=>Array.from($('#plan-group-pieces')?.querySelectorAll('input[data-piece-id]')??[]);
 function clearGroupPreview(){groupPreview=null;$('#plan')?.querySelectorAll('.plan-group-ghost').forEach(el=>el.remove());const apply=$('#plan-group-apply');if(apply)apply.disabled=true;}
 function resetGroup(close=false){
- clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();groupIds.clear();groupListRef=null;
+ groupPicking=false;clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();groupIds.clear();groupListRef=null;
  $('#plan')?.querySelectorAll('.plan-group-member').forEach(el=>el.remove());
  for(const input of groupBoxes())input.checked=false;
  const panel=$('#plan-group-controls');if(panel&&close)panel.open=false;
@@ -714,6 +715,41 @@ function resetGroup(close=false){
  groupStatus('Choose at least two pieces and enter the exact movement.','اختر قطعتين على الأقل وأدخل مقدار النقل بدقة.');
  syncGroupButtons();
 }
+function syncGroupPickUI(){
+ const panel=$('#plan-group-controls'),toggle=$('#plan-group-pick-toggle'),banner=$('#plan-group-pick-banner'),clear=$('#plan-group-clear-members');if(!toggle||!banner)return;
+ const enabled=groupUsable()&&!!panel?.open&&designVisible();
+ if(!enabled)groupPicking=false;
+ toggle.disabled=!enabled;toggle.setAttribute('aria-pressed',String(groupPicking));
+ clear.disabled=!groupUsable()||!panel?.open||!groupIds.size;
+ banner.hidden=!groupPicking;
+ $('#plan-group-pick-banner-text').textContent=tr(groupIds.size+' of 20 selected · Tap furniture to select or deselect.',groupIds.size+' من ٢٠ محددة · المس الأثاث لتحديده أو إلغاء تحديده.');
+ const plan=$('#plan');plan.dataset.groupPicking=String(groupPicking);
+ for(const g of plan.querySelectorAll('[data-piece]'))g.setAttribute('aria-pressed',String(groupPicking?groupIds.has(g.dataset.piece):g.dataset.piece===selected));
+}
+function changeGroupMembership(id,checked){
+ if(!groupUsable()||!$('#plan-group-controls')?.open||!project.pieces.some(p=>p.id===id))return false;
+ if(checked&&groupIds.size>=20&&!groupIds.has(id)){for(const box of groupBoxes())box.checked=groupIds.has(box.dataset.pieceId);syncGroup();return false;}
+ checked?groupIds.add(id):groupIds.delete(id);
+ for(const box of groupBoxes())box.checked=groupIds.has(box.dataset.pieceId);
+ clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();syncGroup();return true;
+}
+function pickGroupPiece(id){
+ if(!groupPicking)return false;
+ if(!groupUsable()||!designVisible()||!$('#plan-group-controls')?.open){syncGroupPickUI();return false;}
+ if(id&&!changeGroupMembership(id,!groupIds.has(id)))$('#plan-group-pick-banner-text').textContent=tr('20 piece limit. Deselect one before adding another.','الحد الأقصى ٢٠ قطعة. ألغِ تحديد قطعة قبل إضافة أخرى.');
+ return true;
+}
+$('#plan-group-pick-toggle')?.addEventListener('click',()=>{
+ if(!groupUsable()||!designVisible()||!$('#plan-group-controls').open)return;
+ groupPicking=!groupPicking;syncGroupPickUI();
+ if(groupPicking)$('#plan-group-pick-banner').scrollIntoView({block:'start',behavior:'auto'});
+});
+$('#plan-group-pick-exit')?.addEventListener('click',()=>{groupPicking=false;syncGroupPickUI();$('#plan-group-pick-toggle')?.focus({preventScroll:false});});
+$('#plan-group-clear-members')?.addEventListener('click',()=>{
+ if(!groupUsable()||!$('#plan-group-controls').open)return;
+ groupIds.clear();for(const box of groupBoxes())box.checked=false;
+ clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();syncGroup();
+});
 function groupFields(){
  const read=id=>{const v=$(id)?.value??'';return v.trim()===''?NaN:Number(v);};
  return {ids:groupBoxes().filter(el=>el.checked).map(el=>el.dataset.pieceId),dx:read('#plan-group-dx'),dz:read('#plan-group-dz')};
@@ -726,6 +762,10 @@ function syncGroupFinish(){
  const n=groupFields().ids.length,eligible=groupUsable()&&$('#plan-group-controls')?.open&&n>=2&&n<=20;select.disabled=preview.disabled=!eligible;
  if(groupFinishPreview&&!freshGroupFinish(groupFinishPreview))clearGroupFinishPreview();
  const a=groupFinishPreview,r=a?.result;apply.disabled=!(eligible&&r?.valid&&r.changed);
+ const swatches=$('#plan-group-finish-swatches'),changes=$('#plan-group-finish-changes');
+ swatches?.setAttribute('aria-label',tr('Base finish swatches','عينات التشطيب الأساسي'));
+ for(const button of swatches?.querySelectorAll('[data-group-finish-swatch]')??[]){button.disabled=!eligible;button.setAttribute('aria-pressed',String(button.dataset.groupFinishSwatch===select.value));}
+ if(changes){changes.replaceChildren();changes.hidden=!(r?.valid&&r.changed);if(!changes.hidden){for(const c of r.changes){const p=project.pieces.find(p=>p.id===c.id);if(!p)continue;const row=make('li',{'data-group-finish-change':c.id}),label=make('span',{},titleFor(p)),before=finishes[String(c.before).replace(/^m-/,'')],after=finishes[c.after];row.append(label,make('b',{},tr(before?.[0]??c.before,before?.[1]??c.before)+' → '+tr(after?.[0]??c.after,after?.[1]??c.after)));changes.append(row);}}}
  line.removeAttribute('data-before-jod');line.removeAttribute('data-after-jod');line.removeAttribute('data-price-delta');line.removeAttribute('data-changed-count');
  if(!r){line.textContent=tr('Choose 2–20 pieces, then preview the proposed base finish.','اختر من ٢ إلى ٢٠ قطعة، ثم عاين التشطيب الأساسي المقترح.');return;}
  if(!r.valid){line.textContent=tr('Finish preview unavailable. No furniture was changed.','معاينة التشطيب غير متاحة. لم يتغيّر أي أثاث.');return;}
@@ -791,7 +831,7 @@ function syncGroupButtons(){
  for(const box of groupBoxes())box.disabled=!box.checked&&n>=20;
  for(const id of ['#plan-group-dx','#plan-group-dz']){const input=$(id);if(input)input.disabled=!groupUsable()||!panel?.open||n<2||n>20;}
  const preview=$('#plan-group-preview');if(preview)preview.disabled=!groupUsable()||!panel?.open||n<2||n>20||!validGroupDelta(f.dx)||!validGroupDelta(f.dz);
- syncGroupRotation();syncGroupCopy();syncGroupEdge();syncGroupDistribution();syncGroupFinish();
+ syncGroupRotation();syncGroupCopy();syncGroupEdge();syncGroupDistribution();syncGroupFinish();syncGroupPickUI();
 }
 function freshGroup(a){
  const f=groupFields();
@@ -849,9 +889,7 @@ $('#plan-group-controls')?.addEventListener('toggle',e=>{
 });
 $('#plan-group-pieces')?.addEventListener('change',e=>{
  const box=e.target.closest('input[data-piece-id]');if(!box||!groupUsable())return;
- if(box.checked&&groupIds.size>=20&&!groupIds.has(box.dataset.pieceId))box.checked=false;
- if(box.checked)groupIds.add(box.dataset.pieceId);else groupIds.delete(box.dataset.pieceId);
- clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();syncGroup();
+ if(!changeGroupMembership(box.dataset.pieceId,box.checked))box.checked=groupIds.has(box.dataset.pieceId);
 });
 for(const id of ['#plan-group-dx','#plan-group-dz'])for(const event of ['input','change'])$(id)?.addEventListener(event,()=>{clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();syncGroup();});
 $('#plan-group-preview')?.addEventListener('click',()=>{
@@ -872,6 +910,7 @@ $('#plan-group-edge-apply')?.addEventListener('click',()=>{const a=groupEdgePrev
 $('#plan-group-distribution-axis')?.addEventListener('change',()=>{clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupPreview();clearGroupFinishPreview();syncGroup();});
 $('#plan-group-distribution-preview')?.addEventListener('click',()=>{if(!groupUsable()||!$('#plan-group-controls').open)return;clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupPreview();clearGroupFinishPreview();const f=groupFields(),axis=$('#plan-group-distribution-axis').value;groupDistributionPreview={ref:project,primary:selected,ids:f.ids,axis,result:proposeGroupDistribution(project,f.ids,axis)};syncGroup();});
 $('#plan-group-distribution-apply')?.addEventListener('click',()=>{const a=groupDistributionPreview;if(!freshGroupDistribution(a)||!a.result.valid||!a.result.changed){clearGroupDistributionPreview();syncGroup();return;}const r=proposeGroupDistribution(project,a.ids,a.axis);if(!r.valid||!r.changed||JSON.stringify(r.nextProject)!==JSON.stringify(a.result.nextProject)){clearGroupDistributionPreview();syncGroup();status('Distribution preview expired. Design unchanged.','انتهت صلاحية معاينة التوزيع. لم يتغيّر التصميم.',true);return;}try{commit(r.nextProject);status('Group distribution applied in one design revision.','تم تطبيق توزيع المجموعة في مراجعة تصميم واحدة.');}catch{clearGroupDistributionPreview();syncGroup();status('Distribution not applied. Design unchanged.','لم يُطبّق التوزيع. لم يتغيّر التصميم.',true);}});
+for(const b of $$('#plan-group-finish-swatches [data-group-finish-swatch]'))b.addEventListener('click',()=>{if(b.disabled)return;const select=$('#plan-group-finish');select.value=b.dataset.groupFinishSwatch;select.dispatchEvent(new Event('change',{bubbles:true}));});
 $('#plan-group-finish')?.addEventListener('change',()=>{clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupFinishPreview();clearGroupPreview();syncGroup();});
 $('#plan-group-finish-preview')?.addEventListener('click',()=>{if(!groupUsable()||!$('#plan-group-controls').open)return;clearGroupRotationPreview();clearGroupCopyPreview();clearGroupEdgePreview();clearGroupDistributionPreview();clearGroupPreview();const f=groupFields(),finish=$('#plan-group-finish').value;groupFinishPreview={ref:project,primary:selected,ids:f.ids,finish,result:proposeBatchFinish(project,f.ids,finish)};syncGroup();});
 $('#plan-group-finish-apply')?.addEventListener('click',()=>{const a=groupFinishPreview;if(!freshGroupFinish(a)||!a.result.valid||!a.result.changed){clearGroupFinishPreview();syncGroup();return;}const r=proposeBatchFinish(project,a.ids,a.finish);if(!r.valid||!r.changed||JSON.stringify(r.nextProject)!==JSON.stringify(a.result.nextProject)){clearGroupFinishPreview();syncGroup();status('Finish preview expired. Design unchanged.','انتهت صلاحية معاينة التشطيب. لم يتغيّر التصميم.',true);return;}try{commit(r.nextProject);status('Group finish updated in one design revision.','تم تحديث تشطيب المجموعة في مراجعة تصميم واحدة.');}catch{clearGroupFinishPreview();syncGroup();status('Finish not applied. Design unchanged.','لم يُطبّق التشطيب. لم يتغيّر التصميم.',true);}});
@@ -927,7 +966,7 @@ $('#plan').addEventListener('pointerup',e=>{
 });
 for(const event of ['pointercancel','lostpointercapture'])$('#plan').addEventListener(event,e=>{if(planDrag?.pointerId===e.pointerId){cancelPlanDrag();planMoveHint('Movement cancelled. Design unchanged.','تم إلغاء النقل. لم يتغيّر التصميم.');}});
 window.addEventListener('blur',()=>{if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');});
-$('#plan').addEventListener('click',e=>{if(!project||performance.now()<ignorePlanClickUntil)return;if(pendingAdd){const q=point(e);if(q)place(pendingAdd,q.x,q.y);return;}const g=e.target.closest('[data-piece]');if(g)choose(g.dataset.piece);else choose(null)});
+$('#plan').addEventListener('click',e=>{if(!project||performance.now()<ignorePlanClickUntil)return;if(pendingAdd){const q=point(e);if(q)place(pendingAdd,q.x,q.y);return;}const g=e.target.closest('[data-piece]');if(pickGroupPiece(g?.dataset.piece))return;if(g)choose(g.dataset.piece);else choose(null)});
 $('#plan').addEventListener('dragover',e=>e.preventDefault());
 $('#plan').addEventListener('drop',e=>{e.preventDefault();if(!project)return;const type=e.dataTransfer.getData('text/plain');if(CATALOG.some(c=>c.type===type)){configuredPlacement=null;const q=point(e);if(q)place(type,q.x,q.y)}});
 function renderCatalog(){const box=$('#catalog'),filter=$('#search').value.trim().toLowerCase(),category=$('#catalog-category').value,scope=$('#catalog-scope').value;$('#catalog-configure-toggle').setAttribute('aria-pressed',String(configureLibrary));$('#catalog-configure-note').textContent=configureLibrary?tr('On · choose furniture, then set dimensions and finish.','مفعّل · اختر الأثاث ثم اضبط القياسات والخامة.'):tr('Off · choose furniture for standard placement.','غير مفعّل · اختر الأثاث للوضع القياسي.');box.replaceChildren();const sizeInputs=Object.fromEntries(['w','d','h'].map(k=>[k,$('#catalog-max-'+k)])),size=parseCatalogSizeLimits(Object.fromEntries(Object.entries(sizeInputs).map(([k,input])=>[k,input.value])));for(const [k,input]of Object.entries(sizeInputs)){if(input.validity.badInput&&!size.invalid.includes(k))size.invalid.push(k);input.setAttribute('aria-invalid',String(size.invalid.includes(k)));}const n=Object.keys(size.limits).length;$('#catalog-size-active').textContent=size.invalid.length?tr('Check input','تحقق من الإدخال'):n?tr(n+' active','حدود مفعّلة: '+n):'';$('#catalog-size-clear').disabled=!n&&!size.invalid.length;$('#catalog-size-status').textContent=size.invalid.length?tr('Enter whole millimetres from 1 to 20,000, or clear the field. No matches shown until corrected.','أدخل عدداً صحيحاً من ١ إلى ٢٠٠٠٠ مم، أو امسح الحقل. لن تُعرض نتائج حتى التصحيح.'):n?tr('Matching default dimensions only; actual room fit checked during placement.','تطابق القياسات الافتراضية فقط؛ تُفحص ملاءمة الغرفة الفعلية عند الوضع.'):'';const visible=size.invalid.length?[]:CATALOG.filter(c=>catalogueScopeMatches(c.type,scope,catalogueFavorites,project)&&catalogMatches(c,category)&&catalogSizeMatches(c,size.limits)&&[label(c),c.category,c.type].join(' ').toLowerCase().includes(filter));$('#catalog-count').textContent=tr(visible.length+' components',visible.length+' قطعة');if(!visible.length)box.append(make('p',{class:'muted'},size.invalid.length?tr('Correct size limits to see library results.','صحّح حدود القياسات لعرض نتائج المكتبة.'):tr('No matching references. Adjust or clear filters.','لا توجد قطع مرجعية مطابقة. عدّل المرشحات أو امسحها.')));for(const c of visible){const b=make('button',{type:'button','data-add':c.type,class:'catalog-item',draggable:!configureLibrary,'aria-pressed':pendingAdd===c.type});b.append(catalogCardContent(c,lang));const row=make('div',{class:'catalog-reference-row'}),favorite=make('button',{type:'button',class:'catalog-reference-favorite','data-catalog-favorite':c.type,'aria-pressed':String(catalogueFavorites.has(c.type)),'aria-label':tr('Favorite: ','المفضلة: ')+label(c)},catalogueFavorites.has(c.type)?'♥':'♡');favorite.addEventListener('click',()=>{const result=catalogueFavorites.toggle(c.type);$('#catalog-favorites-status').textContent=result.persisted?tr('Favorites saved on this device.','تم حفظ المفضلة على هذا الجهاز.'):tr('Favorites kept for this session only; device storage unavailable.','المفضلة محفوظة لهذه الجلسة فقط؛ تخزين الجهاز غير متاح.');renderCatalog();collectionFurniture?.refreshFavorites?.();($('[data-catalog-favorite='+c.type+']')??$('#catalog-scope')).focus({preventScroll:true});});b.addEventListener('click',()=>{if(configureLibrary){libraryConfigurator.show(project,c.type);return;}stopPlanMove();configuredPlacement=null;pendingAdd=c.type;mode='plan';showWorkspace('design',{scroll:compactWorkspace()});render();status(['wall-cladding','floating-media'].includes(c.type)?'Tap near a measured wall or use Quick place.':'Tap a clear position on the plan.',['wall-cladding','floating-media'].includes(c.type)?'المس قرب جدار مقاس أو استخدم الوضع السريع.':'المس مكاناً فارغاً على المخطط.')});b.addEventListener('dragstart',e=>{if(configureLibrary){e.preventDefault();return;}stopPlanMove();configuredPlacement=null;e.dataTransfer.setData('text/plain',c.type);pendingAdd=c.type;mode='plan';showWorkspace('design');renderViews()});row.append(b,favorite);box.append(row)}}
@@ -1305,10 +1344,10 @@ $('#import-concept-file').addEventListener('change',async e=>{
 
 const drawingPackage=mountDrawingPackage({getProject:()=>project,getSelected:()=>selected,getLanguage:()=>lang,validateProject:validate,labelFor:titleFor});
 $('#drawing-package-open').addEventListener('click',e=>{if(!drawingPackage.show(e.currentTarget))status('No valid editable project for a drawing bundle.','لا يوجد مشروع قابل للتعديل صالح لحزمة الرسومات.',true);});
-$('#export-technical').addEventListener('click',()=>{if(!project)return;try{const pkg=buildTechnicalPackage(project,activeBudget,{includeSiteSurvey:$('#technical-include-site-survey')?.checked===true});const url=URL.createObjectURL(new Blob([pkg.bytes],{type:'application/zip'}));const a=make('a',{href:url,download:pkg.filename});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Preliminary technical ZIP exported. Not for production; factory review required.','تم تصدير الملف التقني المبدئي. غير صالح للتصنيع؛ يلزم تدقيق المصنع.');}catch{status('Could not export the technical review package. Design unchanged.','تعذّر تصدير ملف المراجعة التقنية. لم يتغيّر التصميم.',true);}});
+$('#export-technical').addEventListener('click',()=>{if(!project)return;try{const pkg=buildTechnicalPackage(project,activeBudget,{includeSiteSurvey:$('#technical-include-site-survey')?.checked===true,includeMountedSchedule:$('#technical-include-mounted-schedule')?.checked===true});const url=URL.createObjectURL(new Blob([pkg.bytes],{type:'application/zip'}));const a=make('a',{href:url,download:pkg.filename});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Preliminary technical ZIP exported. Not for production; factory review required.','تم تصدير الملف التقني المبدئي. غير صالح للتصنيع؛ يلزم تدقيق المصنع.');}catch{status('Could not export the technical review package. Design unchanged.','تعذّر تصدير ملف المراجعة التقنية. لم يتغيّر التصميم.',true);}});
 $('#export').addEventListener('click',()=>{if(!project)return;const data={format:'ELKA-2.0-concept-v1',manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',project,...(validBudget(activeBudget)?{budgetJOD:activeBudget}:{}),estimate:estimate(project),review:reviewProject(project,activeBudget),bom:bom(project)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=make('a',{href:url,download:'elka-concept-'+project.id+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Concept package exported. Factory review required.','تم تصدير ملف التصميم المبدئي. يلزم تدقيق المصنع.')});
 document.addEventListener('keydown',e=>{if(!project||$('#studio').hidden||e.defaultPrevented||e.isComposing||e.keyCode===229||document.querySelector('dialog[open]'))return;if(e.target?.closest?.('input,select,textarea')||e.target?.isContentEditable)return;if(e.key==='Escape'&&frontPickEnabled){e.preventDefault();endFrontPick();$('#front-pick-toggle')?.focus({preventScroll:true});return;}if(e.key==='Escape'&&walkState.active){e.preventDefault();endWalk();$('#walk-toggle').focus({preventScroll:true});return;}if(e.key==='Escape'&&$('#plan-group-controls')?.open&&groupUsable()){e.preventDefault();resetGroup(true);return;}if(e.key==='Escape'&&alignment){e.preventDefault();clearAlignment();alignmentStatus('Alignment preview cancelled. Design unchanged.','تم إلغاء معاينة المحاذاة. لم يتغيّر التصميم.');return;}if(e.key==='Escape'&&moveMode){e.preventDefault();if(cancelPlanDrag()){planMoveHint('Movement cancelled. Design unchanged.','تم إلغاء النقل. لم يتغيّر التصميم.');}else stopPlanMove();return;}if(!e.altKey&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?travel(future,history):travel(history,future)}else if(!e.altKey&&!e.shiftKey&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();travel(future,history)}else if(e.key==='Escape'&&pendingAdd){e.preventDefault();pendingAdd=null;configuredPlacement=null;render();status('Placement cancelled.','تم إلغاء الإضافة.')}});
-window.addEventListener('resize',()=>{syncWorkspaceMore();designerView?.refreshDictation?.();if(frontPickEnabled&&!designVisible())endFrontPick();if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&(readerState==='speaking'||readerState==='paused'))reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
+window.addEventListener('resize',()=>{syncWorkspaceMore();syncGroupPickUI();designerView?.refreshDictation?.();if(frontPickEnabled&&!designVisible())endFrontPick();if(walkState.active&&!designVisible())endWalk();if(cancelPlanDrag())planMoveHint('Movement cancelled.','تم إلغاء النقل.');if(compactWorkspace()&&workspaceTab!=='details'&&(readerState==='speaking'||readerState==='paused'))reader.stop();if(project&&mode==='3d'&&designVisible())renderer.render(project,selected,viewOptions())});
 translate();
 presentationView=mountPresentation({renderPreview,getLanguage:()=>lang,onEdit:(next,details)=>{if(details?.notchDraft){showWorkspace('design');$('#notch-layout-comparison')?.querySelector('summary')?.focus({preventScroll:true});return;}if(details?.aiDraft){showWorkspace('chat',{left:'chat',scroll:true});return;}if(details?.existing){if(project?.id===next.id){mode=details.returnMode==='plan'?'plan':'3d';showWorkspace('design');renderViews();(details.walkPose&&walkState.active?$('#walk-capture'):mode==='plan'?$('#view-plan'):$('#view-3d'))?.focus({preventScroll:true})}return;}openTemplateProject(next,Number.isFinite(details?.budget)?details.budget:null,details?.draftNote??'');}});
 function renderCurrentDesign(initialView='room'){
@@ -1338,6 +1377,7 @@ designerView=mountDesignerPanel({
  onLocalMove:review=>{try{if(!project||selected!==review.selectedId)return false;const next=approveLocalMove(project,selected,review);commit(next);return true;}catch{return false;}},
  onLocalRoomDimension:review=>{try{if(!project)return false;const next=approveLocalRoomDimension(project,review);commit(next);return true;}catch{return false;}},
  onLocalWorktop:review=>{try{if(!project||selected!==review.selectedId)return false;const next=approveLocalWorktop(project,selected,review);commit(next);return true;}catch{return false;}},
+ onLocalStorage:review=>{try{if(!project||selected!==review.selectedId)return false;const next=approveLocalStorage(project,selected,review);commit(next);return true;}catch{return false;}},
  onPrepare:proposal=>validateProposal(project,proposal),
  onPreview:(candidate,title,details)=>presentationView.show(candidate,title,{...details,aiDraft:true}),
  onApply:(proposal,reviewed)=>{try{const next=approveProposal(project,proposal,reviewed);commit(next.project);return true;}catch(e){status('AI proposal was not applied: '+e.message,'لم يتم تطبيق اقتراح الذكاء الاصطناعي: '+e.message,true);return false;}}
