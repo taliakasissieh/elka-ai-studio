@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,estimate,bom,validate} from './model.mjs';
+import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
+const empty=()=>({...newProject('entryway'),pieces:[]});
+const add=(p,piece)=>applyEdit(p,{op:'add',piece});
+test('entry furniture uses actual facing direction and exact front-access targets',()=>{
+ let p=add(empty(),{id:'console',type:'console',x:0,z:0});
+ p=add(p,{id:'bench',type:'bench',x:0,z:950,rotation:180});
+ p=add(p,{id:'display',type:'display',x:4580,z:1000,rotation:270});
+ p=add(p,{id:'side',type:'side-table',x:3580,z:1200});
+ const before=JSON.stringify([p,estimate(p),bom(p)]),r=reviewProject(p),lookup=id=>r.clearances.find(c=>c.pieceId===id);
+ assert.deepEqual(lookup('console'),{pieceId:'console',direction:'south',mm:600,nearestId:'bench',code:'ENTRY_CONSOLE_FRONT_ACCESS'});
+ assert.deepEqual(lookup('bench'),{pieceId:'bench',direction:'north',mm:600,nearestId:'console',code:'ENTRY_BENCH_FRONT_ACCESS'});
+ assert.equal(lookup('display').direction,'west');assert.equal(lookup('display').mm,500);
+ assert.ok(r.checks.some(c=>c.code==='ENTRY_STORAGE_FRONT_ACCESS'&&c.thresholdMm===800&&c.valueMm===500));
+ const moved=applyEdit(p,{op:'update',id:'side',patch:{x:3280}});
+ assert.equal(reviewProject(moved).clearances.find(c=>c.pieceId==='display').mm,800);
+ assert.ok(!reviewProject(moved).checks.some(c=>c.code==='ENTRY_STORAGE_FRONT_ACCESS'));
+ assert.equal(JSON.stringify([p,estimate(p),bom(p)]),before);assert.deepEqual(r.estimate,estimate(p));
+});
+test('bench pressed against wall while facing wall reports zero access; cardinal rotation corrects',()=>{
+ let p=add(empty(),{id:'bench',type:'bench',x:1800,z:3550,rotation:0});
+ let r=reviewProject(p);assert.ok(r.checks.some(c=>c.code==='ENTRY_BENCH_FRONT_ACCESS'&&c.valueMm===0&&c.thresholdMm===REVIEW_THRESHOLDS.entryBenchAccessMm));
+ p=applyEdit(p,{op:'update',id:'bench',patch:{rotation:180}});
+ r=reviewProject(p);assert.equal(r.clearances[0].mm,3550);assert.ok(!r.checks.some(c=>c.code==='ENTRY_BENCH_FRONT_ACCESS'));
+});
+test('measured doorway reserve remains clear floor rather than false obstruction; window sill and real site obstacles respect geometry',()=>{
+ const features=[{id:'door',type:'door',wall:'south',offsetMm:0,widthMm:900,sillMm:0,heightMm:2100},{id:'window',type:'window',wall:'north',offsetMm:2000,widthMm:1200,sillMm:900,heightMm:1200}];
+ let p={...empty(),room:{...empty().room,features}};
+ p=add(p,{id:'console',type:'console',x:0,z:0});
+ p=add(p,{id:'bench',type:'bench',x:2000,z:0});
+ assert.deepEqual(validate(p),[]);
+ const r=reviewProject(p);assert.equal(r.clearances.find(c=>c.pieceId==='console').mm,3650);assert.equal(r.clearances.find(c=>c.pieceId==='bench').mm,3550);
+ assert.ok(r.checks.some(c=>c.code==='MEASURED_OPENINGS'));
+ const obstacle={x:100,z:800,w:200,d:100,h:200};
+ const site=reviewProject(p,null,{obstacles:[obstacle]});assert.equal(site.clearances.find(c=>c.pieceId==='console').mm,450);
+ assert.ok(site.checks.some(c=>c.code==='ENTRY_CONSOLE_FRONT_ACCESS'&&c.valueMm===450));
+ assert.throws(()=>add(p,{id:'blocking-door',type:'bench',x:0,z:3100}),/door/);
+ assert.throws(()=>add({...p,pieces:p.pieces.filter(x=>x.id!=='bench')},{id:'blocking-window',type:'display',x:2000,z:0}),/window/);
+ assert.deepEqual(p.room.features,features);
+});

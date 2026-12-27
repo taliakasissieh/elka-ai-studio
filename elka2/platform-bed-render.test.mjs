@@ -1,0 +1,23 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {newProject,applyEdit,platformBedPlan,bounds,estimate,bom,validate} from './model.mjs';import {geometry,detailGeometry} from './render.mjs';import {collectionConcept} from './collection-catalogue.mjs';import {materialMapKey} from './pbr-materials.mjs';import {photographicCameraPose,photographicViewInfo,fabricSurfacePlan} from './pbr.mjs';import {planOptions} from './planner.mjs';import{walkPoseValid}from './walk-camera.mjs';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} != ${b}`);
+test('actual measured platform/feet/mattress no headboard or bedding, profile affects base only, all rotations/sizes',()=>{
+ let count=0;
+ for(const [w,h,d] of [[1000,400,1900],[1900,520,2100],[2400,700,2400]])for(const rotation of [0,90,180,270]){
+ let original=null;
+ for(const upholsteryProfile of [undefined,'linen-ivory','boucle-taupe','linen-charcoal']){
+ const q=applyEdit(newProject('custom'),{op:'add',piece:{id:'bed',type:'platform-bed',w,h,d,x:900,z:600,rotation,finish:'walnut',...(upholsteryProfile?{upholsteryProfile}:{})}}),p=q.pieces[0],plan=platformBedPlan(p),snap=JSON.stringify([q,estimate(q),bom(q)]),mesh=geometry(q,null,.58,{styledFurniture:false}).filter(f=>f.id===p.id),b=bounds(p),theta=rotation*Math.PI/180,c=Math.cos(theta),s=Math.sin(theta),tx=b.x+b.w/2,tz=b.z+b.d/2,local=([x,y,z])=>[(x-tx)*c-(z-tz)*s,y,(x-tx)*s+(z-tz)*c];
+ assert.deepEqual(validate(q),[]);assert.deepEqual(mesh,detailGeometry(q,{focusId:p.id}).faces);assert.deepEqual(mesh,geometry(q,null,.58,{styledFurniture:true}).filter(f=>f.id===p.id));assert.equal(estimate(q).total,0);assert.ok(!mesh.some(f=>/headboard|bedding/.test(f.part)));
+ for(const member of plan.boxes){const fs=mesh.filter(f=>f.part===member.part),vs=fs.flatMap(f=>f.vs.map(local));assert.ok(fs.length);for(const [i,k] of [[0,'w'],[1,'h'],[2,'d']]){const center=member[['x','y','z'][i]];near(Math.min(...vs.map(v=>v[i])),center-member[k]/2);near(Math.max(...vs.map(v=>v[i])),center+member[k]/2);}for(const f of fs){near(Math.hypot(...f.n),1);assert.ok(f.vs.flat().every(Number.isFinite));if(f.vn)for(const n of f.vn)near(Math.hypot(...n),1);}count++;}
+ const base=mesh.filter(f=>f.part==='platform-base'),other=mesh.filter(f=>f.part!=='platform-base');assert.ok(base.every(f=>f.material===4));assert.equal(materialMapKey(4,p,'platform-mattress'),'linen');assert.ok(!fabricSurfacePlan(p,other.find(f=>f.part==='platform-mattress')));
+ if(original){assert.deepEqual(other,original.other);assert.deepEqual(base.map(({c,...f})=>f),original.base.map(({c,...f})=>f));assert.notDeepEqual(base.map(f=>f.c),original.base.map(f=>f.c));}else original={base,other};
+ assert.equal(JSON.stringify([q,estimate(q),bom(q)]),snap);
+ }}
+ console.log('actual platform board/support/mattress poses',count);assert.equal(count,288);
+});
+test('actual platform retreat eye-level measured pose all common aspect ratios',()=>{
+ const o=planOptions({kind:'bedroom',w:6000,d:5000,h:2700,style:'luxury',budget:12000}).find(o=>o.id==='platform-retreat');assert.ok(o);const p=o.project,snap=JSON.stringify([p,estimate(p),bom(p),geometry(p,null,.58)]);
+ for(const [width,height] of [[840,560],[880,560],[960,640],[1400,900]]){const opts={view:'room',width,height},pose=photographicCameraPose(p,opts),info=photographicViewInfo(p,opts),ctx=pose.platformBedroomContext;assert.equal(ctx.mode,'inside');assert.ok(pose.inside&&pose.fov<=84);assert.equal(pose.position[1],1.55);assert.ok(walkPoseValid(p,{x:pose.position[0]*1000,y:1550,z:pose.position[2]*1000,yaw:0,pitch:0}));assert.deepEqual(info.platformBedroomContext,ctx);assert.ok(ctx.visible[0]>=2&&ctx.cladding.length===1);}
+ assert.equal(JSON.stringify([p,estimate(p),bom(p),geometry(p,null,.58)]),snap);
+});
+test('new actual thumbnail provenance',()=>{const {project,piece}=collectionConcept('platform-bed'),manifest=JSON.parse(readFileSync(new URL('./assets/catalogue/manifest.json',import.meta.url))),entry=manifest.entries['platform-bed'],raw=readFileSync(new URL('./assets/catalogue/platform-bed.webp',import.meta.url));assert.equal(entry.faceCount,176);assert.deepEqual(entry.piece,piece);assert.equal(entry.priceJOD,estimate(project).total);assert.equal(entry.sha256,createHash('sha256').update(raw).digest('hex'));assert.match(entry.geometrySha256,/^[0-9a-f]{64}$/);assert.equal(detailGeometry(project,{focusId:piece.id}).faces.length,entry.faceCount); // Browser V8 and Node may serialize trig vertices at slightly different precision; browser generator verifies the exact rendered mesh.
+});

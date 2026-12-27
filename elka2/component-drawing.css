@@ -1,0 +1,53 @@
+.component-drawing-dialog{box-sizing:border-box;width:min(94vw,1120px);max-width:100%;max-height:92dvh;overflow:auto;padding:clamp(10px,2vw,24px);border:1px solid #b7a18c;background:#f8f5ed;color:#392a20;border-radius:14px;box-shadow:0 24px 80px #33231350}
+.component-drawing-dialog::backdrop{background:#241a12b8}
+.component-drawing-header{display:flex;gap:12px;justify-content:space-between;align-items:center;margin-bottom:10px}
+.component-drawing-header h2{margin:0;font-size:clamp(20px,3vw,30px)}
+.component-drawing-actions{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-block:8px}
+.component-drawing-actions label{display:grid;gap:4px;font-size:13px;font-weight:600;min-width:0;flex:1 1 140px}
+.component-drawing-dialog :is(button,select,a){min-height:44px;min-width:44px;box-sizing:border-box}
+.component-drawing-actions select{width:100%;background:#fffaf2;border:1px solid #b7a18c;padding:7px;color:#392a20}
+.component-drawing-actions a{display:inline-flex;align-items:center;text-decoration:none;padding:8px 12px;justify-content:center}
+.component-drawing-actions a[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+#component-drawing-paper{background:white;border:1px solid #d9ccba;padding:8px}
+#component-drawing-image{display:block;width:100%;height:auto;max-height:64dvh;object-fit:contain}
+#component-drawing-image[hidden]{display:none}
+.component-drawing-note{font-size:12px;line-height:1.5;margin:8px 0;overflow-wrap:anywhere}
+.component-drawing-dialog :is(button,select,a):focus-visible{outline:2px solid #6c4c31;outline-offset:2px}
+#component-drawing-open{min-height:44px;width:100%;margin:8px 0}
+@media(max-width:520px){.component-drawing-actions label{flex:1 0 100%}.component-drawing-actions :is(a,button){flex:1 1 130px}.component-drawing-dialog{max-height:94dvh}}
+@media print{
+ body:has(#component-drawing-dialog[open]) > :not(#component-drawing-dialog){display:none!important}
+ #component-drawing-dialog[open]{display:block!important;position:static!important;inset:auto!important;margin:0!important;padding:0!important;max-height:none!important;height:auto!important;width:100%!important;max-width:none!important;overflow:visible!important;background:white!important;border:0!important;box-shadow:none!important}
+ #component-drawing-dialog[open]::backdrop{display:none!important}
+ #component-drawing-dialog[open] > :not(#component-drawing-paper){display:none!important}
+ #component-drawing-paper{border:0;padding:0;break-inside:avoid}
+ #component-drawing-image{width:100%;height:auto;max-height:none;object-fit:contain}
+ #component-drawing-paper .component-drawing-note{color:black;font-size:9pt}
+}
+/* Measured elevation viewer: fit or inspect the same sheet, no re-render on zoom. */
+.room-elevation-zoom{display:flex;gap:8px;justify-content:flex-end;margin-block:8px}
+.room-elevation-zoom button[aria-pressed=true]{background:#664731;color:white}
+#room-elevation-paper{padding:8px;border:1px solid #d9ccba;background:white}
+.room-elevation-viewport{max-height:62dvh;overflow:auto;direction:ltr;overscroll-behavior:contain}
+.room-elevation-viewport:focus-visible{outline:2px solid #6c4c31;outline-offset:2px}
+#room-elevation-image{display:block;width:100%;height:auto;object-fit:contain;max-width:none}
+#room-elevation-image[hidden]{display:none}
+.room-elevation-viewport[data-zoom="2x"] #room-elevation-image{width:200%;max-width:none}
+#room-elevation-open{min-height:44px}
+@media print{
+ body:has(#room-elevation-dialog[open]) > :not(#room-elevation-dialog){display:none!important}
+ #room-elevation-dialog[open]{display:block!important;position:static!important;inset:auto!important;margin:0!important;padding:0!important;max-height:none!important;height:auto!important;width:100%!important;max-width:none!important;overflow:visible!important;background:white!important;border:0!important;box-shadow:none!important}
+ #room-elevation-dialog[open]::backdrop{display:none!important}
+ #room-elevation-dialog[open] > :not(#room-elevation-paper){display:none!important}
+ #room-elevation-paper{border:0;padding:0;break-inside:avoid}
+ .room-elevation-viewport{overflow:visible!important;max-height:none!important}
+ #room-elevation-image{width:100%!important;height:auto!important;max-height:none!important;object-fit:contain}
+ #room-elevation-paper .component-drawing-note{color:black;font-size:9pt}
+}
+#drawing-package-dialog{width:min(94vw,650px)}
+#drawing-package-dialog .drawing-package-items{font-size:14px;line-height:1.65;padding-inline-start:24px}
+.drawing-package-selection{display:flex;align-items:center;gap:10px;padding:8px;background:#f0e9dc;border:1px solid #d5c5ac;font-size:14px;line-height:1.45;min-height:44px}
+.drawing-package-selection[hidden]{display:none}
+.drawing-package-selection input{flex:none;width:22px;height:22px;accent-color:#63432d}
+#drawing-package-download{width:100%;min-height:44px}
+#drawing-package-status[data-error=true]{color:#9c3929;font-weight:650}

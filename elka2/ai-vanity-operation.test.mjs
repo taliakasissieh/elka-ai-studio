@@ -1,0 +1,85 @@
+// Synthetic model proposals only; actual shared vanity operation and quote.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,validate,estimate} from './model.mjs';
+import {cabinetOperationClearance,cabinetOperationPlan} from './cabinet-operation.mjs';
+import {proposalContract} from './ai-contract.mjs';
+import {approveProposal,projectRevision} from './ai.mjs';
+const vanityPiece={id:'private-vanity',type:'vanity',x:1000,z:500,w:1200,d:500,h:1800,rotation:0,finish:'oak'};
+const target={id:'private-target',type:'dresser',x:1000,z:1800,w:1200,d:500,h:900,rotation:0,finish:'oak'};
+const setup=(kind,room={w:4000,d:3000,h:2700})=>({...newProject(kind),room,pieces:[{...vanityPiece},{...target}]});
+const msg=edits=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'Adjust the vanity and arrival storage arrangement.'}}}]}});
+const move=(p,id,patch)=>applyEdit(p,{op:'update',id,patch});
+const warnings=p=>cabinetOperationClearance(p,vanityPiece.id,{door:0,drawer:1}).warnings;
+test('all project categories protect actual fixed vanity drawers from new and numerically worsening obstructions',()=>{
+ for(const kind of ['custom','office','bedroom','dressing','wardrobe','living','dining','entryway','kitchen','full']){
+   const p=setup(kind),rev=projectRevision(p),c=proposalContract(p);
+   assert.equal(cabinetOperationPlan(p.pieces[0]).drawers.length,3);
+   assert.equal(warnings(p).length,0);
+   assert.equal(c.context.currentDesign.vanityDrawerConceptCount,3);
+   assert.equal(c.context.currentDesign.vanityDrawerConcepts[0].component,'component-1');
+   assert.ok(!JSON.stringify(c.context).includes(vanityPiece.id)&&!JSON.stringify(c.context).includes(target.id));
+   const blocked=move(p,target.id,{z:1100});assert.deepEqual(validate(blocked),[]);
+   const wb=warnings(blocked);assert.equal(wb.length,3);assert.ok(wb.every(x=>x.obstructedTravelMm===200.38750000000005));
+   assert.throws(()=>c.read(msg([{op:'update',id:'component-2',patch:{z:1100}}]),p),/vanity drawer concept travel/);
+   const old=proposalContract(blocked,{allowRemove:true}),before=projectRevision(blocked);
+   assert.ok(old.context.currentDesign.vanityDrawerConcepts[0].warnings.every(x=>x.target==='component-2'&&x.obstructedTravelMm>0));
+   const worse=move(blocked,target.id,{z:1075}),ww=warnings(worse);
+   assert.deepEqual(ww.map(x=>x.part).sort(),wb.map(x=>x.part).sort());
+   assert.ok(ww.every(x=>x.obstructedTravelMm===225.38750000000005&&x.obstructedTravelMm>wb.find(b=>b.part===x.part).obstructedTravelMm));
+   assert.throws(()=>old.read(msg([{op:'update',id:'component-2',patch:{z:1075}}]),blocked),/vanity drawer concept travel/);
+   const better=old.read(msg([{op:'update',id:'component-2',patch:{z:1125}}]),blocked);
+   assert.ok(warnings(better.review.project).every(x=>x.obstructedTravelMm===175.38750000000005&&x.obstructedTravelMm<wb.find(b=>b.part===x.part).obstructedTravelMm));
+   const finish=old.read(msg([{op:'update',id:'component-1',patch:{finish:'white'}}]),blocked);
+   assert.equal(finish.review.project.pieces[0].finish,'white');assert.deepEqual(warnings(finish.review.project),wb);
+   assert.deepEqual(finish.review.estimate,estimate(finish.review.project));assert.deepEqual(approveProposal(blocked,finish.envelope,finish.review).project,finish.review.project);
+   const removed=old.read(msg([{op:'remove',id:'component-2'}]),blocked);
+   assert.equal(removed.review.project.pieces.length,1);assert.equal(warnings(removed.review.project).length,0);
+   assert.equal(projectRevision(blocked),before);assert.equal(projectRevision(p),rev);
+ }
+});
+test('vanity drawer sweeps into measured openings, room boundaries and rotated neighbor geometry are rejected by actual numeric deltas',()=>{
+ const room={w:4000,d:2500,h:2700,features:[{id:'private-opening',type:'door',wall:'south',offsetMm:1000,widthMm:900,sillMm:0,heightMm:2100}]};
+ const p={...setup('custom',room),pieces:[{...vanityPiece,z:700}]},c=proposalContract(p);
+ assert.equal(warnings(p).length,0);
+ const blocked=move(p,vanityPiece.id,{z:1000});assert.deepEqual(validate(blocked),[]);
+ assert.ok(warnings(blocked).every(w=>w.code==='POSSIBLE_OPENING_SWEEP'&&w.obstructedTravelMm===200.38750000000005));
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{z:1000}}]),p),/vanity drawer concept travel/);
+ const old=proposalContract(blocked);
+ assert.ok(old.context.currentDesign.vanityDrawerConcepts[0].warnings.every(w=>w.target==='opening-1'));
+ assert.ok(!JSON.stringify(old.context).includes('private-opening'));
+ assert.throws(()=>old.read(msg([{op:'update',id:'component-1',patch:{z:1025}}]),blocked),/vanity drawer concept travel/);
+ assert.equal(old.read(msg([{op:'update',id:'component-1',patch:{z:975}}]),blocked).review.project.pieces[0].z,975);
+ const boundary={...setup('custom',{w:4000,d:2500,h:2700}),pieces:[{...vanityPiece,z:1500}]};
+ assert.equal(warnings(boundary).length,0);
+ const wall=move(boundary,vanityPiece.id,{z:1900}),wallC=proposalContract(wall);
+ assert.ok(warnings(wall).every(w=>w.code==='POSSIBLE_ROOM_SWEEP'&&w.obstructedTravelMm===200.38750000000005));
+ assert.ok(wallC.context.currentDesign.vanityDrawerConcepts[0].warnings.every(w=>w.target==='room-boundary'));
+ assert.throws(()=>wallC.read(msg([{op:'update',id:'component-1',patch:{z:1925}}]),wall),/vanity drawer concept travel/);
+ assert.equal(wallC.read(msg([{op:'update',id:'component-1',patch:{z:1875}}]),wall).review.project.pieces[0].z,1875);
+ const rotated={...setup('custom'),pieces:[{...vanityPiece,rotation:90},{...target,x:2000,z:500,rotation:90}]},rot=proposalContract(rotated);
+ const rotBlocked=move(rotated,target.id,{x:1600});assert.deepEqual(validate(rotBlocked),[]);
+ assert.ok(warnings(rotBlocked).every(x=>x.obstructedTravelMm===200.38750000000005));
+ assert.throws(()=>rot.read(msg([{op:'update',id:'component-2',patch:{x:1600}}]),rotated),/vanity drawer concept travel/);
+ const rOld=proposalContract(rotBlocked,{allowRemove:true});
+ assert.throws(()=>rOld.read(msg([{op:'update',id:'component-2',patch:{x:1575}}]),rotBlocked),/vanity drawer concept travel/);
+ assert.equal(rOld.read(msg([{op:'update',id:'component-2',patch:{x:1625}}]),rotBlocked).review.project.pieces[1].x,1625);
+ const cleaned=rOld.read(msg([{op:'remove',id:'component-2'}]),rotBlocked);assert.equal(warnings(cleaned.review.project).length,0);
+ const noVanity={...rotBlocked,pieces:[rotBlocked.pieces[1]]},only=proposalContract(noVanity),{id,...newVanity}=rotBlocked.pieces[0];
+ assert.throws(()=>only.read(msg([{op:'add',piece:newVanity}]),noVanity),/vanity drawer concept travel/);
+});
+test('unsupported tiny vanity is not presented as operable and vanity interior settings remain unavailable',()=>{
+ const p={...setup('custom'),pieces:[{...vanityPiece,w:500,d:200,h:800}]};
+ assert.deepEqual(validate(p),[]);assert.equal(cabinetOperationPlan(p.pieces[0]).drawers.length,0);
+ const c=proposalContract(p);
+ assert.equal(c.context.currentDesign.vanityDrawerConceptCount,undefined);
+ assert.equal(c.context.currentDesign.vanityDrawerConcepts,undefined);
+ assert.throws(()=>c.read(msg([{op:'update',id:'component-1',patch:{interior:{front:'hinged',shelves:0,drawers:2,hanging:'none',panelMm:18}}}]),p),/interior configuration is not supported/);
+ const full={...p,pieces:[{...vanityPiece}]},f=proposalContract(full);
+ const manual=applyEdit(full,{op:'update',id:vanityPiece.id,patch:{w:500,d:200,h:800}});
+ assert.deepEqual(validate(manual),[]);assert.equal(cabinetOperationPlan(manual.pieces[0]).drawers.length,0);
+ for(const patch of [{w:500},{d:200},{h:800}])
+   assert.throws(()=>f.read(msg([{op:'update',id:'component-1',patch}]),full),/vanity drawer concept geometry must be preserved/);
+ const allowed=proposalContract(manual).read(msg([{op:'update',id:'component-1',patch:{finish:'white'}}]),manual);
+ assert.equal(allowed.review.project.pieces[0].finish,'white');
+});

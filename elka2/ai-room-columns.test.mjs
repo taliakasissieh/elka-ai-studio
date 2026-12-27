@@ -1,0 +1,63 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {newProject,applyEdit,estimate,bom,validate} from './model.mjs';
+import {proposalContract,finishCostOptions} from './ai-contract.mjs';
+import {approveProposal,projectRevision,layoutCandidates} from './ai.mjs';
+import {planOptions} from './planner.mjs';
+const tool=edits=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation:'Respect the measured room and preserve the existing design.'}}}]}});
+const column={id:'private-column-id',x:3800,z:1900,w:400,d:400};
+test('measured columns become opaque full-height AI constraints; ordinary edits preserve them and macro is disabled',()=>{
+ const original=newProject('kitchen'),p=applyEdit(original,{op:'room',patch:{columns:[column]}}),rev=projectRevision(p),focus={budgetJOD:7000,selectedComponentIndex:0};
+ assert.deepEqual(validate(p),[]);assert.deepEqual(estimate(p),estimate(original));assert.deepEqual(bom(p),bom(original));assert.deepEqual(layoutCandidates(p),[]);
+ const c=proposalContract(p,{allowRoomChange:true,allowRemove:true},focus);
+ assert.deepEqual(c.context.room.columns,[{id:'column-1',x:3800,z:1900,w:400,d:400}]);assert.match(c.context.measuredColumnInstruction,/full-height/);
+ assert.ok(!JSON.stringify(c.context).includes(column.id));assert.equal(c.context.layoutCandidates,undefined);
+ assert.equal(c.tool.function.parameters.properties.layoutCandidate,undefined);
+ const patch=c.tool.function.parameters.properties.edits.items.properties.patch.properties;
+ assert.equal(patch.columns,undefined);
+ const finish=c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),p),q=approveProposal(p,finish.envelope,finish.review).project;
+ assert.deepEqual(q.room.columns,p.room.columns);assert.deepEqual(q.pieces.slice(1),p.pieces.slice(1));assert.deepEqual(estimate(q),finish.review.estimate);
+ assert.deepEqual(finishCostOptions(p,{budgetJOD:7000}),finishCostOptions(original,{budgetJOD:7000}));
+ const wider=c.read(tool([{op:'room',patch:{w:5100}}]),p);
+ assert.deepEqual(wider.review.project.room.columns,p.room.columns);assert.equal(wider.review.project.room.w,5100);
+ assert.deepEqual(approveProposal(p,wider.envelope,wider.review).project,wider.review.project);
+ const island=p.pieces.findIndex(x=>x.type==='island'),alias='component-'+(island+1);
+ for(const edits of [[{op:'room',patch:{columns:[]}}],[{op:'room',patch:{columns:[{...column,x:0}]}}],[{op:'room',patch:{w:4100}}],[{op:'update',id:alias,patch:{x:2400}}],[{op:'add',piece:{type:'wall',w:400,d:400,h:700,x:3800,z:1900,y:1450,rotation:0,finish:'oak'}}]])
+  assert.throws(()=>c.read(tool(edits),p),/column|unexpected fields/i);
+ const forged=structuredClone(finish.review);forged.project.room.columns=[];
+ assert.throws(()=>approveProposal(p,finish.envelope,forged),/changed after review/);
+ assert.equal(projectRevision(p),rev);
+});
+test('guided measured-column options hand off exact canonical site geometry but AI layout macro remains disabled',()=>{
+ const b={kind:'kitchen',w:5000,d:4000,h:2700,style:'warm'};
+ const options=planOptions({...b,columns:[column]});assert.ok(options.length>0&&options.length<=3);
+ for(const option of options){assert.deepEqual(validate(option.project),[]);assert.deepEqual(option.project.room.columns,[column]);assert.deepEqual(option.estimate,estimate(option.project));assert.equal(option.review.measuredColumns,1);assert.deepEqual(layoutCandidates(option.project),[]);}
+ const chosen=options.find(o=>o.id==='galley')??options[0],p=chosen.project,rev=projectRevision(p),focus={budgetJOD:7000,selectedComponentIndex:0};
+ const c=proposalContract(p,{allowRoomChange:true,allowRemove:true},focus);
+ assert.deepEqual(c.context.room.columns,[{id:'column-1',x:3800,z:1900,w:400,d:400}]);
+ assert.ok(!JSON.stringify(c.context).includes(column.id));assert.equal(c.context.layoutCandidates,undefined);assert.match(c.context.measuredColumnInstruction,/manual guided comparison.*AI whole-room layout replacement macro remains disabled/);
+ const finish=c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),p),after=approveProposal(p,finish.envelope,finish.review).project;
+ assert.deepEqual(after.room,p.room);assert.deepEqual(after.pieces.slice(1),p.pieces.slice(1));assert.equal(after.pieces[0].id,p.pieces[0].id);assert.deepEqual(finish.review.estimate,estimate(after));
+ const fake=tool([]);fake.message.tool_calls[0].function.arguments.layoutCandidate='layout-1';assert.throws(()=>c.read(fake,p),/layout|unexpected fields/);
+ for(const columns of [[],[{...column,x:0}]])assert.throws(()=>c.read(tool([{op:'room',patch:{columns}}]),p),/unexpected fields/);
+ const manual=applyEdit(p,{op:'room',patch:{columns:[{...column,x:3810}]}});assert.notEqual(projectRevision(manual),rev);
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),manual),/changed/);
+ assert.throws(()=>approveProposal(manual,finish.envelope,finish.review),/stale/);assert.equal(projectRevision(p),rev);
+ assert.throws(()=>planOptions({...b,columns:null}),/measured room columns/i);
+ const strip=items=>items.map(o=>({...o,project:{...o.project,id:'fixed'}}));
+ assert.deepEqual(strip(planOptions(b)),strip(planOptions({...b,columns:[]})));
+ const base=newProject('kitchen');assert.equal(proposalContract(base).context.room.columns,undefined);
+});
+test('actual drawer warning target aliases measured columns and prevents worsened sweep without disclosing IDs',()=>{
+ const p={...newProject('custom'),room:{w:4000,d:3000,h:2700,columns:[{id:'private-column-sweep',x:1000,z:1400,w:500,d:500}]},pieces:[{id:'private-desk-fixture',type:'desk',x:1000,z:500,w:1600,d:700,h:750,rotation:0,finish:'oak'}]};
+ assert.deepEqual(validate(p),[]);
+ const c=proposalContract(p),warnings=c.context.currentDesign.deskDrawerConcepts[0].warnings;
+ assert.equal(warnings.length,3);assert.ok(warnings.every(w=>w.target==='column-1'&&w.obstructedTravelMm===287.25));
+ assert.ok(!JSON.stringify(c.context).includes('private-column-sweep')&&!JSON.stringify(c.context).includes('private-desk-fixture'));
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{z:550}}]),p),/desk drawer concept travel/);
+ const safer=c.read(tool([{op:'update',id:'component-1',patch:{z:450}}]),p);
+ assert.deepEqual(safer.review.project.room.columns,p.room.columns);
+ assert.ok(proposalContract(safer.review.project).context.currentDesign.deskDrawerConcepts[0].warnings.every(w=>w.target==='column-1'&&w.obstructedTravelMm===237.25));
+ const finish=c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),p);
+ assert.deepEqual(finish.review.project.room.columns,p.room.columns);
+});

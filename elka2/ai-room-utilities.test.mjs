@@ -1,0 +1,37 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {newProject,applyEdit,estimate,bom,validate} from './model.mjs';import {proposalContract,finishCostOptions} from './ai-contract.mjs';import {approveProposal,projectRevision,layoutCandidates} from './ai.mjs';import {compareDesigns,critiqueDesign} from './design-critique.mjs';
+const tool=(edits,explanation='Respect the measured wall markers and preserve the existing design.')=>({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits,explanation}}}]}});
+const utilities=[{id:'proposal-piece-1',type:'water',wall:'north',offsetMm:1400,heightMm:500},{id:'private-drain-point',type:'drain',wall:'north',offsetMm:1600,heightMm:200},{id:'private-electrical-point',type:'electrical',wall:'south',offsetMm:4900,heightMm:1100},{id:'private-ventilation-point',type:'ventilation',wall:'east',offsetMm:2200,heightMm:2200}];
+test('manual measured utility aliases are read-only and do not imply services, prices, physical obstructions or macro support',()=>{
+ const base=newProject('kitchen'),p=applyEdit(base,{op:'room',patch:{utilities}}),rev=projectRevision(p),focus={budgetJOD:7000,selectedComponentIndex:0};
+ assert.deepEqual(validate(p),[]);assert.deepEqual(estimate(p),estimate(base));assert.deepEqual(bom(p),bom(base));
+ assert.deepEqual(layoutCandidates(p),[]);
+ const c=proposalContract(p,{allowRoomChange:true,allowRemove:true},focus);
+ assert.deepEqual(c.context.room.utilities,utilities.map(({id,...u},i)=>({id:'utility-'+(i+1),...u})));
+ assert.match(c.context.measuredUtilityInstruction,/markers only/);
+ for(const u of utilities)assert.ok(!JSON.stringify(c.context).includes(u.id));
+ const fields=c.tool.function.parameters.properties.edits.items.properties.patch.properties;
+ assert.equal(fields.utilities,undefined);assert.equal(c.tool.function.parameters.properties.layoutCandidate,undefined);
+ const finish=c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),p),q=approveProposal(p,finish.envelope,finish.review).project;
+ assert.deepEqual(q.room.utilities,p.room.utilities);assert.deepEqual(q.pieces.slice(1),p.pieces.slice(1));assert.deepEqual(finish.review.estimate,estimate(q));
+ assert.deepEqual(finishCostOptions(p,focus),finishCostOptions(base,focus));
+ const wider=c.read(tool([{op:'room',patch:{w:5100}}]),p);assert.deepEqual(wider.review.project.room.utilities,utilities);
+ assert.throws(()=>c.read(tool([{op:'room',patch:{utilities:[]}}]),p),/unexpected fields/);
+ assert.throws(()=>c.read(tool([{op:'room',patch:{w:4800}}]),p));
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}],'Verified active supply is connected safely.'),p),/measured utilities/);
+ const forged=structuredClone(finish.review);forged.project.room.utilities=[];
+ assert.throws(()=>approveProposal(p,finish.envelope,forged),/changed after review/);
+ const edited=applyEdit(p,{op:'room',patch:{utilities:utilities.map((u,i)=>i===0?{...u,heightMm:510}:u)}});
+ assert.throws(()=>c.read(tool([{op:'update',id:'component-1',patch:{finish:'white'}}]),edited),/changed/);assert.equal(projectRevision(p),rev);
+ assert.equal(compareDesigns([{id:'a',project:p},{id:'b',project:edited}]).pairs[0].distinction,'not-comparable');
+ assert.equal(critiqueDesign(p).utilityMarkers.connectionsVerified,false);
+});
+test('utility point IDs cannot collide with generated AI furniture IDs; bounded markers remain within payload cap',()=>{
+ const p={...newProject('kitchen'),pieces:[],room:{w:5000,d:4000,h:2700,utilities:Array.from({length:24},(_,i)=>({id:'proposal-piece-'+(i+1),type:'electrical',wall:'north',offsetMm:i*180,heightMm:500}))}};
+ assert.deepEqual(validate(p),[]);const c=proposalContract(p,{allowRemove:true});
+ assert.equal(c.context.room.utilities.length,24);assert.equal(c.context.layoutCandidates,undefined);assert.ok(Buffer.byteLength(JSON.stringify({context:c.context,tool:c.tool}))<48000);
+ const r=c.read(tool([{op:'add',piece:{type:'base',w:800,d:600,h:820,x:0,z:1000,rotation:0,finish:'oak'}}]),p);
+ assert.equal(r.review.project.pieces[0].id,'proposal-piece-25');assert.deepEqual(r.review.project.room.utilities,p.room.utilities);
+ const absent=proposalContract({...p,room:{w:5000,d:4000,h:2700}});
+ assert.equal(absent.context.room.utilities,undefined);assert.ok(absent.context.layoutCandidates.length);
+});

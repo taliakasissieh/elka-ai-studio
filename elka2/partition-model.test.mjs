@@ -1,0 +1,23 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {newProject,applyEdit,validate,estimate,bom,interiorPlan,partitionPlan,partitionRangeMm,shelfElevationsMm,lightingPlan,hasUnquotedOptions,duplicateComponent} from './model.mjs';
+import {geometry} from './render.mjs';import {buildTechnicalPackage} from './technical-package.mjs';import {buildComponentDrawing} from './component-drawing.mjs';import {reviewProject} from './review.mjs';
+const add=(type='wardrobe',rotation=0,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'cab',type,x:1000,z:1000,w:1200,d:600,h:2400,rotation,finish:'oak',interior:{front:'open',shelves:2,drawers:0,hanging:'none',panelMm:18},...extra}});
+const edit=(p,patch)=>applyEdit(p,{op:'update',id:'cab',patch});const shelf=b=>/^shelf-/.test(b.part);
+test('two actual types × all rotations and center extremes; exact split panel fit, preserved shelf levels and mesh',()=>{
+ for(const type of ['wardrobe','shelving'])for(const rotation of [0,90,180,270])for(const center of [227,500,973]){
+  const p=add(type,rotation,{shelfThicknessMm:25,...(type==='wardrobe'?{shelfHeightsMm:[300,1300]}:{})}),old=interiorPlan(p.pieces[0]),q=edit(p,{partitionCenterMm:center}),ip=interiorPlan(q.pieces[0]),div=partitionPlan(q.pieces[0]),v=ip.boxes.find(b=>b.part==='partition-vertical');
+  assert.deepEqual(validate(q),[]);assert.equal(div.leftClearMm,center-27);assert.equal(div.rightClearMm,1200-center-27);assert.equal(v.w,18);assert.equal(v.h,2364);assert.equal(v.d,592);
+  assert.deepEqual(ip.boxes.filter(b=>!shelf(b)&&b.part!=='partition-vertical'),old.boxes.filter(b=>!shelf(b)));assert.equal(ip.boxes.filter(shelf).length,4);
+  for(const level of [1,2]){const original=old.boxes.find(b=>b.part==='shelf-'+level),left=ip.boxes.find(b=>b.part==='shelf-'+level+'-left'),right=ip.boxes.find(b=>b.part==='shelf-'+level+'-right');assert.equal(left.y,original.y);assert.equal(right.y,original.y);assert.equal(left.h,25);assert.equal(right.h,25);assert.equal(left.x+left.w/2,v.x-9);assert.equal(right.x-right.w/2,v.x+9);assert.equal(left.w+right.w+18,original.w);}
+  const faces=geometry(q,null,.58).filter(f=>f.id==='cab'&&f.part==='partition-vertical');assert.equal(faces.length,6);const axis=rotation%180?2:0,vals=faces.flatMap(f=>f.vs.map(x=>x[axis]));assert.ok(Math.abs(Math.max(...vals)-Math.min(...vals)-18)<1e-6);
+  assert.equal(estimate(q).total,estimate(p).total);assert.ok(hasUnquotedOptions(estimate(q)));const b=bom(q);assert.equal(b.panels.filter(shelf).length,4);assert.equal(b.panels.find(x=>x.part==='partition-vertical').thickness,18);assert.deepEqual(edit(q,{partitionCenterMm:null}),p);
+ }
+});
+test('strict eligibility, actual custom shelf underside/LED preserved, reset and duplicate',()=>{
+ const p=add('wardrobe',0,{shelfHeightsMm:[300,1300],lighting:'vertical-led'}),q=edit(p,{partitionCenterMm:500});assert.deepEqual(shelfElevationsMm(q.pieces[0]),[300,1300]);assert.deepEqual(lightingPlan(q.pieces[0]),lightingPlan(p.pieces[0]));
+ for(const v of [226,974,500.5,'500'])assert.throws(()=>edit(p,{partitionCenterMm:v}));assert.throws(()=>edit(q,{interior:{front:'hinged'}}));assert.throws(()=>edit(q,{interior:{hanging:'short'}}));assert.throws(()=>edit(q,{interior:{drawers:1}}));assert.throws(()=>edit(q,{interior:{shelves:0},shelfHeightsMm:[]}));assert.throws(()=>edit(q,{w:700}));assert.doesNotThrow(()=>edit(q,{interior:{front:'hinged'},partitionCenterMm:null}));assert.throws(()=>edit(add('display'),{partitionCenterMm:500}));
+ assert.deepEqual(validate(JSON.parse(JSON.stringify(q))),[]);assert.equal(duplicateComponent(q,'cab','copy').pieces[1].partitionCenterMm,500);assert.deepEqual(partitionRangeMm(p.pieces[0]),{min:227,max:973,value:600});
+});
+test('technical panel and divider schedule, drawings and honest incomplete quote',()=>{
+ const p=add(),q=edit(p,{partitionCenterMm:500}),quote=estimate(q),b=bom(q),pkg=buildTechnicalPackage(q,7000),f=new Map(pkg.files.map(x=>[x.name,x.text]));assert.deepEqual(quote.unquotedPartitions,[{id:'cab',type:'wardrobe',partitionCenterMm:500,reason:'CUSTOM_VERTICAL_PARTITION_CONFIGURATION_UNQUOTED'}]);assert.equal(b.panels.length,bom(p).panels.length+3);assert.match(f.get('partition-envelopes.csv'),/"500","18","473","673"/);assert.match(f.get('panel-envelopes.csv'),/"partition-vertical","592","2364","18"/);assert.match(f.get('components.csv'),/custom_partition_center_from_left_mm/);assert.match(buildComponentDrawing(q,'cab',{view:'inside'}).svg,/Divider center from left \(mm\): 500/);assert.ok(reviewProject(q,7000).checks.some(x=>x.code==='BUDGET_INCOMPLETE'));assert.ok(!buildTechnicalPackage(p).files.some(x=>x.name==='partition-envelopes.csv'));
+});
