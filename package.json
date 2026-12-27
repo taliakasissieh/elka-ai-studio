@@ -1,0 +1,8 @@
+{
+  "name": "elka2-isolated-review-build",
+  "version": "0.102.0",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
