@@ -419,3 +419,9 @@ footer p{flex:1;margin:0}
 .plan-distribution-ghost{pointer-events:none}
 .plan-distribution-ghost rect{fill:#c4d5c5;fill-opacity:.30;stroke:#477053;stroke-width:20;stroke-dasharray:32 18}
 .plan-distribution-ghost[data-valid=false] rect{fill:#c27668;stroke:#ab4034}
+.centered-rotation-controls label{display:grid;gap:5px;font-size:12px}
+.centered-rotation-controls select{width:100%;min-height:44px;font-size:16px;padding:6px;border:1px solid #cdb99e;background:#fffdf7}
+#centered-rotation-plan svg{display:block;width:100%;height:auto;background:#fffdf7;border:1px solid #d5c4aa}
+#centered-rotation-plan .centered-rotation-highlight rect{stroke:#355b47;stroke-width:24;fill-opacity:.8}
+.centered-rotation-old{fill:none;stroke:#755332;stroke-width:18;stroke-dasharray:40 20;pointer-events:none}
+.centered-rotation-center{fill:#355b47;stroke:#fffaf2;stroke-width:8;pointer-events:none}

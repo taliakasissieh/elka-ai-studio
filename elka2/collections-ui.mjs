@@ -7,13 +7,13 @@ const FAV='elka2.collection-favorites.v1',entries=new Map(COLLECTION_CATALOGUE.m
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
 const button=(cls,text,action)=>{const b=el('button',cls,text);b.type='button';b.addEventListener('click',action);return b};
 const money=(n,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
-const categories=[['all','All furniture','جميع الأثاث'],['living','Living','غرف المعيشة'],['bedroom','Bedroom','غرف النوم'],['dining','Dining','غرف السفرة'],['kitchen','Kitchen','المطابخ'],['storage','Wardrobes & storage','الخزائن والتخزين'],['office','Home office','المكاتب المنزلية'],['entryway','Entryway','المداخل'],['laundry','Laundry & utility','الغسيل والخدمات']];
+const categories=[['all','All furniture','جميع الأثاث'],['living','Living','غرف المعيشة'],['bedroom','Bedroom','غرف النوم'],['dining','Dining','غرف السفرة'],['kitchen','Kitchen','المطابخ'],['storage','Wardrobes & storage','الخزائن والتخزين'],['office','Home office','المكاتب المنزلية'],['entryway','Entryway','المداخل'],['laundry','Laundry & utility','الغسيل والخدمات'],['wall-finishes','Wall finishes','تشطيبات الجدران']];
 export function mountCollectionsFurniture({lang='en',renderPreview,onAdd,storage}={}){
  if(typeof onAdd!=='function')throw TypeError('Catalogue requires explicit placement callback');
  let locale=lang==='ar'?'ar':'en',favorites=new Set(),compared=[],favOnly=false,selected=null,renderToken=0,detailState=null;
  try{storage??=globalThis.localStorage;const raw=JSON.parse(storage?.getItem(FAV)||'[]');if(Array.isArray(raw))favorites=new Set(raw.filter(v=>entries.has(v)));}catch{}
  const t=(en,ar)=>locale==='ar'?ar:en,name=e=>locale==='ar'?e.labelAr:e.label,scope=e=>locale==='ar'?e.scopeNoteAr:e.scopeNote;
- const price=e=>e.priceStatus==='excluded'?t('Supply excluded','التوريد غير مشمول'):money(e.amount,locale);
+ const price=e=>e.priceStatus==='excluded'?(e.type==='wall-cladding'?t('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):t('Supply excluded','التوريد غير مشمول')):money(e.amount,locale);
  const root=el('section','collection-browser');root.id='collection-catalogue';
  const tools=el('div','collection-tools'),searchLabel=el('label','collection-field'),searchText=el('span',''),search=el('input','');search.id='collection-search';search.type='search';search.autocomplete='off';searchLabel.htmlFor=search.id;searchLabel.append(searchText,search);
  const categoryLabel=el('label','collection-field'),categoryText=el('span',''),category=el('select','');category.id='collection-category';categoryLabel.htmlFor=category.id;categoryLabel.append(categoryText,category);

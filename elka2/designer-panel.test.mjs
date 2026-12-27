@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,snapshotDesignContext} from './designer-panel.mjs';
+import {mountDesignerPanel,authorizedDesignerStatus,localHistoryIntent,localCommandIntent,localFinishIntent,prepareLocalFinish,approveLocalFinish,localDimensionIntent,prepareLocalDimension,approveLocalDimension,snapshotDesignContext} from './designer-panel.mjs';
 import {newProject,applyEdit,estimate,interiorFor} from './model.mjs';
 import {proposalContract} from './ai-contract.mjs';
 import {planOptions} from './planner.mjs';
@@ -859,3 +859,41 @@ assert.match(byClass(plinthPanel,'designer-budget-note').textContent,/لا يم�
 await byClass(plinthPanel,'designer-preview').click();await byClass(plinthPanel,'designer-apply').click();
 assert.equal(plinthPanelApplied,1);assert.equal(plinthPanelProject.pieces[0].plinthHeightMm,100);assert.notEqual(projectRevision(plinthPanelProject),plinthPanelRev);
 console.log('PASS plinth-only current/proposed exact bilingual dimensions and incomplete quote, synthetic finish review preserves manual plinth.');
+
+// Exact dimensions: whole unit-bearing English/Arabic/Persian numerals only.
+// Detached review, canonical collision rejection and one explicit local edit.
+for(const [text,key,mm] of [['Set selected width to 800 mm','w',800],['Change the selected depth to 60 cm','d',600],['غيّر عرض القطعة المحددة إلى ٨٠٠ مم','w',800],['حدد ارتفاع القطعة المحددة إلى ۱۲۰ سم','h',1200]])assert.deepEqual(localDimensionIntent(text),{key,valueMm:mm});
+for(const text of ['set selected width to 800','set selected width to 80.5 cm','set selected width to 800 mm and height to 900 mm','do not change selected width to 800 mm','عرض القطعة ٨٠٠','عرض ٨٠٠ مم'])assert.equal(localDimensionIntent(text),null);
+let dimProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'dim-a',x:500,z:500,w:600}});
+dimProject=applyEdit(dimProject,{op:'add',piece:{type:'base',id:'dim-b',x:1400,z:500,w:600}});
+let dimSelected='dim-a',dimLang='en',dimCommits=0,dimCalls=0;
+const dimBase=structuredClone(dimProject);
+const dimPanel=mountDesignerPanel({root:doc,getProject:()=>dimProject,getLanguage:()=>dimLang,getDesignContext:()=>({selectedId:dimSelected,budgetJOD:5000}),
+service:{status:async()=>({enabled:false,adultAuthenticated:true,consented:false,source:'manual-review',model:null,remaining:null,resetAt:null}),proposal:async()=>{dimCalls++;throw Error('provider forbidden');}},
+onLocalDimension:r=>{dimProject=approveLocalDimension(dimProject,dimSelected,r);dimCommits++;return true;}});
+await dimPanel.refreshStatus();dimPanel.setDraftText('Set selected width to 1000 mm');assert.equal(dimCommits,0);
+await byClass(dimPanel,'designer-form').submit();assert.equal(dimCommits,0);assert.equal(byClass(dimPanel,'local-finish-review').hidden,true);assert.equal(dimCalls,0);
+dimPanel.setDraftText('Set selected width to 800 mm');
+await byClass(dimPanel,'designer-form').submit();assert.equal(dimCommits,0);assert.deepEqual(dimProject,dimBase);
+assert.match(byClass(dimPanel,'local-finish-review').children[0].textContent,/DIMENSION REVIEW · NOT AI/);
+assert.match(byClass(dimPanel,'local-finish-review').children[1].textContent,/Width: 600 mm → 800 mm/);
+dimSelected='dim-b';dimPanel.refresh();await byClass(dimPanel,'local-finish-apply').click();assert.equal(dimCommits,0);
+dimSelected='dim-a';dimPanel.refresh();dimLang='ar';dimPanel.setLanguage();dimPanel.setDraftText('غيّر عرض القطعة المحددة إلى ٨٠ سم');await byClass(dimPanel,'designer-form').submit();
+assert.match(byClass(dimPanel,'local-finish-review').children[1].textContent,/العرض: ٦٠٠ مم → ٨٠٠ مم/);
+await byClass(dimPanel,'local-finish-apply').click();assert.equal(dimCommits,1);assert.equal(dimProject.pieces[0].w,800);assert.deepEqual(dimProject.pieces[1],dimBase.pieces[1]);assert.equal(dimCalls,0);
+const detachedDim=prepareLocalDimension(dimProject,'dim-a',{key:'h',valueMm:850});detachedDim.candidate.pieces[1].h=850;
+assert.throws(()=>approveLocalDimension(dimProject,'dim-a',detachedDim));
+assert.throws(()=>prepareLocalDimension(dimProject,'dim-a',{key:'w',valueMm:1000}));
+dimPanel.setDraftText('Set selected width to 800');assert.equal(byClass(dimPanel,'designer-request').disabled,true);
+console.log('PASS exact EN/AR/Persian unit-bearing local dimensions, canonical collision, detached review, one explicit selected edit, stale/tamper rejected, no AI.');
+
+// Cladding supplier/installation costs unquoted; local dimension review
+// never represents zero catalogue rate as a free line.
+let cladPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'wall-cladding',id:'clad-panel',x:500,z:0,rotation:0,w:1200,d:40,h:2400}}),cladPanelLang='en',cladPanelCommits=0;
+const cladPanel=mountDesignerPanel({root:doc,getProject:()=>cladPanelProject,getLanguage:()=>cladPanelLang,getDesignContext:()=>({selectedId:'clad-panel',budgetJOD:10000}),onLocalDimension:r=>{cladPanelProject=approveLocalDimension(cladPanelProject,'clad-panel',r);cladPanelCommits++;return true;}});
+assert.match(byClass(cladPanel,'designer-current-warning').textContent,/Cladding supply, installation and mounting are unquoted/);
+cladPanel.setDraftText('Set selected width to 1120 mm');await byClass(cladPanel,'designer-form').submit();
+assert.match(byClass(cladPanel,'local-finish-review').children[2].textContent,/Selected piece: Supply \/ installation unquoted/);
+assert.match(byClass(cladPanel,'local-finish-review').children[3].textContent,/full budget fit cannot be confirmed/);
+await byClass(cladPanel,'local-finish-apply').click();assert.equal(cladPanelCommits,1);assert.equal(cladPanelProject.pieces[0].w,1120);
+console.log('PASS cladding manual dimension review unquoted line, no free item claim, explicit one canonical edit.');

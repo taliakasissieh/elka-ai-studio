@@ -1,0 +1,28 @@
+import {proposeCenteredRotation} from './centered-rotation.mjs';
+import {projectPlanMini} from './projects-ui.mjs';
+const el=(tag,attrs={},text='')=>{const e=document.createElement(tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));e.textContent=text;return e;};
+export function mountCenteredRotation({project,piece,lang='en',getProject,getSelected,onApply}={}){
+ if(!project||!piece||typeof onApply!=='function')return null;
+ const t=(en,ar)=>lang==='ar'?ar:en,money=n=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+ const root=el('details',{id:'centered-rotation-controls',class:'measured-copy-controls centered-rotation-controls'});root.append(el('summary',{},t('Rotate around exact center','دوّر حول المركز الدقيق')));
+ const intro=el('p',{},t('Rotate this furniture around its current measured center rather than its lower-left plan corner. All other dimensions, elevation, materials and configured parts remain unchanged.','دوّر هذه القطعة حول مركزها المقاس الحالي بدلاً من ركنها السفلي الأيسر في المخطط. تبقى القياسات والارتفاع والخامات والأجزاء المضبوطة الأخرى كما هي.'));
+ const label=el('label',{for:'centered-rotation-delta'},t('Relative rotation','الدوران النسبي')),delta=el('select',{id:'centered-rotation-delta'});for(const n of [90,-90,180])delta.append(el('option',{value:String(n)},(n>0?'+':'−')+Math.abs(n)+'°'));label.append(delta);
+ const actions=el('div',{class:'measured-copy-actions'}),preview=el('button',{id:'centered-rotation-preview',type:'button',class:'outline'},t('Preview center rotation','عاين الدوران حول المركز')),apply=el('button',{id:'centered-rotation-apply',type:'button',class:'primary',disabled:''},t('Apply rotation','طبّق الدوران'));actions.append(preview,apply);
+ const status=el('p',{id:'centered-rotation-status',role:'status','aria-live':'polite'}),visual=el('div',{id:'centered-rotation-plan'}),note=el('p',{class:'muted'},t('Modeled placement checked, not certified access or hardware motion. Supplier and site exclusions remain.','يُفحص الوضع في النموذج، وليس اعتماداً للوصول أو حركة الإكسسوارات. تبقى استثناءات المورد والموقع.'));
+ root.append(intro,label,actions,status,visual,note);
+ let candidate=null;const snapshot=JSON.stringify(project);const fresh=()=>getSelected?.()===piece.id&&JSON.stringify(getProject?.())===snapshot;
+ const clear=()=>{candidate=null;apply.disabled=true;visual.replaceChildren();status.textContent='';status.dataset.valid='false';for(const k of ['x','z','rotation','centerX','centerZ','priceDelta'])delete status.dataset[k];};
+ const fail=reason=>{status.dataset.valid='false';status.textContent=reason==='FRACTIONAL_CENTER'?t('This exact center would require half-millimetre coordinates. The model uses whole millimetres; nothing was rounded or changed. Use the regular rotation and position controls if needed.','يتطلب هذا المركز الدقيق إحداثيات بنصف المليمتر. يستخدم النموذج مليمترات كاملة؛ لم يتم تقريب أو تغيير شيء. استخدم حقول الدوران والموضع العادية عند الحاجة.'):t('Rotation cannot be applied at the exact center. Check room boundaries, measured openings, columns and other furniture. Nothing has changed.','لا يمكن تطبيق الدوران حول المركز الدقيق. تحقّق من حدود الغرفة والفتحات المقاسة والأعمدة والأثاث الآخر. لم يتغيّر شيء.');};
+ delta.addEventListener('change',clear);root.addEventListener('toggle',()=>{if(!root.open)clear()});
+ preview.addEventListener('click',()=>{
+  clear();if(!fresh()){fail('STALE');return;}
+  const n=Number(delta.value),r=proposeCenteredRotation(project,piece.id,n);if(!r.valid){fail(r.reason);return;}candidate={n,r};apply.disabled=false;status.dataset.valid='true';
+  Object.assign(status.dataset,{x:String(r.position.x),z:String(r.position.z),rotation:String(r.position.rotation),centerX:String(r.center.x),centerZ:String(r.center.z),priceDelta:String(r.deltaJOD)});
+  status.textContent=t('Center unchanged X ','المركز دون تغيير X ')+r.center.x+' · Z '+r.center.z+' '+t('mm · Proposed corner X ','مم · الركن المقترح X ')+r.position.x+' · Z '+r.position.z+' '+t('mm · Rotation ','مم · الدوران ')+r.position.rotation+'° · '+t('Priced subtotal ','المجموع المسعّر ')+money(r.beforeJOD)+' → '+money(r.afterJOD)+(r.quoteIncomplete?' · '+t('Unquoted/excluded items remain','تبقى عناصر غير مسعّرة أو مستثناة'):'');
+  const plan=projectPlanMini(r.nextProject,lang);plan.removeAttribute('id');plan.setAttribute('aria-label',t('Actual proposed rotated footprint and original footprint','المساحة المقترحة الفعلية بعد الدوران والمساحة الأصلية'));for(const g of plan.querySelectorAll('[data-project-piece]'))if(g.dataset.projectPiece===piece.id)g.classList.add('centered-rotation-highlight');
+  const svg=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));return n;};const b=r.oldBounds;
+  plan.append(svg('rect',{x:b.x,y:b.z,width:b.w,height:b.d,class:'centered-rotation-old','data-centered-rotation-old':'true'}),svg('circle',{cx:r.center.x,cy:r.center.z,r:28,class:'centered-rotation-center','data-centered-rotation-center':'true'}));visual.append(plan,el('p',{},t('Green: proposed footprint. Dashed brown: original footprint. Dot: unchanged center.','الأخضر: المساحة المقترحة. البني المتقطع: المساحة الأصلية. النقطة: المركز الثابت.')));
+ });
+ apply.addEventListener('click',()=>{const a=candidate;if(!a||!fresh()||a.n!==Number(delta.value)){clear();fail('STALE');return;}const checked=proposeCenteredRotation(getProject(),piece.id,a.n);if(!checked.valid||JSON.stringify(checked.nextProject)!==JSON.stringify(a.r.nextProject)||onApply(checked.nextProject)!==true){clear();fail('STALE');}});
+ return root;
+}

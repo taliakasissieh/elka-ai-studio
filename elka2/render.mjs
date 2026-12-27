@@ -1,4 +1,4 @@
-import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,handleSystemFor,validate} from './model.mjs';
+import {interiorPlan, worktopPlan, lightingPlan, deskConceptPlan, consoleConceptPlan, vanityConceptPlan, tableProfilePlan, sectionalPlan, upholsteryProfilePlan, glazingProfilePlan,doorHingeFor,handleSystemFor,claddingPlan,validate} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {resolveOperablePart} from './part-operation.mjs';
 import {wallSegments,roomColumnZones,featureWorldSpan} from './room-features.mjs';
@@ -407,7 +407,7 @@ export function geometry(project,selected,az,options={}){
     }else tagged(part,x,y,z+dz,pw,ph,pd,color,wm);
    }
   };
-  if(Y===0){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;
+  if(Y===0&&kind!=='wall-cladding'){const fw=sw?d:w,fd=sw?w:d;for(let i=6;i>=1;i--){const off=i*12;
    if(!notch)box(tx,-1.5+(6-i)*.13,tz,fw+off, .10,fd+off,tint(floor,.80+i*.022));
    else for(const a of floorRects){const lx=Math.max(a.x,tx-(fw+off)/2),lz=Math.max(a.z,tz-(fd+off)/2),hx=Math.min(a.x+a.w,tx+(fw+off)/2),hz=Math.min(a.z+a.d,tz+(fd+off)/2);if(hx>lx&&hz>lz)box((lx+hx)/2,-1.5+(6-i)*.13,(lz+hz)/2,hx-lx,.10,hz-lz,tint(floor,.80+i*.022));}
   }}
@@ -446,7 +446,13 @@ export function geometry(project,selected,az,options={}){
   };
   const plan=interiorPlan(p),worktop=worktopPlan(p);
   for(const t of worktop?.boxes||[]){const col=finish(t.finish),mat=t.material==='stone'?(t.finish==='granite'?8:2):9;box(t.x,Y+t.y,t.z,t.w,t.h,t.d,col,id,theta,tx,tz,mat,t.part);}
-  if(plan){
+  if(kind==='wall-cladding'){
+   // Actual editable measured fluted panel: every solid is emitted from
+   // the authoritative local plan, not the optional room slat texture.
+   const cladding=claddingPlan(p);
+   for(const member of cladding?.boxes||[]){const {part,x,y,z,w:pw,h:ph,d:pd}=member;tagged(part,x,y,z,pw,ph,pd,part==='cladding-backing'?tint(wood,.84):wood,wm);}
+  }
+  else if(plan){
    // Use the model's actual local BOM geometry, never a second inferred shelf/door count.
    const state=options.operations&&Object.hasOwn(options.operations,id)?options.operations[id]:null;
    const movement=state?cabinetOperationPlan(p,state).transforms:{};

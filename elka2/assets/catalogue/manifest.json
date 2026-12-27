@@ -719,6 +719,30 @@
       "sha256": "a7a2b942b122441c72ec0cb59eea301783ce87b592f09c692df2642bb65ea4ef",
       "width": 320
     },
+    "wall-cladding": {
+      "actualView": "detail",
+      "bytes": 3320,
+      "faceCount": 96,
+      "geometrySha256": "e2f72bc75aebbf6f26d33c19d9e3ce7c0a714f564e4bb5730d8bc5f95ac8e3a9",
+      "height": 320,
+      "path": "assets/catalogue/wall-cladding.webp",
+      "piece": {
+        "d": 40,
+        "finish": "oak",
+        "h": 2400,
+        "id": "collection-wall-cladding",
+        "rotation": 0,
+        "type": "wall-cladding",
+        "w": 1200,
+        "x": 1900,
+        "z": 0
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "1345d6639e6125e9f038e0ff2afc01d43d7e3574bf459bcf93ee61c5bf378c9e",
+      "sha256": "a3287cb29c4436d33eea86a2b79d6251ba00a494793b388cd4a1c7e7e1bf6a2a",
+      "width": 320
+    },
     "wardrobe": {
       "actualView": "detail",
       "bytes": 2788,

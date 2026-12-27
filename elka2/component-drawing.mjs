@@ -1,6 +1,6 @@
 // Selected-component orthographic concept drawing from the same actual mesh
 // as native rendering. Scale-to-fit only; not fabrication or installation.
-import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan,backThicknessFor,plinthPlan} from './model.mjs';
+import {validate,bounds,interiorPlan,bom,shelfElevationsMm,railHeightFor,shelfThicknessFor,drawerOpeningHeightsFor,partitionPlan,backThicknessFor,plinthPlan,claddingPlan,claddingWallContact} from './model.mjs';
 import {detailGeometry} from './render.mjs';
 import {pieceDisplayLabel} from './voice.mjs';
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&apos;");
@@ -104,6 +104,7 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
   tr(lang,'Confirm actual materials, drilling, support and factory dimensions.','تحقق من المواد والحفر والتثبيت وقياسات المصنع.')
  ];
  const shelfHeights=shelfElevationsMm(p);
+ const cladding=claddingPlan(p);if(cladding)lines.push(tr(lang,'Fluted cladding: ','كسوة مخددة: ')+cladding.slatCount+' '+tr(lang,'slats, width / backing / slat depth (mm): ','شرائح، العرض / اللوح / عمق الشريحة (مم): ')+[cladding.slatWidthMm,cladding.backingThicknessMm,cladding.slatThicknessMm].join(' / ')+' · '+tr(lang,'wall run ','مسار الجدار ')+claddingWallContact(project.room,p).id);
  const plinth=plinthPlan(p);if(plinth)lines.push(tr(lang,'Plinth height / front setback / body height (mm): ','ارتفاع القاعدة / التراجع الأمامي / ارتفاع الجسم (مم): ')+[plinth.heightMm,plinth.setbackMm,plinth.bodyHeightMm].join(' / '));
  if(p.backThicknessMm===18)lines.push(tr(lang,'Back board envelope thickness (mm): ','سماكة لوح الظهر التصورية (مم): ')+backThicknessFor(p));
  const division=partitionPlan(p);if(division)lines.push(tr(lang,'Divider center from left (mm): ','مركز الفاصل من اليسار (مم): ')+division.centerMm+' · '+tr(lang,'clear bays ','الخلوص في القسمين ')+division.leftClearMm+' / '+division.rightClearMm+' mm');
@@ -113,5 +114,5 @@ export function buildComponentDrawing(project,pieceId,{view='closed',lang='en'}=
  if(view==='inside'&&shelfHeights?.length)lines.push(tr(lang,'Shelf undersides from cabinet base (mm): ','ارتفاعات أسفل الرفوف من قاعدة الخزانة (مم): ')+shelfHeights.join(', '));
  lines.forEach((s,i)=>out.push(txt(metaX,metaY+25+i*23,s,'font-size="12"')));
  out.push(line(38,840,1162,840,'stroke="#b4a38b"'),txt(38,860,tr(lang,'Preliminary model view · not a fabrication drawing or Cabinet Vision import.','عرض نموذج مبدئي · ليس رسم تصنيع أو ملف استيراد Cabinet Vision.'),'font-size="12" fill="#9a4e36"'),'</g></svg>');
- return {svg:out.join(''),filename:'elka-component-'+pieceId+'-'+view+'.svg',projectId:project.id,pieceId,dimensions:{w:p.w,d:p.d,h:p.h},view,views,preliminary:true,manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',nativeImportVerified:false,panels:bom(project).panels.filter(row=>row.pieceId===pieceId),...(shelfHeights?.length?{shelfHeightsMm:shelfHeights}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:shelfThicknessFor(p)}:{}),...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:drawerOpeningHeightsFor(p)}:{}),...(division?{partition:division}:{}),...(p.backThicknessMm===18?{backThicknessMm:18}:{}),...(plinth?{plinth}: {})};
+ return {svg:out.join(''),filename:'elka-component-'+pieceId+'-'+view+'.svg',projectId:project.id,pieceId,dimensions:{w:p.w,d:p.d,h:p.h},view,views,preliminary:true,manufacturingStatus:'PRELIMINARY_NOT_FOR_PRODUCTION',nativeImportVerified:false,panels:bom(project).panels.filter(row=>row.pieceId===pieceId),...(shelfHeights?.length?{shelfHeightsMm:shelfHeights}:{}),...(p.shelfThicknessMm&&p.shelfThicknessMm!==18?{shelfThicknessMm:shelfThicknessFor(p)}:{}),...(p.drawerOpeningHeightsMm?.length?{drawerOpeningHeightsMm:drawerOpeningHeightsFor(p)}:{}),...(division?{partition:division}:{}),...(p.backThicknessMm===18?{backThicknessMm:18}:{}),...(plinth?{plinth}: {}),...(cladding?{cladding:{slatCount:cladding.slatCount,slatLeftMm:cladding.slatLeftMm,wallRunId:claddingWallContact(project.room,p).id}}:{})};
 }

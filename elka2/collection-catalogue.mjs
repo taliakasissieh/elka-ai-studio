@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'wall-cladding':['Fluted wall cladding supply and installation are unquoted; existing measured wall contact required.','توريد الكسوة الجدارية المخددة وتركيبها غير مسعّرين؛ يلزم اتصالها بالجدار المقاس الحالي.'],
  'washer-space':['Washer allowance only; appliance supply and installation excluded.','حيز الغسالة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],'dryer-space':['Dryer allowance only; appliance supply and installation excluded.','حيز النشافة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],
  fridge:['Appliance supply excluded; allowance only.','توريد الثلاجة غير مشمول؛ الحيز فقط.'],
  'oven-tower':['Cabinet reference only; oven supply excluded.','مرجع الخزانة فقط؛ توريد الفرن غير مشمول.'],
@@ -23,7 +24,7 @@ const scopes=Object.freeze({
 function defaultConcept(c){
  const room=newProject('custom');
  const project=applyEdit(room,{op:'add',piece:{id:'collection-'+c.type,type:c.type,
-  x:Math.floor((room.room.w-c.w)/2),z:Math.floor((room.room.d-c.d)/2),
+  x:Math.floor((room.room.w-c.w)/2),z:c.type==='wall-cladding'?0:Math.floor((room.room.d-c.d)/2),
   w:c.w,d:c.d,h:c.h,rotation:0,finish:DEFAULT_FINISH}});
  project.name=c.label;
  return {project,piece:project.pieces[0],estimate:estimate(project),bom:bom(project)};
@@ -37,7 +38,7 @@ function entryFor(c){
  const priceStatus=line.priceStatus??'provisional';
  return freezeDeep({
   id:c.type,type:c.type,label:c.label,labelAr:c.labelAr,category:c.category,
-  categoryLabel:categories[c.category][0],categoryLabelAr:categories[c.category][1],
+  categoryLabel:c.type==='wall-cladding'?'Wall finishes':categories[c.category][0],categoryLabelAr:c.type==='wall-cladding'?'تشطيبات الجدران':categories[c.category][1],
   w:c.w,h:c.h,d:c.d,defaultFinish:DEFAULT_FINISH,priceStatus,
   amount:line.amount,provisional:true,excludedItems:q.excludedItems,
   unquoted:hasUnquotedOptions(q),
@@ -64,7 +65,8 @@ export function filterCollectionCatalogue({category='all',query=''}={}){
  return COLLECTION_CATALOGUE.filter(e=>{
   const matchCategory=category==='all'||!category||e.category===category||
    category==='laundry'&&['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(e.type)||
-   category==='storage'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall'].includes(e.type));
+   category==='wall-finishes'&&e.type==='wall-cladding'||
+   category==='storage'&&e.type!=='wall-cladding'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall'].includes(e.type));
   if(!matchCategory)return false;
   const words=[e.label,e.labelAr,e.type,e.category,e.categoryLabel,e.categoryLabelAr].join(' ').toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');
   return term.split(/\s+/).every(t=>words.includes(t));

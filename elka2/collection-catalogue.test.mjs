@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {CATALOG,newProject,applyEdit,validate,estimate,bom,bounds} from './model.mjs';
 import {COLLECTION_CATALOGUE,collectionConcept,filterCollectionCatalogue} from './collection-catalogue.mjs';
 
-test('all 32 actual canonical catalogue types have exact editable detached default concept, price and preliminary BOM',()=>{
+test('all 33 actual canonical catalogue types have exact editable detached default concept, price and preliminary BOM',()=>{
  assert.equal(COLLECTION_CATALOGUE.length,CATALOG.length);
- assert.equal(CATALOG.length,32);
+ assert.equal(CATALOG.length,33);
  assert.deepEqual(COLLECTION_CATALOGUE.map(e=>e.id),CATALOG.map(c=>c.type));
  const projectIds=new Set();
  for(const c of CATALOG){
@@ -17,7 +17,7 @@ test('all 32 actual canonical catalogue types have exact editable detached defau
   const {w,d,h}=c;
   assert.deepEqual([entry.w,entry.d,entry.h],[w,d,h]);
   assert.deepEqual([piece.w,piece.d,piece.h],[w,d,h]);
-  assert.equal(piece.x,Math.floor((project.room.w-w)/2));assert.equal(piece.z,Math.floor((project.room.d-d)/2));
+  assert.equal(piece.x,Math.floor((project.room.w-w)/2));assert.equal(piece.z,c.type==='wall-cladding'?0:Math.floor((project.room.d-d)/2));
   assert.equal(piece.y??0,c.type==='wall'?1450:0);
   assert.deepEqual(bounds(piece),{x:piece.x,z:piece.z,w,d});
   const independent=applyEdit(newProject('custom'),{op:'add',piece:{id:piece.id,type:c.type,x:piece.x,z:piece.z,w,d,h,rotation:0,finish:'oak'}});
@@ -35,6 +35,7 @@ test('all 32 actual canonical catalogue types have exact editable detached defau
 });
 test('references disclose actual scope; excluded fridge is not a 0 JOD sale and appliance prices reflect only furniture/worktop',()=>{
  const e=t=>collectionConcept(t).entry;
+ assert.equal(e('wall-cladding').amount,0);assert.equal(e('wall-cladding').priceStatus,'excluded');assert.equal(e('wall-cladding').incomplete,true);assert.equal(e('wall-cladding').excludedItems[0].reason,'FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED');assert.match(e('wall-cladding').scopeNote,/cladding|wall.*supply|fabrication/i);
  assert.equal(e('fridge').amount,0);assert.equal(e('fridge').priceStatus,'excluded');
  assert.match(e('fridge').scopeNote,/supply excluded/);
  assert.equal(e('dishwasher').amount,85);assert.equal(e('dishwasher').priceStatus,'worktop-only');
@@ -46,7 +47,7 @@ test('references disclose actual scope; excluded fridge is not a 0 JOD sale and 
  assert.equal(e('wardrobe').amount,987);assert.equal(e('sofa').amount,1363);
 });
 test('bilingual category and search, exact type IDs, shared storage category and immutable records',()=>{
- assert.equal(filterCollectionCatalogue().length,32);
+ assert.equal(filterCollectionCatalogue().length,33);
  assert.deepEqual(filterCollectionCatalogue({query:'  DISHWASHER  '}).map(e=>e.id),['dishwasher']);
  assert.deepEqual(filterCollectionCatalogue({query:'كُونسول'}).map(e=>e.id),['console']);
  assert.deepEqual(filterCollectionCatalogue({query:'كونسول'}).map(e=>e.id),['console']);

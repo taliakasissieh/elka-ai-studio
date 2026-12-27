@@ -136,14 +136,19 @@ export function tableStylingPlan(project){
 // Art never covers doors/windows or the face of existing furniture.
 export function architecturalContext(project, angle=.58, fullWalls=true){
  const r=project.room,kind=project.kind,visible=fullWalls?['north','south','west','east']:[Math.cos(angle)>0?'north':'south',Math.sin(angle)>0?'west':'east'];
- const f=project.pieces.map(p=>({p,b:bounds(p)})),walls=visible.map(w=>({wall:w,segments:wallSegments(r,w)}));
+ const f=project.pieces.map(p=>({p,b:bounds(p)}));
+ // Real wall cladding replaces decorative wall overlays on that measured
+ // wall. Keep the actual cladding geometry in both model and styled views.
+ // Optional styling on unrelated walls is unchanged.
+ const claddingWalls=new Set(f.filter(q=>q.p.type==='wall-cladding').map(q=>['north','west','south','east'][(q.p.rotation??0)/90]));
+ const styleWalls=visible.filter(w=>!claddingWalls.has(w)),walls=styleWalls.map(w=>({wall:w,segments:wallSegments(r,w)}));
  const palette=kind==='bedroom'?['#bcae99','#e7d9c9','#766354']:kind==='living'?['#b3aca0','#dfd5c9','#796248']:kind==='dining'?['#b9aa96','#e3d6c0','#826349']:kind==='office'?['#c4bca8','#e5dece','#695647']:kind==='kitchen'||kind==='full'?['#c8c2b3','#ede6da','#8b7b65']:['#c1b4a5','#e7ddce','#78634f'];
  const far=visible[0],fav=visible.reduce((best,w)=>f.filter(q=>towards(r,q.b,w)<150).length>f.filter(q=>towards(r,q.b,best)<150).length?w:best,far);
  const art=[],backsplash=[],underlights=[],entrySconces=[];
  const isKitchen=['kitchen','full'].includes(kind),backs=['north','west','south','east'];
  if(isKitchen){
   for(const q of f.filter(q=>['base','drawer','sink','hob-base','dishwasher'].includes(q.p.type))){
-   const wall=backs[(q.p.rotation??0)/90];if(!visible.includes(wall)||towards(r,q.b,wall)>55)continue;
+   const wall=backs[(q.p.rotation??0)/90];if(!styleWalls.includes(wall)||towards(r,q.b,wall)>55)continue;
    const a=along(q.b,wall),lo=baseY(q.p)+q.p.h;
    const uppers=f.filter(v=>v.p.type==='wall'&&backs[(v.p.rotation??0)/90]===wall&&towards(r,v.b,wall)<55&&overlap(a.start,a.size,along(v.b,wall).start,along(v.b,wall).size));
    const high=Math.min(r.h-50,lo+620,...uppers.map(v=>baseY(v.p)));if(high-lo<80)continue;
@@ -153,7 +158,7 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
    }
   }
   for(const q of f.filter(q=>q.p.type==='wall')){
-   const wall=backs[(q.p.rotation??0)/90];if(!visible.includes(wall)||towards(r,q.b,wall)>55)continue;
+   const wall=backs[(q.p.rotation??0)/90];if(!styleWalls.includes(wall)||towards(r,q.b,wall)>55)continue;
    const a=along(q.b,wall),y=baseY(q.p)-14;
    for(const cell of wallSegments(r,wall)){
     const x=Math.max(a.start+12,cell.offsetMm),x2=Math.min(a.start+a.size-12,cell.offsetMm+cell.widthMm);
@@ -165,12 +170,12 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
  // and sconces remain explicitly unpriced presentation styling. Never cover
  // measured openings or adjacent tall furniture, and never infer a site wall.
  if(kind==='entryway'){
-  const free=(wall,x,y,w,h)=>visible.includes(wall)&&x>=90&&x+w<=span(r,wall)-90&&y>=0&&y+h<=r.h-100&&
+  const free=(wall,x,y,w,h)=>styleWalls.includes(wall)&&x>=90&&x+w<=span(r,wall)-90&&y>=0&&y+h<=r.h-100&&
    wallSegments(r,wall).some(s=>x>=s.offsetMm&&x+w<=s.offsetMm+s.widthMm&&y>=s.yMm&&y+h<=s.yMm+s.heightMm)&&
    !f.some(q=>{const a=along(q.b,wall);return towards(r,q.b,wall)<160&&overlap(x-30,w+60,a.start,a.size)&&overlap(y-30,h+60,baseY(q.p),q.p.h);});
   for(const {p,b} of f.filter(q=>q.p.type==='console')){
    const wall=backs[(p.rotation??0)/90],a=along(b,wall);
-   if(!visible.includes(wall)||towards(r,b,wall)>55||a.size<900)continue;
+   if(!styleWalls.includes(wall)||towards(r,b,wall)>55||a.size<900)continue;
    const w=Math.min(1080,Math.floor(a.size*.64)),h=Math.min(780,Math.floor(r.h*.28)),x=Math.round(a.start+(a.size-w)/2),y=baseY(p)+p.h+290;
    if(!free(wall,x,y,w,h))continue;
    art.push({wall,x,y,w,h,anchorId:p.id});
@@ -182,7 +187,7 @@ export function architecturalContext(project, angle=.58, fullWalls=true){
   }
  }
  // A small gallery piece where a genuine blank wall is available.
- for(const wall of [fav,...visible.filter(w=>w!==fav)]){
+ for(const wall of [fav,...visible.filter(w=>w!==fav)].filter(w=>styleWalls.includes(w))){
   if(art.length)break;
   if(isKitchen&&wall===fav)continue;
   const length=span(r,wall),width=Math.min(1400,Math.max(550,Math.round(length*.28))),height=Math.min(850,Math.round(r.h*.31));

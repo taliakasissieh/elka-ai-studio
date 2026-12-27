@@ -1,10 +1,11 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CATALOG,newProject,applyEdit,bounds,estimate,bom,interiorPlan} from './model.mjs';
 import {detailGeometry} from './render.mjs';
 import {buildComponentDrawing,supportsComponentInteriorDrawing} from './component-drawing.mjs';
-const add=(type,rotation=0,fields={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'unit',type,x:1000,z:1000,rotation,finish:'oak',...fields}});
-test('all 32 actual editable types, all cardinal rotations, orthographic model face projection and exact editable envelopes',()=>{
+const add=(type,rotation=0,fields={})=>{const p=newProject('custom');return applyEdit(p,{op:'add',piece:{id:'unit',type,...(type==='wall-cladding'?claddingFixturePosition(p.room,rotation):{x:1000,z:1000}),rotation,finish:'oak',...fields}});};
+test('all 33 actual editable types, all cardinal rotations, orthographic model face projection and exact editable envelopes',()=>{
  for(const c of CATALOG){
   let baseline;
   for(const rotation of [0,90,180,270]){

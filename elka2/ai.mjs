@@ -6,7 +6,7 @@ import {planOptions} from './planner.mjs';
 import {wallMountingDimensions} from './wall-mounting.mjs';
 import {reviewProject,REVIEW_THRESHOLDS} from './review.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
-import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, partitionPlan, backThicknessFor, plinthHeightFor } from './model.mjs';
+import { applyEdit, validate, estimate, INTERIOR_TYPES, SLIDING_FRONTS, interiorFor, WORKTOP_TYPES, WORKTOP_MATERIALS, worktopFor, bounds, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, partitionPlan, backThicknessFor, plinthHeightFor, claddingWallContact } from './model.mjs';
 
 export const AI_STATUS = Object.freeze({
   online:false, mode:'manual',
@@ -361,6 +361,21 @@ export function validateManualPlinthPreservation(original,result){
  const prior=new Map(original.pieces.map(x=>[x.id,x])),after=new Map(result.pieces.map(x=>[x.id,x]));
  if(original.pieces.some(p=>manualPlinth(p)&&after.get(p.id)?.plinthHeightMm!==p.plinthHeightMm)||result.pieces.some(p=>{const b=prior.get(p.id);return own(p,'plinthHeightMm')&&plinthHeightFor(p)!==p.plinthHeightMm||(b?own(b,'plinthHeightMm')!==own(p,'plinthHeightMm')||b.plinthHeightMm!==p.plinthHeightMm:own(p,'plinthHeightMm'));}))fail('manual plinth height must be preserved; reset plinth height manually first');
 }
+const manualCladding=p=>p.type==='wall-cladding';
+export function validateCladdingQuote(project,quote){
+ const expected=project.pieces.filter(manualCladding),details=quote.excludedItems??[];
+ if(!Array.isArray(details)||!Array.isArray(quote.items))fail('invalid wall cladding quote scope');
+ const scoped=details.filter(x=>x.type==='wall-cladding'||x.reason==='FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED');
+ const lines=quote.items.filter(x=>x.type==='wall-cladding');
+ if(scoped.length!==expected.length||lines.length!==expected.length)fail('invalid wall cladding quote scope');
+ for(const p of expected){const matches=scoped.filter(x=>x.id===p.id),line=lines.filter(x=>x.id===p.id);
+  if(matches.length!==1||matches[0].type!==p.type||matches[0].reason!=='FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED'||line.length!==1||line[0].priceStatus!=='excluded'||line[0].amount!==0)fail('invalid wall cladding quote scope');
+ }
+}
+export function validateManualCladdingPreservation(original,result){
+ const before=original.pieces.filter(manualCladding),after=result.pieces.filter(manualCladding),map=new Map(after.map(p=>[p.id,p]));
+ if(before.length!==after.length||before.some(p=>{const q=map.get(p.id);return !q||canonical(p)!==canonical(q)||canonical(claddingWallContact(original.room,p))!==canonical(claddingWallContact(result.room,q));}))fail('manual wall cladding and measured wall run must be preserved; edit cladding manually');
+}
 function validateEdit(e){
   if(!record(e)||!own(e,'op')||!('value' in Object.getOwnPropertyDescriptor(e,'op')))fail('expected an edit');
   switch(e.op){
@@ -368,6 +383,7 @@ function validateEdit(e){
       shape(e,['op','piece']);
       shape(e.piece,['id','type','x','z','w','d','h','rotation','finish'],['y','interior','worktop']);
       if(!id(e.piece.id)||!id(e.piece.type))fail('invalid component identifier');
+      if(e.piece.type==='wall-cladding')fail('wall cladding is manual only');
       validateFields(e.piece);
       if(own(e.piece,'interior'))checkInteriorType(e.piece.type,e.piece.interior);
       if(own(e.piece,'worktop')&&!WORKTOP_TYPES.includes(e.piece.type))fail('worktop unsupported for this component');break;
@@ -419,7 +435,7 @@ function checkExplanation(value){
 // per-edit validation or the original room/revision binding.
 export function layoutCandidates(project){
   checkProject(project);
-  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||project.pieces.some(manualDrawerOpenings)||project.pieces.some(manualDoorHinge)||project.pieces.some(manualHandleSystem)||project.pieces.some(manualRailPosition)||project.pieces.some(manualShelfThickness)||project.pieces.some(manualPartition)||project.pieces.some(manualBackThickness)||project.pieces.some(manualPlinth)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
+  if(!['kitchen','wardrobe','bedroom','living','dining','office','dressing','entryway','laundry'].includes(project.kind)||project.pieces.length>68||project.pieces.some(lit)||project.pieces.some(roundedTable)||project.pieces.some(rightSectional)||project.pieces.some(manualUpholstery)||project.pieces.some(manualGlazing)||project.pieces.some(manualShelfHeights)||project.pieces.some(manualDrawerOpenings)||project.pieces.some(manualDoorHinge)||project.pieces.some(manualHandleSystem)||project.pieces.some(manualRailPosition)||project.pieces.some(manualShelfThickness)||project.pieces.some(manualPartition)||project.pieces.some(manualBackThickness)||project.pieces.some(manualPlinth)||project.pieces.some(manualCladding)||(project.room.columns??[]).length>0||(project.room.utilities??[]).length>0||own(project.room,'notch'))return [];
   const result=[];
   // Compute spatial alternatives once; palettes are exact model-supported
   // recolorings of the same measured footprints, not extra layout searches.
@@ -786,6 +802,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   // sliding conversion into two edits in one proposal cannot bypass review.
   const protectedDrawers=new Map(candidate.pieces.map(p=>[p.id,interiorFor(p)?.drawers??0]));
   for(const edit of proposal.edits.slice(start)){
+    if(['remove','update'].includes(edit.op)&&candidate.pieces.some(p=>p.id===edit.id&&manualCladding(p)))fail('wall cladding is manual only');
     if(edit.op==='update'&&own(edit.patch,'interior')){
       checkInteriorType(candidate.pieces.find(p=>p.id===edit.id)?.type,edit.patch.interior);
       if(sliding(edit.patch.interior.front)&&(protectedDrawers.get(edit.id)??0)>0)
@@ -858,6 +875,7 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validateManualPartitionPreservation(project,candidate);
   validateManualBackThicknessPreservation(project,candidate);
   validateManualPlinthPreservation(project,candidate);
+  validateManualCladdingPreservation(project,candidate);
   validateHingeOperation(project,candidate);
   validateWallMounting(project,candidate,selected);
   validateConceptDrawerOperation(project,candidate,selected);
@@ -884,12 +902,13 @@ function validateProposalInternal(project, proposal, preparedCandidates){
   validatePartitionQuote(candidate,calculated);
   validateBackThicknessQuote(candidate,calculated);
   validatePlinthQuote(candidate,calculated);
+  validateCladdingQuote(candidate,calculated);
   validateLaundryQuote(candidate,calculated);
   // Design-only copy cannot assert price or savings where optional lighting,
   // sliding hardware, illustrative bedding or screen supply are outside
   // the provisional furniture subtotal.
-  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||calculated.unquotedDoorHinges?.length||calculated.unquotedHandleSystems?.length||calculated.unquotedRailPositions?.length||calculated.unquotedShelfThicknesses?.length||calculated.unquotedDrawerOpeningHeights?.length||calculated.unquotedPartitions?.length||calculated.unquotedBackThicknesses?.length||calculated.unquotedPlinths?.length||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
-    fail(calculated.unquotedPlinths?.length?'unquoted recessed plinth requires design-only explanation without price or budget claims':calculated.unquotedBackThicknesses?.length?'unquoted back board requires design-only explanation without price or budget claims':calculated.unquotedPartitions?.length?'unquoted partition requires design-only explanation without price or budget claims':calculated.unquotedDrawerOpeningHeights?.length?'unquoted drawer openings require design-only explanation without price or budget claims':calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':calculated.unquotedShelfThicknesses?.length?'unquoted shelf thickness requires design-only explanation without price or budget claims':calculated.unquotedRailPositions?.length?'unquoted rail support requires design-only explanation without price or budget claims':calculated.unquotedHandleSystems?.length?'unquoted push-to-open hardware requires design-only explanation without price or budget claims':calculated.unquotedDoorHinges?.length?'unquoted door hinge hardware requires design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
+  if((calculated.unquotedFronts?.length||calculated.unquotedLighting?.length||calculated.unquotedTableProfiles?.length||calculated.unquotedSectionalHands?.length||calculated.unquotedUpholsteryProfiles?.length||calculated.unquotedGlazingProfiles?.length||calculated.unquotedShelfPositions?.length||calculated.unquotedDoorHinges?.length||calculated.unquotedHandleSystems?.length||calculated.unquotedRailPositions?.length||calculated.unquotedShelfThicknesses?.length||calculated.unquotedDrawerOpeningHeights?.length||calculated.unquotedPartitions?.length||calculated.unquotedBackThicknesses?.length||calculated.unquotedPlinths?.length||candidate.pieces.some(manualCladding)||candidate.pieces.some(p=>['bed','tv','media-wall','washer-space','dryer-space'].includes(p.type)))&&/\b(?:budget|price[s]?|cost[s]?|affordable|saving[s]?|economical|cheaper|discount[s]?|quotation|quote[s]?)\b|\b(?:fits?|meets?|within) (?:your|the) target\b|\b(?:all included|fully quoted|complete total|full scope is covered|no additional charge|no extra charge)\b|ميزاني|تكلف|سعر|أسعار|توفير|اقتصادي|أوفر|أرخص|ضمن الهدف|السعر شامل|كل شيء مشمول|دون رسوم إضافية/iu.test(explanation))
+    fail(candidate.pieces.some(manualCladding)?'unquoted cladding supply and installation require design-only explanation without price or budget claims':calculated.unquotedPlinths?.length?'unquoted recessed plinth requires design-only explanation without price or budget claims':calculated.unquotedBackThicknesses?.length?'unquoted back board requires design-only explanation without price or budget claims':calculated.unquotedPartitions?.length?'unquoted partition requires design-only explanation without price or budget claims':calculated.unquotedDrawerOpeningHeights?.length?'unquoted drawer openings require design-only explanation without price or budget claims':calculated.unquotedFronts?.length?'unquoted sliding fronts require design-only explanation without price or budget claims':calculated.unquotedLighting?.length?'unquoted lighting requires design-only explanation without price or budget claims':calculated.unquotedTableProfiles?.length?'unquoted table profile requires design-only explanation without price or budget claims':calculated.unquotedSectionalHands?.length?'unquoted sectional hand requires design-only explanation without price or budget claims':calculated.unquotedUpholsteryProfiles?.length?'unquoted upholstery profile requires design-only explanation without price or budget claims':calculated.unquotedGlazingProfiles?.length?'unquoted glazing profile requires design-only explanation without price or budget claims':calculated.unquotedShelfPositions?.length?'unquoted shelf positions require design-only explanation without price or budget claims':calculated.unquotedShelfThicknesses?.length?'unquoted shelf thickness requires design-only explanation without price or budget claims':calculated.unquotedRailPositions?.length?'unquoted rail support requires design-only explanation without price or budget claims':calculated.unquotedHandleSystems?.length?'unquoted push-to-open hardware requires design-only explanation without price or budget claims':calculated.unquotedDoorHinges?.length?'unquoted door hinge hardware requires design-only explanation without price or budget claims':candidate.pieces.some(p=>['washer-space','dryer-space'].includes(p.type))?'unquoted laundry appliance supplies and services require design-only explanation without price or budget claims':'illustrative bedding or excluded screens require design-only explanation without price or budget claims');
   return {project:candidate,projectId:project.id,baseRevision,explanation,
     editCount:proposal.edits.length,requiresApproval:true,estimate:calculated,...(own(proposal,'layout')?{layout:structuredClone(proposal.layout)}:{})};
 }

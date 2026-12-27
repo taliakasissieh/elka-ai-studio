@@ -1,3 +1,4 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CATALOG,newProject,applyEdit,estimate,bom} from './model.mjs';
@@ -11,7 +12,7 @@ const run=(p,pieceId,partId,action,operations={})=>planPickedCabinetOperation(p,
 test('every actual canonical type and logical part resolver; body/front map one part, fixed/unknown parts never operate',()=>{
  let actual=0;
  for(const c of CATALOG)for(const rotation of [0,90,180,270]){
-  const p=add(seed(),{id:'unit',type:c.type,x:1000,z:1000,rotation}),piece=p.pieces[0],plan=cabinetOperationPlan(piece),s=witness(p);
+  const room=seed(),p=add(room,{id:'unit',type:c.type,...(c.type==='wall-cladding'?claddingFixturePosition(room.room,rotation):{x:1000,z:1000}),rotation}),piece=p.pieces[0],plan=cabinetOperationPlan(piece),s=witness(p);
   for(const d of plan.doors){
    const hit=resolveOperablePart(piece,d.part);assert.equal(hit.kind,'door');assert.equal(hit.part,d.part);assert.equal(hit.pieceId,'unit');actual++;
   }
@@ -19,7 +20,7 @@ test('every actual canonical type and logical part resolver; body/front map one 
    const body=resolveOperablePart(piece,d.part),front=resolveOperablePart(piece,d.frontPart);
    assert.equal(body.kind,'drawer');assert.equal(body.part,d.part);assert.deepEqual(body,front);actual++;
   }
-  for(const fixed of ['side-left','shelf-1','hanging-rail','worktop','unknown','__proto__',undefined])assert.equal(resolveOperablePart(piece,fixed),null);
+  for(const fixed of ['side-left','shelf-1','hanging-rail','worktop','cladding-backing','cladding-slat-1','unknown','__proto__',undefined])assert.equal(resolveOperablePart(piece,fixed),null);
   const unsupported=run(p,'unit','worktop','open');assert.equal(unsupported.reason,'UNSUPPORTED_PART');assert.equal(unsupported.changed,false);
   same(p,s);
  }

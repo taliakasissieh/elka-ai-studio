@@ -68,5 +68,16 @@ export function createRevisionCheckpointStore(storage,{now=()=>Date.now(),create
   if(!validId(checkpointId))throw fail('NOT_FOUND');
   const record=read(projectId).find(r=>r.id===checkpointId);if(!record)throw fail('NOT_FOUND');return copy(record);
  }
- return Object.freeze({list,save,load,listDetached});
+ // Remove only the explicitly observed record; keep every other current
+ // checkpoint, even if another tab has added one since the list was shown.
+ function remove(projectId,observed){
+  if(!observed||!validId(observed.id)||observed.project?.id!==projectId)throw fail('CHECKPOINT_CHANGED');
+  const records=read(projectId),record=records.find(r=>r.id===observed.id);
+  if(!record||!sameCheckpointProject(record,observed))throw fail('CHECKPOINT_CHANGED');
+  if(!storage||typeof storage.setItem!=='function')throw fail('STORAGE_UNAVAILABLE');
+  try{storage.setItem(key(projectId),JSON.stringify({schema:SCHEMA,projectId,records:records.filter(r=>r.id!==record.id)}));}
+  catch{throw fail('STORAGE_WRITE_FAILED');}
+  return true;
+ }
+ return Object.freeze({list,save,load,listDetached,remove});
 }

@@ -29,6 +29,7 @@ export function createFinishComparison({root=globalThis.document,worktops=false,
   result.append(el('p','finish-comparison-scope',scope),el('p','finish-comparison-current',tr('Current priced subtotal: ','المجموع الجزئي الحالي للعناصر المسعّرة: ')+money(total)),el('p','finish-comparison-note',tr('Target: ','الميزانية المستهدفة: ')+money(budget)));
   const omitted=[],ex=data.exclusions||{};
   if(ex.applianceSupplyExcluded?.length)omitted.push(tr('Appliance supply excluded','توريد الأجهزة مستثنى'));
+  if(ex.claddingSupplyExcluded)omitted.push(tr('Wall cladding supply, fabrication and installation unquoted','توريد وتصنيع وتركيب الكسوة الجدارية غير مسعّرة'));
   if(ex.unquotedSlidingFronts)omitted.push(tr('Sliding track, hardware and front surcharge unquoted','مسار السحب والإكسسوارات وتكلفة الدرف غير مسعّرة'));
   if(ex.unquotedLighting)omitted.push(tr('LED, driver, wiring and installation unquoted','إضاءة LED والمشغّل والأسلاك والتركيب غير مسعّرة'));
   if(ex.unquotedTableProfiles)omitted.push(tr('Rounded tabletop shaping, edge finish and assembly unquoted','تشكيل زوايا سطح الطاولة المستديرة وتشطيب الحواف والتجميع غير مسعّرة'));

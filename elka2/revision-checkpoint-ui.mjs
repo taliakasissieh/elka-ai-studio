@@ -7,7 +7,7 @@ const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 const currency=(v,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(v);
 const date=(v,lang)=>new Intl.DateTimeFormat(lang==='ar'?'ar-JO':'en-JO',{dateStyle:'medium',timeStyle:'short'}).format(v);
 const number=(v,lang)=>new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO').format(v);
-export function mountCheckpointControls({onSave,onRestore}={}){
+export function mountCheckpointControls({onSave,onRestore,onRemove}={}){
  if(typeof onSave!=='function'||typeof onRestore!=='function')throw Error('Checkpoint callbacks required');
  let state={project:null,saved:false,records:[],storageError:null,lang:'en'},lastProjectId=null,lastRecords=null,lastLang=null,busy=false,message=null,previewRecord=null;
  const t=(en,ar)=>tr(state.lang,en,ar);
@@ -27,6 +27,10 @@ export function mountCheckpointControls({onSave,onRestore}={}){
  function priceText(record){const q=quote(record.project);return q?currency(q.total,state.lang):t('Priced reference unavailable','المرجع المسعّر غير متاح');}
  function statusText(){
   const reason=message?.reason;switch(reason){
+   case 'REMOVED':return t('Named checkpoint removed from this device. Current design, budget and Undo/Redo history are unchanged.','أُزيلت المراجعة المسماة من هذا الجهاز. لم يتغيّر التصميم الحالي أو الميزانية أو سجل التراجع والإعادة.');
+   case 'REMOVE_CANCELLED':return t('Removal cancelled. Named checkpoints and design unchanged.','أُلغيت الإزالة. لم تتغيّر المراجعات المسماة أو التصميم.');
+   case 'CHECKPOINT_CHANGED':return t('This named checkpoint changed or was removed in another tab. Nothing was removed. Check the refreshed list.','تغيّرت المراجعة المسماة أو أُزيلت في تبويب آخر. لم تُزل أي مراجعة. راجع القائمة المحدّثة.');
+   case 'REMOVE_WRITE_FAILED':return t('Could not remove this checkpoint. Existing checkpoints and design are unchanged.','تعذّرت إزالة المراجعة. لم تتغيّر المراجعات الحالية أو التصميم.');
    case 'SAVED':return t('Named checkpoint saved on this device. The project and Undo history are unchanged.','تم حفظ المراجعة المسماة على هذا الجهاز. لم يتغيّر المشروع أو سجل التراجع.');
    case 'RESTORED':return t('Checkpoint restored as one new editable revision. Current budget unchanged. Use Undo to return.','استُعيدت المراجعة كمراجعة جديدة قابلة للتعديل. بقيت الميزانية الحالية دون تغيير. استخدم التراجع للعودة.');
    case 'ALREADY_CURRENT':return t('This checkpoint is already the current model. No revision was added.','هذه المراجعة هي النموذج الحالي بالفعل. لم تُضف مراجعة جديدة.');
@@ -42,7 +46,7 @@ export function mountCheckpointControls({onSave,onRestore}={}){
    default:return reason?t('Checkpoint action unavailable. Design unchanged.','إجراء المراجعة غير متاح. لم يتغيّر التصميم.'):'';
   }
  }
- function updateStatus(){status.textContent=busy?t('Checking local checkpoint…','يجري التحقق من المراجعة المحلية…'):statusText();status.dataset.reason=message?.reason??'';status.dataset.error=String(!!message&&!message.ok&&message.reason!=='CANCELLED');}
+ function updateStatus(){status.textContent=busy?t('Checking local checkpoint…','يجري التحقق من المراجعة المحلية…'):statusText();status.dataset.reason=message?.reason??'';status.dataset.error=String(!!message&&!message.ok&&!['CANCELLED','REMOVE_CANCELLED'].includes(message.reason));}
  function canSave(){return !!state.project&&state.saved&&!state.storageError&&state.records.length<MAX_CHECKPOINTS&&!busy;}
  function labels(){
   const lang=state.lang;root.dir=lang==='ar'?'rtl':'ltr';heading.textContent=t('Named design checkpoints','مراجعات تصميم مسمّاة');
@@ -50,7 +54,7 @@ export function mountCheckpointControls({onSave,onRestore}={}){
   count.textContent=number(state.records.length,lang)+' / '+MAX_CHECKPOINTS+t(' saved checkpoints for this project',' مراجعة محفوظة لهذا المشروع');
   label.textContent=t('Checkpoint name','اسم المراجعة');name.placeholder=t('e.g. Oak concept before revision','مثال: تصميم السنديان قبل التعديل');save.textContent=t('Save checkpoint','احفظ المراجعة');
   name.disabled=!canSave();save.disabled=!canSave()||!checkpointName(name.value);
-  ready.textContent=state.storageError?t('Checkpoint storage could not be read. Existing data is not overwritten.','تعذّرت قراءة تخزين المراجعات. لن تُستبدل البيانات الحالية.'):!state.saved?t('Use Save in the studio first so this project can be reopened.','استخدم حفظ في الاستوديو أولاً لإعادة فتح المشروع لاحقاً.'):state.records.length>=MAX_CHECKPOINTS?t('Maximum retained checkpoints reached. Existing named copies remain available.','تم بلوغ الحد الأقصى للمراجعات المحفوظة. تظل النسخ المسماة الحالية متاحة.'):t('Each restore creates a new Undo revision; current budget remains unchanged.','تنشئ كل استعادة مراجعة تراجع جديدة؛ تبقى الميزانية الحالية دون تغيير.');
+  ready.textContent=state.storageError?t('Checkpoint storage could not be read. Existing data is not overwritten.','تعذّرت قراءة تخزين المراجعات. لن تُستبدل البيانات الحالية.'):!state.saved?t('Use Save in the studio first so this project can be reopened.','استخدم حفظ في الاستوديو أولاً لإعادة فتح المشروع لاحقاً.'):state.records.length>=MAX_CHECKPOINTS?t('Maximum retained checkpoints reached. Remove one named copy to free a slot; existing copies remain available.','تم بلوغ الحد الأقصى للمراجعات المحفوظة. أزل مراجعة مسماة لإتاحة مساحة؛ تظل النسخ الحالية متاحة.'):t('Each restore creates a new Undo revision; current budget remains unchanged.','تنشئ كل استعادة مراجعة تراجع جديدة؛ تبقى الميزانية الحالية دون تغيير.');
   updateStatus();
  }
  function preview(record,button){
@@ -69,8 +73,17 @@ export function mountCheckpointControls({onSave,onRestore}={}){
   for(const r of state.records){
    const card=el('article','checkpoint-card');card.dataset.checkpointId=r.id;const current=sameCheckpointProject(state.project,r.project);card.dataset.current=String(current);
    card.append(el('strong','checkpoint-name',r.name),el('p','checkpoint-note',date(r.savedAt,lang)+' · '+number(r.project.pieces.length,lang)+t(r.project.pieces.length===1?' editable piece':' editable pieces',' قطعة قابلة للتعديل')),el('strong','checkpoint-card-price',priceText(r)),el('p','checkpoint-note',t('Provisional priced reference','مرجع سعري مبدئي')));
-   const actions=el('div','checkpoint-actions'),view=el('button','outline',t('Preview','معاينة')),restore=el('button','outline',current?t('Already current','الحالي بالفعل'):t('Restore as new revision','استعد كمراجعة جديدة'));view.type=restore.type='button';view.dataset.checkpointPreview=r.id;restore.dataset.checkpointRestore=r.id;restore.disabled=current||busy||!state.saved||!!state.storageError;view.addEventListener('click',()=>preview(r,view));restore.addEventListener('click',()=>runRestore(r.id));actions.append(view,restore);card.append(actions);list.append(card);
+   const actions=el('div','checkpoint-actions'),view=el('button','outline',t('Preview','معاينة')),restore=el('button','outline',current?t('Already current','الحالي بالفعل'):t('Restore as new revision','استعد كمراجعة جديدة'));view.type=restore.type='button';view.dataset.checkpointPreview=r.id;restore.dataset.checkpointRestore=r.id;restore.disabled=current||busy||!state.saved||!!state.storageError;view.addEventListener('click',()=>preview(r,view));restore.addEventListener('click',()=>runRestore(r.id));actions.append(view,restore);
+   if(typeof onRemove==='function'){
+    const remove=el('button','outline',t('Remove checkpoint','أزل المراجعة'));remove.type='button';remove.dataset.checkpointRemove=r.id;remove.setAttribute('aria-label',t('Remove checkpoint: ','أزل المراجعة: ')+r.name);remove.disabled=busy||!!state.storageError;remove.addEventListener('click',()=>runRemove(r));actions.append(remove);
+   }
+   card.append(actions);list.append(card);
   }
+ }
+ async function runRemove(record){
+  if(busy)return;busy=true;message=null;labels();renderList();
+  try{message=await onRemove(record)??{ok:false,reason:'UNAVAILABLE'};}catch(e){message={ok:false,reason:e?.code??'UNAVAILABLE'};}
+  finally{busy=false;labels();renderList();status.focus({preventScroll:true});}
  }
  async function runRestore(id){
   if(busy)return;busy=true;message=null;labels();renderList();

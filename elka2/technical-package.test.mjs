@@ -20,11 +20,11 @@ function unzipLocal(bytes){
  assert.equal(v.getUint16(bytes.length-12,true),files.length);assert.equal(v.getUint32(bytes.length-6,true),at);
  return files;
 }
-test('all 32 actual defaults and 11 canonical starters export exact detached estimate, BOM, neutral schedules and stored ZIP',()=>{
+test('all 33 actual defaults and 11 canonical starters export exact detached estimate, BOM, neutral schedules and stored ZIP',()=>{
  const projects=[...COLLECTION_CATALOGUE.map(c=>collectionConcept(c.type).project),...['kitchen','wardrobe','living','bedroom','dining','entryway','office','dressing','laundry','custom','full'].map(newProject)];
  for(const p of projects){
   const before=JSON.stringify(p),pkg=buildTechnicalPackage(p,7000),files=new Map(pkg.files.map(f=>[f.name,f.text]));
-  assert.deepEqual(unzipLocal(pkg.bytes),pkg.files);assert.equal(pkg.files.length,6);assert.match(pkg.filename,/\.zip$/);
+  assert.deepEqual(unzipLocal(pkg.bytes),pkg.files);assert.equal(pkg.files.length,p.pieces.some(x=>x.type==='wall-cladding')?7:6);if(p.pieces.some(x=>x.type==='wall-cladding'))assert.ok(files.has('cladding-envelopes.csv'));assert.match(pkg.filename,/\.zip$/);
   const data=JSON.parse(files.get('project.json'));
   assert.deepEqual(data.project,p);assert.deepEqual(data.estimate,estimate(p));assert.deepEqual(data.bom,bom(p));assert.deepEqual(data.review,JSON.parse(JSON.stringify(reviewProject(p,7000))));
   assert.equal(data.nativeImportVerified,false);assert.match(files.get('README.txt'),/NOT A PRODUCTION CUT LIST/);
@@ -33,7 +33,7 @@ test('all 32 actual defaults and 11 canonical starters export exact detached est
   for(const [i,r] of rows.entries()){
    const item=p.pieces[i],world=bounds(item),q=data.estimate.items[i];
    assert.deepEqual(r.slice(1,3),[item.id,item.type]);assert.deepEqual(r.slice(3,12).map(Number),[item.w,item.d,item.h,item.x,item.z,item.y??(item.type==='wall'?1450:0),item.rotation,world.w,world.d]);
-   assert.equal(Number(r[14]),q.amount);assert.equal(r[15],q.priceStatus??'provisional');
+   if(item.type==='wall-cladding')assert.equal(r[14],'');else assert.equal(Number(r[14]),q.amount);assert.equal(r[15],q.priceStatus??'provisional');
   }
   const panels=parseCsv(files.get('panel-envelopes.csv')).slice(1);
   assert.equal(panels.length,data.bom.panels.length);

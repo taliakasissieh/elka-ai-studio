@@ -17,6 +17,8 @@ export function validateLibraryDraft(room,spec){
   // Only the room envelope here. Its actual objects/openings/columns are
   // checked atomically when the user commits a position in the real room.
   const detached={id:'library-draft',name:'Library component',kind:'custom',room:{w:room.w,d:room.d,h:room.h},pieces:[]};
+  // Wall-only component needs actual contact even in this detached envelope.
+  if(spec.type==='wall-cladding'){if(spec.rotation===180)p.z=room.d-b.d;else if(spec.rotation===270)p.x=room.w-b.w;}
   const draft=applyEdit(detached,{op:'add',piece:p}),quote=estimate(draft),line=quote.items[0],entry=scope.get(spec.type);
   return {ok:true,spec:{type:p.type,w:p.w,d:p.d,h:p.h,y:p.y,rotation:p.rotation,finish:p.finish},footprint:{w:b.w,d:b.d},amount:line.amount,priceStatus:line.priceStatus??'provisional',scopeNote:entry?.scopeNote,scopeNoteAr:entry?.scopeNoteAr,provisional:true};
  }catch{return fail('COMPONENT_MODEL');}
@@ -30,7 +32,7 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className
 const money=(v,l)=>new Intl.NumberFormat(l==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(v);
 export function libraryDraftPrice(draft,lang='en'){
  if(!draft?.ok)return tr(lang,'Reference unavailable','المرجع غير متاح');
- if(draft.priceStatus==='excluded')return tr(lang,'Supply excluded','التوريد مستثنى');
+ if(draft.priceStatus==='excluded')return draft.spec.type==='wall-cladding'?tr(lang,'Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr(lang,'Supply excluded','التوريد مستثنى');
  return money(draft.amount,lang)+(draft.priceStatus==='cabinet-only'?tr(lang,' · cabinet only',' · الخزانة فقط'):draft.priceStatus==='worktop-only'?tr(lang,' · worktop only',' · سطح العمل فقط'):'');
 }
 export function libraryDraftSummary(draft,lang='en'){
@@ -54,6 +56,7 @@ export function mountLibraryConfigurator({onChoose,getLanguage=()=> 'en'}={}){
  const lang=()=>getLanguage()==='ar'?'ar':'en';
  function labelAll(){
   const l=lang();dialog.dir=l==='ar'?'rtl':'ltr';title.textContent=tr(l,'Configure before placing','اضبط القطعة قبل وضعها');close.textContent=tr(l,'Cancel','إلغاء');reset.textContent=tr(l,'Reset default','استعادة الافتراضي');choose.textContent=tr(l,'Choose placement','اختر موضع القطعة');priceLabel.textContent=tr(l,'Provisional priced reference','مرجع سعري مبدئي');
+  const isCladding=current?.type==='wall-cladding';for(const [k,min,max]of (isCladding?[['w',400,3500],['d',40,40],['h',600,3000]]:[['w',200,3500],['d',180,2500],['h',150,3000]])){inputs[k].min=String(min);inputs[k].max=String(max);}inputs.d.readOnly=isCladding;
   const c=current&&catalogue.get(current.type);info.textContent=c?tr(l,c.label,c.labelAr)+' · '+tr(l,'Adjust this actual editable component before choosing its position. Nothing is placed yet.','عدّل هذه القطعة الفعلية القابلة للتعديل قبل اختيار موضعها. لم توضع أي قطعة بعد.'):'';
   for(const [k,txt]of Object.entries({w:['Width (mm)','العرض (مم)'],d:['Depth (mm)','العمق (مم)'],h:['Height (mm)','الارتفاع (مم)'],y:['Elevation above floor (mm)','الارتفاع عن الأرض (مم)'],rotation:['Rotation','الدوران'],finish:['Finish','الخامة']}))labels[k].span.textContent=tr(l,...txt);
   labels.y.label.hidden=current?.type!=='wall';inputs.y.disabled=current?.type!=='wall';

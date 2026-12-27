@@ -45,3 +45,15 @@ test('detached checkpoint inventory reads only its exact namespace, preserves co
  assert.deepEqual(store.listDetached([a.id,b.id,c.id]).records,[]);assert.equal(store.listDetached().records.length,3);
  assert.throws(()=>store.listDetached(['wrong id']),e=>e.code==='INVALID_PROJECT');assert.throws(()=>createRevisionCheckpointStore(null).listDetached([]),e=>e.code==='STORAGE_UNAVAILABLE');
 });
+
+test('remove exact observed checkpoint frees one slot and never touches current model or unrelated records',()=>{
+ const s=memory(),p=fixture();let i=0;const store=createRevisionCheckpointStore(s,{createId:()=>`r-${++i}`});
+ const a=store.save(p,'Remove me');for(let j=1;j<MAX_CHECKPOINTS;j++)store.save(p,'Keep '+j);
+ const before=store.list(p.id),key=[...s.m.keys()][0],raw=s.m.get(key),changed=structuredClone(a);changed.name='Changed';
+ assert.throws(()=>store.remove(p.id,changed),e=>e.code==='CHECKPOINT_CHANGED');assert.equal(s.m.get(key),raw);
+ const readonly={getItem:k=>s.m.get(k)??null,setItem(){throw Error('quota')}};
+ assert.throws(()=>createRevisionCheckpointStore(readonly).remove(p.id,a),e=>e.code==='STORAGE_WRITE_FAILED');assert.equal(s.m.get(key),raw);
+ assert.equal(store.remove(p.id,a),true);assert.deepEqual(store.list(p.id),before.filter(r=>r.id!==a.id));
+ const after=s.m.get(key);assert.throws(()=>store.remove(p.id,a),e=>e.code==='CHECKPOINT_CHANGED');assert.equal(s.m.get(key),after);
+ const newRecord=store.save(p,'New milestone');assert.equal(store.list(p.id).length,MAX_CHECKPOINTS);assert.deepEqual(newRecord.project,p);
+});

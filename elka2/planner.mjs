@@ -459,7 +459,23 @@ function bedroom(b,_all=false,forceLegacy=false){
   }
   return out.filter(Boolean);
 }
-const premiumLivingEligible=b=>b.kind==='living'&&b.style==='luxury'&&b.w>=5000&&b.d>=4200&&b.h>=2300;
+const roomyLivingEligible=b=>b.kind==='living'&&b.style!=='luxury'&&b.w>=5600&&b.d>=4800&&b.h>=2400;
+function roomyLiving(b){
+ const center=w=>Math.floor((b.w-w)/2),sw=Math.min(3000,Math.floor((b.w-2800)/100)*100),mw=Math.min(3200,Math.floor((b.w-2400)/100)*100),mh=Math.min(2500,b.h-80),cw=1600;
+ const sofa=item('sofa',center(sw),0,{w:sw,accent:true}),tables=[item('side-table',center(sw)-500,100),item('side-table',center(sw)+sw,100)];
+ const display=(x,z,rotation=180)=>cabinet(item('display',x,z,{w:1000,h:mh,rotation,accent:true}),{front:'glass',shelves:4,drawers:0});
+ const framed=[item('media-wall',center(mw),b.d-420,{w:mw,h:mh,rotation:180}),display(center(mw)-1100,b.d-420),display(center(mw)+mw+100,b.d-420)];
+ const media=[sofa,...tables,item('coffee-table',center(cw),1500,{w:cw,d:700}),item('lounge-chair',0,1900,{rotation:90,accent:true}),item('lounge-chair',b.w-860,1900,{rotation:270,accent:true}),...framed];
+ const southern=item('sofa',center(sw),b.d-950,{w:sw,rotation:180,accent:true}),talk=[sofa,southern,...tables,item('side-table',center(sw)-500,b.d-600),item('side-table',center(sw)+sw,b.d-600),item('coffee-table',center(cw),Math.floor((b.d-700)/2),{w:cw,d:700}),cabinet(item('sideboard',0,1600,{w:1800,rotation:90}),{front:'hinged',shelves:1,drawers:1}),display(b.w-420,1800,270)];
+ const sectionW=Math.min(3500,Math.floor((b.w-1800)/100)*100),corner=[item('sectional',center(sectionW),0,{w:sectionW,accent:true}),item('coffee-table',center(cw),2300,{w:cw,d:700}),...framed,item('lounge-chair',0,2300,{rotation:90,accent:true}),item('side-table',0,1750),item('side-table',b.w-500,2300)];
+ const make=(id,label,ar,desc,descAr,pieces,topology)=>pieces.some(c=>!c)?null:build(b,id,label,ar,desc,descAr,pieces,p=>{const rows=livingReviewRows(p,500);return rows?{topology,clearances:rows,roomyLiving:true}:null;});
+ return [
+  make('media','Framed entertaining lounge','جلسة ضيافة مع جدار تلفاز','A wide sofa and two perpendicular lounge chairs form a conversation group around a broad coffee table, facing aligned media cabinetry and two glazed displays; screen supply excluded.','كنبة رحبة وكرسيا استرخاء متعامدان حول طاولة وسط واسعة مقابل خزائن تلفاز وخزانتي عرض زجاجيتين متناسقتين؛ الشاشة غير مشمولة.',media,'media-lounge'),
+  make('conversation','Opposing sofa salon','صالون بكنبتين متقابلتين','Two wide opposing sofas face a central coffee table, with side tables, a closed serving sideboard and a separate glazed display. No television is included.','كنبتان رحبتان متقابلتان حول طاولة وسط، مع طاولات جانبية وكونسول تخزين مغلق وخزانة عرض زجاجية مستقلة. لا يشمل تلفازاً.',talk,'conversation-group'),
+  make('corner','Sectional and reading lounge','جلسة زاوية وركن قراءة','A broad sectional faces coordinated media and display storage, with a separate reading chair and adjacent side table; screen supply excluded.','كنبة زاوية رحبة تقابل خزائن تلفاز وعرض متناسقة مع كرسي قراءة مستقل وطاولة جانبية؛ الشاشة غير مشمولة.',corner,'sectional-feature-wall')
+ ].filter(Boolean);
+}
+const premiumLivingEligible=b=>b.kind==='living'&&b.style==='luxury'&&b.w>=5000&&b.d>=4200&&b.h>=2300||roomyLivingEligible(b);
 function luxuryLiving(b){
   const center=w=>Math.floor((b.w-w)/2),sofaW=Math.min(2600,Math.floor((b.w-2600)/100)*100),sectionW=Math.min(3300,Math.floor((b.w-1800)/100)*100);
   const mediaW=Math.min(3000,Math.floor((b.w-2200)/100)*100),mediaH=Math.min(2500,b.h-80);
@@ -495,6 +511,15 @@ function livingReviewRows(p,seatMin=400){
 }
 function legacyLivingReview(p,topology,flank){const actual=livingReviewRows(p);return actual?{topology,clearances:[...actual,pass(flank,600)]}:null;}
 function living(b,_all=false,forceLegacy=false){
+  if(!forceLegacy&&roomyLivingEligible(b)){
+   const rich=roomyLiving(b);if(b.budget===undefined&&rich.length===3)return rich;
+   const basic=living(b,_all,true);
+   return ['media','conversation','corner'].flatMap(id=>{const a=rich.find(o=>o.id===id),c=basic.find(o=>o.id===id),rows=c?livingReviewRows(c.project,400):null;
+    if(a&&(b.budget===undefined||a.estimate.total<=b.budget||!rows||a.estimate.total<=c.estimate.total))return [a];
+    if(!rows)return a?[a]:[];
+    c.review.clearances=rows;c.review.simplerPricedAlternative=true;c.label+=' · simpler priced alternative';c.labelAr+=' · بديل مسعّر أبسط';c.project.name=c.label.slice(0,100);return [c];
+   });
+  }
   if(!forceLegacy&&premiumLivingEligible(b))return luxuryLiving(b);
   if(b.w<3400||b.d<3300)return [];
   const center=(w)=>Math.floor((b.w-w)/2);
@@ -951,7 +976,7 @@ export function planOptions(brief){
   validateBrief(brief);
   if(brief.kind==='laundry')return laundryOptions(brief);
   const planners={kitchen,wardrobe,dressing:wardrobe,bedroom,living,dining,office,entryway};
-  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:hasUnquotedOptions(o.estimate)?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
+  const finish=candidates=>candidates.filter(o=>o.review.clearances.every(c=>c.meetsPlanningMinimum)).slice(0,3).map((o,i)=>({...o,review:{...o.review,...(roomyLivingEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyBedroomEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total<=brief.budget,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyOfficeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:'priced-components-only',fullBudgetFitKnown:false}:roomyWardrobeEligible(brief)?{pricedSubtotalWithinTarget:brief.budget===undefined?null:o.estimate.total<=brief.budget,withinBudget:brief.budget===undefined?null:o.estimate.total>brief.budget?false:hasUnquotedOptions(o.estimate)?null:true,budgetScope:hasUnquotedOptions(o.estimate)?'incomplete-baseline-reference':'priced-components-only',fullBudgetFitKnown:false}:{}),recommended:i===0}}));
   if(brief.columns?.length)return planColumnOptions(brief,planners,finish);
   if(brief.features===undefined||!brief.features.length){
    const hasFeatures=brief.features!==undefined,ranked=brief.kind==='kitchen'&&brief.budget!==undefined;
@@ -985,7 +1010,7 @@ export function planOptions(brief){
      if(!c)continue;
      if(roomyWardrobeMeasured||c.review.roomyWardrobe||['wardrobe','dressing'].includes(brief.kind)&&c.review.simplerPricedAlternative){const rows=wardrobeRows(c.project);if(!rows)continue;c.review.clearances=rows;}
      const checked=premiumBedroomMeasured?cleanBedroom(c):null;
-     const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback?500:400):null;
+     const livingRows=brief.kind==='living'?livingReviewRows(c.project,premiumLivingMeasured&&!fallback&&!c.review.simplerPricedAlternative?500:400):null;
      const officeRows=brief.kind==='office'?officeReviewRows(c.project,premiumOfficeMeasured&&!fallback&&!c.review.simplerPricedAlternative?800:600):null;
      let entryRows=brief.kind==='entryway'?entryReviewRows(c.project,premiumEntryMeasured&&!fallback):null;
      if(brief.kind==='entryway'&&!entryRows){const adjusted=adjustEntryConsole(c,premiumEntryMeasured&&!fallback);if(adjusted){c=adjusted;entryRows=c.review.clearances;}}

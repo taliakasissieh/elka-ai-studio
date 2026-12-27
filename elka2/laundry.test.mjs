@@ -7,7 +7,7 @@ import {reviewProject} from './review.mjs';
 import {collectionConcept,filterCollectionCatalogue} from './collection-catalogue.mjs';
 const roles=['washer-space','dryer-space'];
 test('two distinct actual editable supplier-excluded envelopes, exact mesh bounds in cardinal rotation, no production panels',()=>{
- assert.equal(CATALOG.length,32);
+ assert.equal(CATALOG.length,33);
  for(const type of roles){
   const {entry,project,piece}=collectionConcept(type);assert.equal(entry.amount,0);assert.equal(entry.priceStatus,'excluded');assert.equal(entry.category,'laundry');
   assert.deepEqual([piece.w,piece.d,piece.h],[600,650,850]);

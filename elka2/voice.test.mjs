@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1070,3 +1070,17 @@ assert.doesNotMatch(plinthEn+plinthAr,/private-plinth/);
 plinthRoom=applyEdit(plinthRoom,{op:'update',id:'private-plinth',patch:{plinthHeightMm:0}});
 assert.deepEqual(plinthRoom,plinthBase);assert.equal(unquotedPlinthNote(plinthRoom),'');
 console.log('PASS actual recessed plinth exact body/setback/height, unchanged quote/exterior, full and selected bilingual unquoted scope, default reset.');
+
+// Actual editable wall cladding geometry is not an appliance or free stock.
+const cladRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'wall-cladding',id:'private-clad',x:500,z:0,rotation:0,w:1200,d:40,h:2400,finish:'oak'}});
+const cladQuote=estimate(cladRoom),cladEn=designSpeechSummary(cladRoom,{estimate:cladQuote,budgetJOD:1000}),cladAr=designSpeechSummary(cladRoom,{lang:'ar-JO',estimate:cladQuote,budgetJOD:1000});
+assert.deepEqual(cladQuote.excludedItems,[{id:'private-clad',type:'wall-cladding',reason:'FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED'}]);
+assert.match(cladEn,/Cladding unit 1: 15 slats, 18 millimetre backing and 22 millimetre slat thickness/);
+assert.match(cladEn,/Cladding supply, installation and mounting are unquoted/);
+assert.match(cladAr,/وحدة كسوة ١: ١٥ شريحة، لوح خلفي ١٨ مليمتر وسماكة الشرائح ٢٢ مليمتر/);
+assert.match(cladAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(cladEn+cladAr,/Other excluded items|private-clad|appliance supply/);
+const cladSelected=selectedFurnitureSpeechSummary(cladRoom,{selectedId:'private-clad'});
+assert.match(cladSelected,/Cladding supply and installation are unquoted/);
+assert.doesNotMatch(cladSelected,/appliance supply|estimate for this piece: 0|space allowance/);
+console.log('PASS actual cladding full/selected exact EN/AR slat/backing dimensions, not appliance/free, supply and installation unquoted, full budget unknown.');
