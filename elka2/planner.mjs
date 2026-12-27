@@ -1240,7 +1240,7 @@ function architecturalMedia(b){
   'لوحان مخددان يحيطان بوحدة معلقة مستقلة مع خزانتَي عرض زجاجيتين وجلسة كنبة وكرسيين. توريد الوحدة والكسوة والتثبيت والتركيب غير مسعّر؛ الشاشة غير مشمولة. تطابق الظهر المقاس لا يعتمد التثبيت أو الأحمال.',
   parts,p=>{const rows=architecturalMediaRows(p);return rows?{topology:'architectural-media-lounge',clearances:rows,optionalArchitecturalMedia:true,claddingSupplyExcluded:true,floatingMediaSupplyExcluded:true,fullBudgetFitKnown:false,architecturalMediaConcept:{claddingPanels:2,floatingCabinets:1,displayCabinets:2,screenSupplied:false,structuralApproval:false}}:null;});
 }
-export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia=true}={}){
+function planOptionsWithMedia(brief,{allowBlindCorner=true,allowArchitecturalMedia=true}={}){
  const ordinary=ordinaryPlanOptions(brief,{allowBlindCorner});
  if(!allowArchitecturalMedia||!architecturalMediaEligible(brief)||ordinary.length!==3)return ordinary;
  const mediaIndex=ordinary.findIndex(o=>o.review.topology==='media-lounge');
@@ -1258,6 +1258,51 @@ export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia
   // Preserve the two independent ordinary alternatives. Never claim that
   // the lower accounting subtotal is a cheaper total room cost.
   return ordinary.map((o,i)=>i===mediaIndex?c:o);
+ }
+ return ordinary;
+}
+
+// Optional luxury two-zone office, separate from the ordinary priced plans.
+// No user-requested site data is synthesized, and a divider is never treated
+// as a priced cupboard or evidence of connected circulation.
+const dividedOfficeEligible=b=>b.kind==='office'&&b.style==='luxury'&&b.w>=6200&&b.d>=5600&&b.h>=2500;
+function dividedOfficeRows(p){
+ const r=reviewProject(p);
+ if(r.counts.errors||r.checks.some(c=>c.severity==='warning'&&c.code!=='UNQUOTED_ROOM_DIVIDER'))return null;
+ const rows=r.clearances.map(c=>{const min=['ROOM_DIVIDER_FRONT_ACCESS','ROOM_DIVIDER_REAR_ACCESS'].includes(c.code)?900:c.code==='OFFICE_CHAIR_REAR_ACCESS'?800:c.code==='OFFICE_STORAGE_FRONT_ACCESS'?(p.pieces.find(p=>p.id===c.pieceId)?.type==='console'?600:800):c.code==='SEATING_FRONT_ACCESS'?400:c.code==='OFFICE_DESK_FRONT_ACCESS'?800:600;return {component:c.pieceId,side:c.direction,gapMm:c.mm,planningMinimumMm:min,meetsPlanningMinimum:c.mm>=min};});
+ if(!r.clearances.some(c=>c.code==='OFFICE_CHAIR_REAR_ACCESS')||!r.clearances.some(c=>c.code==='ROOM_DIVIDER_FRONT_ACCESS')||!r.clearances.some(c=>c.code==='ROOM_DIVIDER_REAR_ACCESS'))return null;
+ return rows.every(c=>c.meetsPlanningMinimum)?rows:null;
+}
+function dividedOffice(b){
+ if(!types.has('room-divider'))return null;
+ const H=Math.min(2400,b.h-80),desk=item('desk',900,0,{w:2200}),chair=item('chair',1750,800,{rotation:180});
+ const shelf=cabinet(item('shelving',0,0,{w:800,h:H}),{front:'open',shelves:6,drawers:0});
+ const display=cabinet(item('display',3200,0,{w:1000,h:H}),{front:'glass',shelves:4,drawers:0});
+ const divider=item('room-divider',1100,2300,{w:1800,h:1800,d:400});
+ const sofa=item('sofa',800,b.d-950,{w:2400,rotation:180,finish:'sand'});
+ const coffee=item('coffee-table',1300,b.d-2000,{w:1400,d:600,finish:'oak'});
+ const lounge=item('lounge-chair',3700,b.d-2150,{rotation:270}),side=item('side-table',3500,b.d-700),closed=cabinet(item('sideboard',b.w-480,1100,{w:1600,rotation:270}),{front:'hinged',shelves:1,drawers:1});
+ const parts=[desk,chair,shelf,display,divider,sofa,coffee,lounge,side,closed];
+ if(parts.some(c=>!c))return null;
+ return build(b,'partitioned-office','Executive library and consultation salon','مكتب تنفيذي وصالون استشارات',
+  'A wide desk with aligned chair, open library and glazed storage forms a dedicated work zone. A two-sided open divider separates it from a sofa, lounge chair and coffee table for consultation. Divider supply and installation are unquoted; both face gaps are concept checks, not verified circulation or structural stability.',
+  'مكتب رحب بكرسي بمحاذاة صحيحة ومكتبة مفتوحة وتخزين زجاجي يشكل منطقة عمل مستقلة. فاصل مفتوح بوجهين يفصلها عن كنبة وكرسي استرخاء وطاولة وسط للاستشارات. توريد الفاصل وتركيبه غير مسعّرين؛ الخلوص على الوجهين تصوري ولا يثبت مسار الحركة أو الثبات الإنشائي.',
+  parts,p=>{const rows=dividedOfficeRows(p);return rows?{topology:'partitioned-work-and-consultation',clearances:rows,optionalRoomDivider:true,roomDividerSupplyExcluded:true,fullBudgetFitKnown:false,roomDividerConcept:{dividerCount:1,workstations:1,consultationSeatingUnits:2,structuralApproval:false,verifiedConnectedRoute:false}}:null;});
+}
+export function planOptions(brief,{allowBlindCorner=true,allowArchitecturalMedia=true,allowRoomDivider=true}={}){
+ const ordinary=planOptionsWithMedia(brief,{allowBlindCorner,allowArchitecturalMedia});
+ if(!allowRoomDivider||!dividedOfficeEligible(brief)||ordinary.length!==3||new Set(ordinary.map(o=>o.review.topology)).size!==3)return ordinary;
+ const index=ordinary.findIndex(o=>o.review.topology==='single-workstation');
+ if(index<0||brief.budget!==undefined&&ordinary[index].estimate.total>brief.budget)return ordinary;
+ const measured=brief.features!==undefined||brief.columns?.length,{features,columns,...source}=brief;
+ for(const angle of measured?[0,90,180,270]:[0]){
+  const local={...source,...(angle%180?{w:brief.d,d:brief.w}:{})};
+  if(!dividedOfficeEligible(local))continue;
+  let c=dividedOffice(local);if(!c)continue;
+  if(measured){c=orientCandidate(c,brief,angle);if(!c)continue;}
+  const rows=dividedOfficeRows(c.project);if(!rows||brief.budget!==undefined&&c.estimate.total>brief.budget)continue;
+  Object.assign(c.review,{...(brief.columns?.length?{measuredColumns:brief.columns.length,notice:c.review.notice+' This is not a connected circulation guarantee.',noticeAr:c.review.noticeAr+' لا يضمن ذلك مسار حركة متصلاً.'}:{}),clearances:rows,withinBudget:null,pricedSubtotalWithinTarget:brief.budget===undefined?null:c.estimate.total<=brief.budget,fullBudgetFitKnown:false,budgetScope:'incomplete-baseline-reference',recommended:index===0});
+  return ordinary.map((o,i)=>i===index?c:o);
  }
  return ordinary;
 }

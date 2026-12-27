@@ -41,6 +41,8 @@ export function critiqueCopy(comparison,index,lang='en'){
   ['LAUNDRY_FRONT_ACCESS','Smallest laundry work-front gap','أصغر خلوص أمام وحدات الغسيل',900],
   ['DRESSING_ISLAND_FRONT_ACCESS','Smallest dressing-island drawer-front gap','أصغر خلوص أمام أدراج جزيرة غرفة الملابس',900],
   ['SHOE_STORAGE_FRONT_ACCESS','Smallest shoe cabinet front gap','أصغر خلوص أمام خزانة الأحذية',800],
+  ['ROOM_DIVIDER_FRONT_ACCESS','Smallest open divider front gap','أصغر خلوص أمام فاصل الغرفة المفتوح',900],
+  ['ROOM_DIVIDER_REAR_ACCESS','Smallest open divider rear gap','أصغر خلوص خلف فاصل الغرفة المفتوح',900],
  ['BLIND_CORNER_FRONT_ACCESS','Smallest blind-corner access-leaf front gap','أصغر خلوص أمام درفة خزانة الزاوية',900],
  ]){const values=c.access.clearances.filter(x=>x.code===code&&Number.isFinite(x.gapMm)).map(x=>x.gapMm);
   if(values.length)lines.push(tr(enLabel,arLabel)+': '+number(Math.min(...values))+tr(' mm · '+number(target)+' mm concept target (not certified).',' مم · الهدف التصوري '+number(target)+' مم (غير معتمد).'));
@@ -60,6 +62,7 @@ export function critiqueCopy(comparison,index,lang='en'){
  if(p.illustrative.includes('LAUNDRY_APPLIANCE_SERVICES_UNVERIFIED'))lines.push(tr('Washer / dryer supply, plumbing, drainage, ventilation, electrical and installation are not quoted.','توريد الغسالة والنشافة والسباكة والصرف والتهوية والكهرباء والتركيب غير مسعّر.'));
  if(p.excluded.some(x=>x.type==='dressing-island'))lines.push(tr('Dressing island supply, boards, drawer mechanisms and installation are not quoted.','توريد جزيرة غرفة الملابس والألواح وآليات الأدراج والتركيب غير مسعّرة.'));
  if(p.excluded.some(x=>x.type==='shoe-storage'))lines.push(tr('Shoe cabinet supply, shelf supports, hardware and installation are not quoted.','توريد خزانة الأحذية ودعامات الرفوف والإكسسوارات والتركيب غير مسعّرة.'));
+ if(p.excluded.some(x=>x.type==='room-divider'))lines.push(tr('Open divider supply, boards, fabrication, stability/support, fixing and installation are not quoted; no anchoring or load approval.','توريد فاصل الغرفة المفتوح والألواح والتصنيع والدعم والتثبيت والتركيب غير مسعّرة؛ لا اعتماد للثبات أو التحمل.'));
  if(p.excluded.some(x=>x.type==='blind-corner-base'))lines.push(tr('Blind-corner cabinet, worktop, hinge hardware and installation are not quoted; blind-zone access needs supplier review.','خزانة الزاوية وسطح العمل وإكسسوارات المفصل والتركيب غير مسعّرة؛ الوصول إلى الحيز الثابت يحتاج تدقيق المورد.'));
  if(p.excluded.some(x=>x.type==='floating-media'))lines.push(tr('Floating media cabinet, hardware, anchors and installation are not quoted; no screen or structural approval.','الخزانة المعلقة والإكسسوارات والمثبتات والتركيب غير مسعّرة؛ لا شاشة أو اعتماد إنشائي.'));
  if(p.excluded.some(x=>x.type==='wall-cladding'))lines.push(tr('Fluted cladding boards, profile, fixing and installation are not quoted; measured wall contact is geometric only.','ألواح الكسوة المخددة وتشكيلها ومثبتاتها وتركيبها غير مسعّرة؛ تطابق الجدار هندسة مقاسة فقط.'));

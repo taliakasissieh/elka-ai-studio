@@ -33,6 +33,7 @@ export function createFinishComparison({root=globalThis.document,worktops=false,
   if(ex.floatingMediaSupplyExcluded)omitted.push(tr('Floating cabinet supply, fabrication, anchorage and installation unquoted','توريد وتصنيع وتثبيت وتركيب الخزانة المعلقة غير مسعّرة'));
   if(ex.dressingIslandSupplyExcluded)omitted.push(tr('Dressing island supply, drawer mechanisms and installation unquoted','توريد جزيرة غرفة الملابس وآليات الأدراج والتركيب غير مسعّرة'));
   if(ex.shoeStorageSupplyExcluded)omitted.push(tr('Shoe cabinet supply, shelf supports and installation unquoted','توريد خزانة الأحذية ودعامات الرفوف والتركيب غير مسعّرة'));
+  if(ex.roomDividerSupplyExcluded)omitted.push(tr('Open divider supply, boards, stability/support, fixing and installation unquoted','توريد فاصل الغرفة المفتوح والألواح والدعم والتثبيت والتركيب غير مسعّرة'));
   if(ex.blindCornerSupplyExcluded)omitted.push(tr('Blind-corner base cabinet, worktop, hinge hardware and installation unquoted','خزانة الزاوية وسطح العمل وإكسسوارات المفصل والتركيب غير مسعّرة'));
   if(ex.unquotedSlidingFronts)omitted.push(tr('Sliding track, hardware and front surcharge unquoted','مسار السحب والإكسسوارات وتكلفة الدرف غير مسعّرة'));
   if(ex.unquotedLighting)omitted.push(tr('LED, driver, wiring and installation unquoted','إضاءة LED والمشغّل والأسلاك والتركيب غير مسعّرة'));

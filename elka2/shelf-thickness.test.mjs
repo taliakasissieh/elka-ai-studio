@@ -10,7 +10,7 @@ const add=(type,extra={})=>{const p=newProject('custom');return applyEdit(p,{op:
 const update=(p,patch)=>applyEdit(p,{op:'update',id:'shelf-unit',patch});
 const shelf=b=>/^shelf-\d+$/.test(b.part);
 test('all fourteen cabinet types and four rotations with actual shelves: exact 25/36mm mesh, same non-shelf geometry, same baseline price and exact panels',()=>{
- let count=0;for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270])for(const st of [25,36]){
+ let count=0;for(const type of INTERIOR_TYPES.filter(t=>t!=='room-divider'))for(const rotation of [0,90,180,270])for(const st of [25,36]){
   const p=add(type,{rotation}),prior=interiorPlan(p.pieces[0]),q=update(p,{shelfThicknessMm:st}),plan=interiorPlan(q.pieces[0]),id=q.pieces[0].id;
   assert.equal(shelfThicknessFor(p.pieces[0]),18);assert.equal(shelfThicknessFor(q.pieces[0]),st);assert.deepEqual(validate(q),[]);
   assert.deepEqual(plan.boxes.filter(b=>!shelf(b)),prior.boxes.filter(b=>!shelf(b)));assert.deepEqual(plan.rails,prior.rails);

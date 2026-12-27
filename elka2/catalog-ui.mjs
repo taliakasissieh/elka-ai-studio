@@ -3,6 +3,7 @@
 import {COLLECTION_CATALOGUE} from './collection-catalogue.mjs';
 const NS='http://www.w3.org/2000/svg',canonicalPrices=new Map(COLLECTION_CATALOGUE.map(c=>[c.type,c]));
 const descriptions={
+ 'room-divider':['Two open bays, fixed central divider, adjustable shelf levels; no back or doors','قسمان مفتوحان وفاصل مركزي ثابت ومستويات رفوف قابلة للتعديل؛ دون ظهر أو درف'],
  'blind-corner-base':['Left fixed front and right hinged access bay; no pull-out hardware','واجهة ثابتة يساراً وفتحة وصول بدرفة مفصلية يميناً؛ دون آلية سحب'],
  'shoe-storage':['Shallow shoe cabinet with editable level shelves','خزانة أحذية بعمق صغير وأرفف أفقية قابلة للتعديل'],
  'dressing-island':['Floor-standing dressing storage island with editable drawers','جزيرة تخزين لغرفة الملابس قائمة على الأرض بأدراج قابلة للتعديل'],
@@ -14,6 +15,7 @@ const descriptions={
 };
 export function catalogMatches(c,category='all'){
  if(category==='all'||!category)return true;
+ if(['living','office'].includes(category)&&c.type==='room-divider')return true;
  if(category==='dressing')return ['wardrobe','dressing-island','vanity','dresser','shelving','bench','shoe-storage'].includes(c.type);
  if(category==='laundry')return ['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(c.type);
  if(category==='wall-finishes')return c.type==='wall-cladding';
@@ -58,6 +60,7 @@ function iconFor(c){
   if(t==='vanity'){rect(43,5,25,19,'#dce0d9',4)}
  }else if(t==='bed'){
   rect(17,12,61,38,'#b5a38d',3);poly('17,35 27,28 79,28 84,54 20,54','#e9e1d4');rect(20,51,64,10,'#92775f');rect(26,33,21,10,'#fcf8ef',2);rect(49,33,22,10,'#fcf8ef',2)
+ }else if(t==='room-divider'){rect(12,8,72,55,'#cbb091');rect(16,12,64,47,'#f8f4ec');rect(46,12,4,47,'#ab8a68');for(let j=1;j<=3;j++)line(16,12+j*11.75,80,12+j*11.75);
  }else if(t==='blind-corner-base'){rect(11,23,74,39,'#b99670');poly('11,23 20,14 92,14 85,23','#e7dece');line(50,23,50,62);line(56,36,56,47);line(15,29,46,29,'#987c5f');
  }else if(t==='shoe-storage'){rect(20,9,57,54,'#b99670');rect(24,13,49,46,'#f2e4cd');for(let j=1;j<=4;j++)line(24,13+9*j,73,13+9*j);
  }else if(t==='dressing-island'){rect(15,19,66,42,'#ba9470');poly('15,19 24,10 88,10 81,19','#d6bb95');for(let j=1;j<=2;j++)line(15,19+14*j,81,19+14*j);for(let j=0;j<3;j++)line(39,26+14*j,57,26+14*j);
@@ -86,7 +89,7 @@ function iconFor(c){
 export function catalogPriceReference(type,lang='en'){
  const ar=lang==='ar',tr=(en,arabic)=>ar?arabic:en,e=canonicalPrices.get(type);
  if(!e||!Number.isFinite(e.amount))return {text:tr('Estimate unavailable','التقدير غير متاح'),scope:'',amount:null,priceStatus:'unavailable',defaultFinish:null};
- if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
+ if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base','room-divider'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
  const text=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(e.amount);
  const label=tr('Default oak · provisional estimate','سنديان طبيعي افتراضي · تقدير مبدئي');
  return {text,scope:label+(e.incomplete?' · '+tr(e.scopeNote,e.scopeNoteAr):''),amount:e.amount,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};

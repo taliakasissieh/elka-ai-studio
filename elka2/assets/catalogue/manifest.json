@@ -559,6 +559,30 @@
       "sha256": "03e14340c5c8d50baddb41d7a93601e0c974a646af9b5bcda7218de791b24c27",
       "width": 320
     },
+    "room-divider": {
+      "actualView": "detail",
+      "bytes": 5570,
+      "faceCount": 66,
+      "geometrySha256": "bb690b17d1ca79ea9ce9ae8a53e6507b6c63756d22275c212c39e08ced610122",
+      "height": 320,
+      "path": "assets/catalogue/room-divider.webp",
+      "piece": {
+        "d": 400,
+        "finish": "oak",
+        "h": 1800,
+        "id": "collection-room-divider",
+        "rotation": 0,
+        "type": "room-divider",
+        "w": 1600,
+        "x": 1700,
+        "z": 1800
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "6d9d5ba5300d4943a5872ae5bded6ae81e84559f7075b9f85dd0939e80e946c6",
+      "sha256": "784b749e4bada794ffaa48c4d4c3d32fe9189b422ce72129867cb615841dc52d",
+      "width": 320
+    },
     "sectional": {
       "actualView": "detail",
       "bytes": 2560,

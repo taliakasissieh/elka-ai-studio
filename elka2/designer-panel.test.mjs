@@ -1135,3 +1135,12 @@ assert.equal(interiorFor(drawerCandidate.candidate.pieces[0]).drawers,2);
 const customStorage=applyEdit(drawerStorage,{op:'update',id:'drawer-storage',patch:{drawerOpeningHeightsMm:[231,271,251]}});
 assert.throws(()=>prepareLocalStorage(customStorage,'drawer-storage',{key:'drawers',count:2}),/CUSTOM_STORAGE_REQUIRES_EDITOR/);
 console.log('PASS exact EN/AR selected shelf/drawer counts, actual geometry, fixed/custom array rejection, detached quote review, explicit one revision, stale/tamper/no provider.');
+
+// Actual open room divider storage levels; no drawers or zero shelves.
+const rdProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'room-divider',id:'divider-local',x:800,z:800}});
+const rdBefore=structuredClone(rdProject),rdReview=prepareLocalStorage(rdProject,'divider-local',{key:'shelves',count:4});
+assert.deepEqual(rdProject,rdBefore);
+assert.equal(interiorFor(approveLocalStorage(rdProject,'divider-local',rdReview).pieces[0]).shelves,4);
+assert.equal(rdReview.afterQuote.excludedItems[0].reason,'ROOM_DIVIDER_SUPPLY_AND_INSTALLATION_UNQUOTED');
+for(const invalid of [{key:'drawers',count:1},{key:'shelves',count:0},{key:'shelves',count:7}])assert.throws(()=>prepareLocalStorage(rdProject,'divider-local',invalid));
+console.log('PASS actual room-divider shelf levels manually reviewed; drawers/invalid levels rejected, unquoted supply preserved.');

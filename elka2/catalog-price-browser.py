@@ -20,14 +20,14 @@ def run(browser,width,height,lang):
  if lang=='ar':page.locator('#lang').click()
  page.locator('[data-start=custom]').click();page.locator('#studio-library').click()
  entries=page.evaluate("""async()=>Object.fromEntries((await import('./collection-catalogue.mjs')).COLLECTION_CATALOGUE.map(e=>[e.type,e]))""")
- cards=page.locator('#catalog [data-add]');assert cards.count()==37
+ cards=page.locator('#catalog [data-add]');assert cards.count()==38
  for card in cards.all():
   e=entries[card.get_attribute('data-add')];price=card.locator('.catalog-base-price');scope=card.locator('.catalog-price-scope')
   assert price.get_attribute('data-price-status')==e['priceStatus']
   assert price.get_attribute('data-default-finish')=='oak'
   if e['priceStatus']=='excluded':
    assert price.get_attribute('data-amount')==''
-   assert (('unquoted' if lang=='en' else 'غير مسعّرين') if e['type'] in ['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base'] else ('excluded' if lang=='en' else 'مستثنى')) in price.inner_text()
+   assert (('unquoted' if lang=='en' else 'غير مسعّرين') if e['type'] in ['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base','room-divider'] else ('excluded' if lang=='en' else 'مستثنى')) in price.inner_text()
   else:
    assert float(price.get_attribute('data-amount'))==e['amount']
    assert ('provisional estimate' if lang=='en' else 'تقدير مبدئي') in scope.inner_text()
@@ -36,7 +36,7 @@ def run(browser,width,height,lang):
  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  # Existing category and search remain genuine, no different insertion path.
  page.locator('#catalog-category').select_option('living')
- assert cards.count()==len([e for e in entries.values() if e['category']=='living'])
+ assert {c.get_attribute('data-add') for c in cards.all()}=={e['type'] for e in entries.values() if e['category']=='living' or e['type']=='room-divider'}
  page.locator('#catalog-category').select_option('all')
  page.locator('#search').fill('wardrobe' if lang=='en' else 'خزانة ملابس')
  wardrobe=page.locator('#catalog [data-add=wardrobe]');assert wardrobe.is_visible()
@@ -46,7 +46,7 @@ def run(browser,width,height,lang):
  actual=page.evaluate("""async()=>{const {estimate}=await import('./model.mjs');const p=JSON.parse(localStorage.getItem('elka2.project.v1')).project;return {finish:p.pieces[0].finish,amount:estimate(p).items[0].amount}}""")
  assert actual=={'finish':'oak','amount':amount}
  assert not errors,errors;assert not external,external
- print(f'PASS {width}×{height} {lang}: all37 exact card prices/scopes, unchanged filters and actual default placement',flush=True)
+ print(f'PASS {width}×{height} {lang}: all38 exact card prices/scopes, unchanged filters and actual default placement',flush=True)
  page.close()
 with sync_playwright() as p:
  browser=p.webkit.launch() if os.environ.get('ELKA_BROWSER')=='webkit' else p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/tmp/chromium'),args=['--disable-gpu','--disable-dev-shm-usage','--no-sandbox'])

@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'room-divider':['Freestanding open room divider supply, boards, stability, anchoring and installation unquoted. Two open bays, fixed center divider and editable shelf levels; no doors or back.','توريد فاصل الغرفة المفتوح وألواحه وثباته وتثبيته وتركيبه غير مسعّرة. قسمان مفتوحان وفاصل مركزي ثابت ومستويات رفوف قابلة للتعديل؛ دون درف أو ظهر.'],
  'blind-corner-base':['Blind-corner base cabinet supply, worktop, fitting and installation unquoted; left fixed front and right hinged access bay only. No pull-out or corner mechanism.','توريد خزانة الزاوية السفلية وسطح العمل والتثبيت والتركيب غير مسعّرة؛ واجهة ثابتة يساراً ودرفة مفصلية لفتحة الوصول يميناً فقط. لا آلية سحب أو زاوية.'],
  'shoe-storage':['Shoe storage cabinet supply and installation unquoted; editable level shelves only, no tilt-out shoe mechanism.','توريد خزانة الأحذية وتركيبها غير مسعّرين؛ أرفف أفقية قابلة للتعديل فقط، دون آلية أحذية مائلة.'],
  'dressing-island':['Dressing island cabinet supply and installation unquoted; editable cabinet storage only, no fitted jewellery accessories.','توريد جزيرة غرفة الملابس وتركيبها غير مسعّرين؛ تخزين الخزانة قابل للتعديل فقط دون إكسسوارات مجوهرات مركّبة.'],
@@ -71,6 +72,7 @@ export function filterCollectionCatalogue({category='all',query=''}={}){
    category==='dressing'&&['wardrobe','dressing-island','vanity','dresser','shelving','bench','shoe-storage'].includes(e.type)||
    category==='laundry'&&['washer-space','dryer-space','sink','base','drawer','tall','wall','shelving'].includes(e.type)||
    category==='wall-finishes'&&e.type==='wall-cladding'||
+   ['living','office'].includes(category)&&e.type==='room-divider'||
    category==='storage'&&e.type!=='wall-cladding'&&(['wardrobe','furniture'].includes(e.category)||['tall','dresser','sideboard','display','media-wall','shoe-storage'].includes(e.type));
   if(!matchCategory)return false;
   const words=[e.label,e.labelAr,e.type,e.category,e.categoryLabel,e.categoryLabelAr].join(' ').toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0670]/g,'');

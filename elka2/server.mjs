@@ -1,7 +1,7 @@
 // ELKA 2.0 isolated future private review Worker. Not deployed or activated.
 // Production default is fail-closed; no legacy V15 network calls.
 import {proposalContract,validateDesignContext,validateClarification,validateAdvisory} from './ai-contract.mjs';
-import {validateBlindCornerQuote,validateManualBlindCornerPreservation,validateCooktopWindowPreservation,validateShoeStorageQuote,validateManualShoeStoragePreservation,validateDressingIslandQuote,validateManualDressingIslandPreservation,validateFloatingMediaQuote,validateManualFloatingMediaPreservation,validateCladdingQuote,validateManualCladdingPreservation,validatePlinthQuote,validateManualPlinthPreservation,validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
+import {validateRoomDividerQuote,validateManualRoomDividerPreservation,validateBlindCornerQuote,validateManualBlindCornerPreservation,validateCooktopWindowPreservation,validateShoeStorageQuote,validateManualShoeStoragePreservation,validateDressingIslandQuote,validateManualDressingIslandPreservation,validateFloatingMediaQuote,validateManualFloatingMediaPreservation,validateCladdingQuote,validateManualCladdingPreservation,validatePlinthQuote,validateManualPlinthPreservation,validateBackThicknessQuote,validateManualBackThicknessPreservation,validatePartitionQuote,validateManualPartitionPreservation,validateDrawerOpeningQuote,validateManualDrawerOpeningPreservation,projectRevision,validateSlidingQuote,validateLightingQuote,validateManualLightingPreservation,validateTableProfileQuote,validateManualTableProfilePreservation,validateSectionalHandQuote,validateManualSectionalHandPreservation,validateUpholsteryProfileQuote,validateManualUpholsteryProfilePreservation,validateGlazingProfileQuote,validateManualGlazingProfilePreservation,validateManualShelfHeightsPreservation,validateShelfPositionQuote,validateLaundryQuote,validateDoorHingeQuote,validateManualDoorHingePreservation,validateHandleSystemQuote,validateManualHandleSystemPreservation,validateRailPositionQuote,validateManualRailPositionPreservation,validateShelfThicknessQuote,validateManualShelfThicknessPreservation} from './ai.mjs';
 
 export const CONSENT='elka2-cloud-v1';
 const COOKIE='__Host-elka2-review', TTL=1800, DAILY=3, MAX_BODY=128000, MAX_PAYLOAD=48000, MAX_PLANNER_BODY=192000, MAX_PLANNER_RESPONSE=256000;
@@ -167,6 +167,8 @@ async function plannerCall(env,operation,input){
       validateFloatingMediaQuote(r.project,r.estimate);
       validateDressingIslandQuote(r.project,r.estimate);
       validateShoeStorageQuote(r.project,r.estimate);
+      validateRoomDividerQuote(r.project,r.estimate);
+      validateManualRoomDividerPreservation(input.project,r.project);
       validateBlindCornerQuote(r.project,r.estimate);
       validateManualBlindCornerPreservation(input.project,r.project);
       validateManualShoeStoragePreservation(input.project,r.project);
@@ -180,7 +182,8 @@ async function plannerCall(env,operation,input){
       validateDrawerOpeningQuote(r.project,r.estimate);
       validateManualDrawerOpeningPreservation(input.project,r.project);
       validateManualShelfThicknessPreservation(input.project,r.project);
-      if(e.edits.some(x=>x.op==='add'&&x.piece?.type==='blind-corner-base'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='blind-corner-base'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='blind-corner-base')||
+      if(e.edits.some(x=>x.op==='add'&&x.piece?.type==='room-divider'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='room-divider'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='room-divider')||
+         e.edits.some(x=>x.op==='add'&&x.piece?.type==='blind-corner-base'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='blind-corner-base'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='blind-corner-base')||
          e.edits.some(x=>x.op==='add'&&x.piece?.type==='shoe-storage'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='shoe-storage'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='shoe-storage')||
          e.edits.some(x=>x.op==='add'&&x.piece?.type==='dressing-island'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='dressing-island'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='dressing-island')||
          e.edits.some(x=>x.op==='add'&&x.piece?.type==='floating-media'||['update','remove'].includes(x.op)&&input.project.pieces.some(p=>p.id===x.id&&p.type==='floating-media'))||own(e,'layout')&&input.project.pieces.some(p=>p.type==='floating-media')||

@@ -1,6 +1,6 @@
 // ELKA concept comparison, based exclusively on canonical editable models.
 // No provider, aesthetic score, quotation, construction or access certification.
-import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor,drawerOpeningHeightsFor,partitionPlan} from './model.mjs';
+import {validate,interiorFor,bounds,worktopFor,shelfThicknessFor,shelfElevationsMm,railHeightFor,drawerOpeningHeightsFor,partitionPlan,roomDividerPlan} from './model.mjs';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {reviewProject} from './review.mjs';
 import {kitchenPlacementReview} from './kitchen-placement.mjs';
@@ -98,6 +98,7 @@ export function critiqueDesign(project,input){
   ...((project.room.utilities??[]).length?{utilityMarkers:{count:project.room.utilities.length,siteWarnings:review.checks.filter(c=>c.code==='UTILITY_POINT_COVERED'),connectionsVerified:false}}:{}),
   ...(project.room.notch?{footprint:{shape:'measured-missing-corner',notch:{...project.room.notch},usableFloorAreaMm2:project.room.w*project.room.d-project.room.notch.w*project.room.notch.d,verifiedConnectedRoute:false}}:{}),
   ...(project.pieces.some(p=>['floating-media','wall-cladding'].includes(p.type))?{mountedComposition:{claddingPanels:count(project.pieces,'wall-cladding'),floatingCabinets:count(project.pieces,'floating-media'),glazedDisplays:project.pieces.filter(p=>p.type==='display'&&interiorFor(p)?.front==='glass').length,structuralApproval:false,installationQuoted:false,screenSupplied:false}}:{}),
+  ...(project.pieces.some(p=>p.type==='room-divider')?{roomDividerComposition:{dividers:project.pieces.filter(p=>p.type==='room-divider').map(p=>({pieceId:p.id,...roomDividerPlan(p),faceAccess:gaps.filter(r=>r.pieceId===p.id&&['ROOM_DIVIDER_FRONT_ACCESS','ROOM_DIVIDER_REAR_ACCESS'].includes(r.code))})),structuralApproval:false,installationQuoted:false,verifiedConnectedRoute:false}}:{}),
   palette:paletteSummary(project.pieces),pricing:quoteScope(project,review.estimate,budgetJOD),aesthetics:{judgment:'human-review-required',score:null},limitations:scopeLimitations};
 }
 // Exact signatures ignore IDs and all presentation-only/finish data. Matching

@@ -3,7 +3,7 @@
  * this module never sends audio, transcripts or requests to any AI provider.
  * Every mic start requires an explicit adult, browser-processing opt-in.
  */
-import { CATALOG, interiorFor, interiorPlan, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, drawerOpeningHeightsFor, partitionPlan, backThicknessFor, plinthPlan, claddingPlan, rearWallContact, shoeStoragePlan, blindCornerPlan, worktopFor, hasUnquotedOptions, estimate as modelEstimate } from './model.mjs';
+import { CATALOG, interiorFor, interiorPlan, deskConceptPlan, shelfElevationsMm, doorHingeFor, handleSystemFor, railHeightFor, shelfThicknessFor, drawerOpeningHeightsFor, partitionPlan, backThicknessFor, plinthPlan, claddingPlan, rearWallContact, shoeStoragePlan, blindCornerPlan, roomDividerPlan, worktopFor, hasUnquotedOptions, estimate as modelEstimate } from './model.mjs';
 import { cabinetOperationPlan } from './cabinet-operation.mjs';
 import { validateRoomColumns, validateRoomUtilities, validateRoomFeatures, featureWorldSpan } from './room-features.mjs';
 import { roomNotchRect, roomFloorRectangles, validateRoomFootprint } from './room-footprint.mjs';
@@ -207,7 +207,7 @@ export function unquotedRailPositionNote(project,lang='en'){
 export function unquotedShelfThicknessNote(project,lang='en'){
   const ar=localeFor(lang)==='ar-JO',counts=new Map(),n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0});
   for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
-    try{const mm=shelfThicknessFor(p);if(mm!==25&&mm!==36)continue;counts.set(mm,(counts.get(mm)||0)+1);}catch{}
+    try{if(p.type==='room-divider')continue;const mm=shelfThicknessFor(p);if(mm!==25&&mm!==36)continue;counts.set(mm,(counts.get(mm)||0)+1);}catch{}
   }
   if(!counts.size)return '';
   const names=[...counts].sort(([a],[b])=>a-b).map(([mm,count])=>ar?`${n.format(mm)} مليمتر: ${n.format(count)} وحدة`:`${n.format(mm)} millimetres: ${n.format(count)} unit${count===1?'':'s'}`).join(ar?'؛ ':'; ');
@@ -318,6 +318,35 @@ export function unquotedBlindCornerNote(project,lang='en'){
  }
  if(!parts.length)return '';
  return parts.join(ar?'؛ ':'. ')+'. '+(ar?'توريد الخزانة والإكسسوارات والتركيب غير مسعّر؛ لا يعتمد النموذج سهولة الوصول إلى الركن المخفي أو السعة أو آلية سحب خاصة. يلزم تحقق وتسعير المورد والمصنع والموقع؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'Cabinet supply, hardware and installation are unquoted. The model does not verify blind-side reach, capacity or a corner pull-out mechanism. Separate supplier, factory and site verification and pricing are required; full budget fit cannot be confirmed.');
+}
+// Two genuinely open storage faces; actual shelf levels per bay and panel
+// dimensions, not an enclosed cabinet or a verified load-bearing structure.
+export function unquotedRoomDividerNote(project,lang='en'){
+ const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),parts=[];
+ for(const p of Array.isArray(project?.pieces)?project.pieces:[]){
+  try{const v=roomDividerPlan(p);if(!v)continue;
+   parts.push(ar?`فاصل الغرفة ${n.format(parts.length+1)}: مفتوح من الجانبين، ${n.format(v.shelfLevels)} مستويات رفوف في كل حيز، لوحان لكل مستوى، سماكة الرف ${n.format(v.shelfBoardThicknessMm)} مليمتر، عمق الرف ${n.format(v.shelfDepthMm)} مليمتر، أقل فراغ رأسي صافٍ ${n.format(v.minClearGapMm)} مليمتر، سماكة الفاصل الأوسط ${n.format(v.dividerThicknessMm)} مليمتر، العرض الصافي للحيزين ${n.format(v.leftClearMm)} و${n.format(v.rightClearMm)} مليمتر`:`Room divider ${n.format(parts.length+1)}: open on both sides, ${n.format(v.shelfLevels)} shelf levels per bay, two boards per level, shelf thickness ${n.format(v.shelfBoardThicknessMm)} millimetres, shelf depth ${n.format(v.shelfDepthMm)} millimetres, minimum clear vertical gap ${n.format(v.minClearGapMm)} millimetres, centre divider thickness ${n.format(v.dividerThicknessMm)} millimetres, clear bay widths ${n.format(v.leftClearMm)} and ${n.format(v.rightClearMm)} millimetres`);
+  }catch{}
+ }
+ if(!parts.length)return '';
+ return parts.join(ar?'؛ ':'. ')+'. '+(ar?'لا يشمل النموذج ظهر خزانة أو أبواباً أو أدراجاً أو تعليقاً. التوريد والتثبيت والتركيب غير مسعّرة؛ لا يعتمد النموذج الثبات أو تحمّل الأحمال أو سلامة التثبيت. يلزم تحقق وتسعير المورد والمصنع والموقع؛ لا يمكن تأكيد ملاءمة الميزانية الإجمالية.':'No cabinet back, doors, drawers or hanging are modeled. Divider supply, fixing and installation are unquoted. Stability, load capacity and fixing suitability are not verified; separate supplier, factory and site verification and pricing are required, and full budget fit cannot be confirmed.');
+}
+// Full-project review only: a selected divider must still account for all
+// neighbouring pieces and measured physical zones. No route certification.
+export function roomDividerClearanceNote(project,lang='en',selectedId){
+ const entries=(project?.pieces||[]).filter(p=>p.type==='room-divider'&&(selectedId===undefined||p.id===selectedId));
+ if(!entries.length)return '';
+ let review;try{review=reviewProject(project);}catch{return '';}
+ const ar=localeFor(lang)==='ar-JO',n=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{useGrouping:false,maximumFractionDigits:0}),parts=[];
+ const dirs={north:['north','الشمال'],south:['south','الجنوب'],east:['east','الشرق'],west:['west','الغرب'],N:['north','الشمال'],S:['south','الجنوب'],E:['east','الشرق'],W:['west','الغرب']};
+ for(const p of entries){
+  const rows=review.clearances||[],a=rows.find(r=>r.pieceId===p.id&&r.code==='ROOM_DIVIDER_FRONT_ACCESS'),b=rows.find(r=>r.pieceId===p.id&&r.code==='ROOM_DIVIDER_REAR_ACCESS');
+  if(!a||!b||![a,b].every(x=>Number.isFinite(x.mm)&&x.mm>=0&&dirs[x.direction]))continue;
+  const side=x=>dirs[x.direction][ar?1:0];
+  parts.push(ar?`فاصل الغرفة ${n.format(parts.length+1)}: الخلوص المحسوب على الوجه المفتوح باتجاه ${side(a)} ${n.format(a.mm)} مليمتر، وباتجاه ${side(b)} ${n.format(b.mm)} مليمتر`:`Room divider ${n.format(parts.length+1)}: modeled open-face clearance toward ${side(a)} ${n.format(a.mm)} millimetres and toward ${side(b)} ${n.format(b.mm)} millimetres`);
+ }
+ if(!parts.length)return '';
+ return parts.join(ar?'؛ ':'. ')+'. '+(ar?'الهدف الإرشادي ٩٠٠ مليمتر لكل وجه؛ هذه خلوصات مستقيمة في النموذج وليست اعتماداً لمسار حركة متصل أو لإمكانية الوصول أو الثبات أو اشتراطات البناء. يلزم التحقق ميدانياً.':'Advisory target 900 millimetres per face; these are straight-line modeled clearances, not certification of a connected circulation route, accessibility, stability or building-code compliance. Site verification is required.');
 }
 // Laundry machines are editable space envelopes, not priced appliance
 // purchases or installation/services. Count the actual model, even when a
@@ -516,7 +545,7 @@ export function designSpeechSummary(project, { lang = 'en', estimate, budgetJOD 
   const returnOpeningNote=measuredReturnOpeningNote(room,lang,pieces);if(returnOpeningNote)text += ' '+returnOpeningNote;
   const columnNote=measuredColumnNote(room,lang,pieces);if(columnNote)text += ' '+columnNote;
   const utilityNote=measuredUtilityNote(room,lang,pieces);if(utilityNote)text += ' '+utilityNote;
-  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),drawerOpeningNote=unquotedDrawerOpeningNote(project,lang),partitionNote=unquotedPartitionNote(project,lang),backNote=unquotedBackThicknessNote(project,lang),plinthNote=unquotedPlinthNote(project,lang),claddingNote=unquotedCladdingNote(project,lang),floatingMediaNote=unquotedFloatingMediaNote(project,lang),dressingIslandNote=unquotedDressingIslandNote(project,lang),shoeStorageNote=unquotedShoeStorageNote(project,lang),blindCornerNote=unquotedBlindCornerNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote||drawerOpeningNote||partitionNote||backNote||plinthNote||claddingNote||floatingMediaNote||dressingIslandNote||shoeStorageNote||blindCornerNote||estimate?.excludedItems?.length||hasUnquotedOptions(estimate)||pieces.some(p=>CATALOG.some(c=>c.type===p?.type&&c.priceStatus)));
+  const slidingNote=unquotedSlidingFrontNote(project,lang),lightingNote=unquotedLightingNote(project,lang),furnishingNote=unquotedFurnishingNote(project,lang),tableNote=unquotedTableProfileNote(project,lang),sectionalNote=unquotedSectionalHandNote(project,lang),upholsteryNote=unquotedUpholsteryProfileNote(project,lang),glazingNote=unquotedGlazingProfileNote(project,lang),shelfPositionNote=unquotedShelfPositionNote(project,lang),laundryNote=laundryApplianceNote(project,lang),doorHingeNote=unquotedDoorHingeNote(project,lang),handleSystemNote=unquotedHandleSystemNote(project,lang),railPositionNote=unquotedRailPositionNote(project,lang),shelfThicknessNote=unquotedShelfThicknessNote(project,lang),drawerOpeningNote=unquotedDrawerOpeningNote(project,lang),partitionNote=unquotedPartitionNote(project,lang),backNote=unquotedBackThicknessNote(project,lang),plinthNote=unquotedPlinthNote(project,lang),claddingNote=unquotedCladdingNote(project,lang),floatingMediaNote=unquotedFloatingMediaNote(project,lang),dressingIslandNote=unquotedDressingIslandNote(project,lang),shoeStorageNote=unquotedShoeStorageNote(project,lang),blindCornerNote=unquotedBlindCornerNote(project,lang),roomDividerNote=unquotedRoomDividerNote(project,lang),incomplete=!!(slidingNote||lightingNote||furnishingNote||tableNote||sectionalNote||upholsteryNote||glazingNote||shelfPositionNote||laundryNote||doorHingeNote||handleSystemNote||railPositionNote||shelfThicknessNote||drawerOpeningNote||partitionNote||backNote||plinthNote||claddingNote||floatingMediaNote||dressingIslandNote||shoeStorageNote||blindCornerNote||roomDividerNote||estimate?.excludedItems?.length||hasUnquotedOptions(estimate)||pieces.some(p=>CATALOG.some(c=>c.type===p?.type&&c.priceStatus)));
   const total = typeof estimate === 'number' ? estimate : estimate?.total;
   const milli = Math.round(total * 1000);
   if (Number.isFinite(total) && total >= 0 && Number.isSafeInteger(milli) && Math.abs(total-milli/1000)<1e-8) {
@@ -546,17 +575,18 @@ export function designSpeechSummary(project, { lang = 'en', estimate, budgetJOD 
   if(dressingIslandNote)text += ' '+dressingIslandNote;
   if(shoeStorageNote)text += ' '+shoeStorageNote;
   if(blindCornerNote)text += ' '+blindCornerNote;
+  if(roomDividerNote){text += ' '+roomDividerNote;const clearance=roomDividerClearanceNote(project,lang);if(clearance)text+=' '+clearance;}
   if(laundryNote)text += ' '+laundryNote;
   const exclusions=Array.isArray(estimate?.excludedItems)?estimate.excludedItems:[];
   if(exclusions.length){
-    const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,laundry=exclusions.filter(x=>(x?.type==='washer-space'&&x.reason==='WASHER_SUPPLY_EXCLUDED')||(x?.type==='dryer-space'&&x.reason==='DRYER_SUPPLY_EXCLUDED')).length,cladding=exclusions.filter(x=>x?.type==='wall-cladding'&&x.reason==='FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED').length,floatingMedia=exclusions.filter(x=>x?.type==='floating-media'&&x.reason==='FLOATING_MEDIA_SUPPLY_AND_INSTALLATION_UNQUOTED').length,dressingIsland=exclusions.filter(x=>x?.type==='dressing-island'&&x.reason==='DRESSING_ISLAND_SUPPLY_AND_INSTALLATION_UNQUOTED').length,shoeStorage=exclusions.filter(x=>x?.type==='shoe-storage'&&x.reason==='SHOE_STORAGE_SUPPLY_AND_INSTALLATION_UNQUOTED').length,blindCorner=exclusions.filter(x=>x?.type==='blind-corner-base'&&x.reason==='BLIND_CORNER_BASE_SUPPLY_AND_INSTALLATION_UNQUOTED').length,other=exclusions.length-fridge-oven-hob-dishwasher-(laundryNote?laundry:0)-(claddingNote?cladding:0)-(floatingMediaNote?floatingMedia:0)-(dressingIslandNote?dressingIsland:0)-(shoeStorageNote?shoeStorage:0)-(blindCornerNote?blindCorner:0);
+    const fridge=exclusions.filter(x=>x?.type==='fridge'&&x.reason==='APPLIANCE_SUPPLY_EXCLUDED').length,oven=exclusions.filter(x=>x?.type==='oven-tower'&&x.reason==='OVEN_SUPPLY_EXCLUDED').length,hob=exclusions.filter(x=>x?.type==='hob-base'&&x.reason==='COOKTOP_SUPPLY_EXCLUDED').length,dishwasher=exclusions.filter(x=>x?.type==='dishwasher'&&x.reason==='DISHWASHER_SUPPLY_EXCLUDED').length,laundry=exclusions.filter(x=>(x?.type==='washer-space'&&x.reason==='WASHER_SUPPLY_EXCLUDED')||(x?.type==='dryer-space'&&x.reason==='DRYER_SUPPLY_EXCLUDED')).length,cladding=exclusions.filter(x=>x?.type==='wall-cladding'&&x.reason==='FLUTED_CLADDING_SUPPLY_AND_INSTALLATION_UNQUOTED').length,floatingMedia=exclusions.filter(x=>x?.type==='floating-media'&&x.reason==='FLOATING_MEDIA_SUPPLY_AND_INSTALLATION_UNQUOTED').length,dressingIsland=exclusions.filter(x=>x?.type==='dressing-island'&&x.reason==='DRESSING_ISLAND_SUPPLY_AND_INSTALLATION_UNQUOTED').length,shoeStorage=exclusions.filter(x=>x?.type==='shoe-storage'&&x.reason==='SHOE_STORAGE_SUPPLY_AND_INSTALLATION_UNQUOTED').length,blindCorner=exclusions.filter(x=>x?.type==='blind-corner-base'&&x.reason==='BLIND_CORNER_BASE_SUPPLY_AND_INSTALLATION_UNQUOTED').length,roomDivider=exclusions.filter(x=>x?.type==='room-divider'&&x.reason==='ROOM_DIVIDER_SUPPLY_AND_INSTALLATION_UNQUOTED').length,other=exclusions.length-fridge-oven-hob-dishwasher-(laundryNote?laundry:0)-(claddingNote?cladding:0)-(floatingMediaNote?floatingMedia:0)-(dressingIslandNote?dressingIsland:0)-(shoeStorageNote?shoeStorage:0)-(blindCornerNote?blindCorner:0)-(roomDividerNote?roomDivider:0);
     const notes=[];
     if(fridge)notes.push(ar?`توريد الثلاجات غير مشمول: ${n.format(fridge)}`:`Refrigerator supply excluded: ${n.format(fridge)}`);
     if(oven)notes.push(ar?`توريد الأفران غير مشمول (الخزائن فقط): ${n.format(oven)}`:`Oven appliance supply excluded (cabinet only): ${n.format(oven)}`);
     if(hob)notes.push(ar?`توريد أسطح الطبخ غير مشمول (الخزائن فقط): ${n.format(hob)}`:`Cooktop appliance supply excluded (cabinet only): ${n.format(hob)}`);
     if(dishwasher)notes.push(ar?`توريد غسالات الصحون غير مشمول (سطح العمل فقط): ${n.format(dishwasher)}`:`Dishwasher appliance supply excluded (worktop only): ${n.format(dishwasher)}`);
     if(other)notes.push(ar?`عناصر أخرى مستثناة: ${n.format(other)}`:`Other excluded items: ${n.format(other)}`);
-    text += ' '+notes.join(ar?'، ':'. ')+'.';
+    if(notes.length||!roomDividerNote)text += ' '+notes.join(ar?'، ':'. ')+'.';
   }
   return text;
 }
@@ -577,21 +607,23 @@ export function selectedFurnitureSpeechSummary(project,{selectedId,lang='en'}={}
   if(p.type==='wall'){const y=n.format(p.y??1450);text+=' '+(ar?`ارتفاع الحافة السفلية عن أرض الغرفة ${y} مليمتر؛ يلزم التحقق من التثبيت الفعلي.`:`Bottom elevation above room floor ${y} millimetres; actual mounting requires verification.`);}
   if(finish)text+=' '+(ar?`تشطيب النموذج: ${finish[1]}.`:`Model finish: ${finish[0]}.`);
   const i=interiorFor(p);
-  if(i){const fronts={hinged:['hinged','مفصلية'],open:['open','مفتوحة'],glass:['glass','زجاجية'],sliding:['sliding','سحّابة'],'sliding-mirror':['mirrored sliding','سحّابة مرايا']},hanging={none:['none','بدون تعليق'],short:['short','قصير'],long:['long','طويل']};text+=' '+(ar?`الواجهة: ${fronts[i.front][1]}؛ الرفوف ${n.format(i.shelves)}، الأدراج ${n.format(i.drawers)}، التعليق ${hanging[i.hanging][1]}.`:`Front: ${fronts[i.front][0]}; shelves ${n.format(i.shelves)}, drawers ${n.format(i.drawers)}, hanging ${hanging[i.hanging][0]}.`);}
+  if(i&&p.type!=='room-divider'){const fronts={hinged:['hinged','مفصلية'],open:['open','مفتوحة'],glass:['glass','زجاجية'],sliding:['sliding','سحّابة'],'sliding-mirror':['mirrored sliding','سحّابة مرايا']},hanging={none:['none','بدون تعليق'],short:['short','قصير'],long:['long','طويل']};text+=' '+(ar?`الواجهة: ${fronts[i.front][1]}؛ الرفوف ${n.format(i.shelves)}، الأدراج ${n.format(i.drawers)}، التعليق ${hanging[i.hanging][1]}.`:`Front: ${fronts[i.front][0]}; shelves ${n.format(i.shelves)}, drawers ${n.format(i.drawers)}, hanging ${hanging[i.hanging][0]}.`);}
   const ops=cabinetOperationPlan(p);
   if(ops.supported)text+=' '+(ar?`أجزاء المعاينة الفردية في النموذج: الأبواب ${n.format(ops.doors.length)}، الأدراج ${n.format(ops.drawers.length)}. المعاينة تصورية؛ يلزم التحقق من الخلوص والإكسسوارات الفعلية.`:`Individually inspectable model parts: doors ${n.format(ops.doors.length)}, drawers ${n.format(ops.drawers.length)}. Conceptual inspection only; actual clearance and hardware require verification.`);
-  const one={kind:project.kind,room:project.room,pieces:[p]},notes=[unquotedSlidingFrontNote,unquotedLightingNote,unquotedTableProfileNote,unquotedSectionalHandNote,unquotedUpholsteryProfileNote,unquotedGlazingProfileNote,unquotedShelfPositionNote,unquotedDoorHingeNote,unquotedHandleSystemNote,unquotedRailPositionNote,unquotedShelfThicknessNote,unquotedDrawerOpeningNote,unquotedPartitionNote,unquotedBackThicknessNote,unquotedPlinthNote,unquotedCladdingNote,unquotedFloatingMediaNote,unquotedDressingIslandNote,unquotedShoeStorageNote,unquotedBlindCornerNote,unquotedFurnishingNote,laundryApplianceNote].map(fn=>fn(one,lang)).filter(Boolean);
+  const one={kind:project.kind,room:project.room,pieces:[p]},notes=[unquotedSlidingFrontNote,unquotedLightingNote,unquotedTableProfileNote,unquotedSectionalHandNote,unquotedUpholsteryProfileNote,unquotedGlazingProfileNote,unquotedShelfPositionNote,unquotedDoorHingeNote,unquotedHandleSystemNote,unquotedRailPositionNote,unquotedShelfThicknessNote,unquotedDrawerOpeningNote,unquotedPartitionNote,unquotedBackThicknessNote,unquotedPlinthNote,unquotedCladdingNote,unquotedFloatingMediaNote,unquotedDressingIslandNote,unquotedShoeStorageNote,unquotedBlindCornerNote,unquotedRoomDividerNote,unquotedFurnishingNote,laundryApplianceNote].map(fn=>fn(one,lang)).filter(Boolean);
   const incomplete=notes.length||item.priceStatus||Object.keys(item).some(k=>k.endsWith('PriceStatus')&&String(item[k]).startsWith('unquoted'));
   if(item.priceStatus==='excluded'&&p.type==='wall-cladding')text+=' '+(ar?'توريد الكسوة وتركيبها غير مسعّر.':'Cladding supply and installation are unquoted.');
   else if(item.priceStatus==='excluded'&&p.type==='floating-media')text+=' '+(ar?'توريد الخزانة المعلقة وتركيبها غير مسعّر.':'Floating cabinet supply and installation are unquoted.');
   else if(item.priceStatus==='excluded'&&p.type==='dressing-island')text+=' '+(ar?'توريد جزيرة غرفة الملابس وتركيبها غير مسعّر.':'Dressing island supply and installation are unquoted.');
   else if(item.priceStatus==='excluded'&&p.type==='shoe-storage')text+=' '+(ar?'توريد خزانة الأحذية وتركيبها غير مسعّر.':'Shoe cabinet supply and installation are unquoted.');
   else if(item.priceStatus==='excluded'&&p.type==='blind-corner-base')text+=' '+(ar?'توريد خزانة الزاوية العمياء وتركيبها غير مسعّر.':'Blind corner cabinet supply and installation are unquoted.');
+  else if(item.priceStatus==='excluded'&&p.type==='room-divider')text+=' '+(ar?'توريد فاصل الغرفة وتركيبه غير مسعّر.':'Room divider supply and installation are unquoted.');
   else if(item.priceStatus==='excluded')text+=' '+(ar?'حيز مخصص غير مسعّر؛ توريد الجهاز غير مشمول.':'Unpriced space allowance; appliance supply is excluded.');
   else{const m=exactMilli(item.amount);if(m!==null){const d=Math.floor(m/1000),f=m%1000;const money=ar?n.format(d)+' دينار أردني'+(f?' و'+n.format(f)+' فلس':''):n.format(d)+' Jordanian dinars'+(f?' and '+n.format(f)+' fils':'');text+=' '+(ar?`${incomplete?'مرجع سعري جزئي للقطعة':'تقدير إرشادي للقطعة'}: ${money}. ليس عرض سعر نهائياً.`:`${incomplete?'Partial priced reference for this piece':'Illustrative estimate for this piece'}: ${money}. Not a final quotation.`);}}
   if(item.priceStatus==='cabinet-only')text+=' '+(ar?'السعر للخزانة فقط؛ الجهاز غير مشمول.':'Cabinet only; appliance supply is excluded.');
   if(item.priceStatus==='worktop-only')text+=' '+(ar?'السعر لسطح العمل فقط؛ الجهاز غير مشمول.':'Worktop only; appliance supply is excluded.');
   if(notes.length)text+=' '+notes.join(' ');
+  if(p.type==='room-divider'){const clearance=roomDividerClearanceNote(project,lang,p.id);if(clearance)text+=' '+clearance;}
   return text;
 }
 
