@@ -1,3 +1,4 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {INTERIOR_TYPES,GLAZING_PROFILES,glazingProfileFor,glazingProfilePlan,interiorFor,interiorPlan,newProject,applyEdit,duplicateComponent,validate,bounds,estimate,bom,hasUnquotedOptions} from './model.mjs';
@@ -7,7 +8,7 @@ const add=(p,piece)=>applyEdit(p,{op:'add',piece});
 const patch=(p,id,value)=>applyEdit(p,{op:'update',id,patch:{glazingProfile:value}});
 test('effective glass only; actual glass panels, dimensions and numeric estimate identical for manual appearance',()=>{
  for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270])for(const profile of ['bronze-smoked','soft-frosted']){
-  const p=add(empty(),{id:'g',type,x:1000,z:1000,rotation,interior:{front:'glass',shelves:0,drawers:0,hanging:'none',panelMm:18}}),before=JSON.stringify([p,estimate(p),bom(p)]),q=patch(p,'g',profile),c=q.pieces[0],plan=glazingProfilePlan(c);
+  const room=empty(),p=add(room,{id:'g',type,...(type==='floating-media'?claddingFixturePosition(room.room,rotation,1000,450):{x:1000,z:1000}),rotation,interior:{front:'glass',shelves:0,drawers:0,hanging:'none',panelMm:18}}),before=JSON.stringify([p,estimate(p),bom(p)]),q=patch(p,'g',profile),c=q.pieces[0],plan=glazingProfilePlan(c);
   assert.equal(glazingProfileFor(p.pieces[0]),'standard');assert.equal(glazingProfileFor(c),profile);const {color,treatment,roughness,opacity}=GLAZING_PROFILES[profile];assert.deepEqual(plan,{profile,color,treatment,roughness,opacity,visualOnly:true});
   assert.deepEqual(interiorFor(c),interiorFor(p.pieces[0]));assert.deepEqual(interiorPlan(c),interiorPlan(p.pieces[0]));assert.deepEqual(bounds(c),bounds(p.pieces[0]));assert.deepEqual({...c,glazingProfile:undefined},{...p.pieces[0],glazingProfile:undefined});
   const a=estimate(p),b=estimate(q);assert.equal(a.total,b.total);assert.equal(a.items[0].amount,b.items[0].amount);assert.deepEqual(b.unquotedGlazingProfiles,[{id:'g',type,glazingProfile:profile,reason:'GLAZING_PROFILE_CONFIGURATION_UNQUOTED'}]);assert.equal(b.items[0].glazingProfilePriceStatus,'unquoted-glazing-profile');assert.equal(hasUnquotedOptions(b),true);

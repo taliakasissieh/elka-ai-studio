@@ -1,3 +1,4 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newProject,applyEdit,interiorPlan,estimate,bom,validate,INTERIOR_TYPES} from './model.mjs';
@@ -15,7 +16,7 @@ test('operation derives exact hinges, matching drawer front travel, and preserve
  assert.equal(JSON.stringify(q),snap);assert.equal(JSON.stringify(estimate(q)),e);assert.equal(JSON.stringify(bom(q)),b);assert.deepEqual(validate(q),[]);
 });
 test('every supported cabinet gets operations only for actual fronts or drawers; unsupported geometry remains honest',()=>{
- for(const type of INTERIOR_TYPES){const c=applyEdit(newProject('custom'),{op:'add',piece:{type,x:100,z:100}}).pieces[0],ip=interiorPlan(c),o=cabinetOperationPlan(c,{door:1,drawer:1});assert.equal(o.doors.length,ip.boxes.filter(b=>/^door-\d+$/.test(b.part)).length);assert.equal(o.drawers.length,ip.boxes.filter(b=>/^drawer-\d+$/.test(b.part)).length);}
+ for(const type of INTERIOR_TYPES){const c=applyEdit(newProject('custom'),{op:'add',piece:{type,x:100,z:type==='floating-media'?0:100}}).pieces[0],ip=interiorPlan(c),o=cabinetOperationPlan(c,{door:1,drawer:1});assert.equal(o.doors.length,ip.boxes.filter(b=>/^door-\d+$/.test(b.part)).length);assert.equal(o.drawers.length,ip.boxes.filter(b=>/^drawer-\d+$/.test(b.part)).length);}
  for(const type of ['sink','island','fridge','oven-tower','sofa','media-wall']){const p=applyEdit(newProject('custom'),{op:'add',piece:{type,x:100,z:100}}).pieces[0];assert.equal(cabinetOperationPlan(p,{door:1}).supported,false);}
 });
 test('conservative sweep warns at all oriented fronts and ignores closed or vertically separate neighbors',()=>{

@@ -3,6 +3,7 @@
 import {COLLECTION_CATALOGUE} from './collection-catalogue.mjs';
 const NS='http://www.w3.org/2000/svg',canonicalPrices=new Map(COLLECTION_CATALOGUE.map(c=>[c.type,c]));
 const descriptions={
+ 'floating-media':['Wall-mounted media storage; measured rear contact and elevation','تخزين تلفاز معلّق؛ تماس مع الجدار المقاس وارتفاع محدد'],
  'wall-cladding':['Fluted decorative wall panel, measured rear contact required','كسوة جدارية مخددة تتطلب تماساً مع الجدار المقاس'],
  base:['Lower storage with worktop','تخزين سفلي مع سطح عمل'],drawer:['Drawer storage with worktop','تخزين أدراج مع سطح عمل'],sink:['Sink cabinet envelope','حيز خزانة الحوض'],wall:['Elevated wall storage','تخزين علوي'],tall:['Full-height pantry storage','تخزين مونة كامل الارتفاع'],island:['Freestanding kitchen work surface','جزيرة وسطح عمل مستقل'],
  wardrobe:['Configurable hanging and shelves','تعليق ورفوف قابلة للتعديل'],shelving:['Open shelving display','عرض رفوف مفتوحة'],desk:['Workstation with storage','مكتب مع تخزين'],sideboard:['Dining storage and serving surface','تخزين سفرة وسطح تقديم'],tv:['Media storage; screen excluded','تخزين تلفاز؛ الشاشة مستثناة'],bedside:['Compact bedside storage','تخزين جانبي للسرير'],bed:['Bed platform and headboard concept','تصور سرير ولوح رأس'],
@@ -53,6 +54,7 @@ function iconFor(c){
   if(t==='vanity'){rect(43,5,25,19,'#dce0d9',4)}
  }else if(t==='bed'){
   rect(17,12,61,38,'#b5a38d',3);poly('17,35 27,28 79,28 84,54 20,54','#e9e1d4');rect(20,51,64,10,'#92775f');rect(26,33,21,10,'#fcf8ef',2);rect(49,33,22,10,'#fcf8ef',2)
+ }else if(t==='floating-media'){rect(14,22,68,23,'#b99670');line(14,45,82,45);line(16,55,80,55,'#9a8d7b');line(36,23,36,43);line(60,23,60,43);
  }else if(t==='wall-cladding'){rect(22,7,50,56,'#b99670');for(let i=0;i<8;i++)line(25+i*6,8,25+i*6,62,'#76563c');
  }else if(t==='washer-space'||t==='dryer-space'){
   rect(25,9,47,53,'#d3d0c8',2);rect(28,13,41,8,'#ece7dc');line(31,17,44,17,'#776b5d');ellipse(59,17,3,3,'#756e62');ellipse(48,39,15,15,'#858981');ellipse(48,39,11,11,t==='washer-space'?'#64777b':'#77766c');
@@ -77,7 +79,7 @@ function iconFor(c){
 export function catalogPriceReference(type,lang='en'){
  const ar=lang==='ar',tr=(en,arabic)=>ar?arabic:en,e=canonicalPrices.get(type);
  if(!e||!Number.isFinite(e.amount))return {text:tr('Estimate unavailable','التقدير غير متاح'),scope:'',amount:null,priceStatus:'unavailable',defaultFinish:null};
- if(e.priceStatus==='excluded')return {text:type==='wall-cladding'?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
+ if(e.priceStatus==='excluded')return {text:['wall-cladding','floating-media'].includes(type)?tr('Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr('Supply excluded','توريد الجهاز مستثنى'),scope:tr(e.scopeNote,e.scopeNoteAr),amount:null,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};
  const text=new Intl.NumberFormat(ar?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(e.amount);
  const label=tr('Default oak · provisional estimate','سنديان طبيعي افتراضي · تقدير مبدئي');
  return {text,scope:label+(e.incomplete?' · '+tr(e.scopeNote,e.scopeNoteAr):''),amount:e.amount,priceStatus:e.priceStatus,defaultFinish:e.defaultFinish};

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {cabinetOperationPlan} from './cabinet-operation.mjs';
 import {planOptions} from './planner.mjs';
 import {newProject,estimate,applyEdit,deskConceptPlan,consoleConceptPlan,vanityConceptPlan,bom} from './model.mjs';
-import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote} from './voice.mjs';
+import {createVoice, localSpeechAvailable, designSpeechSummary, createLocalReader, unquotedLightingNote, deskDrawerViewNote, entrywayClearanceNote, consoleDrawerViewNote, vanityDrawerViewNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, laundryApplianceNote, designKindLabel, measuredColumnNote, measuredUtilityNote, measuredFootprintNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, measuredOpeningCounts, measuredReturnOpeningNote, designBudgetNote, unquotedDrawerOpeningNote, unquotedPartitionNote, selectedFurnitureSpeechSummary, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote} from './voice.mjs';
 let active=false, red=0, restarts=0, speakCount=0, cancelCount=0, consent=false, lastRecognition, lastUtterance;
 const events=new Map(), transcripts=[], statuses=[];
 class Rec {
@@ -1084,3 +1084,22 @@ const cladSelected=selectedFurnitureSpeechSummary(cladRoom,{selectedId:'private-
 assert.match(cladSelected,/Cladding supply and installation are unquoted/);
 assert.doesNotMatch(cladSelected,/appliance supply|estimate for this piece: 0|space allowance/);
 console.log('PASS actual cladding full/selected exact EN/AR slat/backing dimensions, not appliance/free, supply and installation unquoted, full budget unknown.');
+
+// Actual floating cabinet has measured wall contact and exact bottom/top
+// elevations, not a screen or price for supplied hardware/installation.
+const floatRoom=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'private-floating',x:500,z:0,rotation:0,y:250,w:1800,h:400,d:450}});
+const floatQ=estimate(floatRoom),floatEn=designSpeechSummary(floatRoom,{estimate:floatQ,budgetJOD:1000}),floatAr=designSpeechSummary(floatRoom,{lang:'ar-JO',estimate:floatQ,budgetJOD:1000});
+assert.deepEqual(floatQ.excludedItems,[{id:'private-floating',type:'floating-media',reason:'FLOATING_MEDIA_SUPPLY_AND_INSTALLATION_UNQUOTED'}]);
+assert.match(floatEn,/bottom elevation 250 millimetres and top elevation 650 millimetres above room floor; full modeled rear contact with the north wall/);
+assert.match(floatEn,/Cabinet supply, installation and anchors are unquoted; no television screen is included/);
+assert.match(floatEn,/does not approve wall strength, mounting or load/);
+assert.match(floatAr,/الحافة السفلية ٢٥٠ مليمتر والعلوية ٦٥٠ مليمتر من أرض الغرفة؛ تلامس خلفي كامل مع الجدار الشمالي/);
+assert.match(floatAr,/لا يمكن تأكيد ملاءمة الميزانية الإجمالية/);
+assert.doesNotMatch(floatEn+floatAr,/Other excluded items|private-floating|appliance supply/);
+const floatSelected=selectedFurnitureSpeechSummary(floatRoom,{selectedId:'private-floating'});
+assert.match(floatSelected,/Floating cabinet supply and installation are unquoted/);
+assert.doesNotMatch(floatSelected,/appliance supply|estimate for this piece: 0|space allowance/);
+const floatRaised=applyEdit(floatRoom,{op:'update',id:'private-floating',patch:{y:350}});
+assert.match(unquotedFloatingMediaNote(floatRaised),/bottom elevation 350 millimetres and top elevation 750 millimetres/);
+assert.equal(estimate(floatRaised).total,floatQ.total);
+console.log('PASS actual floating cabinet default and changed bottom/top above room floor, measured rear contact, bilingual supply/installation/anchors unquoted, no screen or free/appliance claim.');

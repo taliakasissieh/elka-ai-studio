@@ -38,6 +38,7 @@ export function critiqueCopy(comparison,index,lang='en'){
   ['BED_FOOT_ACCESS','Smallest bed-foot passage','أصغر ممر أمام السرير',REVIEW_THRESHOLDS.bedFootMm],
   ['WARDROBE_FRONT_ACCESS','Smallest wardrobe-front gap','أصغر خلوص أمام الخزانة',REVIEW_THRESHOLDS.wardrobeAccessMm],
   ['OFFICE_CHAIR_REAR_ACCESS','Smallest desk-chair rear gap','أصغر خلوص خلف كرسي المكتب',REVIEW_THRESHOLDS.officeChairRearMm],
+  ['LAUNDRY_FRONT_ACCESS','Smallest laundry work-front gap','أصغر خلوص أمام وحدات الغسيل',900],
  ]){const values=c.access.clearances.filter(x=>x.code===code&&Number.isFinite(x.gapMm)).map(x=>x.gapMm);
   if(values.length)lines.push(tr(enLabel,arLabel)+': '+number(Math.min(...values))+tr(' mm · '+number(target)+' mm concept target (not certified).',' مم · الهدف التصوري '+number(target)+' مم (غير معتمد).'));
  }

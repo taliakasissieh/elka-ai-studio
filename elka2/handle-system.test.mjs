@@ -7,7 +7,7 @@ import {planBatchCabinetOperations} from './batch-operation.mjs';
 import {reviewProject} from './review.mjs';
 import {buildProjectsQuote} from './projects-quote.mjs';
 import {buildTechnicalPackage} from './technical-package.mjs';
-const make=(type='base',rotation=0,patch={})=>{const p=newProject('custom');return applyEdit(p,{op:'add',piece:{id:'unit',type,...(type==='wall-cladding'?claddingFixturePosition(p.room,rotation):{x:1000,z:1000}),rotation,finish:'oak',...patch}});};
+const make=(type='base',rotation=0,patch={})=>{const p=newProject('custom');return applyEdit(p,{op:'add',piece:{id:'unit',type,...(['wall-cladding','floating-media'].includes(type)?claddingFixturePosition(p.room,rotation,1000,type==='floating-media'?450:40):{x:1000,z:1000}),rotation,finish:'oak',...patch}});};
 const change=(p,patch)=>applyEdit(p,{op:'update',id:'unit',patch});
 test('actual compatible cabinet types only, all cardinal rotations, exact same geometry plan/operation/sweeps/price',()=>{
  let eligible=0;

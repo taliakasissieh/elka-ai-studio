@@ -1,3 +1,4 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {newProject,applyEdit,validate,estimate,bom,interiorPlan,INTERIOR_TYPES,shelfThicknessFor,shelfElevationsMm,railHeightFor,hasUnquotedOptions,duplicateComponent,worktopFor} from './model.mjs';
 import {geometry} from './render.mjs';
@@ -5,10 +6,10 @@ import {buildTechnicalPackage} from './technical-package.mjs';
 import {buildProjectsQuote} from './projects-quote.mjs';
 import {buildComponentDrawing} from './component-drawing.mjs';
 import {reviewProject} from './review.mjs';
-const add=(type,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'shelf-unit',type,x:1000,z:1000,w:1200,d:600,h:type==='wall'?800:1400,finish:'oak',interior:{front:'open',shelves:2,drawers:0,hanging:'none',panelMm:18},...extra}});
+const add=(type,extra={})=>{const p=newProject('custom');return applyEdit(p,{op:'add',piece:{id:'shelf-unit',type,...(type==='floating-media'?claddingFixturePosition(p.room,extra.rotation??0,1000,500):{x:1000,z:1000}),w:1200,d:type==='floating-media'?500:600,h:type==='floating-media'?900:type==='wall'?800:1400,finish:'oak',interior:{front:'open',shelves:2,drawers:0,hanging:'none',panelMm:18},...extra}});};
 const update=(p,patch)=>applyEdit(p,{op:'update',id:'shelf-unit',patch});
 const shelf=b=>/^shelf-\d+$/.test(b.part);
-test('all ten cabinet types and four rotations with actual shelves: exact 25/36mm mesh, same non-shelf geometry, same baseline price and exact panels',()=>{
+test('all eleven cabinet types and four rotations with actual shelves: exact 25/36mm mesh, same non-shelf geometry, same baseline price and exact panels',()=>{
  let count=0;for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270])for(const st of [25,36]){
   const p=add(type,{rotation}),prior=interiorPlan(p.pieces[0]),q=update(p,{shelfThicknessMm:st}),plan=interiorPlan(q.pieces[0]),id=q.pieces[0].id;
   assert.equal(shelfThicknessFor(p.pieces[0]),18);assert.equal(shelfThicknessFor(q.pieces[0]),st);assert.deepEqual(validate(q),[]);
@@ -18,7 +19,7 @@ test('all ten cabinet types and four rotations with actual shelves: exact 25/36m
   assert.equal(estimate(q).total,estimate(p).total);assert.ok(hasUnquotedOptions(estimate(q)));
   const b=bom(q),base=bom(p);assert.deepEqual(b.panels.filter(x=>!shelf(x)),base.panels.filter(x=>!shelf(x)));assert.ok(b.panels.filter(shelf).every(x=>x.thickness===st));assert.equal(b.pieces[0].shelfThicknessMm,st);assert.ok(b.issues.some(x=>x.code==='CUSTOM_SHELF_THICKNESS_TEMPLATE_REQUIRED'));
   assert.deepEqual(update(q,{shelfThicknessMm:18}),p);count++;
- }assert.equal(count,80);
+ }assert.equal(count,88);
 });
 test('actual custom undersides and rail retained, drawer bank actual geometry preserved, tighter clearance rejects atomically',()=>{
  const p=add('wardrobe',{h:2600,interior:{front:'open',shelves:2,drawers:0,hanging:'long',panelMm:18},shelfHeightsMm:[1800,2200],railHeightMm:1700});

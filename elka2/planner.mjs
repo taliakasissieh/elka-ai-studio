@@ -934,14 +934,34 @@ function planColumnOptions(brief,planners,finish){
  if(chosen.length<3)for(const o of all){const k=sig(o);if(signatures.has(k))continue;signatures.add(k);chosen.push(o);if(chosen.length===3)break;}
  return finish(chosen);
 }
+const roomyLaundryEligible=b=>b.kind==='laundry'&&b.w>=4700&&b.d>=3300&&b.h>=2300;
+function roomyLaundry(b,makeReview){
+ const tallH=Math.min(2400,b.h-80),upperH=Math.min(850,b.h-1530),appliances=[item('washer-space',0,0),item('dryer-space',600,0),item('sink',1200,0)];
+ const top=(x,z,w,rotation=0)=>item('wall',x,z,{w,h:upperH,rotation,accent:true});
+ const tall=(x,z,rotation=0)=>item('tall',x,z,{h:tallH,rotation,accent:true});
+ // Separate full-width prep/folding modules stay on a common-height slab.
+ const foldW=Math.min(2400,Math.floor((b.w-2700)/100)*100),lastW=foldW-1400;
+ const northFold=[item('base',2100,0),item('drawer',2700,0),item('base',3500,0,{w:lastW})];
+ const linear=[...appliances,...northFold,tall(2100+foldW,0),top(1200,0,900),top(2100,0,600),top(2700,0,800),top(3500,0,lastW)];
+ const south=b.d-600,opposite=[item('base',0,south,{w:800,rotation:180}),item('drawer',800,south,{w:800,rotation:180}),item('base',1600,south,{w:800,rotation:180}),tall(2400,south,180),top(0,b.d-350,800,180),top(800,b.d-350,800,180),top(1600,b.d-350,800,180)];
+ const parallel=[...appliances,item('base',2100,0),tall(2700,0),top(1200,0,900),top(2100,0,600),...opposite];
+ const east=b.w-600,eastFold=Math.min(2400,Math.floor((b.d-1300)/100)*100),eastLast=eastFold-1400;
+ const corner=[...appliances,tall(2100,0),top(1200,0,900),item('base',east,1200,{rotation:270}),item('drawer',east,1800,{rotation:270}),item('base',east,2600,{w:eastLast,rotation:270}),top(b.w-350,1200,600,270),top(b.w-350,1800,800,270),top(b.w-350,2600,eastLast,270)];
+ const make=(id,label,ar,desc,descAr,parts,topology,foldingMm)=>build(b,id,label,ar,desc,descAr,parts,p=>{const r=makeReview(topology)(p);return r?{...r,roomyLaundry:true,foldingRunMm:foldingMm}:null;});
+ return [
+  make('laundry-linear','Full-wall laundry and folding atelier','غرفة غسيل وطي ممتدة','Separate washer and dryer allowances, sink, continuous folding counter with drawer storage and an aligned tall/upper cabinet bank on one wall.','حيزا غسالة ونشافة منفصلان مع حوض وسطح طي متصل وأدراج وخزائن علوية وطويلة بمحاذاة جدار واحد.',linear,'linear',foldW),
+  make('laundry-parallel','Double-bank utility workshop','غرفة خدمات بخطين','The appliance and sink wall faces a separate continuous folding and sorting bank with tall and upper storage.','جدار الأجهزة والحوض يقابل صفاً مستقلاً متصلاً للطي والفرز مع خزائن طويلة وعلوية.',parallel,'parallel',2400),
+  make('laundry-corner','Laundry and perpendicular folding studio','غرفة غسيل وطي متعامدة','Washing and drying allowances, sink and tall storage on one wall, with a perpendicular continuous folding counter and coordinated upper cabinets.','حيزا الغسالة والنشافة والحوض والتخزين الطويل على جدار، وسطح طي متصل متعامد مع خزائن علوية متناسقة.',corner,'corner',eastFold)
+ ].filter(Boolean);
+}
 function laundryOptions(brief){
  const min=900,dirs={0:'south',90:'east',180:'north',270:'west'};
  const rows=p=>floor(p).map(c=>clearancesForFront(p,c,dirs[c.rotation],min));
  const makeReview=topology=>p=>{const r=rows(p);return r.every(x=>x.meetsPlanningMinimum)?{topology,clearances:r}:null;};
- const all=[];
+ const all=[],wantsRoomy=roomyLaundryEligible(brief);
  for(const angle of [0,90,180,270]){
   const b={...brief,w:angle%180?brief.d:brief.w,d:angle%180?brief.w:brief.d};
-  const candidates=[];
+  const candidates=wantsRoomy&&roomyLaundryEligible(b)?roomyLaundry(b,makeReview):[];
   if(b.w>=3300&&b.d>=1550&&b.h>=2200)candidates.push(build(b,'laundry-linear','Linear laundry workshop','غرفة غسيل خطية','Two unpriced appliance allowances, sink worktop and tall/lower/upper utility storage.','حيزا جهازين غير مسعّرين، حوض وسطح عمل وتخزين خدمي.',[
    item('washer-space',0,0),item('dryer-space',600,0),item('sink',1200,0),item('base',2100,0),item('tall',2700,0),item('wall',1200,0),item('wall',1800,0)
   ],makeReview('linear')));
@@ -957,16 +977,18 @@ function laundryOptions(brief){
   ],makeReview('corner')));
   for(const o of candidates.filter(Boolean)){
    const c=orientCandidate(o,brief,angle);if(!c)continue;
+   if(wantsRoomy&&!o.review.roomyLaundry){c.id='simpler-'+c.id;c.label+=' · simpler priced alternative';c.labelAr+=' · بديل مسعّر أبسط';c.project.name=c.label.slice(0,100);c.review.simplerPricedAlternative=true;}
    const r=rows(c.project);if(!r.every(x=>x.meetsPlanningMinimum))continue;
    const check=reviewProject(c.project);if(check.counts.errors||check.checks.some(x=>x.severity==='warning'&&!['LAUNDRY_APPLIANCE_SERVICES_UNVERIFIED','EXCLUDED_APPLIANCES'].includes(x.code)))continue;
    c.review.clearances=r;c.review.withinBudget=brief.budget===undefined?null:c.estimate.total>brief.budget?false:null;
-   c.review.budgetScope='priced-components-only';c.review.notice='Concept access only; washer/dryer supply, plumbing, electrical, drainage, ventilation and installation are excluded and require supplier/site review.';
+   c.review.budgetScope='priced-components-only';if(wantsRoomy){c.review.pricedSubtotalWithinTarget=brief.budget===undefined?null:c.estimate.total<=brief.budget;c.review.fullBudgetFitKnown=false;}c.review.notice='Concept access only; washer/dryer supply, plumbing, electrical, drainage, ventilation and installation are excluded and require supplier/site review.';
    c.review.noticeAr='خلوص مبدئي فقط؛ توريد الغسالة والنشافة والسباكة والكهرباء والصرف والتهوية والتركيب مستثناة وتحتاج مراجعة المورد والموقع.';
    all.push(c);
   }
  }
  const chosen=[],used=new Set(),sig=new Set();
- if(brief.budget!==undefined)all.sort((a,b)=>Number(a.estimate.total>brief.budget)-Number(b.estimate.total>brief.budget)||a.estimate.total-b.estimate.total);
+ if(brief.budget!==undefined)all.sort((a,b)=>Number(a.estimate.total>brief.budget)-Number(b.estimate.total>brief.budget)||(wantsRoomy&&a.estimate.total<=brief.budget&&b.estimate.total<=brief.budget?Number(!!b.review.roomyLaundry)-Number(!!a.review.roomyLaundry):0)||a.estimate.total-b.estimate.total);
+ else if(wantsRoomy)all.sort((a,b)=>Number(!!b.review.roomyLaundry)-Number(!!a.review.roomyLaundry));
  const signature=o=>JSON.stringify(o.project.pieces.map(({id,...c})=>c).sort((a,b)=>a.x-b.x||a.z-b.z||a.type.localeCompare(b.type)));
  for(const o of all){const s=signature(o);if(used.has(o.review.topology)||sig.has(s))continue;chosen.push(o);used.add(o.review.topology);sig.add(s);if(chosen.length===3)break;}
  if(chosen.length<3)for(const o of all){const s=signature(o);if(sig.has(s))continue;chosen.push(o);sig.add(s);if(chosen.length===3)break;}

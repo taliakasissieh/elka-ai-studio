@@ -7,11 +7,11 @@ const axisFor=run=>run.dx===1?'x':'z';
 function at(run,spec,start,id){
  if(start<0||start+spec.w>run.widthMm)return null;
  const rotation=rotationFor(run),x=run.x+(run.dx?start:run.nx<0?-spec.d:0),z=run.z+(run.dz?start:run.nz<0?-spec.d:0);
- return {...spec,id,type:'wall-cladding',x,z,y:0,rotation};
+ return {...spec,id,type:spec.type,x,z,y:spec.type==='floating-media'?spec.y:0,rotation};
 }
 function checked(project,p){if(!p)return null;try{return {piece:p,nextProject:applyEdit(project,{op:'add',piece:p})}}catch{return null;}}
 export function proposeCladdingTap(project,spec,id,x,z,{fixedRotation=false}={}){
- if(![x,z].every(Number.isFinite))return null;
+ if(!['wall-cladding','floating-media'].includes(spec?.type)||![x,z].every(Number.isFinite))return null;
  const candidates=roomWallRuns(project.room).filter(r=>r.widthMm>=spec.w&&(!fixedRotation||rotationFor(r)===spec.rotation)).map(run=>{
   const axis=axisFor(run),along=(axis==='x'?x:z)-run[axis],distance=Math.abs(axis==='x'?z-run.z:x-run.x);return {run,along,distance};
  }).filter(r=>r.along>=0&&r.along<=r.run.widthMm&&r.distance<=200).sort((a,b)=>a.distance-b.distance);
@@ -19,6 +19,7 @@ export function proposeCladdingTap(project,spec,id,x,z,{fixedRotation=false}={})
  const {run,along}=candidates[0];return checked(project,at(run,spec,Math.round(along-spec.w/2),id));
 }
 export function proposeQuickCladding(project,spec,id,{fixedRotation=false}={}){
+ if(!['wall-cladding','floating-media'].includes(spec?.type))return null;
  for(const run of roomWallRuns(project.room)){
   if(run.widthMm<spec.w||(fixedRotation&&rotationFor(run)!==spec.rotation))continue;
   const axis=axisFor(run),size=axis==='x'?'w':'d',origin=run[axis],starts=new Set([0,run.widthMm-spec.w]);

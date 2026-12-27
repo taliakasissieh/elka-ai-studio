@@ -425,3 +425,14 @@ footer p{flex:1;margin:0}
 #centered-rotation-plan .centered-rotation-highlight rect{stroke:#355b47;stroke-width:24;fill-opacity:.8}
 .centered-rotation-old{fill:none;stroke:#755332;stroke-width:18;stroke-dasharray:40 20;pointer-events:none}
 .centered-rotation-center{fill:#355b47;stroke:#fffaf2;stroke-width:8;pointer-events:none}
+.plan-group-edge-align{border-block-start:1px solid #d7c8b0;margin-block-start:12px;padding-block-start:12px}
+.plan-group-edge-align h3{font-size:15px;margin:0 0 6px;color:#59412f}
+.plan-group-edge-align p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;margin:5px 0 9px}
+.plan-group-edge-fields{display:grid;gap:7px;min-width:0}
+.plan-group-edge-fields label{display:grid;gap:4px;font-size:12px;min-width:0}
+.plan-group-edge-fields select{min-height:44px;width:100%;min-width:0;font-size:16px;background:#fffdf7;border:1px solid #cdb99e;padding:5px}
+.plan-group-edge-fields :is(button,select):focus-visible{outline:2px solid #956d44;outline-offset:2px}
+.plan-group-edge-ghost{pointer-events:none}
+.plan-group-edge-ghost rect{fill:#c4d5c5;fill-opacity:.3;stroke:#477053;stroke-width:20;stroke-dasharray:32 18}
+.plan-group-edge-ghost[data-reference=true] rect{fill:none;stroke:#755332;stroke-dasharray:none}
+.plan-group-edge-ghost[data-valid=false][data-reference=false] rect{fill:#c27668;stroke:#ab4034}

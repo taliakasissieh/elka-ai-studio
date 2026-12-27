@@ -1,3 +1,4 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newProject,applyEdit,interiorPlan,estimate,bom,validate,INTERIOR_TYPES} from './model.mjs';
@@ -7,7 +8,7 @@ const isEdge=part=>/^(side-left|side-right|top|bottom|shelf-\d+)$/.test(part||''
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' != '+b);
 test('canonical carcass/shelf fronts receive exact surface edges, no grip or geometry change, all rotations',()=>{
  for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270]){
-  const p=applyEdit(newProject('custom'),{op:'add',piece:{id:'cab',type,x:1000,z:1000,rotation}}),piece=p.pieces[0],ip=interiorPlan(piece);
+  const room=newProject('custom'),p=applyEdit(room,{op:'add',piece:{id:'cab',type,...(type==='floating-media'?claddingFixturePosition(room.room,rotation,1000,450):{x:1000,z:1000}),rotation}}),piece=p.pieces[0],ip=interiorPlan(piece);
   const snap=JSON.stringify(p),q=estimate(p),m=bom(p);assert.deepEqual(validate(p),[]);
   const all=geometry(p,null,.58,{styledFurniture:false}),detail=detailGeometry(p,{focusId:'cab'}),styled=geometry(p,null,.58,{styledFurniture:true});
   const ca=Math.cos(rotation*Math.PI/180),sa=Math.sin(rotation*Math.PI/180),tx=piece.x+(rotation%180?piece.d:piece.w)/2,tz=piece.z+(rotation%180?piece.w:piece.d)/2,Y=piece.y??(type==='wall'?1450:0);

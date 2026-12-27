@@ -897,3 +897,47 @@ assert.match(byClass(cladPanel,'local-finish-review').children[2].textContent,/S
 assert.match(byClass(cladPanel,'local-finish-review').children[3].textContent,/full budget fit cannot be confirmed/);
 await byClass(cladPanel,'local-finish-apply').click();assert.equal(cladPanelCommits,1);assert.equal(cladPanelProject.pieces[0].w,1120);
 console.log('PASS cladding manual dimension review unquoted line, no free item claim, explicit one canonical edit.');
+
+// Exact bottom elevation (not cabinet height), local review for actual
+// wall-contact mounting only. Canonical bounds/collisions, no cloud.
+for(const [phrase,value] of [['Set selected bottom elevation to 350 mm',350],['Change selected bottom elevation above room floor to 35 cm',350],['غيّر ارتفاع أسفل القطعة المحددة عن الأرض إلى ٣٥٠ مم',350],['حدد ارتفاع أسفل القطعة المحددة عن الأرض إلى ۳۵ سم',350]])assert.deepEqual(localDimensionIntent(phrase),{key:'y',valueMm:value});
+for(const phrase of ['Set selected elevation to 350 mm','Raise cabinet 350 mm','Set selected bottom elevation to 350','ارتفاع أسفل القطعة المحددة ٣٥٠ مم'])assert.equal(localDimensionIntent(phrase),null);
+let floatingPanelProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'mount-panel',x:500,z:0,w:1800,h:400,d:450,y:250}}),mountPanelLang='en',mountCommits=0;
+const mountOriginal=structuredClone(floatingPanelProject);
+const mountPanel=mountDesignerPanel({root:doc,getProject:()=>floatingPanelProject,getLanguage:()=>mountPanelLang,getDesignContext:()=>({selectedId:'mount-panel',budgetJOD:10000}),onLocalDimension:r=>{floatingPanelProject=approveLocalDimension(floatingPanelProject,'mount-panel',r);mountCommits++;return true;}});
+assert.match(byClass(mountPanel,'designer-current-warning').textContent,/bottom elevation 250 millimetres and top elevation 650 millimetres/);
+mountPanel.setDraftText('Set selected bottom elevation to 100 mm');await byClass(mountPanel,'designer-form').submit();assert.equal(byClass(mountPanel,'local-finish-review').hidden,true);assert.equal(mountCommits,0);
+mountPanel.setDraftText('Set selected bottom elevation to 350 mm');await byClass(mountPanel,'designer-form').submit();
+assert.equal(mountCommits,0);assert.deepEqual(floatingPanelProject,mountOriginal);
+assert.match(byClass(mountPanel,'local-finish-review').children[1].textContent,/Bottom elevation above room floor: 250 mm → 350 mm/);
+assert.match(byClass(mountPanel,'local-finish-review').children[2].textContent,/Supply \/ installation unquoted/);
+assert.match(byClass(mountPanel,'local-finish-review').children[3].textContent,/lower edge measured from the room floor, not cabinet height/);
+mountPanelLang='ar';mountPanel.setLanguage();assert.match(byClass(mountPanel,'local-finish-review').children[1].textContent,/ارتفاع أسفل القطعة عن أرض الغرفة: ٢٥٠ مم → ٣٥٠ مم/);
+await byClass(mountPanel,'local-finish-apply').click();assert.equal(mountCommits,1);assert.equal(floatingPanelProject.pieces[0].y,350);assert.equal(floatingPanelProject.pieces[0].h,400);
+assert.match(byClass(mountPanel,'designer-current-warning').textContent,/الحافة السفلية ٣٥٠ مليمتر والعلوية ٧٥٠ مليمتر/);
+assert.throws(()=>prepareLocalDimension(floatingPanelProject,'mount-panel',{key:'y',valueMm:2500}));
+const floorPiece=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'floor',x:500,z:500}});assert.throws(()=>prepareLocalDimension(floorPiece,'floor',{key:'y',valueMm:350}));
+const detachedWall=applyEdit(newProject('custom'),{op:'add',piece:{type:'wall',id:'detached-wall',x:500,z:500}});assert.throws(()=>prepareLocalDimension(detachedWall,'detached-wall',{key:'y',valueMm:1600}));
+const raisedWithBelow=applyEdit(applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',id:'mounted',x:500,z:0,y:1000}}),{op:'add',piece:{type:'base',id:'below',x:500,z:0}});
+assert.throws(()=>prepareLocalDimension(raisedWithBelow,'mounted',{key:'y',valueMm:350}));
+console.log('PASS exact bottom elevation EN/AR/Persian cm/mm, detached local review and one apply, no free item, unsupported floor/detached wall/ceiling/collision rejected.');
+
+// Floating model line remains unquoted in an unrelated approved model
+// finish proposal, without mislabeling it as an appliance.
+let floatQuoteProject=applyEdit(newProject('custom'),{op:'add',piece:{type:'base',id:'quoted-base',x:3000,z:0,finish:'walnut'}});
+floatQuoteProject=applyEdit(floatQuoteProject,{op:'add',piece:{type:'floating-media',id:'unquoted-float',x:500,z:0,y:250}});
+let floatQuoteLang='en',floatQuoteApplied=0;
+const floatQuotePanel=mountDesignerPanel({root:doc,getProject:()=>floatQuoteProject,getLanguage:()=>floatQuoteLang,getDesignContext:()=>({selectedId:'quoted-base',budgetJOD:10000}),testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async()=>response(floatQuoteProject,2)},
+ onPreview:async candidate=>{assert.deepEqual(candidate.pieces[1],floatQuoteProject.pieces[1]);return true;},
+ onApply:(proposal,review)=>{floatQuoteProject=approveProposal(floatQuoteProject,proposal,review).project;floatQuoteApplied++;return true;}});
+assert.match(byClass(floatQuotePanel,'designer-current-warning').textContent,/Cabinet supply, installation and anchors are unquoted/);
+await floatQuotePanel.refreshStatus();byClass(floatQuotePanel,'designer-prompt').value='Change selected finish';await byClass(floatQuotePanel,'designer-form').submit();
+assert.equal(byClass(floatQuotePanel,'designer-review').hidden,false);
+assert.match(byClass(floatQuotePanel,'designer-price').textContent,/Illustrative priced subtotal/);
+assert.match(byClass(floatQuotePanel,'designer-review-note').textContent,/Cabinet supply, installation and anchors are unquoted; no television screen is included/);
+assert.match(byClass(floatQuotePanel,'designer-budget-note').textContent,/full budget fit cannot be confirmed/);
+floatQuoteLang='ar';floatQuotePanel.setLanguage();assert.match(byClass(floatQuotePanel,'designer-review-note').textContent,/توريد الخزانة وتركيبها ومراسيها غير مسعّرة/);
+await byClass(floatQuotePanel,'designer-preview').click();await byClass(floatQuotePanel,'designer-apply').click();
+assert.equal(floatQuoteApplied,1);assert.equal(floatQuoteProject.pieces[1].y,250);
+console.log('PASS floating-media unquoted current/proposed actual EN/AR scope preserved through unrelated synthetic finish review/approval.');

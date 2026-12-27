@@ -6,7 +6,7 @@ const catalogue=new Map(CATALOG.map(c=>[c.type,c])),scope=new Map(COLLECTION_CAT
 const tr=(lang,en,ar)=>lang==='ar'?ar:en;
 export const libraryDefaultSpec=type=>{
  const c=catalogue.get(type);if(!c)return null;
- return {type:c.type,w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:type==='wall'?1450:0};
+ return {type:c.type,w:c.w,d:c.d,h:c.h,rotation:0,finish:'oak',y:type==='wall'?1450:type==='floating-media'?250:0};
 };
 export function validateLibraryDraft(room,spec){
  const fail=reason=>({ok:false,reason});
@@ -18,7 +18,7 @@ export function validateLibraryDraft(room,spec){
   // checked atomically when the user commits a position in the real room.
   const detached={id:'library-draft',name:'Library component',kind:'custom',room:{w:room.w,d:room.d,h:room.h},pieces:[]};
   // Wall-only component needs actual contact even in this detached envelope.
-  if(spec.type==='wall-cladding'){if(spec.rotation===180)p.z=room.d-b.d;else if(spec.rotation===270)p.x=room.w-b.w;}
+  if(['wall-cladding','floating-media'].includes(spec.type)){if(spec.rotation===180)p.z=room.d-b.d;else if(spec.rotation===270)p.x=room.w-b.w;}
   const draft=applyEdit(detached,{op:'add',piece:p}),quote=estimate(draft),line=quote.items[0],entry=scope.get(spec.type);
   return {ok:true,spec:{type:p.type,w:p.w,d:p.d,h:p.h,y:p.y,rotation:p.rotation,finish:p.finish},footprint:{w:b.w,d:b.d},amount:line.amount,priceStatus:line.priceStatus??'provisional',scopeNote:entry?.scopeNote,scopeNoteAr:entry?.scopeNoteAr,provisional:true};
  }catch{return fail('COMPONENT_MODEL');}
@@ -32,13 +32,13 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className
 const money=(v,l)=>new Intl.NumberFormat(l==='ar'?'ar-JO':'en-JO',{style:'currency',currency:'JOD',minimumFractionDigits:2,maximumFractionDigits:2}).format(v);
 export function libraryDraftPrice(draft,lang='en'){
  if(!draft?.ok)return tr(lang,'Reference unavailable','المرجع غير متاح');
- if(draft.priceStatus==='excluded')return draft.spec.type==='wall-cladding'?tr(lang,'Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr(lang,'Supply excluded','التوريد مستثنى');
+ if(draft.priceStatus==='excluded')return ['wall-cladding','floating-media'].includes(draft.spec.type)?tr(lang,'Supply and installation unquoted','التوريد والتركيب غير مسعّرين'):tr(lang,'Supply excluded','التوريد مستثنى');
  return money(draft.amount,lang)+(draft.priceStatus==='cabinet-only'?tr(lang,' · cabinet only',' · الخزانة فقط'):draft.priceStatus==='worktop-only'?tr(lang,' · worktop only',' · سطح العمل فقط'):'');
 }
 export function libraryDraftSummary(draft,lang='en'){
  if(!draft?.ok)return '';
  const s=draft.spec,c=catalogue.get(s.type);
- return tr(lang,c.label,c.labelAr)+' · '+s.w+' × '+s.d+' × '+s.h+tr(lang,' mm',' مم')+' · '+s.rotation+'° · '+tr(lang,...finishLabels[s.finish])+(s.type==='wall'?' · '+tr(lang,'Elevation ','ارتفاع ')+s.y+tr(lang,' mm',' مم'):'');
+ return tr(lang,c.label,c.labelAr)+' · '+s.w+' × '+s.d+' × '+s.h+tr(lang,' mm',' مم')+' · '+s.rotation+'° · '+tr(lang,...finishLabels[s.finish])+(['wall','floating-media'].includes(s.type)?' · '+tr(lang,'Elevation ','ارتفاع ')+s.y+tr(lang,' mm',' مم'):'');
 }
 export function mountLibraryConfigurator({onChoose,getLanguage=()=> 'en'}={}){
  if(typeof onChoose!=='function')throw Error('Placement callback required');
@@ -56,13 +56,13 @@ export function mountLibraryConfigurator({onChoose,getLanguage=()=> 'en'}={}){
  const lang=()=>getLanguage()==='ar'?'ar':'en';
  function labelAll(){
   const l=lang();dialog.dir=l==='ar'?'rtl':'ltr';title.textContent=tr(l,'Configure before placing','اضبط القطعة قبل وضعها');close.textContent=tr(l,'Cancel','إلغاء');reset.textContent=tr(l,'Reset default','استعادة الافتراضي');choose.textContent=tr(l,'Choose placement','اختر موضع القطعة');priceLabel.textContent=tr(l,'Provisional priced reference','مرجع سعري مبدئي');
-  const isCladding=current?.type==='wall-cladding';for(const [k,min,max]of (isCladding?[['w',400,3500],['d',40,40],['h',600,3000]]:[['w',200,3500],['d',180,2500],['h',150,3000]])){inputs[k].min=String(min);inputs[k].max=String(max);}inputs.d.readOnly=isCladding;
+  const isCladding=current?.type==='wall-cladding',isFloating=current?.type==='floating-media';inputs.y.min=isFloating?'150':'1';for(const [k,min,max]of (isCladding?[['w',400,3500],['d',40,40],['h',600,3000]]:isFloating?[['w',600,3000],['d',250,550],['h',300,900]]:[['w',200,3500],['d',180,2500],['h',150,3000]])){inputs[k].min=String(min);inputs[k].max=String(max);}inputs.d.readOnly=isCladding;
   const c=current&&catalogue.get(current.type);info.textContent=c?tr(l,c.label,c.labelAr)+' · '+tr(l,'Adjust this actual editable component before choosing its position. Nothing is placed yet.','عدّل هذه القطعة الفعلية القابلة للتعديل قبل اختيار موضعها. لم توضع أي قطعة بعد.'):'';
   for(const [k,txt]of Object.entries({w:['Width (mm)','العرض (مم)'],d:['Depth (mm)','العمق (مم)'],h:['Height (mm)','الارتفاع (مم)'],y:['Elevation above floor (mm)','الارتفاع عن الأرض (مم)'],rotation:['Rotation','الدوران'],finish:['Finish','الخامة']}))labels[k].span.textContent=tr(l,...txt);
-  labels.y.label.hidden=current?.type!=='wall';inputs.y.disabled=current?.type!=='wall';
+  labels.y.label.hidden=!['wall','floating-media'].includes(current?.type);inputs.y.disabled=labels.y.label.hidden;
   for(const o of inputs.rotation.options)o.textContent=o.value+'°';for(const o of inputs.finish.options)o.textContent=tr(l,...finishLabels[o.value]);
  }
- function read(){if(!current)return null;const n=k=>inputs[k].value.trim()===''?NaN:Number(inputs[k].value);return {type:current.type,w:n('w'),d:n('d'),h:n('h'),y:current.type==='wall'?n('y'):0,rotation:n('rotation'),finish:inputs.finish.value};}
+ function read(){if(!current)return null;const n=k=>inputs[k].value.trim()===''?NaN:Number(inputs[k].value);return {type:current.type,w:n('w'),d:n('d'),h:n('h'),y:['wall','floating-media'].includes(current.type)?n('y'):0,rotation:n('rotation'),finish:inputs.finish.value};}
  function refresh(){
   if(!current)return;
   const l=lang(),draft=validateLibraryDraft(current.room,read());

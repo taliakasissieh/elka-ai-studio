@@ -335,6 +335,31 @@
       "sha256": "daddb13342314bc81acc7fc625be25724fbc62c342aefac92c2fa7e734841b34",
       "width": 320
     },
+    "floating-media": {
+      "actualView": "detail",
+      "bytes": 2586,
+      "faceCount": 54,
+      "geometrySha256": "e6419cb6bdd4eedccec6099d8e6edeaa3397fcfeca2a635417fc90a8890fc504",
+      "height": 320,
+      "path": "assets/catalogue/floating-media.webp",
+      "piece": {
+        "d": 450,
+        "finish": "oak",
+        "h": 400,
+        "id": "collection-floating-media",
+        "rotation": 0,
+        "type": "floating-media",
+        "w": 1800,
+        "x": 1600,
+        "y": 250,
+        "z": 0
+      },
+      "priceJOD": 0,
+      "quality": "enhanced",
+      "rendererSha256": "a74f9543e49e675672fcc3b5e16b525b25b11e528007dced46ab414a5ca16ebf",
+      "sha256": "353fb9a69448d9e8e5486afecd136c0fbb9ce54445122f76f7c4d78417b5fcda",
+      "width": 320
+    },
     "fridge": {
       "actualView": "detail",
       "bytes": 2446,

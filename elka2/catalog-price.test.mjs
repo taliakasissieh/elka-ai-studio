@@ -12,7 +12,7 @@ test('all actual studio card references exactly match default oak canonical plac
    assert.equal(r.priceStatus,line.priceStatus??'provisional');assert.equal(r.defaultFinish,'oak');
    assert.equal(r.amount,line.priceStatus==='excluded'?null:line.amount);assert.equal(e.amount,line.amount);
    if(r.amount!==null){assert.ok(r.text.includes(new Intl.NumberFormat(lang==='ar'?'ar-JO':'en-JO',{minimumFractionDigits:2,maximumFractionDigits:2}).format(line.amount)));assert.match(r.scope,lang==='en'?/Default oak · provisional estimate/:/سنديان طبيعي افتراضي · تقدير مبدئي/);}
-   else{assert.match(r.text,c.type==='wall-cladding'?(lang==='en'?/Supply and installation unquoted/:/غير مسعّرين/):(lang==='en'?/Supply excluded/:/مستثنى/));assert.doesNotMatch(r.text,/\d/);}
+   else{assert.match(r.text,['wall-cladding','floating-media'].includes(c.type)?(lang==='en'?/Supply and installation unquoted/:/غير مسعّرين/):(lang==='en'?/Supply excluded/:/مستثنى/));assert.doesNotMatch(r.text,/\d/);}
   }
   if(c.rate!==line.amount)difference++;
  }

@@ -24,7 +24,7 @@ def run(browser,width,height,lang):
  if lang=='ar':page.locator('#lang').click()
  page.locator('[data-start=custom]').click();page.locator('#save').click();baseline=page.evaluate("JSON.parse(localStorage.getItem('elka2.project.v1'))")
  page.locator('#studio-library').click()
- cards=page.locator('#catalog [data-add]');all_count=cards.count();assert all_count==33
+ cards=page.locator('#catalog [data-add]');all_count=cards.count();assert all_count==34
  page.locator('#catalog-size-filters summary').click()
  for dim,value in [('w','700'),('d','700'),('h','1000')]:page.locator('#catalog-max-'+dim).fill(value)
  expected=page.evaluate("""async()=>{const {COLLECTION_CATALOGUE}=await import('./collection-catalogue.mjs');return COLLECTION_CATALOGUE.filter(c=>c.w<=700&&c.d<=700&&c.h<=1000).map(c=>c.type)}""")

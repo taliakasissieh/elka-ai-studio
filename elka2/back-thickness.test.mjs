@@ -1,9 +1,10 @@
+import {claddingFixturePosition} from './cladding-fixture.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {newProject,applyEdit,validate,estimate,bom,interiorPlan,INTERIOR_TYPES,backThicknessFor,partitionPlan,drawerOpeningHeightsFor,shelfElevationsMm,railHeightFor,hasUnquotedOptions,duplicateComponent} from './model.mjs';
 import {geometry} from './render.mjs';import {cabinetOperationPlan} from './cabinet-operation.mjs';import {buildTechnicalPackage} from './technical-package.mjs';import {buildProjectsQuote,projectsQuoteCsv} from './projects-quote.mjs';import {buildComponentDrawing} from './component-drawing.mjs';import {revisionDifference} from './revision-history.mjs';import {reviewProject} from './review.mjs';
-const add=(type,rotation=0,extra={})=>applyEdit(newProject('custom'),{op:'add',piece:{id:'cab',type,x:1000,z:1000,w:1200,d:600,h:type==='wall'?1000:1800,finish:'oak',rotation,interior:{front:'hinged',shelves:2,drawers:2,hanging:'none',panelMm:18},...extra}});
+const add=(type,rotation=0,extra={})=>{const p=newProject('custom');return applyEdit(p,{op:'add',piece:{id:'cab',type,...(type==='floating-media'?claddingFixturePosition(p.room,rotation,1000,500):{x:1000,z:1000}),w:1200,d:type==='floating-media'?500:600,h:type==='floating-media'?900:type==='wall'?1000:1800,finish:'oak',rotation,interior:{front:'hinged',shelves:2,drawers:2,hanging:'none',panelMm:18},...extra}});};
 const edit=(p,patch)=>applyEdit(p,{op:'update',id:'cab',patch});
-test('ten actual types × all rotations actual back flush and tighter shelves/drawers; gables/fronts/joins unchanged',()=>{
+test('eleven actual types × all rotations actual back flush and tighter shelves/drawers; gables/fronts/joins unchanged',()=>{
  for(const type of INTERIOR_TYPES)for(const rotation of [0,90,180,270]){
   const p=add(type,rotation),q=edit(p,{backThicknessMm:18}),a=interiorPlan(p.pieces[0]),b=interiorPlan(q.pieces[0]);assert.deepEqual(validate(q),[]);assert.equal(backThicknessFor(p.pieces[0]),8);assert.equal(backThicknessFor(q.pieces[0]),18);
   for(const x of a.boxes){const y=b.boxes.find(v=>v.part===x.part);if(x.part==='back'){assert.equal(y.d,18);assert.equal(x.z-x.d/2,y.z-y.d/2);assert.equal(y.z+y.d/2,x.z+x.d/2+10);}else if(/^shelf-|^drawer-\d+$/.test(x.part)){assert.equal(y.d,x.d-10);assert.equal(y.z,x.z+5);assert.equal(y.z+y.d/2,x.z+x.d/2);assert.equal(y.y,x.y);assert.equal(y.h,x.h);}else assert.deepEqual(y,x);}

@@ -7,7 +7,7 @@ import mimetypes,os,json,sys
 ROOT=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(__file__).resolve().parent
 URL='http://thumbnail-local.test/'
 manifest=json.loads((ROOT/'assets/catalogue/manifest.json').read_text())['entries']
-assert len(manifest)==33
+assert len(manifest)==34
 def run(browser,width,height,lang,fail=None):
  page=browser.new_page(viewport={'width':width,'height':height},has_touch=width<1180,is_mobile=width<1180)
  errors=[];external=[];requests=[]
@@ -24,11 +24,11 @@ def run(browser,width,height,lang,fail=None):
  if lang=='ar':page.locator('#lang').click()
  initial=page.evaluate('canvasContextCalls.slice()')
  page.locator('#nav-collections').click();assert page.locator('#collections-products').is_visible()
- cards=page.locator('[data-collection-product]');assert cards.count()==33
+ cards=page.locator('[data-collection-product]');assert cards.count()==34
  first=cards.evaluate_all("(nodes)=>nodes.slice(0,7).map(n=>n.dataset.collectionProduct)")
  assert first==['sofa','bed','dining-table','wardrobe','island','desk','console'],first
  # Explicit scrolling only: browser lazy-loads each static image as approached.
- for i in range(33):
+ for i in range(34):
   card=cards.nth(i);kind=card.get_attribute('data-collection-product');art=card.locator('[data-collection-detail]')
   art.scroll_into_view_if_needed()
   if kind==fail:
@@ -47,10 +47,10 @@ def run(browser,width,height,lang,fail=None):
   assert card.locator('[data-collection-favorite]').bounding_box()['height']>=44
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  assert page.evaluate('canvasContextCalls.slice()')==initial
- assert len({r for r in requests if r.endswith('.webp')})==33
+ assert len({r for r in requests if r.endswith('.webp')})==34
  assert not external and not errors,(external,errors)
  page.evaluate('window.scrollTo(0,0)');page.screenshot(path=f'/tmp/elka-v050-catalogue-thumbs-{width}-{lang}'+('-fallback' if fail else '')+'.png')
- print(f'PASS {width}×{height} {lang}: all33 canonical cards, {32 if fail else 33} decoded local actual previews, {'one deliberate fallback' if fail else 'no fallback'}, mixed Featured, lazy loading, no runtime contexts, no external/errors',flush=True)
+ print(f'PASS {width}×{height} {lang}: all34 canonical cards, {33 if fail else 34} decoded local actual previews, {'one deliberate fallback' if fail else 'no fallback'}, mixed Featured, lazy loading, no runtime contexts, no external/errors',flush=True)
  page.close()
 if __name__=='__main__':
  with sync_playwright() as p:

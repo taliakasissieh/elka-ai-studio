@@ -36,3 +36,15 @@ test('actual bedroom alternatives report the smallest computed passage and wardr
  }
  assert.deepEqual(options.map(x=>projectRevision(x.project)),revs);
 });
+
+test('actual roomy laundry folding spans and minimum work-front clearances appear in both languages',()=>{
+ const brief={kind:'laundry',w:5000,d:4000,h:2700,style:'warm',budget:4000},options=planOptions(brief),c=prepareCritiqueComparison(options,brief);
+ const revs=options.map(x=>projectRevision(x.project));
+ for(let i=0;i<options.length;i++){const value=Math.min(...c.options[i].critique.access.clearances.filter(x=>x.code==='LAUNDRY_FRONT_ACCESS').map(x=>x.gapMm));
+  const en=critiqueCopy(c,i,'en'),ar=critiqueCopy(c,i,'ar'),f=new Intl.NumberFormat('en-JO').format(value),a=new Intl.NumberFormat('ar-JO').format(value);
+  assert.ok(en.lines.some(x=>x.startsWith('Smallest laundry work-front gap: '+f+' mm')&&x.includes('900 mm concept target')&&x.includes('not certified')));
+  assert.ok(ar.lines.some(x=>x.startsWith('أصغر خلوص أمام وحدات الغسيل: '+a+' مم')&&x.includes('غير معتمد')));
+  assert.ok(c.options[i].critique.programme.metrics.prepRunMm>=2300);
+ }
+ assert.deepEqual(options.map(x=>projectRevision(x.project)),revs);
+});

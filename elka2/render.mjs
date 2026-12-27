@@ -811,7 +811,8 @@ export function detailGeometry(project,{focusId,operations,inspectId,tailoredUph
 export function defaultNativeOrbit(project){
  const baseline={az:.58,el:.47};
  if(project?.kind!=='living')return baseline;
- const media=(project.pieces||[]).filter(p=>p.type==='media-wall'&&[0,90,180,270].includes(p.rotation)&&Number.isFinite(p.w)&&Number.isFinite(p.h)).sort((a,b)=>b.w*b.h-a.w*a.h)[0];
+ const pieces=project.pieces||[],eligible=type=>pieces.filter(p=>p.type===type&&[0,90,180,270].includes(p.rotation)&&Number.isFinite(p.w)&&Number.isFinite(p.h)).sort((a,b)=>b.w*b.h-a.w*a.h)[0];
+ const media=eligible('media-wall')??eligible('floating-media');
  if(!media)return baseline;
  const front=media.rotation*Math.PI/180,distance=a=>Math.abs(Math.atan2(Math.sin(a-baseline.az),Math.cos(a-baseline.az)));
  if(Math.cos(baseline.az-front)>=.65)return baseline;

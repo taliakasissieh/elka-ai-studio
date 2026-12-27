@@ -10,6 +10,7 @@ const categories=Object.freeze({
  bedroom:['Bedroom','غرفة نوم'],entryway:['Entryway','مدخل']
 });
 const scopes=Object.freeze({
+ 'floating-media':['Floating media cabinet supply, mounting and installation unquoted; screen supply excluded. Actual measured wall contact required.','توريد خزانة التلفاز المعلقة وتثبيتها وتركيبها غير مسعّر؛ توريد الشاشة مستثنى. يلزم تماسها مع الجدار المقاس الفعلي.'],
  'wall-cladding':['Fluted wall cladding supply and installation are unquoted; existing measured wall contact required.','توريد الكسوة الجدارية المخددة وتركيبها غير مسعّرين؛ يلزم اتصالها بالجدار المقاس الحالي.'],
  'washer-space':['Washer allowance only; appliance supply and installation excluded.','حيز الغسالة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],'dryer-space':['Dryer allowance only; appliance supply and installation excluded.','حيز النشافة فقط؛ توريد الجهاز وتركيبه غير مشمولين.'],
  fridge:['Appliance supply excluded; allowance only.','توريد الثلاجة غير مشمول؛ الحيز فقط.'],
@@ -24,8 +25,8 @@ const scopes=Object.freeze({
 function defaultConcept(c){
  const room=newProject('custom');
  const project=applyEdit(room,{op:'add',piece:{id:'collection-'+c.type,type:c.type,
-  x:Math.floor((room.room.w-c.w)/2),z:c.type==='wall-cladding'?0:Math.floor((room.room.d-c.d)/2),
-  w:c.w,d:c.d,h:c.h,rotation:0,finish:DEFAULT_FINISH}});
+  x:Math.floor((room.room.w-c.w)/2),z:['wall-cladding','floating-media'].includes(c.type)?0:Math.floor((room.room.d-c.d)/2),
+  w:c.w,d:c.d,h:c.h,rotation:0,finish:DEFAULT_FINISH,...(c.type==='floating-media'?{y:250}:{})}});
  project.name=c.label;
  return {project,piece:project.pieces[0],estimate:estimate(project),bom:bom(project)};
 }

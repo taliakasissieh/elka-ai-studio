@@ -20,9 +20,16 @@ test('invalid/malformed interior edits roll back; unrelated furniture cannot gai
  const living=newProject('living'),sofa=living.pieces.find(p=>p.type==='sofa');assert.throws(()=>applyEdit(living,{op:'update',id:sofa.id,patch:{interior:{shelves:2}}}));
 });
 test('1800 default cabinet interiors fit canonical cabinet dimensions',()=>{
- let count=0;for(const type of INTERIOR_TYPES)for(const w of [200,600,1200,2400])for(const h of [150,300,500,720,820,1200,1800,2400,3000])for(const d of [180,350,500,600,900]){
+ let count=0;for(const type of INTERIOR_TYPES.filter(t=>t!=='floating-media'))for(const w of [200,600,1200,2400])for(const h of [150,300,500,720,820,1200,1800,2400,3000])for(const d of [180,350,500,600,900]){
    const p={id:'test',type,w,h,d,x:0,z:0,rotation:0,finish:'oak'},v=interiorPlan(p);assert.equal(v.issues.length,0,type+' '+[w,h,d]);count++;
    for(const b of v.boxes){assert.ok(b.w>0&&b.h>0&&b.d>0);assert.ok(b.x-b.w/2>=-w/2-.001&&b.x+b.w/2<=w/2+.001);assert.ok(b.y-b.h/2>=-.001&&b.y+b.h/2<=h+.001);assert.ok(b.z-b.d/2>=-d/2-.001&&b.z+b.d/2<=d/2+.001);}
  }
  assert.equal(count,1800);
+});
+
+test('64 actual valid mounted floating cabinet defaults fit their canonical outer envelope',()=>{
+ let count=0;for(const w of [600,1200,1800,3000])for(const h of [300,500,720,900])for(const d of [250,350,500,550]){
+  const p=applyEdit(newProject('custom'),{op:'add',piece:{type:'floating-media',x:1000,z:0,w,h,d}}),v=interiorPlan(p.pieces[0]);assert.deepEqual(validate(p),[]);assert.deepEqual(v.issues,[]);
+  assert.equal(p.pieces[0].y,250);for(const b of v.boxes){assert.ok(b.w>0&&b.h>0&&b.d>0);assert.ok(b.x-b.w/2>=-w/2-.001&&b.x+b.w/2<=w/2+.001);assert.ok(b.y-b.h/2>=-.001&&b.y+b.h/2<=h+.001);assert.ok(b.z-b.d/2>=-d/2-.001&&b.z+b.d/2<=d/2+.001);}count++;
+ }assert.equal(count,64);
 });
