@@ -45,3 +45,10 @@ accounting, response JSON and canonical proposal validation.
 The developer tests use fake Workers AI bindings and simulated responses
 only, not real live inference. A passing build is not evidence of an
 actual generated design. Permanent production is not part of this change.
+
+## Dec 28 ordinary studio response-repair candidate (offline verification)
+The adult reviewer reported a successful status authorization and 2 requests remaining. The fictional 16-piece kitchen material request was rejected as invalid_response, so no model edits were applied. The browser hid the specific stage; exact root cause has not been established. Do not retry the failed request or reuse either one-off reservation.
+
+The candidate requests one native Chat Completions propose_design tool call, following Cloudflare's documented GPT-OSS Chat Completions and tool-call support (https://developers.cloudflare.com/workers-ai/changelog/). It still accepts a single completed JSON assistant response, never executes external tools, validates the exact canonical proposal, and does not change spending caps, authentication, or adult consent. The browser shows a sanitized diagnostic, reference ID and remaining allowance in the chat if output is rejected. No raw response, reasoning, or credentials are logged or rendered. The selected design context includes explicit, optional style and front preferences. A seeded fixture for the exact 16-piece, 5 x 4 m kitchen used in the live test exercises an editable coordinated palette and preserves the existing components and geometry.
+
+The new transport and actual provider behavior are not yet live-verified. Review must be disabled before deploying a new version. Do not interpret synthetic tests as successful online AI. All activation variables remain false in tracked deployment manifests, and only the adult account owner may explicitly enable and authorize private testing.

@@ -7,6 +7,7 @@ import {wallMountingDimensions} from './wall-mounting.mjs';
 import {cabinetOperationPlan,cabinetOperationClearance} from './cabinet-operation.mjs';
 import {kitchenPlacementSummary} from './kitchen-placement.mjs';
 import {roomNotchRect,roomWallRuns} from './room-footprint.mjs';
+import {normalizeStyleProfile,styleProfileContext} from './design-preferences.mjs';
 
 const fail=msg=>{throw new Error('Invalid model proposal: '+msg);};
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
@@ -155,14 +156,17 @@ const DESIGN_POLICY='Prioritize the user’s exact measured constraints, preserv
 
 // The exact project revision binds the positional selection. No raw client
 // component ID, name, arbitrary preferences or metadata enter model context.
+// Only enumerated, deliberately selected preferences are allowed.
 export function validateDesignContext(project,input){
   if(input===undefined)return null;
-  shape(input,[],['budgetJOD','selectedComponentIndex']);
+  shape(input,[],['budgetJOD','selectedComponentIndex','styleProfile']);
   if(!Object.keys(input).length)fail('empty design context');
   if(own(input,'budgetJOD')&&(typeof input.budgetJOD!=='number'||!Number.isFinite(input.budgetJOD)||input.budgetJOD<=0||input.budgetJOD>1000000))fail('invalid active budget');
   if(own(input,'selectedComponentIndex')&&(!Number.isSafeInteger(input.selectedComponentIndex)||input.selectedComponentIndex<0||
      !Array.isArray(project?.pieces)||input.selectedComponentIndex>=project.pieces.length))fail('invalid selected component');
-  return {...input};
+  const profile=own(input,'styleProfile')?normalizeStyleProfile(input.styleProfile):null;
+  if(own(input,'styleProfile')&&!profile)fail('empty style profile');
+  return {...input,...(profile?{styleProfile:profile}:{})};
 }
 const gap=(price,target)=>Math.max(0,Math.round((price-target)*100)/100);
 // Deterministic, read-only demo catalogue comparisons. The public helper
@@ -415,6 +419,7 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
     id:ids[i],type:p.type,...(own(p,'plinthHeightMm')?{plinthHeightMm:p.plinthHeightMm}:{}),...(own(p,'backThicknessMm')?{backThicknessMm:p.backThicknessMm}:{}),...(own(p,'partitionCenterMm')?{partitionCenterMm:p.partitionCenterMm}:{}),...(own(p,'drawerOpeningHeightsMm')?{drawerOpeningHeightsMm:p.drawerOpeningHeightsMm}:{}),...(own(p,'shelfThicknessMm')?{shelfThicknessMm:p.shelfThicknessMm}:{}),...(own(p,'railHeightMm')?{railHeightMm:p.railHeightMm}:{}),...(own(p,'handleSystem')?{handleSystem:p.handleSystem}:{}),...(own(p,'doorHinge')?{doorHinge:p.doorHinge}:{}),...(own(p,'shelfHeightsMm')?{shelfHeightsMm:p.shelfHeightsMm}:{}),...(own(p,'lighting')?{lighting:p.lighting}:{}),...(own(p,'tableProfile')?{tableProfile:p.tableProfile}:{}),...(own(p,'sectionalHand')?{sectionalHand:p.sectionalHand}:{}),...(own(p,'upholsteryProfile')?{upholsteryProfile:p.upholsteryProfile}:{}),...(own(p,'glazingProfile')?{glazingProfile:p.glazingProfile}:{}),...Object.fromEntries(modelFields.filter(k=>!['interior','worktop'].includes(k)&&own(p,k)).map(k=>[k,p[k]])),...(INTERIOR_TYPES.includes(p.type)?{interior:interiorFor(p)}:{}),...(WORKTOP_TYPES.includes(p.type)?{worktop:worktopFor(p)}:{})
   })),catalogue:CATALOG.filter(c=>!['wall-cladding','floating-media','dressing-island','shoe-storage','blind-corner-base','room-divider','platform-bed'].includes(c.type)).map(({type,w,d,h,category,rate,priceStatus})=>({type,category,w,d,h,baselineDemoRateJOD:rate,...(priceStatus?{priceStatus}:{}),supportsInterior:INTERIOR_TYPES.includes(type),supportsWorktop:WORKTOP_TYPES.includes(type),...(type==='wardrobe'?{slidingFronts:{supported:SLIDING_FRONTS,minWidthMm:1200,minDepthMm:600,drawers:0,panelMm:18,priceStatus:'unquoted-sliding-front'}}:{})})),finishes:Object.keys(FINISHES),finishPriceMultipliers:FINISHES,
     ...(focus?{designContext:{
+      ...(own(focus,'styleProfile')?{stylePreferences:styleProfileContext(focus.styleProfile)}:{}),
       ...(own(focus,'budgetJOD')?{targetBudgetJOD:focus.budgetJOD,currentPricedScopeGapJOD:gap(currentEstimate.total,focus.budgetJOD),
         currentPricedScopeWithinTarget:quoteIncomplete?null:currentEstimate.total<=focus.budgetJOD,
         ...(quoteIncomplete?{quoteIncomplete:true,pricedSubtotalUnderTarget:currentEstimate.total<=focus.budgetJOD,...unquotedScope}:{}),

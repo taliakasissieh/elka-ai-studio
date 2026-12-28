@@ -133,8 +133,8 @@ function fixture(){
  const h=createHandler({fixtureProvider:async(model,payload)=>{
    calls.push({model,payload});
    if(model==='@cf/openai/gpt-oss-120b'){
-     assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','stream','temperature']);assert.equal(payload.stream,false);assert.equal(payload.max_tokens,1800);assert.match(payload.messages[0].content,/Return exactly one JSON object/);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);
-     const data=behaviour==='layout'?{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated working zone.'}:behaviour==='clarify'?{edits:[],explanation:'',clarification:'Should the existing island remain?'}:behaviour==='advisory'?{edits:[],explanation:'',advisory:'Warm oak provides a restrained natural palette.'}:behaviour==='illegal'?{edits:[{op:'update',id:'component-1',patch:{x:-100}}],explanation:'Adjust the cabinet.'}:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'White gives the cabinet a lighter character.'};
+     assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','parallel_tool_calls','stream','temperature','tool_choice','tools']);assert.equal(payload.stream,false);assert.equal(payload.max_tokens,1800);assert.match(payload.messages[0].content,/Return exactly one propose_design function call/);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);
+     const data=behaviour==='layout'?{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated working zone.'}:behaviour==='clarify'?{edits:[],explanation:'',clarification:'Should the existing island remain?'}:behaviour==='advisory'?{edits:[],explanation:'',advisory:'Warm oak provides a restrained natural palette.'}:behaviour==='illegal'?{edits:[{op:'update',id:'component-1',patch:{x:-100}}],explanation:'Adjust the cabinet.'}:behaviour==='style-followup'?{edits:[{op:'update',id:'component-1',patch:{finish:'oak'}},{op:'update',id:'component-2',patch:{finish:'charcoal'}}],explanation:'Natural oak and charcoal create the requested contrast.'}:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'White gives the cabinet a lighter character.'};
      const choice={index:0,message:{role:'assistant',content:JSON.stringify(data),reasoning_content:'PRIVATE REASONING'},finish_reason:behaviour==='truncated'?'length':'stop'};
      if(behaviour==='reasoning-only')choice.message.content=null;
      if(behaviour==='refused')choice.message.refusal='refused';
@@ -1192,10 +1192,10 @@ test('ordinary GPT studio uses actual binding path with fake transport, fresh co
   const calls=[];
   const env={...nativeEnv(f,async(model,payload)=>{
    calls.push({model,payload});assert.equal(model,nativeModel);
-   assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','stream','temperature']);
+   assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','parallel_tool_calls','stream','temperature','tool_choice','tools']);
    assert.equal(payload.max_tokens,1800);assert.equal(payload.stream,false);assert.ok(!JSON.stringify(payload).includes(PASSWORD));
    const data={edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'White gives the cabinet a lighter character.'};
-   return {model,choices:[{index:0,message:{role:'assistant',content:JSON.stringify(data),reasoning_content:'PRIVATE REASONING'},finish_reason:calls.length===1?'stop':'length'}],usage:{prompt_tokens:1200,completion_tokens:70,total_tokens:1270}};
+   return {model,choices:[{index:0,message:{role:'assistant',content:null,tool_calls:[{id:'call_example',type:'function',function:{name:'propose_design',arguments:JSON.stringify(data)}}],reasoning_content:'PRIVATE REASONING'},finish_reason:calls.length===1?'tool_calls':'length'}],usage:{prompt_tokens:1200,completion_tokens:70,total_tokens:1270}};
   }),ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false',ELKA2_GPT_STUDIO_APPROVED:'true'},req=nativeRequest(env);
   const old=await nativeLogin(req,{ELKA2_GPT_STUDIO_APPROVED:'false',ELKA2_GPT_NATIVE_REVIEW_APPROVED:'true'});
   assert.equal((await req('/api/elka2/proposal',body(newProject('kitchen')),old)).status,401);
@@ -1215,5 +1215,48 @@ test('ordinary GPT studio uses actual binding path with fake transport, fresh co
   assert.deepEqual(JSON.parse(f.db.prepare('SELECT result FROM gpt_review WHERE id=2').get().result),prior);
   for(const key of ['gpt-compatibility-once','gpt-native-living-review-once'])assert.equal(f.db.prepare('SELECT count FROM counters WHERE key=?').get(key).count,1);
   assert.equal(f.db.prepare('SELECT COUNT(*) n FROM gpt_review').get().n,1);
+ }finally{f.db.close();}
+});
+
+test('normal GPT studio fixture sends bounded chosen style profile and retains canonical multi-turn quote and geometry',async()=>{
+ const f=fixture();try{
+  f.env.ELKA2_MODEL=nativeModel;f.env.ELKA2_GPT_OSS_OFFLINE_FIXTURE='true';
+  const p=newProject('kitchen'),profile={style:'warm-contemporary',palette:'walnut-ivory',storage:'concealed',priority:'value'},ctx={budgetJOD:7000,styleProfile:profile};
+  const a=await f.consent(await f.login());
+  const rejected=await f.req('/api/elka2/proposal',{...body(p),designContext:{styleProfile:{...profile,instagram:'private reference'}}},a);
+  assert.equal(rejected.status,400);assert.equal(f.calls.length,0);
+  const r=await f.req('/api/elka2/proposal',{...body(p),prompt:'Propose a finish change that improves the room.',designContext:ctx},a),j=await r.json();
+  assert.equal(r.status,200,JSON.stringify(j));assert.equal(j.source,'fixture');
+  const wire=f.calls[0].payload.messages[0].content;
+  assert.match(wire,/"style":"warm-contemporary"/);assert.match(wire,/"anchor":"walnut"/);assert.match(wire,/latest explicit request/);
+  assert.ok(!wire.includes('private reference'));assert.deepEqual(j.review.project.room,p.room);assert.deepEqual(j.review.estimate,estimate(j.review.project));
+  const updated=approveProposal(p,j.proposal,j.review).project;
+  f.behave('style-followup');
+  const next=await f.req('/api/elka2/proposal',{...body(updated),prompt:'Change the first cabinet to oak and the second to charcoal; keep all other pieces.',designContext:ctx,priorRequests:['Propose a finish change that improves the room.']},a);
+  assert.equal(next.status,200,await next.clone().text());const n=await next.json();
+  assert.equal(n.review.project.pieces[0].finish,'oak');assert.equal(n.review.project.pieces[1].finish,'charcoal');assert.deepEqual(n.review.project.pieces.slice(2),updated.pieces.slice(2));assert.deepEqual(n.review.project.room,updated.room);
+  assert.match(f.calls[1].payload.messages[0].content,/"palette":"walnut-ivory"/);
+  assert.match(f.calls[1].payload.messages[1].content,/Change the first cabinet to oak/);
+ }finally{f.db.close();}
+});
+test('exact sixteen-piece fictional kitchen accepts a coordinated native tool response without room or furniture movement',async()=>{
+ const f=fixture();try{
+  const {planOptions}=await import('./planner.mjs');const p=planOptions({kind:'kitchen',w:5000,d:4000,h:2700,style:'warm'}).find(o=>o.id==='island').project;
+  assert.equal(p.pieces.length,16);assert.equal(estimate(p).total,5332.88);
+  const edits=p.pieces.flatMap((piece,i)=>piece.type==='wall'?[{op:'update',id:'component-'+(i+1),patch:{finish:'white'}}]:[]);
+  assert.ok(edits.length>1);const response={edits,explanation:'Ivory wall units lighten the upper sightline; natural oak bases and warm walnut focal island create a restrained timber hierarchy.'};
+  let calls=0;
+  const env={...nativeEnv(f,async(model,payload)=>{
+   calls++;assert.equal(model,nativeModel);assert.equal(payload.tool_choice,'required');assert.equal(payload.tools.length,1);assert.equal(payload.tools[0].function.name,'propose_design');
+   assert.match(payload.messages[0].content,/purposeful focal element/);
+   return {model,choices:[{index:0,message:{role:'assistant',content:null,tool_calls:[{id:'call_kitchen',type:'function',function:{name:'propose_design',arguments:JSON.stringify(response)}}]},finish_reason:'tool_calls'}],usage:{prompt_tokens:1300,completion_tokens:160,total_tokens:1460}};
+  }),ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false',ELKA2_GPT_STUDIO_APPROVED:'true'},req=nativeRequest(env);
+  const login=await nativeLogin(req),consent=await req('/review/consent',{approved:'true',consent:GPT_STUDIO_CONSENT},login,{},true);
+  assert.equal(consent.status,303);const a=consent.headers.get('set-cookie').split(';')[0],before=projectRevision(p);
+  const r=await req('/api/elka2/proposal',{...body(p),prompt:'Propose a sophisticated contemporary material palette for this fictional kitchen. Make coordinated editable finish changes while keeping all sixteen pieces, island and room dimensions unchanged.'},a),j=await r.json();
+  assert.equal(r.status,200,JSON.stringify(j));assert.equal(calls,1);assert.equal(j.remaining,2);assert.equal(j.review.requiresApproval,true);
+  assert.equal(projectRevision(p),before);assert.deepEqual(j.review.project.room,p.room);
+  for(const [i,piece] of p.pieces.entries())assert.deepEqual(j.review.project.pieces[i],piece.type==='wall'?{...piece,finish:'white'}:piece);
+  assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
  }finally{f.db.close();}
 });

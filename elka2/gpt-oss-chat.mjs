@@ -10,9 +10,11 @@ export function gptOssChatRequest(chat){
  if(!Array.isArray(m)||m.length!==2||m[0]?.role!=='system'||m[1]?.role!=='user'||
     m.some(x=>typeof x.content!=='string')||chat.tools?.length!==1||t.type!=='function'||
     t.function?.name!=='propose_design'||!plain(t.function.parameters)||typeof t.function.description!=='string')fail();
- const contract='Return exactly one JSON object as final assistant content, no markdown, prose outside JSON or external tool calls. The internal ELKA editor validates your JSON after generation; nothing is applied until the owner approves. Schema: '+JSON.stringify(t.function.parameters)+'\nContract: '+t.function.description+'\n';
- const system=m[0].content.replaceAll('Use the sole tool','Return one JSON object').replaceAll('use the sole tool','return one JSON object');
- return {messages:[{role:'system',content:contract+system},{role:'user',content:m[1].content}],max_tokens:1800,temperature:0.2,stream:false};
+ // Use the model's documented Chat Completions tool-call envelope. Schema
+ // remains server-owned, not duplicated as freeform prose. A tool result is
+ // only a proposal, never an actual invocation or permission to apply.
+ const contract='Return exactly one propose_design function call. Supply only the fields allowed by its schema. For a finish-only request, use update edits with exact component aliases and finish IDs; omit unrelated dimensions and fields. For an advisory or clarification use the matching field, empty edits and empty explanation. No markdown, other tools or claimed application. ';
+ return {messages:[{role:'system',content:contract+m[0].content},{role:'user',content:m[1].content}],tools:[structuredClone(t)],tool_choice:'required',parallel_tool_calls:false,max_tokens:1800,temperature:0.2,stream:false};
 }
 // Cloudflare GPT-OSS messages uses Chat Completions. Accept only one
 // finished assistant choice and bounded final content. Reasoning is ignored.
@@ -46,8 +48,22 @@ export function normalizeGptChatProposal(raw){
     !Number.isSafeInteger(input)||input<1||input>48000||!Number.isSafeInteger(output)||output<1||output>1800||
     !Number.isSafeInteger(usage.total_tokens)||usage.total_tokens!==input+output)fail('invalid_response','token_accounting');
  let args;
- const finalText=finalGptChatText(raw);
- try{args=JSON.parse(finalText);}catch{fail('invalid_response','json_format');}
+ const c=raw.choices?.[0],m=c?.message;
+ if(c?.finish_reason==='tool_calls'){
+  if(!Array.isArray(raw.choices)||raw.choices.length!==1||own(raw,'response')||own(raw,'output')||own(raw,'output_text')||raw.error||
+     !plain(c)||c.index!==0||!plain(m)||m.role!=='assistant'||(m.refusal!==undefined&&m.refusal!==null))fail();
+  if((m.content!==null&&m.content!==undefined&&m.content!=='')||(m.function_call!==null&&m.function_call!==undefined)||
+     !Array.isArray(m.tool_calls)||m.tool_calls.length!==1)fail();
+  const call=m.tool_calls[0],fn=call?.function;
+  if(!plain(call)||call.type!=='function'||typeof call.id!=='string'||!call.id||call.id.length>200||!plain(fn)||fn.name!=='propose_design'||
+     typeof fn.arguments!=='string'||bytes(fn.arguments)>24000)fail('invalid_response','final_content');
+  try{args=JSON.parse(fn.arguments);}catch{fail('invalid_response','json_format');}
+ }else{
+  // Some documented Chat Completions backends return a complete JSON
+  // assistant message despite tool_choice. It is still parsed and validated.
+  const finalText=finalGptChatText(raw);
+  try{args=JSON.parse(finalText);}catch{fail('invalid_response','json_format');}
+ }
  if(!plain(args))fail('invalid_response','json_format');
  // This is an internal envelope, not an API tool call or authorization.
  // The canonical planner resolves and validates the full argument object.

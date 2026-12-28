@@ -1159,3 +1159,45 @@ for(const invalid of [{key:'w',valueMm:2500},{key:'h',valueMm:399},{key:'d',valu
 assert.throws(()=>prepareLocalStorage(platformProject,'local-platform',{key:'shelves',count:3}));
 assert.throws(()=>prepareLocalStorage(platformProject,'local-platform',{key:'drawers',count:2}));
 console.log('PASS platform-bed explicit canonical dimension/finish review, invalid bounds/elevation and cabinet counts rejected, full supply unquoted.');
+
+// Explicit optional style choices neither initiate a call nor leak across projects.
+let profileProject=newProject('kitchen'),profileLang='en',profileCalls=[],profileRemaining=3;
+const profilePanel=mountDesignerPanel({root:doc,getProject:()=>profileProject,getLanguage:()=>profileLang,testOnly:true,
+ service:{status:async()=>status('fixture',profileRemaining),proposal:async payload=>{
+  profileCalls.push(structuredClone(payload));profileRemaining--;return {source:'fixture',model:'test-model',remaining:profileRemaining,advisory:{answer:'A restrained timber palette supports the room.'}};
+ }}});
+const styleChoice=key=>all(profilePanel).find(n=>n.className==='designer-style-choice'&&n.name===key);
+const profileBefore=projectRevision(profileProject);
+styleChoice('style').value='warm-contemporary';styleChoice('style').handlers.change();
+styleChoice('palette').value='walnut-ivory';styleChoice('palette').handlers.change();
+styleChoice('fronts').value='solid';styleChoice('fronts').handlers.change();
+assert.equal(profileCalls.length,0);assert.equal(projectRevision(profileProject),profileBefore);
+await profilePanel.refreshStatus();
+profilePanel.setDraftText('What materials would suit this room?');await byClass(profilePanel,'designer-form').submit();
+assert.deepEqual(profileCalls[0].designContext.styleProfile,{style:'warm-contemporary',palette:'walnut-ivory',fronts:'solid'});
+profilePanel.setDraftText('What should we keep as a contrast?');await byClass(profilePanel,'designer-form').submit();
+assert.deepEqual(profileCalls[1].designContext.styleProfile,profileCalls[0].designContext.styleProfile);
+assert.equal(projectRevision(profileProject),profileBefore);
+profileLang='ar';profilePanel.setLanguage();assert.match(byClass(profilePanel,'designer-style-clear').textContent,/مسح/);
+profileProject=newProject('bedroom');profilePanel.refreshProject();
+assert.equal(styleChoice('style').value,'');assert.equal(styleChoice('palette').value,'');assert.equal(styleChoice('fronts').value,'');
+profilePanel.setDraftText('How could we coordinate this room?');await byClass(profilePanel,'designer-form').submit();
+assert.equal(profileCalls[2].designContext?.styleProfile,undefined);
+profilePanel.dispose();
+console.log('PASS deliberately chosen project style context retained in conversation, no unsolicited request, no cross-project preferences, EN/AR controls.');
+
+// Safe failure notice appears in the conversation immediately; no need to
+// hunt below a long form, no provider text, no auto-retry or mutation.
+const diagnosticProject=newProject('kitchen'),diagnosticRevision=projectRevision(diagnosticProject);
+let diagnosticCalls=0;
+const diagnosticPanel=mountDesignerPanel({root:doc,getProject:()=>diagnosticProject,getLanguage:()=> 'en',testOnly:true,service:{
+ status:async()=>status('fixture',2),proposal:async()=>{diagnosticCalls++;throw Object.assign(Error('PRIVATE RAW RESPONSE'),{code:'invalid_response',diagnostic:'unfinished_output',requestId:'12345678-1234-1234-1234-123456789abc',remaining:1});}
+}});
+await diagnosticPanel.refreshStatus();
+diagnosticPanel.setDraftText('Propose a coordinated material palette.');await byClass(diagnosticPanel,'designer-form').submit();
+const diagnosticRow=all(diagnosticPanel).find(n=>n.className==='designer-message designer-error');
+assert.ok(diagnosticRow);assert.match(byClass(diagnosticRow,'designer-message-text').textContent,/Model output incomplete/);
+assert.match(byClass(diagnosticRow,'designer-message-text').textContent,/Remaining requests: 1/);
+assert.ok(!byClass(diagnosticRow,'designer-message-text').textContent.includes('PRIVATE RAW RESPONSE'));assert.equal(diagnosticCalls,1);
+assert.equal(projectRevision(diagnosticProject),diagnosticRevision);
+diagnosticPanel.dispose();

@@ -19,3 +19,5 @@ test('server rejection cannot be interpreted as an authorized proposal',async()=
  const s=createReviewDesignerService({origin:ADULT_REVIEW_ORIGIN,fetchImpl:async()=>Response.json({code:'consent_required',remaining:3},{status:403})});
  await assert.rejects(()=>s.proposal({demoOnly:true}),e=>e.code==='consent_required'&&e.remaining===3);
 });
+
+test('only safe enumerated diagnostics are carried from the server; arbitrary provider data is dropped',async()=>{const requestId='12345678-1234-1234-1234-123456789abc';for(const diagnostic of ['json_format','PRIVATE RAW DATA']){const s=createReviewDesignerService({origin:ADULT_REVIEW_ORIGIN,fetchImpl:async()=>Response.json({code:'invalid_response',remaining:1,requestId,diagnostic,raw:'SECRET'},{status:502})});await assert.rejects(()=>s.proposal({demoOnly:true}),e=>e.code==='invalid_response'&&e.remaining===1&&e.requestId===requestId&&e.diagnostic===(diagnostic==='json_format'?diagnostic:null)&&!JSON.stringify(e).includes('SECRET'));}});

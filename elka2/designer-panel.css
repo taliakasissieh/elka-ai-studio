@@ -107,3 +107,16 @@
 .reply-reader-actions button,.reply-reader-bar button{min-height:44px;white-space:normal}
 .reply-message-status,.reply-reader-status{flex-basis:100%;font-size:.78rem;line-height:1.4;margin:0;color:inherit}
 .reply-reader-bar[hidden]{display:none!important}
+
+/* The style brief is compact and never initiates an online request. */
+.designer-style-profile{border:1px solid #d9c9b9;border-radius:8px;padding:.65rem .75rem;background:#fffaf4;color:#4a372b;margin:.45rem 0}
+.designer-style-profile summary{cursor:pointer;font-size:.9rem;font-weight:600}
+.designer-style-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;margin:.55rem 0}
+.designer-style-field{display:flex;flex-direction:column;gap:.22rem;font-size:.78rem}
+.designer-style-choice{min-width:0;width:100%;font:inherit;color:inherit;background:white;border:1px solid #d9c9b9;border-radius:5px;padding:.45rem}
+.designer-style-clear{font-size:.78rem}
+@media(max-width:520px){.designer-style-fields{grid-template-columns:1fr}}
+
+.designer-user .designer-message-text{color:#fff9ec!important}
+.designer-error{border:1px solid #ba8a6b;background:#fff4e9;color:#663820}
+.designer-error .designer-message-text{color:#663820!important}
