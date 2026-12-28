@@ -1201,3 +1201,21 @@ assert.match(byClass(diagnosticRow,'designer-message-text').textContent,/Remaini
 assert.ok(!byClass(diagnosticRow,'designer-message-text').textContent.includes('PRIVATE RAW RESPONSE'));assert.equal(diagnosticCalls,1);
 assert.equal(projectRevision(diagnosticProject),diagnosticRevision);
 diagnosticPanel.dispose();
+
+// The rejected check and reply outline are shown as fixed words only, and a
+// shortened explanation is disclosed separately from the model's own text.
+{
+ const p=newProject('kitchen');let step=0;
+ const panel=mountDesignerPanel({root:doc,getProject:()=>p,getLanguage:()=>'en',testOnly:true,service:{status:async()=>status('fixture',3),proposal:async()=>{
+  step++;
+  if(step===1)throw Object.assign(Error('PRIVATE'),{code:'invalid_response',diagnostic:'proposal_validation',remaining:2,detail:{reason:'edit_count',envelope:'chat',finish:'tool_calls',toolCalls:1,hasText:false,outputTokens:900}});
+  if(step===2)throw Object.assign(Error('PRIVATE'),{code:'provider_unavailable',diagnostic:'request_rejected'});
+  return {source:'fixture',model:status('fixture',3).model,remaining:0,explanationTrimmed:true,proposal:{version:1,projectId:p.id,baseRevision:projectRevision(p),edits:[{op:'update',id:p.pieces[0].id,patch:{finish:p.pieces[0].finish==='white'?'oak':'white'}}],explanation:'A lighter finish calms the room.'}};
+ }}});
+ const text=()=>all(panel).filter(n=>n.className==='designer-message-text').map(n=>n.textContent).join('\n');
+ const send=async()=>{await panel.refreshStatus();panel.setDraftText('Propose a coordinated material palette.');return byClass(panel,'designer-form').submit();};
+ await send();assert.match(text(),/More changes than one proposal may contain/);assert.match(text(),/chat \/ tool_calls \/ calls 1 \/ text no \/ output tokens 900/);
+ await send();assert.match(text(),/refused the request format/);
+ await send();assert.match(text(),/A lighter finish calms the room\./);assert.match(text(),/Part of the model’s explanation was left out/);
+ assert.ok(!text().includes('PRIVATE'));panel.dispose();
+}

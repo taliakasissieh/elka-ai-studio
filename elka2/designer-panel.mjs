@@ -1,5 +1,6 @@
 import {createReplyReader} from './reply-reader.mjs';
 import {safeProposalDiagnostic} from './designer-service.mjs';
+import {safeProposalDetail} from './proposal-diagnostics.mjs';
 import {STYLE_PROFILE_FIELDS,normalizeStyleProfile} from './design-preferences.mjs';
 import {mountDictation} from './dictation-ui.mjs';
 import {featureWorldSpan,roomUtilityPosition} from './room-features.mjs';
@@ -364,10 +365,15 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       let message=t(...errors[notice]);
       if(notice==='invalid_response'&&proposalFailure){
         const details={response_envelope:['Reply envelope mismatch','تنسيق الرد غير متوافق'],unfinished_output:['Model output incomplete','خرج النموذج غير مكتمل'],final_content:['Missing or malformed final output','المخرج النهائي مفقود أو غير صالح'],model_metadata:['Model identity mismatch','هوية النموذج غير متوافقة'],token_accounting:['Usage information inconsistent','معلومات الحصة غير متوافقة'],json_format:['Structured reply invalid','تنسيق الرد المنظم غير صالح'],proposal_validation:['Editable design validation failed','فشل التحقق من التصميم القابل للتعديل'],client_validation:['Browser validation failed','فشل تحقق المتصفح']};
+        const reasons={edit_count:['More changes than one proposal may contain','عدد التغييرات أكبر من المسموح في مقترح واحد'],edit_fields:['A change had missing or unexpected fields','حقول ناقصة أو غير متوقعة في أحد التغييرات'],unknown_component:['A change referred to a component that is not in this design','أشار أحد التغييرات إلى قطعة غير موجودة في التصميم'],unsupported_finish:['A finish outside the catalogue was requested','طُلب تشطيب غير موجود في الكتالوج'],explanation_policy:['The explanation contained figures or claims that are not allowed','تضمّن الشرح أرقاماً أو ادعاءات غير مسموحة'],advisory_policy:['The advice contained figures or claims that are not allowed','تضمّنت النصيحة أرقاماً أو ادعاءات غير مسموحة'],clarification_policy:['The question was not in an allowed form','صيغة السؤال غير مسموحة'],protected_component:['A manually protected setting would have changed','كان سيتغيّر إعداد يدوي محمي'],access_or_clearance:['Measured access or opening clearance would get worse','كانت ستسوء مسافات الحركة أو الفتح المقاسة'],geometry:['The result would not fit the measured room or cabinet rules','لا تتوافق النتيجة مع قياسات الغرفة أو قواعد الخزائن'],no_change:['The proposal did not change anything','لم يغيّر المقترح شيئاً'],layout_choice:['The layout choice was not available for this request','اختيار التوزيع غير متاح لهذا الطلب'],other:['Another design rule was not met','لم تتحقق قاعدة تصميم أخرى']};
         if(Object.hasOwn(details,proposalFailure.stage))message+=' '+t(...details[proposalFailure.stage])+'.';
+        const d=proposalFailure.detail;
+        if(d?.reason)message+=' '+t(...reasons[d.reason])+'.';
+        if(d)message+=' '+t('Technical outline: ','ملخص تقني: ')+[d.envelope,d.finish,'calls '+d.toolCalls,'text '+(d.hasText?'yes':'no'),'output tokens '+(d.outputTokens??'?')].join(' / ')+'.';
         if(proposalFailure.requestId)message+=' '+t('Reference: ','المرجع: ')+proposalFailure.requestId+'.';
         if(Number.isSafeInteger(proposalFailure.remaining))message+=' '+t('Remaining requests: ','الطلبات المتبقية: ')+proposalFailure.remaining+'.';
       }
+      if(notice==='provider_unavailable'&&proposalFailure?.stage==='request_rejected')message+=' '+t('The model service refused the request format; this is not an outage.','رفضت خدمة النموذج صيغة الطلب؛ وهذا ليس انقطاعاً في الخدمة.')+(proposalFailure.requestId?' '+t('Reference: ','المرجع: ')+proposalFailure.requestId+'.':'');
       return message;
     }
     const map={
@@ -698,9 +704,11 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       }
       if(result.review?.project&&revisionOf(result.review.project)!==revisionOf(review.project))throw Object.assign(Error(),{code:'invalid_response'});
       clarification=null;advisoryContext=null;pending={envelope:copy(result.proposal),review,source:result.source,requests:previousClarification?[previousClarification.request,text]:[text],context,requestProject:copy(p)};
-      addMessage('assistant',review.explanation,result.source);mode='idle';notice='reviewed';paint();
+      addMessage('assistant',review.explanation,result.source);
+      if(result.explanationTrimmed===true)addMessage('note',t('Part of the model’s explanation was left out because it contained figures or claims ELKA does not display. Review the actual proposed edits below.','حُذف جزء من شرح النموذج لأنه تضمّن أرقاماً أو ادعاءات لا تعرضها إلكا. راجع التعديلات المقترحة الفعلية أدناه.'),'local');
+      mode='idle';notice='reviewed';paint();
       return await prepareImage(n);
-    }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(notice==='invalid_response'){proposalFailure={stage:safeProposalDiagnostic(error?.diagnostic)??(quotaKnown?'client_validation':null),requestId:typeof error?.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(error.requestId)?error.requestId:null,remaining:validQuota(error?.remaining)?error.remaining:null};addMessage('error',statusText(),'local');}if(['stale_revision','stale_context','auth_required','consent_required'].includes(notice))clarification=null;if(!quotaKnown||!['invalid_request','stale_revision','stale_context','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
+    }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(notice==='invalid_response'||notice==='provider_unavailable'&&error?.diagnostic==='request_rejected'){proposalFailure={detail:safeProposalDetail(error?.detail),stage:safeProposalDiagnostic(error?.diagnostic)??(quotaKnown?'client_validation':null),requestId:typeof error?.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(error.requestId)?error.requestId:null,remaining:validQuota(error?.remaining)?error.remaining:null};addMessage('error',statusText(),'local');}if(['stale_revision','stale_context','auth_required','consent_required'].includes(notice))clarification=null;if(!quotaKnown||!['invalid_request','stale_revision','stale_context','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
     finally{if(n===ticket)controller=null;}
   }
   function stopWaiting(){if(mode!=='requesting')return false;replyReader?.stop();invalidate();serverStatus=null;clarification=null;clearProposal();mode='idle';notice='stopped';paint();return true;}

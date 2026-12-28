@@ -2,6 +2,7 @@
 // Production default is fail-closed; no legacy V15 network calls.
 import {GPT_OSS_MODEL,gptOssRequest,normalizeGptOssResponse} from './gpt-oss-responses.mjs';
 import {gptOssChatRequest,normalizeGptChatProposal} from './gpt-oss-chat.mjs';
+import {proposalReason,replyOutline,safeProposalDetail,PROPOSAL_REASONS} from './proposal-diagnostics.mjs';
 import {prepareNativeReview,validateNativeReview} from './gpt-native-review.mjs';
 import {formatDesignKnowledge} from './design-knowledge.mjs';
 import {proposalContract,validateDesignContext,validateClarification,validateAdvisory} from './ai-contract.mjs';
@@ -169,7 +170,7 @@ async function plannerCall(env,operation,input){
     const stub=env.ELKA2_PLANNER.get(env.ELKA2_PLANNER.idFromName('elka2-private-planner-v1'));
     const response=await stub.fetch('https://planner.internal/'+operation,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
     const value=await readJSON(response,MAX_PLANNER_RESPONSE);
-    if(response.status===400&&shape(value,['code'])&&['invalid_request','stale_revision','invalid_response'].includes(value.code))throw safeError(value.code);
+    if(response.status===400&&shape(value,['code'],['reason'])&&['invalid_request','stale_revision','invalid_response'].includes(value.code))throw Object.assign(safeError(value.code),PROPOSAL_REASONS.includes(value.reason)?{reason:value.reason}:{});
     if(response.status!==200||!plain(value)||value.revision!==input.baseRevision)throw safeError('planner_unavailable');
     if(operation==='prepare'){
       if(!shape(value,['revision','tool','context'])||!shape(value.tool,['type','function'])||value.tool.type!=='function'||
@@ -279,8 +280,13 @@ async function plannerCall(env,operation,input){
     }
     return value;
   }catch(e){
-    throw safeError(['invalid_request','stale_revision','invalid_response'].includes(e?.code)?e.code:'planner_unavailable');
+    throw Object.assign(safeError(['invalid_request','stale_revision','invalid_response'].includes(e?.code)?e.code:'planner_unavailable'),PROPOSAL_REASONS.includes(e?.reason)?{reason:e.reason}:{});
   }
+}
+// Lossless column/row notation for repeated records in the model context.
+export function asTable(records){
+  const columns=[...new Set(records.flatMap(r=>Object.keys(r)))];
+  return {columns,rows:records.map(r=>columns.map(k=>own(r,k)?r[k]:null))};
 }
 async function rate(env,key){
   const r=await env.ELKA2_RATE_LIMITER.limit({key});
@@ -323,7 +329,10 @@ async function realProvider(env,model,payload){
   try{
     const raw=await Promise.race([env.ELKA2_AI.run(model,payload),new Promise((_,reject)=>{timer=setTimeout(()=>reject(safeError('timeout')),45000);})]);
     return model===GPT_OSS_MODEL?raw:normalize(raw);
-  }catch(e){if(['invalid_response','blocked'].includes(e?.code))throw e;throw safeError(mapProvider(e));}
+  }catch(e){if(['invalid_response','blocked'].includes(e?.code))throw e;
+    const code=mapProvider(e);
+    // Distinguish a refused request format from an outage, by code only.
+    throw Object.assign(safeError(code),code==='provider_unavailable'&&(['5004','5006'].includes(String(e?.code??e?.internalCode??''))||Number(e?.status??e?.statusCode)===400)?{stage:'request_rejected'}:{});}
   finally{clearTimeout(timer);}
 }
 // No user-supplied prompt/project/history/aliases enter this one-off route.
@@ -541,28 +550,37 @@ export function createHandler({fixtureProvider=null}={}){
         const {[optional]:omitted,...remainingContext}=designContext;designContext=remainingContext;
         payload.messages[0].content=compose({...contract.context,designContext});
       }
+      // Last resort before refusing a large room: repeat no field names. Every
+      // measured value, alias and candidate is kept; only the notation changes.
+      if(model===GPT_OSS_MODEL&&encoder.encode(JSON.stringify(wirePayload())).byteLength>MAX_PAYLOAD){
+        const compact={...contract.context,...(designContext?{designContext}:{}),catalogue:asTable(contract.context.catalogue),...(contract.context.layoutCandidates?{layoutCandidates:asTable(contract.context.layoutCandidates)}:{}),tableNotation:'A table lists its columns once; each row follows that order and null means not applicable.'};
+        payload.messages[0].content=compose(compact);
+        // Palette suggestions are optional advice, like the knowledge above.
+        if(encoder.encode(JSON.stringify(wirePayload())).byteLength>MAX_PAYLOAD){delete compact.stylePlaybook;delete compact.stylePlaybookInstruction;payload.messages[0].content=compose(compact);}
+      }
       if(encoder.encode(JSON.stringify(wirePayload())).byteLength>MAX_PAYLOAD)return err(400,'invalid_request',requestId);
       // Exactly one atomic generation reservation after all preflight checks.
       const q=await quota(env,'take',visitor,session.id);
       if(!q.allowed)return err(q.code==='revoked'?401:429,q.code==='revoked'?'auth_required':q.code==='rate'?'rate':'quota',requestId,{remaining:q.remaining,resetAt:q.resetAt});
-      let result,review;
+      let result,review,outline=null,explanationTrimmed=false;
       try{
         result=fixture?await fixtureProvider(model,structuredClone(wirePayload())):await realProvider(env,model,wirePayload());
-        if(model===GPT_OSS_MODEL)result=normalizeGptChatProposal(result);
+        if(model===GPT_OSS_MODEL){outline=replyOutline(result);const normalized=normalizeGptChatProposal(result);explanationTrimmed=normalized.explanationTrimmed===true;result={message:normalized.message};}
         review=await plannerCall(env,'resolve',{...plannerInput,result});
       }catch(e){
         const code=['timeout','blocked','provider_quota','provider_busy','provider_unavailable','model_paid_only','model_unavailable','invalid_response','planner_unavailable'].includes(e?.code)?e.code:'invalid_response';
         const status=code==='timeout'?504:code==='blocked'?422:code==='provider_quota'||code==='provider_busy'?429:code==='invalid_response'?502:503;
         // Only enumerated diagnostics are safe; never save raw model text.
         const stages=new Set(['response_envelope','unfinished_output','final_content','model_metadata','token_accounting','json_format']);
-        const diagnostic=gptStudio&&code==='invalid_response'?(stages.has(e?.stage)?e.stage:'proposal_validation'):null;
-        return err(status,code,requestId,{remaining:q.remaining,resetAt:q.resetAt,...(diagnostic?{diagnostic}:{})});
+        const diagnostic=!gptStudio?null:code==='invalid_response'?(stages.has(e?.stage)?e.stage:'proposal_validation'):code==='provider_unavailable'&&e?.stage==='request_rejected'?'request_rejected':null;
+        const detail=gptStudio&&code==='invalid_response'&&outline?safeProposalDetail({...(diagnostic==='proposal_validation'?{reason:PROPOSAL_REASONS.includes(e?.reason)?e.reason:'other'}:{}),...outline}):null;
+        return err(status,code,requestId,{remaining:q.remaining,resetAt:q.resetAt,...(diagnostic?{diagnostic}:{}),...(detail?{detail}:{})});
       }
       // No commit happens on server. Only the browser can explicitly approve
       // the exact envelope against its still-current editable revision.
       if(review.advisory)return json(200,{source,model,advisory:review.advisory,requestId,remaining:q.remaining,resetAt:q.resetAt});
       if(review.clarification)return json(200,{source,model,clarification:review.clarification,requestId,remaining:q.remaining,resetAt:q.resetAt});
-      return json(200,{source,model,proposal:review.envelope,review:review.review,requestId,remaining:q.remaining,resetAt:q.resetAt});
+      return json(200,{source,model,proposal:review.envelope,review:review.review,...(explanationTrimmed?{explanationTrimmed:true}:{}),requestId,remaining:q.remaining,resetAt:q.resetAt});
     }catch(e){return err(e?.message==='invalid_request'?400:503,e?.message==='invalid_request'?'invalid_request':'quota_unavailable',requestId);}
   }};
 }
@@ -591,7 +609,7 @@ export class ELKA2Planner {
       if(resolved.advisory)return json(200,{revision:b.baseRevision,advisory:resolved.advisory});
       if(resolved.clarification)return json(200,{revision:b.baseRevision,clarification:resolved.clarification});
       return json(200,{revision:b.baseRevision,envelope:resolved.envelope,review:resolved.review});
-    }catch{return json(400,{code:'invalid_response'});}
+    }catch(e){return json(400,{code:'invalid_response',reason:proposalReason(e)});}
   }
 }
 

@@ -1,9 +1,10 @@
 // Frontend adapter for the *separate* adult-authorized ELKA2 review Worker.
 // It does nothing at the owner-only static Site or any other origin.
 export const ADULT_REVIEW_ORIGIN='https://elka2-ai-review.talia-kasissieh.workers.dev';
-const diagnostics=new Set(['response_envelope','unfinished_output','final_content','model_metadata','token_accounting','json_format','proposal_validation']);
+import {safeProposalDetail} from './proposal-diagnostics.mjs';
+const diagnostics=new Set(['response_envelope','unfinished_output','final_content','model_metadata','token_accounting','json_format','proposal_validation','request_rejected']);
 export function safeProposalDiagnostic(value){return diagnostics.has(value)?value:null;}
-const failure=(code,body={})=>Object.assign(new Error(code),{code,remaining:body.remaining,resetAt:body.resetAt,requestId:typeof body.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(body.requestId)?body.requestId:null,diagnostic:code==='invalid_response'?safeProposalDiagnostic(body.diagnostic):null});
+const failure=(code,body={})=>Object.assign(new Error(code),{code,remaining:body.remaining,resetAt:body.resetAt,requestId:typeof body.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(body.requestId)?body.requestId:null,diagnostic:['invalid_response','provider_unavailable'].includes(code)?safeProposalDiagnostic(body.diagnostic):null,detail:code==='invalid_response'?safeProposalDetail(body.detail):null});
 export function createReviewDesignerService({origin=globalThis.location?.origin,fetchImpl=globalThis.fetch?.bind(globalThis)}={}){
  if(origin!==ADULT_REVIEW_ORIGIN||typeof fetchImpl!=='function')return null;
  const request=async(path,method,body,signal)=>{

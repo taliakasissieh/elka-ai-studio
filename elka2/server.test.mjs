@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import worker,{createHandler,ELKA2Quota,ELKA2Planner,CONSENT,NATIVE_CONSENT,GPT_STUDIO_CONSENT} from './server.mjs';
+import {GPT_MAX_OUTPUT_TOKENS} from './gpt-oss-chat.mjs';
 import {newProject,estimate,applyEdit,interiorFor} from './model.mjs';
 import {projectRevision,approveProposal} from './ai.mjs';
 const ORIGIN='https://elka2-review.example.workers.dev', PASSWORD='fixture-password-not-real-1234567890';
@@ -133,7 +134,7 @@ function fixture(){
  const h=createHandler({fixtureProvider:async(model,payload)=>{
    calls.push({model,payload});
    if(model==='@cf/openai/gpt-oss-120b'){
-     assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','parallel_tool_calls','stream','temperature','tool_choice','tools']);assert.equal(payload.stream,false);assert.equal(payload.max_tokens,1800);assert.match(payload.messages[0].content,/Return exactly one propose_design function call/);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);
+     assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','parallel_tool_calls','stream','temperature','tool_choice','tools']);assert.equal(payload.stream,false);assert.equal(payload.max_tokens,GPT_MAX_OUTPUT_TOKENS);assert.match(payload.messages[0].content,/Return exactly one propose_design function call/);assert.ok(Buffer.byteLength(JSON.stringify(payload))<=48000);
      const data=behaviour==='layout'?{layoutCandidate:'layout-1',edits:[],explanation:'A coordinated working zone.'}:behaviour==='clarify'?{edits:[],explanation:'',clarification:'Should the existing island remain?'}:behaviour==='advisory'?{edits:[],explanation:'',advisory:'Warm oak provides a restrained natural palette.'}:behaviour==='illegal'?{edits:[{op:'update',id:'component-1',patch:{x:-100}}],explanation:'Adjust the cabinet.'}:behaviour==='style-followup'?{edits:[{op:'update',id:'component-1',patch:{finish:'oak'}},{op:'update',id:'component-2',patch:{finish:'charcoal'}}],explanation:'Natural oak and charcoal create the requested contrast.'}:{edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'White gives the cabinet a lighter character.'};
      const choice={index:0,message:{role:'assistant',content:JSON.stringify(data),reasoning_content:'PRIVATE REASONING'},finish_reason:behaviour==='truncated'?'length':'stop'};
      if(behaviour==='reasoning-only')choice.message.content=null;
@@ -1193,7 +1194,7 @@ test('ordinary GPT studio uses actual binding path with fake transport, fresh co
   const env={...nativeEnv(f,async(model,payload)=>{
    calls.push({model,payload});assert.equal(model,nativeModel);
    assert.deepEqual(Object.keys(payload).sort(),['max_tokens','messages','parallel_tool_calls','stream','temperature','tool_choice','tools']);
-   assert.equal(payload.max_tokens,1800);assert.equal(payload.stream,false);assert.ok(!JSON.stringify(payload).includes(PASSWORD));
+   assert.equal(payload.max_tokens,GPT_MAX_OUTPUT_TOKENS);assert.equal(payload.stream,false);assert.ok(!JSON.stringify(payload).includes(PASSWORD));
    const data={edits:[{op:'update',id:'component-1',patch:{finish:'white'}}],explanation:'White gives the cabinet a lighter character.'};
    return {model,choices:[{index:0,message:{role:'assistant',content:null,tool_calls:[{id:'call_example',type:'function',function:{name:'propose_design',arguments:JSON.stringify(data)}}],reasoning_content:'PRIVATE REASONING'},finish_reason:calls.length===1?'tool_calls':'length'}],usage:{prompt_tokens:1200,completion_tokens:70,total_tokens:1270}};
   }),ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false',ELKA2_GPT_STUDIO_APPROVED:'true'},req=nativeRequest(env);

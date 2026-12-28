@@ -556,10 +556,15 @@ function checkProject(project){
   const errors=validate(project);
   if(!Array.isArray(errors)||errors.length)fail('project does not pass design validation');
 }
-function checkExplanation(value){
-  if(typeof value!=='string'||value.length>500||value.trim().length<8||
+// The single wording rule for a visible AI explanation, shared read-only with
+// the provider adapter so both always agree.
+export function explanationAllowed(value){
+  return !(typeof value!=='string'||value.length>500||value.trim().length<8||
     /[\p{N}\p{Sc}\x00-\x1f\x7f]/u.test(value)||
-    /\b(?:jod|usd|eur|dinar[s]?|dollar[s]?|euro[s]?|guarantee[d]?|approved|successfully|manufacturing-ready|installed|applied)\b|دينار|دنانير|دولار|يورو|معتمد|تم التنفيذ|جاهز للتصنيع/iu.test(value))
+    /\b(?:jod|usd|eur|dinar[s]?|dollar[s]?|euro[s]?|guarantee[d]?|approved|successfully|manufacturing-ready|installed|applied)\b|دينار|دنانير|دولار|يورو|معتمد|تم التنفيذ|جاهز للتصنيع/iu.test(value));
+}
+function checkExplanation(value){
+  if(!explanationAllowed(value))
     fail('explanation must describe design intent only, without prices, measurements or completed/approved claims');
   return value.trim();
 }
