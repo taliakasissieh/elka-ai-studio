@@ -1261,3 +1261,34 @@ test('exact sixteen-piece fictional kitchen accepts a coordinated native tool re
   assert.deepEqual(j.review.estimate,estimate(j.review.project));assert.deepEqual(approveProposal(p,j.proposal,j.review).project,j.review.project);
  }finally{f.db.close();}
 });
+
+test('private root configuration diagnostic identifies failures without public disclosure or provider calls',async t=>{
+ const f=fixture();try{
+  let calls=0;const env={...nativeEnv(f,async()=>{calls++;throw Error('never called');}),ELKA2_GPT_NATIVE_REVIEW_APPROVED:'false',ELKA2_GPT_STUDIO_APPROVED:'true'},req=nativeRequest(env);
+  const records=[];t.mock.method(console,'warn',value=>records.push(JSON.parse(value)));
+  const cases=[
+   [{ELKA2_REVIEW_PASSWORD:'private-short-value'},['review_password_requirement']],
+   [{ELKA2_SESSION_SECRET:'private-short-value'},['session_secret_requirement']],
+   [{ELKA2_SESSION_SECRET:PASSWORD},['distinct_secrets_requirement']],
+   [{ELKA2_ASSETS:undefined},['assets_binding']],
+   [{ELKA2_AI:undefined,ELKA2_PLANNER:undefined},['ai_binding','planner_binding']],
+   [{ELKA2_QUOTA:undefined,ELKA2_RATE_LIMITER:undefined},['quota_binding','rate_limiter_binding']],
+   [{ELKA2_REVIEW_ORIGIN:'https://wrong.example.workers.dev'},['review_origin','gpt_studio_origin']],
+   [{ELKA2_MODEL:'private-unexpected-model'},['gpt_model']],
+   [{ELKA2_GPT_NATIVE_REVIEW_APPROVED:'true'},['native_mode_off']],
+   [{ELKA2_GPT_STUDIO_APPROVED:'false'},['gpt_studio_not_enabled']],
+   [{ELKA2_ADULT_APPROVED:'false',ELKA2_FREE_PLAN_CONFIRMED:'false',ELKA2_GPT_STUDIO_APPROVED:'false',ELKA2_AI:undefined},['adult_approval','free_plan_confirmation','gpt_studio_not_enabled','ai_binding']]
+  ];
+  for(const [override,checks] of cases){
+   const r=await req('/',undefined,'',override),j=await r.json(),record=records.pop();
+   assert.equal(r.status,503);assert.deepEqual(Object.keys(j).sort(),['code','requestId']);assert.equal(j.code,'not_configured');
+   assert.deepEqual(record,{event:'elka2_configuration_unavailable',requestId:j.requestId,checks});
+   assert.ok(!JSON.stringify(record).includes('private-short-value'));assert.ok(!JSON.stringify(record).includes(PASSWORD));
+   assert.equal(records.length,0);
+  }
+  assert.equal((await req('/api/elka2/status',undefined,'',{ELKA2_ASSETS:undefined})).status,503);
+  assert.equal(records.length,0);
+  assert.equal((await req('/',undefined,'',{})).status,200);
+  assert.equal(records.length,0);assert.equal(calls,0);
+ }finally{f.db.close();}
+});

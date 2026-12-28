@@ -79,6 +79,43 @@ function reviewMode(env,fixture){
   return modelFor(env,fixture)&&(fixture||typeof env.ELKA2_AI?.run==='function')&&
     typeof env.ELKA2_PLANNER?.get==='function'&&typeof env.ELKA2_PLANNER?.idFromName==='function'?'provider':null;
 }
+// Private live-tail diagnostics only. Never expose configuration details in
+// HTTP responses, echo environment values, read credentials, or call bindings.
+// This does not decide authorization: reviewMode remains the sole gate.
+function reviewConfigurationFailures(env,fixture){
+  const failures=[];
+  const check=(ok,reason)=>{if(!ok)failures.push(reason);};
+  const a=env.ELKA2_REVIEW_PASSWORD,b=env.ELKA2_SESSION_SECRET;
+  check(originFor(env),'review_origin');
+  check(env.ELKA2_ADULT_APPROVED==='true','adult_approval');
+  check(env.ELKA2_FREE_PLAN_CONFIRMED==='true','free_plan_confirmation');
+  check(typeof a==='string'&&a.length>=32&&a.length<=512,'review_password_requirement');
+  check(typeof b==='string'&&b.length>=32&&b.length<=512,'session_secret_requirement');
+  check(a!==b,'distinct_secrets_requirement');
+  check(typeof env.ELKA2_QUOTA?.get==='function'&&typeof env.ELKA2_QUOTA?.idFromName==='function','quota_binding');
+  check(typeof env.ELKA2_RATE_LIMITER?.limit==='function','rate_limiter_binding');
+  check(typeof env.ELKA2_ASSETS?.fetch==='function','assets_binding');
+  // This exact review host targets GPT studio. Check its resource
+  // prerequisites even while approval stays disabled, without enabling AI.
+  check(env.ELKA2_GPT_STUDIO_APPROVED==='true','gpt_studio_not_enabled');
+  {
+    check(!fixture,'fixture_transport');
+    check(originFor(env)===GPT_COMPAT_ORIGIN,'gpt_studio_origin');
+    check(env.ELKA2_MODEL===GPT_OSS_MODEL,'gpt_model');
+    for(const [name,reason] of [
+      ['ELKA2_GPT_OSS_COMPATIBILITY_APPROVED','compatibility_mode_off'],
+      ['ELKA2_GPT_NATIVE_REVIEW_APPROVED','native_mode_off'],
+      ['ELKA2_FREE_PROVIDER_ENABLED','generic_provider_off'],
+      ['ELKA2_MANUAL_REVIEW_ENABLED','manual_mode_off'],
+      ['ELKA2_QWEN_BENCHMARK_APPROVED','qwen_mode_off']]){
+      check(env[name]==='false',reason);
+    }
+    check(env.ELKA2_GPT_OSS_OFFLINE_FIXTURE===undefined||env.ELKA2_GPT_OSS_OFFLINE_FIXTURE==='false','offline_fixture_off');
+    check(typeof env.ELKA2_AI?.run==='function','ai_binding');
+    check(typeof env.ELKA2_PLANNER?.get==='function'&&typeof env.ELKA2_PLANNER?.idFromName==='function','planner_binding');
+  }
+  return failures.length?failures:['review_mode_unavailable'];
+}
 async function signingKey(env,mode){
   const root=await importKey(encoder.encode(env.ELKA2_SESSION_SECRET),['sign']);
   // Separate session signatures prevent a manual session from becoming a
@@ -393,7 +430,16 @@ export function createHandler({fixtureProvider=null}={}){
   const fixture=fixtureProvider!==null;
   return {async fetch(req,env){
     const requestId=crypto.randomUUID(),origin=originFor(env),url=new URL(req.url);
-    const mode=reviewMode(env,fixture);if(!mode)return err(503,'not_configured',requestId);const manual=mode==='manual',native=mode==='gpt-native-review',gptStudio=mode==='gpt-studio',benchmark=mode==='gpt-compatibility'||native;
+    const mode=reviewMode(env,fixture);
+    if(!mode){
+      // Only the known review host's plain root GET emits a private log.
+      // No new endpoint, persisted logging, secret values, or provider requests.
+      if(req.method==='GET'&&url.origin===GPT_COMPAT_ORIGIN&&url.pathname==='/'&&!url.search){
+        console.warn(JSON.stringify({event:'elka2_configuration_unavailable',requestId,checks:reviewConfigurationFailures(env,fixture)}));
+      }
+      return err(503,'not_configured',requestId);
+    }
+    const manual=mode==='manual',native=mode==='gpt-native-review',gptStudio=mode==='gpt-studio',benchmark=mode==='gpt-compatibility'||native;
     const consentId=native?NATIVE_CONSENT:gptStudio?GPT_STUDIO_CONSENT:CONSENT,benchUsage=native?'gpt-native-review-usage':'gpt-compatibility-usage',benchTake=native?'take-gpt-native-review':'take-gpt-compatibility',benchSubmit=native?'/review/gpt-native':'/review/gpt-compatibility',benchResult=native?'/review/gpt-native-result':'/review/gpt-result';
     const api=url.pathname.startsWith('/api/')||req.method==='POST',site=req.headers.get('Sec-Fetch-Site');
     if(url.origin!==origin||url.search||req.headers.get('Origin')&&req.headers.get('Origin')!==origin||
