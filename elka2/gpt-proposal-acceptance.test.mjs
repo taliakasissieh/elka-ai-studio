@@ -204,3 +204,56 @@ test('GPT receives user-selected daily use, atmosphere and real palette-role gro
   assert.equal(projectRevision(p),before);assert.deepEqual(r.body.review.project.room,p.room);
  }finally{s.close();}
 });
+
+function comparisonFixture(p){
+ const c=proposalContract(p,{allowRemove:true,allowRoomChange:false,compareLayouts:true});
+ const chosen=[],seen=new Set();
+ const explanations=['A central island anchors the social kitchen while keeping the perimeter work zones organized.','A continuous three-wall composition prioritizes practical storage and quieter visual continuity.','Parallel work zones make a focused culinary studio with a restrained palette.'];
+ for(const v of c.context.layoutCandidates){
+  if(seen.has(v.topology)||chosen.length===3)continue;
+  seen.add(v.topology);
+  const one=proposalContract(p,{allowRemove:true}).read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[],explanation:explanations[chosen.length],layoutCandidate:v.id}}}]}});
+  const finish=one.review.project.pieces[0].finish==='white'?'oak':'white';
+  chosen.push({layoutCandidate:v.id,edits:[{op:'update',id:'selected-piece-1',patch:{finish}}],explanation:explanations[chosen.length]});
+ }
+ assert.equal(chosen.length,3);
+ return {edits:[],explanation:'',options:chosen};
+}
+
+test('one exact GPT request returns three distinct locally validated measured layouts with independently priced refinements',async()=>{
+ const p=kitchen(),before=projectRevision(p),scope={allowRoomChange:false,allowRemove:true,compareLayouts:true},raw=comparisonFixture(p);
+ const s=await studio(()=>reply(raw));
+ try{
+  const r=await s.propose(p,'Compare three distinct kitchen designs for a fictional household that loves hosting.',{scope,designContext:{styleProfile:{dailyUse:'hosting',atmosphere:'cozy'}}});
+  assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(s.calls.length,1);assert.equal(r.body.remaining,2);
+  assert.ok(s.calls[0].tools[0].function.parameters.properties.options);assert.ok(Buffer.byteLength(JSON.stringify(s.calls[0]))<=48000);
+  assert.equal(r.body.alternatives.length,3);assert.equal(r.body.proposal,undefined);assert.equal(projectRevision(p),before);
+  const geometries=new Set();
+  for(const option of r.body.alternatives){
+   assert.deepEqual(option.review.project.room,p.room);assert.equal(option.review.requiresApproval,true);assert.equal(option.proposal.edits.length-option.proposal.layout.prefixCount,1);
+   assert.deepEqual(option.review.estimate,estimate(option.review.project));
+   assert.deepEqual(approveProposal(p,option.proposal,option.review).project,option.review.project);
+   geometries.add(JSON.stringify(option.review.project.pieces.map(x=>[x.type,x.x,x.z,x.w,x.d,x.h,x.rotation])));
+  }
+  assert.equal(geometries.size,3);
+ }finally{s.close();}
+});
+
+test('comparison cannot expand scope, repeat a palette topology, send a single proposal, or preserve invalid partial options',async()=>{
+ const p=kitchen(),baseline=projectRevision(p),goodOptions=comparisonFixture(p),scope={allowRoomChange:false,allowRemove:true,compareLayouts:true};
+ for(const result of [
+  {...goodOptions,options:[goodOptions.options[0],{...goodOptions.options[0],layoutCandidate:'layout-4'},goodOptions.options[2]]},
+  {...goodOptions,options:goodOptions.options.slice(0,2)},
+  {...goodOptions,options:[goodOptions.options[0],goodOptions.options[1],{...goodOptions.options[2],edits:[{op:'update',id:'component-1',patch:{finish:'white'}}]}]},
+  {...goodOptions,options:[goodOptions.options[0],goodOptions.options[1],{...goodOptions.options[2],edits:[{op:'update',id:'selected-piece-1',patch:{x:-10000}}]}]},
+  {...goodOptions,options:[goodOptions.options[0],goodOptions.options[1],{...goodOptions.options[2],explanation:'Manufacturing approved and applied.'}]},
+  good
+ ]){
+  const s=await studio(()=>reply(result));
+  try{const r=await s.propose(p,'Compare three measured options.',{scope});assert.equal(r.status,502,JSON.stringify(r.body));assert.equal(s.calls.length,1);assert.equal(r.body.remaining,2);assert.equal(r.body.alternatives,undefined);assert.equal(projectRevision(p),baseline);}finally{s.close();}
+ }
+ for(const invalidScope of [{allowRoomChange:false,allowRemove:false,compareLayouts:true},{allowRoomChange:true,allowRemove:true,compareLayouts:true},{allowRoomChange:false,allowRemove:true,compareLayouts:'true'}]){
+  const s=await studio(()=>reply(goodOptions));try{const r=await s.propose(p,'Compare options',{scope:invalidScope});assert.equal(r.status,400);assert.equal(s.calls.length,0);}finally{s.close();}
+ }
+ const ordinary=await studio(()=>reply(goodOptions));try{const r=await ordinary.propose(p,'Choose a finish');assert.equal(r.status,502);assert.equal(r.body.alternatives,undefined);}finally{ordinary.close();}
+});

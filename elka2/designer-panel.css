@@ -192,3 +192,14 @@
  @keyframes elka-chat-arrival{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 }
 @media(prefers-reduced-motion:reduce){.designer-panel *,.designer-guidance-title::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Independently validated model-selected measured layout comparisons. */
+.designer-options[hidden] { display: none; }
+.designer-options { color: var(--ink, #34271c); padding: 14px; background: #f7f1e6; border: 1px solid #b39873; border-radius: 8px; }
+.designer-options-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 204px), 1fr)); gap: 10px; }
+.designer-option { min-height: 44px; border: 1px solid #b49c7c; border-radius: 8px; background: #fffdf9; color: #39291c; padding: 12px; text-align: start; display:flex; flex-direction:column; gap: 9px; }
+.designer-option[aria-pressed=true] { outline: 2px solid #8a653c; background: #f4e8d3; }
+.designer-option svg { width: 100%; height:auto; max-height:160px; }
+.designer-option-quote,.designer-option-intent { margin:0; font-size:.875rem; line-height:1.4; }
+.designer-option-quote { font-weight: 600; }
+.designer-option:focus-visible { outline:3px solid #6f4d2c; outline-offset:2px; }

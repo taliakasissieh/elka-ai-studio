@@ -394,8 +394,8 @@ export function validateAdvisory(answer){
  /https?:|www\.|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b(?:jod|usd|eur|dinar[s]?|dollar[s]?|price[s]?|cost[s]?|budget|affordable|guarantee[d]?|certified|approved|installed|applied|manufacturing-ready|password|credentials?|phone|email|contact details|full name|home address)\b|دينار|دولار|ميزاني|تكلف|سعر|أسعار|معتمد|مضمون|تم التنفيذ|جاهز للتصنيع|رقم الهاتف|البريد الإلكتروني|الاسم الكامل|كلمة المرور/iu.test(answer))fail('invalid design advisory');
  return answer.trim();
 }
-export function proposalContract(project,{allowRoomChange=false,allowRemove=false}={},designContext){
-  if(typeof allowRoomChange!=='boolean'||typeof allowRemove!=='boolean'||validate(project).length)fail('invalid trusted scope or project');
+export function proposalContract(project,{allowRoomChange=false,allowRemove=false,compareLayouts=false}={},designContext){
+  if(typeof allowRoomChange!=='boolean'||typeof allowRemove!=='boolean'||typeof compareLayouts!=='boolean'||compareLayouts&&allowRoomChange||validate(project).length)fail('invalid trusted scope or project');
   const snapshot=structuredClone(project),revision=projectRevision(snapshot),focus=validateDesignContext(snapshot,designContext);
   // Keep context comfortably below the old relay's byte cap. Larger scenes
   // need a deliberately scoped selection, not silent truncation of geometry.
@@ -404,6 +404,8 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
   const ids=[...aliases.keys()];
   const prepared=(allowRemove||!ids.length)?prepareLayoutValidation(snapshot):null;
   const candidates=prepared?.candidates??[];
+  if(compareLayouts&&(!prepared||new Set(candidates.map(c=>c.topology)).size<3))fail('not enough distinct measured layouts to compare');
+
   const layoutIds=[...new Set(candidates.flatMap(c=>c.componentAliases.map(a=>a.alias)))];
   const allIds=[...ids,...layoutIds];
   const operations=['add',...(allIds.length?['update']:[]),...(allowRemove&&ids.length?['remove']:[]),...(allowRoomChange?['room']:[])];
@@ -412,7 +414,10 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
   const edit=obj({op:{type:'string',enum:operations},...(allIds.length?{id:{type:'string',enum:allIds}}:{}),piece,patch:obj(fields)},['op']);
   const tool={type:'function',function:{name:'propose_design',
     description:'Qualitative questions: advisory text only, empty edits and explanation, no layoutCandidate or clarification. Ground in the measured model, no numbers, prices, guarantees or unsupported supplier claims. Propose, never apply, editable changes using supported components/finishes and whole millimetres. Add uses piece; update uses an existing component id and patch. For a supported cabinet, interior is optional but if present supply all five exact fields; preserve the other interior settings, never invent panel thickness or storage beyond the measured cabinet. Sliding and sliding-mirror fronts are actual wardrobe-only configurations, minimum width twelve hundred mm and depth six hundred mm, no drawers, exact eighteen mm panels. Choose only when explicitly requested. Never remove existing drawers to enable sliding within this proposal; ask whether a separately reviewed drawer change is desired. Sliding hardware and mirror/front surcharge are unquoted; do not claim total price or budget fit. Do not attach an interior to other furniture. Preserve fixed desk, console and vanity drawer clearances. Lighting is manual-only. For a supported worktop use exact material and thickness, keeping the overall piece height. Measured doors/windows are immutable; remove uses existing id only if authorized; room uses only authorized measured dimensions. Max twelve edits; thirty-two only for distinct finish-only updates on the current layout. Read the actual currentDesign and layoutGeometries program summaries and supported stylePlaybook. Select a complete, deliberate functional composition for full-room requests when it fits; prefer a coherent palette and focal element over disconnected furniture. Compare only measured constraints and genuine supported zones, not invented scores. If measured layout candidates are available and a complete room is requested, select one opaque layoutCandidate and use edits only for optional refinements to its own selected-piece-N component aliases from the corresponding measured geometry rows (add or update, no room changes); edits may then be empty. A selected hanging-shelves layout must preserve actual zero drawers, long hanging and shelves; a drawer-rich layout must retain drawers. A selected sliding frontPreference must retain that exact front type on every wardrobe in its measured layout and keep zero drawers. Do not select a layout for an ordinary follow-up edit. If essential ambiguity prevents a safe useful proposal, return one concise clarification question in the latest user language in the clarification field, with an empty edits array and an empty explanation string; do not include a layoutCandidate. Do not ask for details already provided, ordinary price/finish refinements, names, contacts or private information. Otherwise explanation must describe design intent only without prices, numbers, manufacturing approval or success claims.',
-    parameters:obj({edits:{type:'array',maxItems:MAX_FINISH_ONLY_EDITS,items:edit},explanation:{type:'string'},clarification:{type:'string'},advisory:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{})},['edits','explanation'])}};
+    parameters:obj({edits:{type:'array',maxItems:MAX_FINISH_ONLY_EDITS,items:edit},explanation:{type:'string'},clarification:{type:'string'},advisory:{type:'string'},...(candidates.length?{layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)}}:{}),
+      ...(compareLayouts?{options:{type:'array',description:'Three distinct measured layouts in preference order; each may include up to four exact refinements. Recommendation first. No palette-only duplicates.',minItems:3,maxItems:3,items:obj({layoutCandidate:{type:'string',enum:candidates.map(c=>c.id)},edits:{type:'array',maxItems:4,items:edit},explanation:{type:'string'}},['layoutCandidate','edits','explanation'])}}:{})},['edits','explanation'])}};
+  if(compareLayouts)tool.function.description+=' This is an explicitly authorized comparison. Return options with exactly three distinct measured topologies, recommendation first, each with its own layoutCandidate, zero to four exact refinements and a short design rationale. Top-level edits must be empty and explanation empty. Do not select three palette variants of one geometry. If the brief cannot honestly be satisfied, use advisory or clarification instead.';
+
   const actualRoomReview=(['living','office','entryway','laundry'].includes(snapshot.kind)||snapshot.pieces.some(p=>['room-divider','platform-bed'].includes(p.type)))&&snapshot.pieces.length?reviewProject(snapshot):null;
   const livingAccess=snapshot.kind==='living'&&actualRoomReview?actualRoomReview.clearances.filter(c=>['SEATING_FRONT_ACCESS','STORAGE_FRONT_ACCESS'].includes(c.code)).map(c=>{
     const i=snapshot.pieces.findIndex(p=>p.id===c.pieceId);
@@ -554,12 +559,33 @@ export function proposalContract(project,{allowRoomChange=false,allowRemove=fals
       if(args.length>24000)fail('proposal too large');
       try{args=JSON.parse(args);}catch{fail('invalid arguments JSON');}
     }
-    shape(args,['edits','explanation'],['layoutCandidate','clarification','advisory']);
+    return readArgs(args,currentProject,false);
+  };
+  const readArgs=(args,currentProject,fromOption)=>{
+    shape(args,['edits','explanation'],['layoutCandidate','clarification','advisory',...(compareLayouts?['options']:[])]);
+    if(own(args,'options')){
+      if(fromOption||!Array.isArray(args.edits)||args.edits.length||args.explanation!==''||own(args,'layoutCandidate')||own(args,'advisory')||own(args,'clarification')||!Array.isArray(args.options)||args.options.length!==3)fail('invalid comparison result');
+      const ids=new Set(),topologies=new Set(),spatial=new Set(),alternatives=[];
+      for(const option of args.options){
+        shape(option,['layoutCandidate','edits','explanation']);
+        if(!Array.isArray(option.edits)||option.edits.length>4)fail('invalid comparison edit count');
+        const layout=candidates.find(c=>c.id===option.layoutCandidate);
+        if(!layout||ids.has(layout.id)||topologies.has(layout.topology))fail('comparison layouts must have distinct topologies');
+        ids.add(layout.id);topologies.add(layout.topology);
+        const resolved=readArgs(option,currentProject,true);
+        const signature=JSON.stringify(resolved.review.project.pieces.map(p=>[p.type,p.w,p.d,p.h,p.x,p.z,p.y??0,p.rotation]).map(x=>JSON.stringify(x)).sort());
+        if(spatial.has(signature))fail('comparison layouts must have distinct geometry');
+        spatial.add(signature);
+        alternatives.push(resolved);
+      }
+      return {alternatives};
+    }
     if(own(args,'advisory')){if(!Array.isArray(args.edits)||args.edits.length!==0||args.explanation!==''||own(args,'layoutCandidate')||own(args,'clarification'))fail('advisory cannot contain design operations or clarification');return {advisory:{answer:validateAdvisory(args.advisory)}};}
     if(own(args,'clarification')){
       if(!Array.isArray(args.edits)||args.edits.length!==0||args.explanation!==''||own(args,'layoutCandidate'))fail('clarification cannot contain design operations');
       return {clarification:{question:validateClarification(args.clarification)}};
     }
+    if(compareLayouts&&!fromOption)fail('comparison requires three measured alternatives');
     const selected=own(args,'layoutCandidate')?prepared?.select(args.layoutCandidate):null;
     if(own(args,'layoutCandidate')&&!selected)fail('layout replacement not authorized or unknown candidate');
     if(!Array.isArray(args.edits)||args.edits.length<(selected?0:1)||(args.edits.length>12&&(selected||!allowsExtendedFinishOnly(args.edits))))fail('invalid edit count');

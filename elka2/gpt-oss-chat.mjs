@@ -20,7 +20,8 @@ const HINTS={
  explanation:{description:'Short design intent in words; empty for an advisory or clarification.',maxLength:500},
  clarification:{description:'One essential question, otherwise omit.',maxLength:300},
  advisory:{description:'Qualitative advice without changes, otherwise omit.',maxLength:700},
- layoutCandidate:{description:'One offered measured layout for a full-room request, otherwise omit.'}
+ layoutCandidate:{description:'One offered measured layout for a full-room request, otherwise omit.'},
+ options:{description:'Only for an explicitly enabled comparison: exactly three distinct layout choices, best first, with separate measured refinements.'}
 };
 function describedTool(tool){
  const copy=structuredClone(tool);
@@ -36,7 +37,8 @@ export function gptOssChatRequest(chat){
  // remains server-owned, not duplicated as freeform prose. A tool result is
  // only a proposal, never an actual invocation or permission to apply.
  const contract='Return exactly one propose_design function call. Supply only the fields allowed by its schema. For a finish-only request, use update edits with exact component aliases and finish IDs; omit unrelated dimensions and fields. For an advisory or clarification use the matching field, empty edits and empty explanation. No markdown, other tools or claimed application. Leave unused fields out completely rather than sending null or empty values. Send at most twelve ordinary edits, one per component. For finish-only requests on the current room, send up to thirty-two unique existing-component update edits, each patch containing only finish; preserve every other field. No layoutCandidate with this extended finish-only allowance. If more than thirty-two finishes or more than twelve ordinary changes are needed, explicitly describe the scope of a partial proposal rather than claiming completion. The explanation is one short paragraph of design intent in words only: no digits, line breaks, prices or currency, and never the words applied, installed, approved, guaranteed or successfully. ';
- return {messages:[{role:'system',content:contract+m[0].content},{role:'user',content:m[1].content}],tools:[describedTool(t)],tool_choice:'required',parallel_tool_calls:false,max_tokens:GPT_MAX_OUTPUT_TOKENS,temperature:0.2,stream:false};
+ const compare=own(t.function.parameters.properties??{},'options')?'For this comparison use the options array exactly as described; top-level edits and explanation are empty, and each option must be a distinct topology with at most four refinements. If not feasible, ask a clarification or give qualitative advisory. ':'';
+ return {messages:[{role:'system',content:contract+compare+m[0].content},{role:'user',content:m[1].content}],tools:[describedTool(t)],tool_choice:'required',parallel_tool_calls:false,max_tokens:GPT_MAX_OUTPUT_TOKENS,temperature:0.2,stream:false};
 }
 // Cloudflare GPT-OSS messages uses Chat Completions. Accept only one
 // finished assistant choice and bounded final content. Reasoning is ignored.
@@ -130,7 +132,8 @@ function checkDepth(v,depth=0){
 const stripNulls=(v,keys)=>plain(v)?Object.fromEntries(Object.entries(v).filter(([k,x])=>x!==null||!keys.includes(k))):v;
 function tidyArguments(input){
  checkDepth(input);
- const args=stripNulls(input,['edits','explanation','advisory','clarification','layoutCandidate']);let trimmed=false;
+ const args=stripNulls(input,['edits','explanation','advisory','clarification','layoutCandidate','options']);let trimmed=false;
+ if(Array.isArray(args.options))args.options=args.options.map(o=>{if(!plain(o))return o;const t=tidyArguments(o);trimmed=trimmed||t.trimmed;return t.args;});
  if(Array.isArray(args.edits))args.edits=args.edits.map(edit=>{
   const e=stripNulls(edit,['op','id','piece','patch']);
   if(!plain(e))return e;

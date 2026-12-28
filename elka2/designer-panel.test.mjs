@@ -1241,3 +1241,35 @@ assert.ok(helpPrompt.attrs['aria-describedby'].split(' ').includes(helpTitle.id)
 assert.equal(byClass(helpPanel,'designer-request').disabled,true);assert.equal(helpRequests,0);
 help.open=true;helpLanguage='ar';helpPanel.setLanguage();assert.equal(helpPanel.dir,'rtl');assert.match(helpTitle.textContent,/الأوامر المحلية/);assert.match(privateNotice.textContent,/لا تُدخل أسماء/);assert.equal(help.open,true);assert.equal(helpRequests,0);
 console.log('PASS compact guidance disclosure preserves bilingual reference, visible privacy/scope, accessible descriptions and default-off request state.');
+
+// Three measured alternatives are independently checked, reviewed and applied
+// only after selecting and previewing the particular option, using one fixture call.
+let comparisonProject=planOptions({kind:'kitchen',w:5000,d:4000,h:2700,style:'warm'})[0].project;
+const comparisonBefore=projectRevision(comparisonProject),comparisonCalls=[],comparisonPreviews=[];
+const comparisonPanel=mountDesignerPanel({root:doc,getProject:()=>comparisonProject,getLanguage:()=>lang,testOnly:true,
+ service:{status:async()=>status('fixture',3),proposal:async request=>{
+  comparisonCalls.push(structuredClone(request));assert.equal(request.scope.compareLayouts,true);assert.equal(request.scope.allowRemove,true);assert.equal(request.scope.allowRoomChange,false);
+  const c=proposalContract(comparisonProject,request.scope),seen=new Set(),options=[];
+  for(const v of c.context.layoutCandidates){if(seen.has(v.topology)||options.length===3)continue;seen.add(v.topology);options.push({layoutCandidate:v.id,edits:[],explanation:'A cohesive measured composition with practical working zones.'});}
+  const resolved=c.read({message:{role:'assistant',tool_calls:[{type:'function',function:{name:'propose_design',arguments:{edits:[],explanation:'',options}}}]}});
+  return {source:'fixture',model:'test-model',remaining:2,alternatives:resolved.alternatives.map(x=>({proposal:x.envelope,review:x.review}))};
+ }},onPrepare:p=>validateProposal(comparisonProject,p),onPreview:async candidate=>{comparisonPreviews.push(projectRevision(candidate));return true;},onApply:(p,r)=>{comparisonProject=approveProposal(comparisonProject,p,r).project;return true;}});
+await comparisonPanel.refreshStatus();
+const comparisonField=name=>all(comparisonPanel).find(n=>n.name===name);
+assert.equal(comparisonField('compareLayouts').checked,false);assert.equal(comparisonField('compareLayouts').disabled,true);
+comparisonField('allowRemove').checked=true;comparisonField('allowRemove').handlers.change();
+assert.equal(comparisonField('compareLayouts').disabled,false);
+comparisonField('compareLayouts').checked=true;comparisonField('compareLayouts').handlers.change();
+byClass(comparisonPanel,'designer-prompt').value='Compare three distinct layouts for hosting.';
+assert.equal(await byClass(comparisonPanel,'designer-form').submit(),true);
+assert.equal(comparisonCalls.length,1);assert.equal(projectRevision(comparisonProject),comparisonBefore);
+assert.equal(byClass(comparisonPanel,'designer-options').hidden,false);
+const cards=()=>all(comparisonPanel).filter(n=>n.className==='designer-option');
+assert.equal(cards().length,3);assert.equal(cards()[0].attrs['aria-pressed'],'true');assert.equal(byClass(comparisonPanel,'designer-apply').disabled,true);
+await byClass(comparisonPanel,'designer-preview').click();assert.equal(byClass(comparisonPanel,'designer-apply').disabled,false);
+await cards()[1].click();assert.equal(cards()[1].attrs['aria-pressed'],'true');assert.equal(byClass(comparisonPanel,'designer-apply').disabled,true);
+await byClass(comparisonPanel,'designer-preview').click();assert.equal(byClass(comparisonPanel,'designer-apply').disabled,false);
+assert.notEqual(comparisonPreviews[0],comparisonPreviews[1]);assert.equal(projectRevision(comparisonProject),comparisonBefore);
+await byClass(comparisonPanel,'designer-apply').click();assert.equal(projectRevision(comparisonProject),comparisonPreviews[1]);assert.equal(comparisonCalls.length,1);assert.equal(byClass(comparisonPanel,'designer-options').hidden,true);
+comparisonPanel.dispose();
+console.log('PASS three distinct model-selected measured proposals, one fixture request, preview required per selected choice, exact apply, no automatic mutation.');

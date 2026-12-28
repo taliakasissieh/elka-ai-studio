@@ -13,7 +13,7 @@ import {projectPlanMini} from './projects-ui.mjs';
 import { validateClarification, validateAdvisory } from './ai-contract.mjs';
 import { estimate, applyEdit, hasUnquotedOptions, rearWallContact, bounds, worktopFor, interiorFor, interiorPlan, roomDividerPlan } from './model.mjs';
 import { designKindLabel, pieceDisplayLabel, unquotedSlidingFrontNote, unquotedLightingNote, unquotedTableProfileNote, unquotedSectionalHandNote, unquotedUpholsteryProfileNote, unquotedGlazingProfileNote, unquotedShelfPositionNote, unquotedDoorHingeNote, unquotedHandleSystemNote, unquotedRailPositionNote, unquotedShelfThicknessNote, unquotedDrawerOpeningNote, unquotedPartitionNote, unquotedBackThicknessNote, unquotedPlinthNote, unquotedCladdingNote, unquotedFloatingMediaNote, unquotedDressingIslandNote, unquotedShoeStorageNote, unquotedBlindCornerNote, unquotedRoomDividerNote, unquotedPlatformBedNote, unquotedFurnishingNote } from './voice.mjs';
-import { projectRevision, validateProposal, approveProposal } from './ai.mjs';
+import { projectRevision, validateProposal, approveProposal, layoutCandidates } from './ai.mjs';
 const ar=lang=>/^ar(?:[-_]|$)/i.test(String(lang||''));
 const tr=(lang,en,a)=>ar(lang)?a:en;
 const copy=value=>structuredClone(value);
@@ -309,8 +309,8 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   const briefHint=el('p','designer-privacy');briefHint.id=id+'-brief-hint';const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';
   const examples=el('div','designer-examples'),examplesLabel=el('p','designer-examples-label'),exampleList=el('div','designer-example-list');examples.append(examplesLabel,exampleList);const exampleButtons=Array.from({length:3},()=>{const button=el('button','designer-example');button.type='button';exampleList.append(button);return button;});
   const scope=el('fieldset','designer-scope'),scopeLegend=el('legend');scope.append(scopeLegend);
-  const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text};};
-  const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange');
+  const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text,wrap};};
+  const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange'),compare=makeCheck('compareLayouts');
   const commandHint=el('p','designer-privacy');commandHint.id=id+'-commands';
   const scopeHint=el('p','designer-scope-hint');scopeHint.id=id+'-scope-hint';scope.append(scopeHint);remove.box.setAttribute('aria-describedby',scopeHint.id);
   // Keep privacy and proposal scope in view. The optional, lengthy brief and exact-command help
@@ -319,15 +319,16 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   prompt.setAttribute('aria-describedby',contextNote.id+' '+privacy.id+' '+guidanceTitle.id);
   const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,contextNote,prompt,examples,guidance,privacy,scope,actions);
   const actionCard=el('div','designer-action-card'),actionTitle=el('p','designer-action-title'),statusLine=el('p','designer-status');actionCard.append(actionTitle,statusLine);statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
+  const optionsPanel=el('section','designer-options');optionsPanel.hidden=true;const optionsHeading=el('h4','designer-options-title'),optionsHint=el('p','designer-context'),optionList=el('div','designer-options-list');optionsPanel.append(optionsHeading,optionsHint,optionList);
   const reviewPanel=el('section','designer-review');reviewPanel.hidden=true;reviewPanel.setAttribute('aria-labelledby',id+'-review-title');
   const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const draftContext=el('p','designer-context'),budgetNote=el('p','designer-budget-note');const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
   previewImage.hidden=true;
   const reviewActions=el('div','designer-actions'),preview=el('button','outline designer-preview'),apply=el('button','primary designer-apply'),discard=el('button','outline designer-discard');preview.type=apply.type=discard.type='button';reviewActions.append(preview,apply,discard);reviewPanel.append(reviewTitle,layoutNote,draftContext,explanation,price,budgetNote,editCount,reviewNote,previewImage,reviewActions);
-  rootEl.append(head,availabilityRow,currentCard);if(routes.length)rootEl.append(localNav);rootEl.append(welcome,profileBox,conversation,form,actionCard,reviewPanel);
+  rootEl.append(head,availabilityRow,currentCard);if(routes.length)rootEl.append(localNav);rootEl.append(welcome,profileBox,conversation,form,actionCard,optionsPanel,reviewPanel);
   const localReview=el('section','designer-review local-finish-review'),localReviewTitle=el('h4'),localReviewDetail=el('p','designer-explanation'),localReviewPrice=el('p','designer-price'),localReviewNote=el('p','designer-review-note'),localReviewVisual=el('div','local-rotation-preview'),localReviewActions=el('div','designer-actions'),localApply=el('button','primary local-finish-apply'),localDiscard=el('button','outline local-finish-discard');localApply.type=localDiscard.type='button';localReviewActions.append(localApply,localDiscard);localReview.append(localReviewTitle,localReviewDetail,localReviewPrice,localReviewNote,localReviewVisual,localReviewActions);localReview.hidden=true;rootEl.append(localReview);
 
   let serverStatus=null,mode='idle',ticket=0,controller=null,disposed=false,pending=null,ready=false,projectId=null,knownRevision=null,knownContext=null,clarification=null,advisoryContext=null,history=[],messages=[],notice='initial',localBusy=false,localNotice='',localFinishReview=null;
-  let projectStyle=null,proposalFailure=null;
+  let projectStyle=null,proposalFailure=null,portfolio=null,portfolioIndex=0;
   const getActiveDesignContext=()=>{const raw=getDesignContext?.()||{},context={budgetJOD:raw.budgetJOD,selectedId:raw.selectedId};if(projectStyle&&projectOf(getProject)?.id===projectId)context.styleProfile=projectStyle;return context;};
   const resetStyle=()=>{projectStyle=null;for(const c of profileControls)c.select.value='';};
   const updateStyle=()=>{if(disposed||busy()||pending||localFinishReview||!projectOf(getProject))return;const values={};for(const c of profileControls)if(c.select.value)values[c.f.key]=c.select.value;try{projectStyle=normalizeStyleProfile(values);}catch{resetStyle();}syncProject();};
@@ -525,6 +526,12 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     const hasPieces=(projectOf(getProject)?.pieces?.length||0)>0;scopeHint.textContent=hasPieces?t('For this request, a complete new layout may replace the existing furniture only if you enable this option. Measured room openings are preserved, and every proposal requires your approval.','لهذا الطلب فقط، لا يمكن اقتراح توزيع جديد كامل يحل محل الأثاث الحالي إلا عند تفعيل هذا الخيار. تُحفظ فتحات الغرفة المقاسة، ويتطلب كل مقترح موافقتك.'):t('This empty project may receive a complete measured layout without enabling removals. Every proposal requires your approval.','يمكن اقتراح توزيع كامل وفق القياسات لهذا المشروع الفارغ دون تفعيل إزالة القطع. يتطلب كل مقترح موافقتك.');
     if(projectOf(getProject)?.pieces?.some(p=>p.lighting==='vertical-led'))scopeHint.textContent+=' '+t('Existing cabinet lighting is manual-only: lit furniture cannot be removed or replaced by AI. Turn lighting off manually first if a full replacement is needed.','إضاءة الخزائن الحالية تُعدّل يدوياً فقط؛ لا يجوز للذكاء الاصطناعي حذف القطع المضاءة أو استبدالها. أوقف الإضاءة يدوياً أولاً عند الحاجة لاستبدال التوزيع بالكامل.');
     room.text.textContent=t('Allow proposed room dimensions','السماح باقتراح تعديل قياسات الغرفة');
+    const supportedComparison=authorized()&&(serverStatus.model==='@cf/openai/gpt-oss-120b'||isTest());
+    compare.wrap.hidden=!supportedComparison;
+    compare.text.textContent=t('Compare three distinct design options in one AI request','قارن ثلاثة خيارات تصميم مختلفة بطلب ذكاء اصطناعي واحد');
+    compare.box.disabled=!requestable()||!supportedComparison||room.box.checked||hasPieces&&!remove.box.checked;
+    if(!supportedComparison||room.box.checked||hasPieces&&!remove.box.checked)compare.box.checked=false;
+
     const localStorage=storageIntent(),localWorktop=worktopIntent(),localRoomDimension=roomDimensionIntent(),localMove=moveIntent(),localRotation=rotationIntent(),localDimension=dimensionIntent(),localFinish=finishIntent(),localCommand=localIntent(),route=routes.find(([key])=>key===localCommand);send.textContent=invalidStorage()?t('Specify one whole shelf or drawer count','حدد عدداً صحيحاً واحداً للرفوف أو الأدراج'):localStorage?t('Review local storage change','راجع تغيير التخزين المحلي'):invalidWorktop()?t('Specify one worktop material or thickness','حدد خامة أو سماكة واحدة لسطح العمل'):localWorktop?t('Review local worktop change','راجع تغيير سطح العمل المحلي'):invalidRoomDimension()?t('Specify one room dimension in whole mm/cm','حدد قياساً واحداً للغرفة بالمليمتر/السنتيمتر الكامل'):localRoomDimension?t('Review local room dimension','راجع قياس الغرفة المحلي'):invalidMove()?t('Specify one signed X/Z or physical direction and distance','حدد محور X/Z واحداً بإشارة أو اتجاهاً فعلياً ومسافة'):localMove?t('Review local precision move','راجع الحركة المحلية الدقيقة'):invalidRotation()?t('Specify +90, -90 or 180 degrees','حدد +٩٠ أو -٩٠ أو ١٨٠ درجة'):localRotation!==null?t('Review local center rotation','راجع الدوران المحلي حول المركز'):invalidDimension()?t('Use one whole mm/cm dimension','استخدم قياساً واحداً كاملاً مم/سم'):localDimension?t('Review local dimension change','راجع تغيير القياس المحلي'):localFinish?t('Review local finish change','راجع تغيير التشطيب المحلي'):localCommand==='undo'?t('Undo locally','تراجع محلياً'):localCommand==='redo'?t('Redo locally','أعد التعديل محلياً'):route?t(route[1]+' locally',route[2]+' محلياً'):localCommand?t('Local command unavailable','الأمر المحلي غير متاح'):(clarification?t('Send answer','أرسل الإجابة'):t('Request design proposal','اطلب مقترح تصميم'));cancel.textContent=mode==='requesting'?t('Stop waiting','إيقاف الانتظار'):t('Discard clarification','تجاهل التوضيح');
     prompt.disabled=!canDraft();remove.box.disabled=room.box.disabled=!requestable();send.disabled=invalidStorage()||invalidWorktop()||invalidRoomDimension()||invalidDimension()||invalidRotation()||invalidMove()?true:localRoomDimension?!localReady():localStorage||localWorktop||localMove||localRotation!==null||localDimension||localFinish?!finishAvailable():localCommand?!localAvailable(localCommand):!requestable();cancel.hidden=mode!=='requesting'&&!clarification;cancel.disabled=mode!=='requesting'&&(busy()||!clarification);
     statusLine.textContent=statusText();actionTitle.textContent=t('LATEST CONSULTANT ACTION','آخر إجراء في الاستشارة');actionCard.hidden=!statusLine.textContent;
@@ -547,6 +554,21 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
         if(r.roomDimension!=='h')plan.append(svg('rect',{x:r.oldBounds.x,y:r.oldBounds.z,width:r.oldBounds.w,height:r.oldBounds.d,class:'centered-rotation-old'}));if(r.center)plan.append(svg('circle',{cx:r.center.x,cy:r.center.z,r:28,class:'centered-rotation-center'}));localReviewVisual.append(plan);localReviewVisual.hidden=false;
       }
       localApply.textContent=r.storageChange?t('Apply local storage','طبّق التخزين المحلي'):r.worktopChange?t('Apply local worktop','طبّق سطح العمل المحلي'):r.roomDimension?t('Apply local room dimension','طبّق قياس الغرفة المحلي'):r.moveDelta?t('Apply local move','طبّق الحركة المحلية'):r.rotationDelta!==undefined?t('Apply local rotation','طبّق الدوران المحلي'):r.dimension?t('Apply local dimension','طبّق القياس المحلي'):t('Apply local finish','طبّق التشطيب المحلي');localDiscard.textContent=t('Discard local review','تجاهل المراجعة المحلية');localApply.disabled=localDiscard.disabled=localBusy;
+    }
+    optionsPanel.hidden=!portfolio;optionList.replaceChildren();
+    if(portfolio){
+      optionsHeading.textContent=t('Compare three measured design proposals','قارن ثلاثة مقترحات تصميم مقاسة');
+      optionsHint.textContent=isTest()?t('Scripted test fixture: distinct measured layouts with local provisional pricing. No live AI.','محاكاة اختبارية: توزيعات مختلفة بالقياسات والأسعار المحلية التقديرية. لا يوجد اتصال بنموذج حي.'):t('AI-selected distinct layouts with local provisional pricing. Select one to preview. Nothing changes until you approve.','توزيعات مختلفة اختارها النموذج بأسعار تقديرية محلية. اختر خياراً للمعاينة. لا يتغير شيء قبل الموافقة.');
+      portfolio.forEach((option,i)=>{
+        const btn=el('button','designer-option');btn.type='button';btn.disabled=busy();btn.setAttribute('aria-pressed',String(i===portfolioIndex));
+        const title=el('strong','designer-option-title'),summary=el('p','designer-option-quote'),explain=el('p','designer-option-intent');
+        title.textContent=(i===0?t('Recommended • ','موصى به • '):'')+t('Option ','الخيار ')+(i+1);
+        const price=new Intl.NumberFormat(ar(lang())?'ar-JO':'en-JO',{style:'currency',currency:'JOD'}).format(option.review.estimate.total);
+        summary.textContent=t('Illustrative subtotal: ','المجموع التقديري: ')+price+' · '+option.review.project.pieces.length+t(' editable pieces',' قطعة قابلة للتعديل');
+        explain.textContent=option.review.explanation;
+        try{const plan=projectPlanMini(option.review.project,lang());plan.removeAttribute('id');btn.append(title,plan,summary,explain);}catch{btn.append(title,summary,explain);}
+        btn.addEventListener('click',()=>selectPortfolio(i));optionList.append(btn);
+      });
     }
     reviewPanel.hidden=!pending;
     if(pending){
@@ -571,11 +593,11 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     }
   }
   function invalidate(){ticket++;controller?.abort();controller=null;}
-  function clearProposal(){pending=null;ready=false;previewImage.hidden=true;previewImage.removeAttribute('src');}
+  function clearProposal(){pending=null;portfolio=null;portfolioIndex=0;ready=false;previewImage.hidden=true;previewImage.removeAttribute('src');}
   function syncProject(){
     const p=projectOf(getProject),rev=revisionOf(p),wasRequesting=mode==='requesting';
     if(localFinishReview&&(rev!==localFinishReview.baseRevision||!localFinishReview.roomDimension&&selectedPiece()?.id!==localFinishReview.selectedId||contextKey(p)!==localFinishReview.context)){localFinishReview=null;notice='stale_context';}
-    if(p?.id!==projectId){const first=projectId===null;projectId=p?.id||null;resetStyle();clearConversation();prompt.value='';remove.box.checked=false;room.box.checked=false;if(!first&&mode!=='applying'){invalidate();clearProposal();mode='idle';notice=wasRequesting?'stale_revision':'initial';if(wasRequesting)serverStatus=null;}}
+    if(p?.id!==projectId){const first=projectId===null;projectId=p?.id||null;resetStyle();clearConversation();prompt.value='';remove.box.checked=false;room.box.checked=false;compare.box.checked=false;if(!first&&mode!=='applying'){invalidate();clearProposal();mode='idle';notice=wasRequesting?'stale_revision':'initial';if(wasRequesting)serverStatus=null;}}
     if(knownRevision!==null&&rev!==knownRevision&&mode!=='applying'){
       history=[];const hadClarification=!!clarification;clarification=null;advisoryContext=null;
       const activeRequest=mode==='requesting';
@@ -673,14 +695,14 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     if(command&&localAvailable(command)){
       const beforeProject=projectOf(getProject),prior=revisionOf(beforeProject);let changed=false;
       try{changed=onHistory?.(command)===true&&projectOf(getProject)?.id===beforeProject?.id&&revisionOf(projectOf(getProject))!==prior;}catch{}
-      prompt.value='';remove.box.checked=false;room.box.checked=false;
+      prompt.value='';remove.box.checked=false;room.box.checked=false;compare.box.checked=false;
       if(changed){history=[];clarification=null;advisoryContext=null;}notice=changed?(command==='undo'?'undone':'redone'):'history_unavailable';knownRevision=revisionOf(projectOf(getProject));paint();return changed;
     }
     if(!requestable())return false;
     proposalFailure=null;const text=String(prompt.value||'').trim();if(!text||text.length>800){notice='invalid_request';paint();return false;}
     const p=projectOf(getProject),rev=revisionOf(p);if(!rev){notice='no_project';paint();return false;}
     const context=snapshotDesignContext(p,getActiveDesignContext),previousClarification=clarification?copy(clarification):null;
-    const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';replyReader?.interrupt();addMessage('user',text);prompt.value='';paint();
+    const expectedSource=serverStatus.source,n=++ticket,scopeRequest={allowRoomChange:room.box.checked===true,allowRemove:remove.box.checked===true,...(compare.box.checked&&!compare.box.disabled?{compareLayouts:true}:{})};let quotaKnown=false;remove.box.checked=false;room.box.checked=false;compare.box.checked=false;controller=new AbortController();mode='requesting';notice='requesting';replyReader?.interrupt();addMessage('user',text);prompt.value='';paint();
     try{
       const result=await service.proposal({project:copy(p),baseRevision:rev,prompt:text,priorRequests:history.slice(-4),scope:scopeRequest,demoOnly:true,...(Object.keys(context).length?{designContext:context}:{}),...(previousClarification?{clarificationContext:previousClarification}:advisoryContext?{advisoryContext:copy(advisoryContext)}:{})},{signal:controller.signal});
       if(disposed||n!==ticket)return false;
@@ -689,14 +711,37 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       const current=projectOf(getProject);
       if(revisionOf(current)!==rev)throw Object.assign(Error(),{code:'stale_revision'});
       if(!currentContextMatches(context))throw Object.assign(Error(),{code:'stale_context'});
-      if(Object.hasOwn(result,'advisory')){const answer=result.advisory?.answer;if(!result.advisory||Object.keys(result.advisory).length!==1||['proposal','review','clarification'].some(k=>Object.hasOwn(result,k))||validateAdvisory(answer)!==answer)throw Object.assign(Error(),{code:'invalid_response'});clarification=null;advisoryContext={request:text.slice(0,800),answer};addMessage('advisory',answer,result.source);mode='idle';notice='advisory';paint();return true;}
+      if(Object.hasOwn(result,'advisory')){const answer=result.advisory?.answer;if(!result.advisory||Object.keys(result.advisory).length!==1||['proposal','review','clarification','alternatives'].some(k=>Object.hasOwn(result,k))||validateAdvisory(answer)!==answer)throw Object.assign(Error(),{code:'invalid_response'});clarification=null;advisoryContext={request:text.slice(0,800),answer};addMessage('advisory',answer,result.source);mode='idle';notice='advisory';paint();return true;}
       if(Object.hasOwn(result,'clarification')){
         const question=result.clarification?.question;
-        if(!result.clarification||typeof result.clarification!=='object'||Array.isArray(result.clarification)||Object.keys(result.clarification).length!==1||Object.hasOwn(result,'proposal')||Object.hasOwn(result,'review')||
+        if(!result.clarification||typeof result.clarification!=='object'||Array.isArray(result.clarification)||Object.keys(result.clarification).length!==1||Object.hasOwn(result,'proposal')||Object.hasOwn(result,'review')||Object.hasOwn(result,'alternatives')||
           validateClarification(question)!==question)throw Object.assign(Error(),{code:'invalid_response'});
         advisoryContext=null;clarification={request:text,question};addMessage('question',question,result.source);
         mode='idle';notice='clarification';paint();return true;
       }
+      if(Object.hasOwn(result,'alternatives')){
+        if(scopeRequest.compareLayouts!==true||Object.hasOwn(result,'proposal')||Object.hasOwn(result,'review')||!Array.isArray(result.alternatives)||result.alternatives.length!==3)throw Object.assign(Error(),{code:'invalid_response'});
+        const layouts=layoutCandidates(current),seen=new Set(),spatial=new Set(),choices=[];
+        for(const row of result.alternatives){
+          if(!row||Object.keys(row).sort().join(',')!=='proposal,review'||!row.proposal?.layout||!row.review?.project||!Array.isArray(row.proposal.edits)||row.proposal.edits.length-row.proposal.layout.prefixCount>4||row.proposal.edits.some(e=>e.op==='room'||e.op==='remove'&&!scopeRequest.allowRemove))throw Object.assign(Error(),{code:'invalid_response'});
+          const layout=layouts.find(l=>l.id===row.proposal.layout.candidate);
+          if(!layout||seen.has(layout.topology))throw Object.assign(Error(),{code:'invalid_response'});seen.add(layout.topology);
+          const review=validateProposal(current,row.proposal);
+          const geometry=JSON.stringify(review.project.pieces.map(piece=>JSON.stringify([piece.type,piece.w,piece.d,piece.h,piece.x,piece.z,piece.y??0,piece.rotation])).sort());
+          if(spatial.has(geometry)||revisionOf(row.review.project)!==revisionOf(review.project))throw Object.assign(Error(),{code:'invalid_response'});spatial.add(geometry);
+          choices.push({envelope:copy(row.proposal),review,source:result.source,requests:previousClarification?[previousClarification.request,text]:[text],context,requestProject:copy(p)});
+        }
+        clarification=null;advisoryContext=null;portfolio=choices;portfolioIndex=0;pending=choices[0];
+        if(typeof onPrepare==='function'){
+          const prepared=await onPrepare(copy(pending.envelope));
+          if(disposed||n!==ticket)return false;
+          if(!prepared||revisionOf(prepared.project)!==revisionOf(pending.review.project)||prepared.baseRevision!==pending.review.baseRevision||revisionOf(projectOf(getProject))!==rev||!currentContextMatches(context))throw Object.assign(Error(),{code:'invalid_response'});
+        }
+        addMessage('assistant',pending.review.explanation,result.source);
+        if(result.explanationTrimmed===true)addMessage('note',t('Part of the model’s explanation was left out. Review each measured option.','حُذف جزء من شرح النموذج. راجع كل خيار مقاس.'),'local');
+        mode='idle';notice='reviewed';paint();return await prepareImage(n);
+      }
+      if(scopeRequest.compareLayouts===true)throw Object.assign(Error(),{code:'invalid_response'});
       // Never trust a remote calculated review. The authoritative local model checks every edit.
       if(result.proposal?.layout&&current.pieces.length>0&&!scopeRequest.allowRemove)throw Object.assign(Error(),{code:'invalid_response'});
       if(!Array.isArray(result.proposal?.edits)||result.proposal.edits.some(edit=>edit?.op==='room'&&!scopeRequest.allowRoomChange||edit?.op==='remove'&&!scopeRequest.allowRemove))throw Object.assign(Error(),{code:'invalid_response'});
@@ -716,6 +761,19 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
       return await prepareImage(n);
     }catch(error){if(disposed||n!==ticket)return false;clearProposal();mode='idle';notice=error?.code?errorCode(error):'invalid_response';if(notice==='invalid_response'||notice==='provider_unavailable'&&error?.diagnostic==='request_rejected'){proposalFailure={detail:safeProposalDetail(error?.detail),stage:safeProposalDiagnostic(error?.diagnostic)??(quotaKnown?'client_validation':null),requestId:typeof error?.requestId==='string'&&/^[a-f0-9-]{36}$/i.test(error.requestId)?error.requestId:null,remaining:validQuota(error?.remaining)?error.remaining:null};addMessage('error',statusText(),'local');}if(['stale_revision','stale_context','auth_required','consent_required'].includes(notice))clarification=null;if(!quotaKnown||!['invalid_request','stale_revision','stale_context','blocked','invalid_response'].includes(notice))serverStatus=null;paint();return false;}
     finally{if(n===ticket)controller=null;}
+  }
+  async function selectPortfolio(i){
+    syncProject();if(!portfolio||busy()||!Number.isInteger(i)||i<0||i>=portfolio.length||i===portfolioIndex)return false;
+    const n=++ticket,choice=portfolio[i];pending=choice;portfolioIndex=i;ready=false;previewImage.hidden=true;previewImage.removeAttribute('src');mode='rendering';notice='rendering';replyReader?.interrupt();paint();
+    try{
+      if(typeof onPrepare==='function'){
+        const prepared=await onPrepare(copy(choice.envelope));
+        if(disposed||n!==ticket||pending!==choice)return false;
+        if(!prepared||revisionOf(prepared.project)!==revisionOf(choice.review.project)||prepared.baseRevision!==choice.review.baseRevision)throw Error('Invalid preparation');
+      }
+      if(revisionOf(projectOf(getProject))!==choice.review.baseRevision||!currentContextMatches(choice.context))throw Error('Stale comparison');
+      mode='idle';return await prepareImage(n);
+    }catch{if(!disposed&&n===ticket){clearProposal();mode='idle';notice='stale_revision';paint();}return false;}
   }
   function stopWaiting(){if(mode!=='requesting')return false;replyReader?.stop();invalidate();serverStatus=null;clarification=null;clearProposal();mode='idle';notice='stopped';paint();return true;}
   async function openPreview(){
@@ -763,7 +821,7 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   });
 
   exampleButtons.forEach((button,i)=>button.addEventListener('click',()=>{if(!requestable()||clarification)return;const p=projectOf(getProject),c=snapshotDesignContext(p,getActiveDesignContext);prompt.value=examplePrompts(p,c)[i].prompt;paint();prompt.focus?.();}));
-  refresh.addEventListener('click',refreshStatus);prompt.addEventListener('input',paint);form.addEventListener('submit',submit);cancel.addEventListener('click',()=>mode==='requesting'?stopWaiting():discardClarification());preview.addEventListener('click',openPreview);apply.addEventListener('click',applyReview);discard.addEventListener('click',discardReview);
+  refresh.addEventListener('click',refreshStatus);remove.box.addEventListener('change',paint);room.box.addEventListener('change',paint);compare.box.addEventListener('change',paint);prompt.addEventListener('input',paint);form.addEventListener('submit',submit);cancel.addEventListener('click',()=>mode==='requesting'?stopWaiting():discardClarification());preview.addEventListener('click',openPreview);apply.addEventListener('click',applyReview);discard.addEventListener('click',discardReview);
   rootEl.setDraftText=text=>{
     if(disposed||busy()||pending||localFinishReview||clarification||typeof text!=='string')return false;
     syncProject();if(busy()||pending||localFinishReview||clarification||!projectOf(getProject))return false;
