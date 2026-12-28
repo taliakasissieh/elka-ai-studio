@@ -1400,6 +1400,13 @@ $('#render-current-room').addEventListener('click',()=>renderCurrentDesign());
 $('#render-selected-detail').addEventListener('click',()=>renderCurrentDesign('detail'));
 $('#walk-capture').addEventListener('click',()=>renderCurrentDesign('walk'));
 const designerMount=$('#ai-panel'),reviewDesignerService=createReviewDesignerService();
+// The review-origin adapter only indicates where access may be checked;
+// it does not grant adult authentication, cloud consent, or online access.
+if(reviewDesignerService){
+  const reviewModeCopy=(el,en,ar)=>{if(!el)return;el.dataset.en=en;el.dataset.ar=ar;el.textContent=tr(en,ar);};
+  reviewModeCopy($('.atelier-release>span'),'Demonstration version · Illustrative pricing · Manufacturing unverified · AI access checked in Studio','نسخة تجريبية · أسعار توضيحية · التصنيع غير معتمد · يُتحقّق من صلاحية الذكاء الاصطناعي داخل الاستوديو');
+  reviewModeCopy($('#heritage-design-mode'),'Guided design · AI access checked in Studio. Your description opens the local design brief; no request is sent.','تصميم إرشادي · يُتحقّق من صلاحية الذكاء الاصطناعي داخل الاستوديو. يفتح وصفك متطلبات التصميم المحلية؛ لا يُرسل أي طلب.');
+}
 knowledgePreview=mountKnowledgePreview({element:$('#knowledge-preview'),getProject:()=>project,getLanguage:()=>lang});
 designerView=mountDesignerPanel({
  getProject:()=>project,getLanguage:()=>lang,service:reviewDesignerService,replyOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&workspaceLayout.isPaneVisible('chat')&&!document.querySelector('dialog[open]'),beforeRead:()=>{reader.stop();return true;}},dictationOptions:{isVisible:()=>!$('#studio').hidden&&leftTab==='chat'&&workspaceLayout.isPaneVisible('chat')&&!document.querySelector('dialog[open]'),beforeStart:()=>{reader.stop();return true;}},onOpenDesign:()=>showWorkspace('design',{scroll:true}),localActions:['design','plan','estimate','library','materials','compare'],onNavigateLocal:navigateLocalWorkspace,getDesignContext:()=>({budgetJOD:activeBudget,selectedId:selected}),

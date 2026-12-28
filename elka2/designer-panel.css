@@ -120,3 +120,75 @@
 .designer-user .designer-message-text{color:#fff9ec!important}
 .designer-error{border:1px solid #ba8a6b;background:#fff4e9;color:#663820}
 .designer-error .designer-message-text{color:#663820!important}
+
+/* ELKA conversation refinement: make the brief/command reference optional to
+   read, keep privacy and approval in the visible form, and preserve tab order. */
+.designer-guidance{min-width:0;border:1px solid #d7c8b5;border-radius:5px;background:#faf6ee;color:#4e382a}
+.designer-guidance-title{display:flex;align-items:center;gap:9px;min-height:44px;padding:8px 10px;box-sizing:border-box;list-style:none;cursor:pointer;font:650 13px/1.4 system-ui,sans-serif;color:#4e382a}
+.designer-guidance-title::-webkit-details-marker{display:none}
+.designer-guidance-title::after{content:"";margin-inline-start:auto;flex:none;width:7px;height:7px;border-inline-end:1.5px solid currentColor;border-block-end:1.5px solid currentColor;transform:rotate(45deg)}
+.designer-guidance[open] .designer-guidance-title::after{transform:rotate(225deg)}
+.designer-guidance-title:focus-visible{outline:2px solid #795332;outline-offset:-3px}
+.designer-guidance-body{display:grid;gap:8px;border-block-start:1px solid #ded2c0;padding:10px 11px}
+.designer-guidance-body .designer-privacy{font-size:13px;line-height:1.55;margin:0}
+.designer-panel .designer-form>.designer-privacy{color:#5e4e3e;font-size:12px;line-height:1.5;border-inline-start:2px solid #a98556;padding-inline-start:8px}
+.designer-panel .designer-prompt{border-radius:5px;min-height:92px;box-shadow:0 2px 6px #34211608;font-size:16px}
+.designer-panel .designer-prompt::placeholder{color:#706152;opacity:1}
+.designer-panel .designer-prompt:focus{border-color:#8d6844;box-shadow:0 0 0 3px #b08d5b26}
+.designer-panel .designer-request{min-height:48px;border-radius:5px;font:650 14px/1.35 system-ui,sans-serif;padding:10px 14px;background:#4b2d1e;color:#fffaf2;border-color:#4b2d1e}
+.designer-panel .designer-request:hover:not(:disabled){background:#683f29}
+.designer-panel .designer-request:disabled{background:#e5dcd0;border-color:#c8b8a4;color:#625447;opacity:1}
+.designer-panel .designer-example,.designer-panel .designer-local-action{border-radius:5px;min-height:44px}
+.designer-panel .designer-checkbox{font-size:13px;align-items:flex-start;padding-block:6px;min-height:44px;cursor:pointer}
+.designer-panel .designer-checkbox input{width:20px;height:20px;margin-block-start:1px}
+.designer-panel .designer-scope{border-radius:5px;padding:8px 10px;gap:3px}
+.designer-panel .designer-scope legend{line-height:1.35;color:#3f2e22}
+.designer-panel .designer-scope-hint{line-height:1.45;font-size:12px}
+.designer-panel .designer-message{max-width:96%;padding:10px 12px;overflow-wrap:anywhere}
+.designer-panel .designer-message-text{font-size:14px;line-height:1.55}
+.designer-panel .designer-message:not(.designer-user):not(.designer-error){color:#30251c;border:1px solid #e3d7c6;background:#fbf6ed}
+.designer-panel .designer-user{background:#4c2e1e;color:#fffaf1;border:1px solid #4c2e1e}
+.designer-panel .designer-user .designer-message-role{color:#f2d7b2}
+.designer-panel .designer-user .designer-message-text{color:#fffaf1!important}
+.designer-panel .designer-message-role{font-size:11px;line-height:1.3}
+.designer-panel .designer-message-text{overflow-wrap:anywhere;word-break:normal}
+.designer-panel .designer-current{border-radius:5px;border-block-start-width:2px}
+.designer-panel .designer-current-price,.designer-panel .designer-price{font-variant-numeric:tabular-nums}
+.designer-panel .designer-review{border-radius:6px;background:#fffaf1;border-color:#b5966b;box-shadow:0 3px 12px #44302010}
+.designer-panel .designer-review .designer-preview{border-color:#886341;color:#563b27;font-weight:650}
+.designer-panel .designer-review .designer-apply:disabled{background:#e6ddd0;border-color:#c7b8a4;color:#625447;opacity:1}
+.designer-panel .designer-review .designer-actions>button{flex:1 1 120px;min-height:48px;border-radius:5px}
+.designer-panel[data-mode=requesting] .designer-action-card,.designer-panel[data-mode=rendering] .designer-action-card,.designer-panel[data-mode=applying] .designer-action-card{background:#f1e3ce;border-inline-start-color:#885f37}
+.designer-panel .designer-availability-row{border-radius:4px}
+.designer-panel .designer-availability-row .designer-refresh{min-width:44px;padding:6px 10px;font-size:12px;font-weight:650;border-color:#a58b68;background:#fffdf6;color:#573d28;border-radius:5px}
+@media(min-width:390px) and (max-width:1179px){
+ .designer-panel .designer-availability-row:has(.designer-refresh:not([hidden])){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'badge refresh' 'availability availability' 'quota quota';align-items:center;column-gap:6px}
+ .designer-panel .designer-availability-row:has(.designer-refresh:not([hidden])) .designer-badge{grid-area:badge;justify-self:start}
+ .designer-panel .designer-availability-row:has(.designer-refresh:not([hidden])) .designer-refresh{grid-area:refresh;justify-self:end;max-width:160px}
+ .designer-panel .designer-availability-row:has(.designer-refresh:not([hidden])) .designer-availability{grid-area:availability}
+ .designer-panel .designer-availability-row:has(.designer-refresh:not([hidden])) .designer-quota{grid-area:quota}
+ .designer-panel-compact .designer-local-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:650px){
+ .designer-panel-compact{gap:8px}
+ .designer-panel-compact .designer-form{gap:8px}
+ .designer-panel-compact .designer-current{padding:9px 10px}
+ .designer-panel-compact .designer-header{padding:10px 11px!important;gap:8px}
+ .designer-panel-compact .designer-title{font-size:21px}
+ .designer-panel-compact .designer-message-text{font-size:14px}
+ .designer-panel-compact .designer-style-profile{margin:0;padding:4px 9px}
+ .designer-panel-compact .designer-style-profile>summary{min-height:44px;display:flex;align-items:center}
+ .designer-panel-compact .designer-local-nav{padding:7px;gap:5px}
+ .designer-panel-compact .designer-local-action,.designer-panel .designer-example{font-size:12px;min-height:44px;padding:7px 6px}
+ .designer-panel-compact .designer-prompt{min-height:88px}
+ .designer-panel-compact .designer-form .designer-actions>button{flex:1 1 136px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .designer-panel :is(button,summary){transition:background-color 160ms ease,color 160ms ease,border-color 160ms ease,box-shadow 160ms ease}
+ .designer-panel .designer-prompt{transition:border-color 160ms ease,box-shadow 160ms ease}
+ .designer-guidance-title::after{transition:transform 160ms ease}
+ .designer-panel .designer-action-card{transition:background-color 180ms ease,border-color 180ms ease}
+ .designer-panel .designer-message{animation:elka-chat-arrival 210ms cubic-bezier(.2,.7,.3,1) both}
+ @keyframes elka-chat-arrival{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+}
+@media(prefers-reduced-motion:reduce){.designer-panel *,.designer-guidance-title::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

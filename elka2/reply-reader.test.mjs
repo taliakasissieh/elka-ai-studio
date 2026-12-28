@@ -61,3 +61,51 @@ session.update('two');toggle.click();allowed=false;session.update('two');assert.
 session.update('two');voices.splice(0,voices.length,{lang:'ar-JO',localService:false});session.update('two');assert.equal(toggle.disabled,true);
 session.dispose();assert.equal(mics,0);
 console.log('PASS session opt-in default off, no historical replay, one new validated reply EN/AR, interrupt retains choice but Stop/mute/context/language/hide/auth reset, remote voice refused.');
+
+// Local device-native pause/resume for a validated reply never re-submits text.
+const synth=window.speechSynthesis;let paused=false,speaking=false,pending=false,pauses=0,resumes=0;
+Object.defineProperties(synth,{paused:{configurable:true,get:()=>paused},speaking:{configurable:true,get:()=>speaking},pending:{configurable:true,get:()=>pending}});
+synth.speak=u=>{assert.equal(paused,false);speaks++;latest=u;speaking=true;};
+synth.cancel=()=>{cancels++;speaking=false;pending=false;};
+synth.pause=()=>{paused=true;pauses++;};synth.resume=()=>{paused=false;resumes++;};
+voices.splice(0,voices.length,{lang:'en-US',localService:true},{lang:'ar-JO',localService:true});
+language='en';const controls=create(true);controls.update('one');
+const q=controls.add({role:'question',text:'هل تريد خشب البلوط؟',source:'fixture'});
+const [readQ,stopQ,pauseQ]=q.element.children,baseSpeaks=speaks;
+assert.equal(pauseQ.hidden,false);assert.equal(pauseQ.disabled,true);readQ.click();assert.equal(speaks,baseSpeaks+1);assert.equal(latest.lang,'ar-JO');
+const utterance=latest,oldTerminal=utterance.onend;
+assert.equal(pauseQ.disabled,false);pauseQ.click();assert.equal(pauses,1);assert.equal(paused,true);assert.equal(stopQ.disabled,false);assert.equal(readQ.disabled,true);assert.equal(pauseQ.attrs['aria-pressed'],'true');assert.equal(pauseQ.textContent,'Resume reply');
+assert.match(controls.element.children[2].textContent,/Reply paused/);
+pauseQ.click();assert.equal(paused,false);assert.equal(resumes,1);assert.equal(latest,utterance);assert.equal(speaks,baseSpeaks+1);assert.equal(pauseQ.attrs['aria-pressed'],'false');
+pauseQ.click();stopQ.click();assert.equal(paused,false);assert.equal(stopQ.disabled,true);assert.equal(pauseQ.disabled,true);assert.equal(speaks,baseSpeaks+1);
+readQ.click();oldTerminal();assert.equal(stopQ.disabled,false);pauseQ.click();controls.interrupt();assert.equal(paused,false);assert.equal(stopQ.disabled,true);assert.equal(speaks,baseSpeaks+2);
+controls.dispose();
+console.log('PASS native reply pause/resume in actual language, same utterance no replay, stop/interrupt while paused, stale terminal event ignored.');
+
+// A browser can accept speak() without ever playing, or omit onend. The
+// local reply remains in text; once stalled, audio never retries itself.
+const realSetTimeout=globalThis.setTimeout,realClearTimeout=globalThis.clearTimeout;
+let timers=new Map(),timerSeq=0;
+globalThis.setTimeout=(fn,ms)=>{assert.equal(ms,1000);const id=++timerSeq;timers.set(id,fn);return id;};
+globalThis.clearTimeout=id=>timers.delete(id);
+try{
+ const tick=()=>{assert.equal(timers.size,1);const [[id,fn]]=timers;timers.delete(id);fn();};
+ synth.speak=u=>{speaks++;latest=u;};speaking=false;pending=false;paused=false;
+ const watchdog=create(true);watchdog.update('one');
+ const auto=watchdog.element.children[1],initial=speaks;auto.click();
+ const silent=watchdog.add({role:'assistant',text:'The browser may not play this.',source:'fixture'});silent.announceNew();
+ const silentUtterance=latest,lateEnd=silentUtterance.onend;
+ for(let i=0;i<12;i++)tick();
+ assert.equal(timers.size,0);assert.equal(auto.attrs['aria-pressed'],'false');assert.equal(silent.element.children[1].disabled,true);assert.equal(silent.element.children[0].disabled,false);assert.match(watchdog.element.children[2].textContent,/Local playback unavailable/);
+ assert.equal(speaks,initial+1);
+ const next=watchdog.add({role:'assistant',text:'Visible next reply.',source:'fixture'});next.announceNew();assert.equal(speaks,initial+1);
+ // A real native speaking flag followed by silence without onend recovers idle.
+ synth.speak=u=>{speaks++;latest=u;speaking=true;};next.element.children[0].click();tick();
+ lateEnd();assert.equal(next.element.children[1].disabled,false);speaking=false;
+ tick();tick();tick();assert.equal(timers.size,0);assert.equal(next.element.children[1].disabled,true);assert.equal(speaks,initial+2);
+ // A paused reply does not time out or restart; Stop clears its watchdog.
+ next.element.children[0].click();next.element.children[2].click();for(let i=0;i<15;i++)tick();
+ assert.equal(next.element.children[1].disabled,false);assert.equal(speaks,initial+3);next.element.children[1].click();
+ assert.equal(timers.size,0);watchdog.dispose();
+}finally{globalThis.setTimeout=realSetTimeout;globalThis.clearTimeout=realClearTimeout;}
+console.log('PASS silent native playback timeout and missing end-event recovery, no retry or history replay, pause does not restart, stop clears watchdog.');

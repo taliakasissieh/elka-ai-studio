@@ -4,15 +4,27 @@
  * automatic listening or automatic submit. W3C Web Speech API local contract.
  */
 const localeFor=lang=>/^(en|en-US)$/i.test(String(lang))?'en-US':/^(ar|ar-JO)$/i.test(String(lang))?'ar-JO':null;
-const MAX_DRAFT=800, MAX_READY_AGE_MS=60000;
+const MAX_DRAFT=800, MAX_READY_AGE_MS=60000, START_TIMEOUT_MS=30000, LISTEN_TIMEOUT_MS=45000;
 export function createLocalDictation({onStatus=()=>{},onTranscript=()=>{},beforeStart=()=>false}={}){
  const w=globalThis.window, doc=w?.document||globalThis.document;
  const Recognition=w?.SpeechRecognition||w?.webkitSpeechRecognition;
- let disposed=false, epoch=0, recognition=null, grant=null, phase='idle';
+ let disposed=false, epoch=0, recognition=null, grant=null, phase='idle',deadline=null;
  const supported=()=>w?.isSecureContext===true&&typeof Recognition==='function'&&typeof Recognition.available==='function'&&!!Recognition.prototype&&'processLocally' in Recognition.prototype;
  const status=(state,detail)=>{if(!disposed){phase=state;onStatus(state,detail);}};
+ function clearDeadline(){if(deadline!==null){clearTimeout(deadline);deadline=null;}}
+ // Some engines fail to emit start/end/error. Never leave a microphone
+ // session running indefinitely, and never retry recognition automatically.
+ function armDeadline(token,ms,reason){
+  clearDeadline();
+  deadline=setTimeout(()=>{
+   if(disposed||epoch!==token||!recognition)return;
+   abort();status('error',reason);
+  },ms);
+  // A Node fixture must not be kept alive solely by a production watchdog.
+  deadline?.unref?.();
+ }
  function abort(){
-  ++epoch;grant=null;
+  clearDeadline();++epoch;grant=null;
   const old=recognition;recognition=null;
   if(old){
    old.onstart=old.onresult=old.onerror=old.onend=old.onnomatch=null;
@@ -58,7 +70,7 @@ export function createLocalDictation({onStatus=()=>{},onTranscript=()=>{},before
    if(r.lang!==locale||r.processLocally!==true||r.continuous!==false||r.interimResults!==false)throw Error('local configuration not retained');
    recognition=r;
    const current=()=>!disposed&&!doc?.hidden&&epoch===token&&recognition===r;
-   r.onstart=()=>{if(current())status('listening',locale);};
+   r.onstart=()=>{if(current()){armDeadline(token,LISTEN_TIMEOUT_MS,'speech-timeout');status('listening',locale);}};
    r.onresult=event=>{
     if(!current())return;
     const text=Array.from(event?.results||[]).filter(result=>result?.isFinal)
@@ -70,12 +82,12 @@ export function createLocalDictation({onStatus=()=>{},onTranscript=()=>{},before
     if(!disposed&&!doc?.hidden&&epoch===ended)onTranscript(text,{lang:locale,final:true});
    };
    r.onerror=()=>{if(current()){abort();status('error');}};
-   r.onnomatch=()=>{if(current()){abort();status('error');}};
-   r.onend=()=>{if(current()){abort();status('idle');}};
+   r.onnomatch=()=>{if(current()){abort();status('error','no-speech');}};
+   r.onend=()=>{if(current()){abort();status('error','no-speech');}};
    status('starting',locale);
    if(!current())return false;
    if(r.processLocally!==true){abort();status('error');return false;}
-   r.start();return true;
+   armDeadline(token,START_TIMEOUT_MS,'start-timeout');r.start();return true;
   }catch{
    if(!disposed&&epoch===token){abort();status('error');}
    return false;

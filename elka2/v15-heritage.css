@@ -613,3 +613,38 @@ body:has(#studio:not([hidden])) #heritage-header-start{display:none}
 .recorded-ai-card button{min-height:44px;margin-top:12px}
 .recorded-ai-note{font-size:13px!important;color:#6b5540}
 @media(max-width:650px){.recorded-ai-section{padding:25px 18px}.recorded-ai-card{padding:14px}.recorded-ai-card button{width:100%}}
+
+/* Quiet, premium Heritage interaction. Never animate measured model geometry,
+   camera motion, controls' layout, scrolling or progress that isn't real. */
+#studio #ai-panel .designer-user .designer-message-text{color:#fffaf1!important}
+#studio #ai-panel .designer-user .designer-message-role{color:#f2d7b2}
+#studio #ai-panel .designer-message:not(.designer-user):not(.designer-error) .designer-message-text{color:#30251c}
+#studio #ai-panel .designer-form>.designer-privacy{color:#5e4e3e}
+#studio #ai-panel .designer-guidance-body .designer-privacy{color:#5e4e3e}
+@media(max-width:1179px){
+ #studio .workspace-tabbar{border-radius:6px 6px 0 0;box-shadow:0 4px 10px #39281e09}
+ #studio .workspace-tabs button[aria-selected=true],#studio .workspace-quick-library[aria-pressed=true]{box-shadow:inset 0 -2px #805b33;background:#fff9ee;color:#38291d}
+ #studio #workspace-chat-content .designer-panel{padding-inline:11px}
+ #studio #workspace-chat-content :is(.designer-label,.designer-prompt,.designer-actions,.designer-review,.designer-guidance){scroll-margin-block:145px 85px}
+}
+@media(max-width:390px){
+ #studio .workspace-tabs button,#studio .workspace-quick-library{font-size:11px;gap:3px;padding-inline:3px}
+ #studio .workspace-quick-library svg{width:14px;height:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .heritage-nav button::after{transition:transform 150ms ease}
+ .heritage-nav button,.heritage-menu button,.heritage-header-start,.heritage-menu-open,.heritage-release-actions button,.heritage-prompt button,.heritage-quick button,.heritage-extended-starts button,.heritage-material-link,.heritage-footer button,#studio :is(.workspace-tabs,.workspace-left-tabs,.workspace-layout-options,.view-switch) button,#studio .workspace-quick-library{transition:background-color 180ms ease,border-color 180ms ease,color 180ms ease,box-shadow 180ms ease}
+ .heritage-menu[open]{animation:elka-menu-arrival 180ms cubic-bezier(.25,.7,.35,1) both}
+ @keyframes elka-menu-arrival{from{opacity:0}to{opacity:1}}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
+ .heritage-rooms>a img{transition:transform 300ms cubic-bezier(.2,.7,.3,1)}
+ .heritage-rooms>a:hover img{transform:scale(1.025)}
+ .heritage-swatches .heritage-material-link img{transition:filter 180ms ease}
+ .heritage-swatches .heritage-material-link:hover img{filter:brightness(1.035)}
+ .heritage-prompt button:hover,.heritage-release-actions button.primary:hover{box-shadow:0 3px 9px #39281e25}
+}
+@media(prefers-reduced-motion:reduce){
+ .heritage-nav button::after,.heritage-menu[open],.heritage-rooms>a img,.heritage-swatches .heritage-material-link img{animation:none!important;transition:none!important}
+ .heritage-rooms>a:hover img{transform:none!important}
+}

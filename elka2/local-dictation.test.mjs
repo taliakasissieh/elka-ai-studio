@@ -69,3 +69,32 @@ globalThis.window=makeWindow();
 const noConsent=createLocalDictation();assert.equal(await noConsent.check('en'),true);assert.equal(noConsent.start('en'),false);noConsent.dispose();
 assert.equal(starts,startCount);assert.equal(installs,0);
 console.log('PASS unsupported legacy/browser/insecure context and default-deny consent never query remote recognition or start microphone.');
+
+// Native engine stalls must fail closed even without a callback: no infinite
+// waiting-for-permission or listening, no hidden restart, no late transcript.
+const realSetTimeout=globalThis.setTimeout,realClearTimeout=globalThis.clearTimeout;
+let deadlines=new Map(),seq=0,timeoutDetails=[],timeoutTranscripts=[];
+globalThis.setTimeout=(fn,ms)=>{const id=++seq;deadlines.set(id,{fn,ms});return id;};
+globalThis.clearTimeout=id=>deadlines.delete(id);
+try{
+ class SilentRecognition extends Recognition {
+  start(){assert.equal(this.processLocally,true);starts++;}
+ }
+ globalThis.window=makeWindow(SilentRecognition);result='available';allow=true;retain=true;
+ const x=createLocalDictation({beforeStart:()=>true,onStatus:(s,d)=>timeoutDetails.push([s,d]),onTranscript:t=>timeoutTranscripts.push(t)});
+ const fire=(expectedMs)=>{const [[id,{fn,ms}]]=deadlines;assert.equal(deadlines.size,1);assert.equal(ms,expectedMs);deadlines.delete(id);fn();};
+ assert.equal(await x.check('en'),true);assert.equal(x.start('en'),true);
+ assert.equal(x.state(),'starting');const lateStart=current.onstart,lateResult=current.onresult;
+ fire(30000);assert.deepEqual(timeoutDetails.at(-1),['error','start-timeout']);assert.equal(current.onstart,null);assert.equal(deadlines.size,0);
+ lateStart();lateResult({results:[final]});assert.equal(timeoutTranscripts.length,0);assert.equal(x.start('en'),false);
+ assert.equal(await x.check('ar'),true);assert.equal(x.start('ar'),true);
+ current.onstart();assert.equal(x.state(),'listening');const late=current.onresult;
+ fire(45000);assert.deepEqual(timeoutDetails.at(-1),['error','speech-timeout']);assert.equal(current.onresult,null);
+ late({results:[final]});assert.equal(timeoutTranscripts.length,0);
+ assert.equal(await x.check('ar'),true);assert.equal(x.start('ar'),true);current.onstart();
+ current.onend();assert.deepEqual(timeoutDetails.at(-1),['error','no-speech']);assert.equal(deadlines.size,0);
+ assert.equal(await x.check('ar'),true);assert.equal(x.start('ar'),true);current.onstart();
+ current.onresult({results:[final]});assert.equal(deadlines.size,0);assert.equal(timeoutTranscripts.length,1);
+ x.dispose();assert.equal(deadlines.size,0);
+}finally{globalThis.setTimeout=realSetTimeout;globalThis.clearTimeout=realClearTimeout;}
+console.log('PASS stuck-native start and listening timeouts, silent end, cleared deadlines and stale callbacks, no restart.');

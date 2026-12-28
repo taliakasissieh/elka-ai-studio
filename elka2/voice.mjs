@@ -668,7 +668,7 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
   const Utterance = w?.SpeechSynthesisUtterance;
   const supported = typeof Recognition === 'function';
   let disposed = false, recognition = null, utterance = null;
-  let recognitionEpoch = 0, speechEpoch = 0, consentPending = false, speechPaused = false;
+  let recognitionEpoch = 0, speechEpoch = 0, consentPending = false, speechPaused = false, speechWatch = null;
 
   const status = (state, detail) => { if (!disposed) onStatus(state, detail); };
   function cancelRecognition() {
@@ -680,8 +680,11 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
       try { old.abort(); } catch { /* Already ended. */ }
     }
   }
+  function clearSpeechWatch() {
+    if(speechWatch!==null){clearTimeout(speechWatch);speechWatch=null;}
+  }
   function cancelSpeech() {
-    speechEpoch++;
+    clearSpeechWatch();speechEpoch++;
     const old = utterance, wasPaused=speechPaused||synthesis?.paused===true;
     utterance = null; speechPaused=false;
     if (old) {
@@ -788,11 +791,32 @@ export function createVoice({ onTranscript = () => {}, onStatus = () => {}, requ
       utterance = u;
       u.lang = voice.lang; u.voice = voice;
       const current = () => !disposed && utterance === u && speechEpoch === epoch;
-      u.onend = () => { if (current()) { if(speechPaused)cancelSpeech();else utterance=null; status('idle'); } };
-      u.onerror = event => { if (current()) { if(speechPaused)cancelSpeech();else utterance=null; status('error', event?.error || 'speech-error'); } };
+      let started=false,waitTicks=0,idleTicks=0;
+      u.onstart = () => { if(current())started=true; };
+      u.onend = () => { if (current()) { clearSpeechWatch();if(speechPaused)cancelSpeech();else utterance=null; status('idle'); } };
+      u.onerror = event => { if (current()) { clearSpeechWatch();if(speechPaused)cancelSpeech();else utterance=null; status('error', event?.error || 'speech-error'); } };
+      // Some native engines silently refuse autoplay or omit terminal events.
+      // Only inspect the device queue when both native flags are supported.
+      // Never retry playback, resubmit text, resume a paused reply, or use
+      // a remote voice. Leave the transcript usable if the device refuses.
+      const checkSpeech=()=>{
+        if(!current())return;
+        if(!speechPaused&&synthesis.paused!==true){
+          if(synthesis.speaking===true){started=true;idleTicks=0;}
+          else if(started&&synthesis.speaking===false&&synthesis.pending===false){
+            if(++idleTicks>=3){cancelSpeech();status('idle');return;}
+          }else idleTicks=0;
+          if(!started&&++waitTicks>=12){cancelSpeech();status('error','speech-start-timeout');return;}
+        }
+        watchSpeech();
+      };
+      const watchSpeech=()=>{
+        speechWatch=setTimeout(checkSpeech,1000);speechWatch?.unref?.();
+      };
       status('speaking', locale);
       if (!current()) return false;
       synthesis.speak(u);
+      if(current()&&typeof synthesis.speaking==='boolean'&&typeof synthesis.pending==='boolean')watchSpeech();
       return true;
     } catch {
       cancelSpeech(); status('error', 'speech-start'); return false;

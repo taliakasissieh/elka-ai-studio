@@ -306,14 +306,18 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
   const conversation=el('div','designer-conversation');conversation.setAttribute('role','log');conversation.setAttribute('aria-live','polite');conversation.setAttribute('aria-relevant','additions text');
   const contextNote=el('p','designer-context');contextNote.id=id+'-context';
   const form=el('form','designer-form'),label=el('label','designer-label'),prompt=el('textarea','designer-prompt');prompt.id=id+'-prompt';prompt.rows=4;prompt.maxLength=800;prompt.required=true;label.htmlFor=prompt.id;
-  const briefHint=el('p','designer-privacy');briefHint.id=id+'-brief-hint';const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id);
+  const briefHint=el('p','designer-privacy');briefHint.id=id+'-brief-hint';const privacy=el('p','designer-privacy');privacy.id=id+'-privacy';
   const examples=el('div','designer-examples'),examplesLabel=el('p','designer-examples-label'),exampleList=el('div','designer-example-list');examples.append(examplesLabel,exampleList);const exampleButtons=Array.from({length:3},()=>{const button=el('button','designer-example');button.type='button';exampleList.append(button);return button;});
   const scope=el('fieldset','designer-scope'),scopeLegend=el('legend');scope.append(scopeLegend);
   const makeCheck=(key)=>{const wrap=el('label','designer-checkbox'),box=el('input'),text=el('span');box.type='checkbox';box.name=key;wrap.append(box,text);scope.append(wrap);return {box,text};};
   const remove=makeCheck('allowRemove'),room=makeCheck('allowRoomChange');
-  const commandHint=el('p','designer-privacy');commandHint.id=id+'-commands';prompt.setAttribute('aria-describedby',briefHint.id+' '+privacy.id+' '+commandHint.id+' '+contextNote.id);
+  const commandHint=el('p','designer-privacy');commandHint.id=id+'-commands';
   const scopeHint=el('p','designer-scope-hint');scopeHint.id=id+'-scope-hint';scope.append(scopeHint);remove.box.setAttribute('aria-describedby',scopeHint.id);
-  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,contextNote,prompt,examples,briefHint,privacy,commandHint,scope,actions);
+  // Keep privacy and proposal scope in view. The optional, lengthy brief and exact-command help
+  // are still available in their original wording through a native keyboard-accessible disclosure.
+  const guidance=el('details','designer-guidance'),guidanceTitle=el('summary','designer-guidance-title'),guidanceBody=el('div','designer-guidance-body');guidanceTitle.id=id+'-guidance';guidanceBody.append(briefHint,commandHint);guidance.append(guidanceTitle,guidanceBody);
+  prompt.setAttribute('aria-describedby',contextNote.id+' '+privacy.id+' '+guidanceTitle.id);
+  const actions=el('div','designer-actions'),send=el('button','primary designer-request'),cancel=el('button','outline designer-stop');send.type='submit';cancel.type='button';actions.append(send,cancel);form.append(label,contextNote,prompt,examples,guidance,privacy,scope,actions);
   const actionCard=el('div','designer-action-card'),actionTitle=el('p','designer-action-title'),statusLine=el('p','designer-status');actionCard.append(actionTitle,statusLine);statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
   const reviewPanel=el('section','designer-review');reviewPanel.hidden=true;reviewPanel.setAttribute('aria-labelledby',id+'-review-title');
   const reviewTitle=el('h4');reviewTitle.id=id+'-review-title';const draftContext=el('p','designer-context'),budgetNote=el('p','designer-budget-note');const layoutNote=el('p','designer-layout-note');layoutNote.hidden=true;const explanation=el('p','designer-explanation'),price=el('p','designer-price'),editCount=el('p','designer-edit-count'),reviewNote=el('p','designer-review-note'),previewImage=el('img','designer-preview-image');
@@ -483,7 +487,9 @@ export function mountDesignerPanel({root=globalThis.document,getProject,getDesig
     if(disposed)return;
     dictation?.update(dictationKey());replyReader?.update(JSON.stringify([knownRevision,knownContext]));
     rootEl.dir=ar(lang())?'rtl':'ltr';
-    profileTitle.textContent=t('Your style preferences (optional)','تفضيلات أسلوبك (اختياري)');profileHint.textContent=t('Choose the look and priorities for this project. Retained during this design session; sent only with an authorized proposal. No social accounts or personal data are accessed.','اختر الأسلوب والأولويات لهذا المشروع. تُحفظ خلال جلسة التصميم وتُرسل فقط مع مقترح مصرح به. لا يتم الوصول لأي حسابات اجتماعية أو بيانات شخصية.');
+    rootEl.setAttribute('data-mode',mode); // truthful local presentation state, never an authorization signal
+    guidanceTitle.textContent=t('Design guidance & local commands','إرشادات التصميم والأوامر المحلية');
+    profileTitle.textContent=t('Your style preferences (optional)','تفضيلات أسلوبك (اختياري)');profileHint.textContent=t('Tell ELKA how you use this room, what you like, and how you want it to feel. These choices stay in this design session and are sent only with an authorized proposal. No social accounts or personal data are accessed.','أخبر إلكا كيف تستخدم هذه الغرفة وما الذي تحبه والإحساس الذي تريده فيها. تُحفظ اختياراتك خلال جلسة التصميم وتُرسل فقط مع مقترح مصرح به. لا يتم الوصول لأي حسابات اجتماعية أو بيانات شخصية.');
     const profileLocked=busy()||!!pending||!!localFinishReview||!projectOf(getProject);profileClear.textContent=t('Clear preferences','مسح التفضيلات');profileClear.disabled=profileLocked;for(const c of profileControls){c.label.textContent=t(...c.f.label);c.blank.textContent=t('Not specified','غير محدد');for(const x of c.options)x.o.textContent=t(x.en,x.arabic);c.select.disabled=profileLocked;}
     eyebrow.textContent=testOnly===true?t('TEST FIXTURE · NOT LIVE AI','اختبار محاكاة فقط · ليس ذكاءً اصطناعياً مباشراً'):t('ELKA · DESIGN STUDIO','إلكا · استوديو التصميم');
     title.textContent=t('ELKA AI Designer','مصمّم إلكا الذكي');

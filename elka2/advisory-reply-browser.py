@@ -10,14 +10,14 @@ def run(browser,origin):
  ctx,p,errors,external,failed=c.context(browser,origin)
  try:
   p.add_init_script("""(()=>{const f=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...args){if(['webgl','webgl2','experimental-webgl'].includes(t))return null;return f.call(this,t,...args)};
-  const a=window.__audio={spoken:[],cancels:0,mics:0,voices:[{lang:'en-US',localService:true},{lang:'ar-JO',localService:true},{lang:'en-US',localService:false}]},s={getVoices:()=>a.voices,speak(u){a.spoken.push({text:u.text,lang:u.lang,local:u.voice.localService});a.last=u;},cancel(){a.cancels++;},addEventListener(){},removeEventListener(){}};
+  const a=window.__audio={spoken:[],cancels:0,mics:0,pauses:0,resumes:0,voices:[{lang:'en-US',localService:true},{lang:'ar-JO',localService:true},{lang:'en-US',localService:false}]},s={paused:false,speaking:false,pending:false,getVoices:()=>a.voices,speak(u){this.speaking=true;a.spoken.push({text:u.text,lang:u.lang,local:u.voice.localService});a.last=u;},cancel(){a.cancels++;this.speaking=false;},pause(){a.pauses++;this.paused=true;},resume(){a.resumes++;this.paused=false;},addEventListener(){},removeEventListener(){}};
   Object.defineProperty(window,'speechSynthesis',{value:s,configurable:true});window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
   window.SpeechRecognition=window.webkitSpeechRecognition=class{constructor(){a.mics++;throw Error('NO MICROPHONE');}};
   if(navigator.mediaDevices)Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>{a.mics++;throw Error('NO MICROPHONE');}});})()""")
   p.reload(wait_until='domcontentloaded')
   c.tap(p,p.locator('[data-start=wardrobe]').first)
   if p.locator('#workspace-tab-chat').is_visible():c.tap(p,p.locator('#workspace-tab-chat'))
-  static=p.locator('.designer-panel');assert static.locator('.designer-prompt').is_disabled()
+  static=p.locator('.designer-panel');assert static.locator('.designer-prompt').is_enabled() and static.locator('button[type=submit]').is_disabled()
   assert static.locator('.reply-read').count()==0
   assert static.locator('.reply-auto').get_attribute('aria-pressed')=='false' and static.locator('.reply-auto').is_disabled()
   # Isolated actual mounted panel from the exact packaged implementation; no real service.
@@ -44,10 +44,14 @@ def run(browser,origin):
   assert 'Test advisory — not live AI' in first.inner_text()
   assert 'Warm timber can soften the contrast with the room.' in first.inner_text()
   assert 'No design or estimate changed' in panel.locator('.designer-status').inner_text()
-  assert panel.locator('.designer-review').is_hidden()
+  assert all(x.is_hidden() for x in panel.locator('.designer-review').all())
   assert p.evaluate('__fixture.unchanged()&&__fixture.prepares===0&&__fixture.applies===0&&__audio.spoken.length===0')
   c.tap(p,first.locator('.reply-read'));assert first.locator('.reply-stop').is_enabled()
   assert p.evaluate("__audio.spoken.length===1&&__audio.spoken[0].text==='Warm timber can soften the contrast with the room.'&&__audio.spoken[0].local===true&&__audio.spoken[0].lang==='en-US'")
+  c.tap(p,first.locator('.reply-pause'));assert first.locator('.reply-pause').get_attribute('aria-pressed')=='true'
+  assert first.locator('.reply-stop').is_enabled() and p.evaluate('__audio.pauses===1&&__audio.spoken.length===1')
+  c.tap(p,first.locator('.reply-pause'));assert first.locator('.reply-pause').get_attribute('aria-pressed')=='false'
+  assert p.evaluate('__audio.resumes===1&&__audio.spoken.length===1') # exact same native utterance
   c.tap(p,first.locator('.reply-stop'));assert first.locator('.reply-stop').is_disabled()
   c.tap(p,first.locator('.reply-read'));c.tap(p,panel.locator('.reply-mute'));assert first.locator('.reply-read').is_disabled()
   assert first.locator('.reply-stop').is_disabled() and panel.locator('.reply-mute').get_attribute('aria-pressed')=='true'
@@ -74,13 +78,13 @@ def run(browser,origin):
   c.tap(p,auto);assert auto.get_attribute('aria-pressed')=='true'
   prompt.fill('هل هذا مناسب؟');c.tap(p,send)
   p.wait_for_function("__fixture.requests.length===3 && document.querySelector('.designer-status').textContent.includes('لم يُطبّق')")
-  assert panel.locator('.designer-message.designer-advisory').count()==2 and panel.locator('.designer-review').is_hidden()
+  assert panel.locator('.designer-message.designer-advisory').count()==2 and all(x.is_hidden() for x in panel.locator('.designer-review').all())
   assert p.evaluate('__fixture.unchanged()&&__fixture.applies===0&&__fixture.prepares===0&&__audio.spoken.length===4&&__audio.mics===0')
   assert not errors and not external and not failed,(errors,external,failed)
   print('PASS',c.ENGINE,c.WIDTH,'actual test-only advisory DOM EN/AR, auth/consent, bounded followup context, mutually exclusive fail-closed result, exact model/quote unchanged, explicit session-only new-reply auto-read opt-in, no history replay, Stop/Mute/off/local-only guard, mock local EN/AR no real audio/mic/provider',flush=True)
  finally:ctx.close()
 if __name__=='__main__':
  with c.a.serve(DIST) as origin,sync_playwright() as pw:
-  b=pw.webkit.launch() if c.ENGINE=='webkit' else pw.chromium.launch(executable_path='/tmp/chromium',args=['--disable-dev-shm-usage','--disable-gpu'])
+  b=pw.webkit.launch() if c.ENGINE=='webkit' else pw.chromium.launch(executable_path=os.environ.get('CHROMIUM','/tmp/chromium'),args=['--disable-dev-shm-usage','--disable-gpu','--no-sandbox'])
   try:run(b,origin)
   finally:b.close()

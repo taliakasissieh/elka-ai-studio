@@ -1171,16 +1171,18 @@ const profileBefore=projectRevision(profileProject);
 styleChoice('style').value='warm-contemporary';styleChoice('style').handlers.change();
 styleChoice('palette').value='walnut-ivory';styleChoice('palette').handlers.change();
 styleChoice('fronts').value='solid';styleChoice('fronts').handlers.change();
+styleChoice('dailyUse').value='hosting';styleChoice('dailyUse').handlers.change();
+styleChoice('atmosphere').value='cozy';styleChoice('atmosphere').handlers.change();
 assert.equal(profileCalls.length,0);assert.equal(projectRevision(profileProject),profileBefore);
 await profilePanel.refreshStatus();
 profilePanel.setDraftText('What materials would suit this room?');await byClass(profilePanel,'designer-form').submit();
-assert.deepEqual(profileCalls[0].designContext.styleProfile,{style:'warm-contemporary',palette:'walnut-ivory',fronts:'solid'});
+assert.deepEqual(profileCalls[0].designContext.styleProfile,{style:'warm-contemporary',palette:'walnut-ivory',fronts:'solid',dailyUse:'hosting',atmosphere:'cozy'});
 profilePanel.setDraftText('What should we keep as a contrast?');await byClass(profilePanel,'designer-form').submit();
 assert.deepEqual(profileCalls[1].designContext.styleProfile,profileCalls[0].designContext.styleProfile);
 assert.equal(projectRevision(profileProject),profileBefore);
 profileLang='ar';profilePanel.setLanguage();assert.match(byClass(profilePanel,'designer-style-clear').textContent,/مسح/);
 profileProject=newProject('bedroom');profilePanel.refreshProject();
-assert.equal(styleChoice('style').value,'');assert.equal(styleChoice('palette').value,'');assert.equal(styleChoice('fronts').value,'');
+assert.equal(styleChoice('style').value,'');assert.equal(styleChoice('palette').value,'');assert.equal(styleChoice('fronts').value,'');assert.equal(styleChoice('dailyUse').value,'');assert.equal(styleChoice('atmosphere').value,'');
 profilePanel.setDraftText('How could we coordinate this room?');await byClass(profilePanel,'designer-form').submit();
 assert.equal(profileCalls[2].designContext?.styleProfile,undefined);
 profilePanel.dispose();
@@ -1219,3 +1221,23 @@ diagnosticPanel.dispose();
  await send();assert.match(text(),/A lighter finish calms the room\./);assert.match(text(),/Part of the model’s explanation was left out/);
  assert.ok(!text().includes('PRIVATE'));panel.dispose();
 }
+
+// The optional long help stays accessible, with privacy and proposal scope
+// always outside it. Changing language and disclosure state never sends a request.
+let helpLanguage='en',helpRequests=0;
+const helpPanel=mountDesignerPanel({root:doc,getProject:()=>newProject('kitchen'),getLanguage:()=>helpLanguage,testOnly:true,service:{status:async()=>status(),proposal:async()=>{helpRequests++;throw Error('Help must not request');}},onHistory:()=>true});
+const help=byClass(helpPanel,'designer-guidance'),helpTitle=byClass(helpPanel,'designer-guidance-title'),helpBody=byClass(helpPanel,'designer-guidance-body'),helpForm=byClass(helpPanel,'designer-form'),helpPrompt=byClass(helpPanel,'designer-prompt'),helpScope=byClass(helpPanel,'designer-scope'),helpActions=byClass(helpPanel,'designer-actions');
+const privateNotice=helpForm.children.find(n=>n.id?.endsWith('-privacy'));
+assert.equal(help.tag,'details');assert.equal(helpTitle.tag,'summary');assert.equal(help.open,undefined);
+assert.match(helpTitle.textContent,/Design guidance & local commands/);
+assert.equal(helpBody.children.length,2);
+assert.match(helpBody.children[0].textContent,/Include room dimensions/);
+assert.match(helpBody.children[1].textContent,/Exact supported local commands/);
+assert.match(privateNotice.textContent,/Do not enter names/);
+assert.ok(helpForm.children.includes(privateNotice)&&helpForm.children.includes(helpScope));
+assert.ok(helpForm.children.indexOf(help)<helpForm.children.indexOf(privateNotice)&&helpForm.children.indexOf(helpScope)<helpForm.children.indexOf(helpActions));
+assert.ok(helpPrompt.attrs['aria-describedby'].split(' ').includes(privateNotice.id));
+assert.ok(helpPrompt.attrs['aria-describedby'].split(' ').includes(helpTitle.id));
+assert.equal(byClass(helpPanel,'designer-request').disabled,true);assert.equal(helpRequests,0);
+help.open=true;helpLanguage='ar';helpPanel.setLanguage();assert.equal(helpPanel.dir,'rtl');assert.match(helpTitle.textContent,/الأوامر المحلية/);assert.match(privateNotice.textContent,/لا تُدخل أسماء/);assert.equal(help.open,true);assert.equal(helpRequests,0);
+console.log('PASS compact guidance disclosure preserves bilingual reference, visible privacy/scope, accessible descriptions and default-off request state.');

@@ -43,6 +43,18 @@ def run(browser,width,height,lang):
  assert page.evaluate('window.__dict.last.processLocally')==True
  page.evaluate("""()=>{const result=[{transcript:'Local design draft'}];result.isFinal=true;window.__dict.last.onresult({results:[result]})}""")
  assert page.locator('#dictation-transcript').input_value()=='Local design draft'
+ # Dictation language is independent of interface language and appends
+ # exactly one final phrase to the editable draft, never submits it.
+ page.locator('#dictation-language').select_option('en' if lang=='ar' else 'ar')
+ assert page.locator('#dictation-transcript').input_value()=='Local design draft'
+ assert page.locator('#dictation-start').is_disabled()
+ page.locator('#dictation-check').click();page.wait_for_function("document.querySelector('#local-dictation').dataset.dictationState==='ready'")
+ assert page.evaluate('window.__dict.options')=={'langs':['en-US' if lang=='ar' else 'ar-JO'],'processLocally':True}
+ page.locator('#dictation-start').click()
+ page.evaluate("""()=>{const r=[{transcript:'مع رفوف'}];r.isFinal=true;const callback=window.__dict.last.onresult;callback({results:[r]});callback({results:[r]})}""")
+ assert page.locator('#dictation-transcript').input_value()=='Local design draft مع رفوف'
+ assert page.locator('.designer-prompt').input_value()=='' and page.locator('.designer-request').is_disabled()
+ page.locator('#dictation-language').select_option('auto')
  page.locator('#dictation-transcript').fill('Edited local draft')
  page.locator('#dictation-use').click()
  assert page.locator('.designer-prompt').input_value()=='Edited local draft' and page.locator('.designer-request').is_disabled()
