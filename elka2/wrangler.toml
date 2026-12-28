@@ -21,6 +21,8 @@ ELKA2_QWEN_BENCHMARK_APPROVED = "false"
 ELKA2_GPT_OSS_COMPATIBILITY_APPROVED = "false"
 # Separate adult-approved native living-room review; never a retry of the older experiment.
 ELKA2_GPT_NATIVE_REVIEW_APPROVED = "false"
+# Ordinary adult-only studio authorization; not enabled by deployment.
+ELKA2_GPT_STUDIO_APPROVED = "false"
 
 [ai]
 binding = "ELKA2_AI"

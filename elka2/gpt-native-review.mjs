@@ -3,6 +3,7 @@
 // routes. The original GPT-OSS Responses compatibility allowance is untouched.
 import {proposalContract} from './ai-contract.mjs';
 import {projectRevision} from './ai.mjs';
+import {finalGptChatText} from './gpt-oss-chat.mjs';
 import {GPT_OSS_MODEL} from './gpt-oss-responses.mjs';
 const fail=()=>{throw Object.assign(new Error('invalid_response'),{code:'invalid_response'});};
 const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
@@ -25,8 +26,7 @@ export function prepareNativeReview(){
 export function validateNativeReview(raw){
  // Exact response shape for this offline candidate. No extraction from
  // markdown, invisible reasoning, arbitrary tool names, or unbounded data.
- if(!plain(raw)||raw.error||typeof raw.response!=='string'||bytes(raw.response)>6000)fail();
- let a;try{a=JSON.parse(raw.response);}catch{fail();}
+ let a;try{a=JSON.parse(finalGptChatText(raw,{maxBytes:6000,legacyFixture:true}));}catch{fail();}
  if(!exact(a,['edits','explanation'])||typeof a.explanation!=='string'||!a.explanation.trim()||a.explanation.length>240||
  !Array.isArray(a.edits)||a.edits.length!==1)fail();
  const edit=a.edits[0];

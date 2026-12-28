@@ -33,3 +33,29 @@ test('rejects malformed, extra or unsafe content with no mutation of the base pr
  for(const v of wrong)assert.throws(()=>validateNativeReview(v),/invalid_response/);
  assert.equal(prepareNativeReview().baseRevision,revision);
 });
+
+const chat=(final=JSON.stringify(answer()))=>({id:'chatcmpl-fixture',object:'chat.completion',model:'@cf/openai/gpt-oss-120b',choices:[{index:0,message:{role:'assistant',content:final,reasoning_content:'NEVER EXPOSE REASONING',refusal:null,tool_calls:null},finish_reason:'stop'}],usage:{prompt_tokens:1200,completion_tokens:70,total_tokens:1270}});
+for(const finish of ['oak','charcoal'])test('documented Chat Completions final content resolves exact synthetic design '+finish,()=>{
+ const r=validateNativeReview(chat(JSON.stringify(answer(finish))));
+ assert.equal(r.review.project.pieces[1].finish,finish);
+ assert.equal(r.review.project.pieces[0].finish,'oak');
+ assert.deepEqual(r.review.estimate,estimate(r.review.project));
+ assert.equal(r.review.requiresApproval,true);
+ assert.ok(!JSON.stringify(r).includes('NEVER EXPOSE REASONING'));
+});
+test('Chat Completions rejects ambiguous, interrupted, unsafe or non-final native outputs',()=>{
+ const invalid=[
+  r=>{r.response=JSON.stringify(answer());},r=>{r.choices=[];},r=>{r.choices.push(r.choices[0]);},
+  r=>{r.choices[0].index=1;},r=>{r.choices[0].finish_reason='length';},
+  r=>{r.choices[0].finish_reason='content_filter';},r=>{r.choices[0].finish_reason='tool_calls';},
+  r=>{r.choices[0].message.role='user';},r=>{r.choices[0].message.content=null;},
+  r=>{r.choices[0].message.refusal='refused';},r=>{r.choices[0].message.tool_calls=[{id:'unexpected'}];},
+  r=>{r.choices[0].message.function_call={name:'unexpected'};},
+  r=>{r.choices[0].message.content=JSON.stringify({...answer(),price:0});},
+  r=>{r.choices[0].message.content=JSON.stringify(answer('unsupported'));},
+  r=>{r.choices[0].message.content='x'.repeat(6001);},r=>{r.error='error';}
+ ];
+ for(const change of invalid){const raw=chat();change(raw);assert.throws(()=>validateNativeReview(raw),/invalid_response/);}
+ const reasoningOnly=chat(null);reasoningOnly.choices[0].message.reasoning_content=JSON.stringify(answer());
+ assert.throws(()=>validateNativeReview(reasoningOnly),/invalid_response/);
+});
