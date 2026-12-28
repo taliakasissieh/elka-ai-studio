@@ -76,7 +76,7 @@ test('unsafe or incomplete replies still fail closed and now name the exact chec
   [reply(good,r=>{delete r.usage;}),'token_accounting'],
   [reply(good,r=>{r.usage=usage(GPT_MAX_OUTPUT_TOKENS+1);}),'token_accounting'],
   [{response:PRIVATE,usage:usage()},'response_envelope'],
-  [reply({...good,edits:edits(13)}),'proposal_validation','edit_count'],
+  [reply({...good,edits:edits(33)}),'proposal_validation','edit_count'],
   [reply({...good,edits:[{op:'update',id:'component-99',patch:{finish:'white'}}]}),'proposal_validation','unknown_component'],
   [reply({...good,edits:edits(1,'gold')}),'proposal_validation','unsupported_finish'],
   [reply({...good,edits:edits(1,p.pieces[0].finish)}),'proposal_validation','no_change'],
@@ -147,4 +147,60 @@ test('reviewed adapter refuses mixed, explicitly blocked or incomplete native en
  for(const data of [{...good,unknown:null},{...good,edits:[{op:'update',id:'component-1',patch:{finish:'white',unknown:null}}]}]){
   const r=await once(reply(data));assert.equal(r.status,502);assert.equal(r.body.diagnostic,'proposal_validation');assert.equal(r.body.detail.reason,'edit_fields');assert.equal(r.body.proposal,undefined);
  }
+});
+
+test('single coordinated palette changes eighteen selected kitchen components, preserving locked island and appliances',async()=>{
+ const p=planOptions({kind:'kitchen',w:6500,d:5000,h:2700,style:'warm'}).find(o=>o.id==='island').project;
+ assert.equal(p.pieces.length,21);
+ const chosen=p.pieces.flatMap((piece,i)=>['fridge','dishwasher','island'].includes(piece.type)?[]:[{op:'update',id:'component-'+(i+1),patch:{finish:piece.type==='wall'?'white':piece.finish==='walnut'?'sand':'walnut'}}]);
+ assert.equal(chosen.length,18);
+ const raw=reply({edits:chosen,explanation:'Ivory uppers lighten the perimeter while rich timber anchors the cabinetry and softer sand balances tall storage.'});
+ const s=await studio(()=>raw);
+ try{
+  const r=await s.propose(p,'Coordinate finishes throughout the cabinetry. Preserve the island, refrigerator, dishwasher and room geometry.');
+  assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(s.calls.length,1);assert.equal(r.body.remaining,2);
+  assert.equal(s.calls[0].tools[0].function.parameters.properties.edits.maxItems,32);
+  assert.match(s.calls[0].messages[0].content,/up to thirty-two unique existing-component update edits/i);
+  assert.equal(r.body.review.editCount,18);assert.equal(r.body.review.requiresApproval,true);
+  const next=r.body.review.project;assert.deepEqual(next.room,p.room);assert.equal(next.pieces.length,p.pieces.length);
+  for(const [i,piece] of p.pieces.entries()){
+   const e=chosen.find(x=>x.id==='component-'+(i+1));assert.deepEqual(next.pieces[i],e?{...piece,finish:e.patch.finish}:piece);
+   if(e)assert.notEqual(next.pieces[i].finish,piece.finish);
+  }
+  assert.deepEqual(estimate(next),r.body.review.estimate);
+  assert.deepEqual(approveProposal(p,r.body.proposal,r.body.review).project,next);
+  assert.equal(projectRevision(p),r.body.review.baseRevision);
+ }finally{s.close();}
+});
+test('extended palette scope fails closed for duplicate targets, any geometry field, room changes, and extra fields',async()=>{
+ const p=planOptions({kind:'kitchen',w:6500,d:5000,h:2700,style:'warm'}).find(o=>o.id==='island').project;
+ const palette=edits(13);
+ for(const changed of [
+  [...palette.slice(0,12),palette[0]],
+  [...palette.slice(0,12),{...palette[12],patch:{finish:'white',x:0}}],
+  [...palette.slice(0,12),{op:'room',patch:{w:6600}}],
+  [...palette.slice(0,12),{...palette[12],unexpected:true}],
+  [...palette.slice(0,12),{op:'update',id:'component-99',patch:{finish:'white'}}],
+  edits(33)
+ ]){
+  const result=await once(reply({edits:changed,explanation:good.explanation}),p);
+  assert.equal(result.status,502,JSON.stringify(result.body));assert.equal(result.body.proposal,undefined);assert.equal(result.body.remaining,2);
+ }
+});
+
+test('GPT receives user-selected daily use, atmosphere and real palette-role groups before validating exact edits',async()=>{
+ const p=kitchen(),profile={dailyUse:'hosting',atmosphere:'cozy',style:'warm-contemporary',palette:'walnut-ivory'},before=projectRevision(p);
+ const s=await studio(()=>reply(good));
+ try{
+  const r=await s.propose(p,'Make this fictional kitchen welcoming for hosting, with a cozy timber palette and only the requested edits.',{designContext:{styleProfile:profile}});
+  assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(s.calls.length,1);
+  const context=JSON.parse(s.calls[0].messages[0].content.split('\nMeasured design: ')[1]);
+  assert.deepEqual(context.designContext.stylePreferences.choices,profile);
+  assert.match(context.designContext.stylePreferences.dailyUseDirection,/gathering/);
+  assert.match(context.designContext.stylePreferences.atmosphereDirection,/warm existing timber/);
+  assert.equal(context.compositionBrief.directions.length,3);
+  assert.ok(context.compositionBrief.currentFinishGroups.baseWork);
+  assert.ok(Buffer.byteLength(JSON.stringify(s.calls[0]))<=48000);
+  assert.equal(projectRevision(p),before);assert.deepEqual(r.body.review.project.room,p.room);
+ }finally{s.close();}
 });

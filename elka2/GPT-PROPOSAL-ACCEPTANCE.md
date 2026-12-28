@@ -64,3 +64,19 @@ Rollback: `git revert` the commit. No data, storage or migration is involved.
 - A longer answer could reach the existing 45-second timeout.
 - A request to change more than twelve components needs a follow-up request.
 - Cabinet Vision compatibility and manufacturing readiness remain unverified.
+
+## Follow-up: coordinated finish-only proposals (offline candidate)
+
+An existing-room palette may now include up to 32 unique component updates,
+each changing only the finish field. Ordinary edits and selected-layout
+refinements stay capped at 12; duplicate targets, geometry changes, unsupported
+fields and out-of-catalogue materials are rejected. All checks and explicit
+review remain authoritative. The expanded allowance does not spend another
+provider request.
+
+An injected fixture for a 6,500 × 5,000 mm kitchen changed 18 cabinet finishes
+and preserved the island, fridge, dishwasher, dimensions and all geometry.
+Canonical provisional furniture subtotal: 7,122.60 → 6,931.33 JOD. This proves
+the proposal and pricing path, not actual live GPT reasoning. No deployment,
+model calls, quota modification or account setting changes. 814 full tests,
+100 focused tests and 92 packaged asset checks passed.

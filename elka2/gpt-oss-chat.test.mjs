@@ -12,7 +12,7 @@ test('offline Chat Completions wire carries exact server-owned schema and measur
  assert.deepEqual(Object.keys(req).sort(),['max_tokens','messages','parallel_tool_calls','stream','temperature','tool_choice','tools']);
  assert.equal(req.max_tokens,GPT_MAX_OUTPUT_TOKENS);assert.equal(req.stream,false);
  const sys=req.messages[0].content;
- assert.equal(req.reasoning_effort,undefined);const sent=structuredClone(req.tools);for(const v of Object.values(sent[0].function.parameters.properties)){assert.ok(v.description);delete v.description;delete v.maxItems;delete v.maxLength;}assert.deepEqual(sent,[c.tool]);assert.equal(req.tool_choice,'required');assert.equal(req.parallel_tool_calls,false);assert.ok(sys.includes('Return exactly one propose_design function call'));assert.deepEqual(req.messages[1],messages[1]);
+ assert.equal(req.reasoning_effort,undefined);const sent=structuredClone(req.tools);for(const v of Object.values(sent[0].function.parameters.properties)){assert.ok(v.description);delete v.description;delete v.maxLength;}assert.deepEqual(sent,[c.tool]);assert.equal(req.tool_choice,'required');assert.equal(req.parallel_tool_calls,false);assert.ok(sys.includes('Return exactly one propose_design function call'));assert.deepEqual(req.messages[1],messages[1]);
  assert.throws(()=>gptOssChatRequest({messages,tools:[c.tool,{type:'web_search'}]}),/invalid_response/);
 });
 test('normal studio final content becomes only the internal proposal envelope, not an external tool or approval',()=>{

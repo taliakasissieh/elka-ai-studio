@@ -32,3 +32,29 @@ test('style profile remains advisory and cannot override canonical measured geom
  assert.equal(approveProposal(p,r.envelope,r.review).project.pieces[0].finish,'white');
  for(const bad of [{styleProfile:{}},{styleProfile:{palette:'unsupported'}},{styleProfile:{style:'warm-contemporary',instagram:'abc'}}])assert.throws(()=>validateDesignContext(p,bad));
 });
+
+test('daily use and desired atmosphere are deliberate non-sensitive taste preferences',()=>{
+ const profile={dailyUse:'hosting',atmosphere:'cozy',style:'warm-contemporary',palette:'walnut-ivory'};
+ const c=styleProfileContext(profile);
+ assert.deepEqual(c.choices,profile);
+ assert.match(c.dailyUseDirection,/gathering zones/);
+ assert.match(c.atmosphereDirection,/warm existing timber/);
+ assert.match(c.instruction,/not inferred identity, mental health, demographics/);
+ for(const bad of [{dailyUse:'psychological profile'},{atmosphere:'mental disorder'},{personality:'introvert'},{socialProfile:'private'},{dailyUse:'hosting',instagram:'private'}])assert.throws(()=>normalizeStyleProfile(bad));
+ const p=newProject('living'),context=proposalContract(p,{}, {styleProfile:profile}).context;
+ assert.deepEqual(context.designContext.stylePreferences.choices,profile);
+ assert.equal(context.compositionBrief.directions.length,3);
+});
+test('composition guidance has three distinct room-specific directions and exactly the actual finish groups',()=>{
+ for(const kind of ['kitchen','wardrobe','dressing','bedroom','living','dining','office','entryway','laundry']){
+   const p=newProject(kind),c=proposalContract(p).context,brief=c.compositionBrief;
+   assert.equal(brief.directions.length,3,kind);
+   assert.equal(new Set(brief.directions.map(x=>x.en)).size,3);
+   assert.ok(brief.directions.every(x=>x.ar&&x.aim));
+   const rows=Object.values(brief.currentFinishGroups).flatMap(group=>Object.entries(group).flatMap(([finish,ids])=>ids.map(id=>[id,finish])));
+   assert.equal(rows.length,p.pieces.length);
+   assert.deepEqual(Object.fromEntries(rows),Object.fromEntries(p.pieces.map((x,i)=>['component-'+(i+1),x.finish])));
+   assert.ok(!JSON.stringify(brief).includes(p.id));
+   assert.match(brief.instruction,/not permission to edit/);
+ }
+});

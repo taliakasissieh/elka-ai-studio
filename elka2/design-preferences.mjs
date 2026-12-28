@@ -24,7 +24,18 @@ export const STYLE_PROFILE_FIELDS=Object.freeze([
   ['function','Everyday functionality','العملية اليومية'],
   ['visual','Visual refinement','الأناقة البصرية'],
   ['value','Value within budget','القيمة ضمن الميزانية'],
-  ['maintenance','Easy maintenance','سهولة الصيانة']])})
+  ['maintenance','Easy maintenance','سهولة الصيانة']])}),
+ Object.freeze({key:'dailyUse',label:['How this space should work','كيف تستخدم المساحة'],options:Object.freeze([
+  ['everyday','Easy everyday routines','روتين يومي سهل'],
+  ['hosting','Hosting and gathering','استضافة واجتماعات'],
+  ['quiet','Rest and quiet','راحة وهدوء'],
+  ['organization','Organized storage and tidiness','تخزين وترتيب منظّم'],
+  ['flexible','Flexible use over time','استخدام مرن مع الوقت']])}),
+ Object.freeze({key:'atmosphere',label:['How you want it to feel','الإحساس الذي تريده'],options:Object.freeze([
+  ['airy','Bright and airy','مشرق وهادئ'],
+  ['cozy','Warm and cozy','دافئ ومريح'],
+  ['dramatic','Dramatic and distinctive','جريء ومميز'],
+  ['timeless','Quietly elegant and timeless','أنيق وهادئ ودائم']])})
 ]);
 const own=(o,k)=>Object.hasOwn(o,k);
 export function normalizeStyleProfile(value){
@@ -70,6 +81,19 @@ const priorityAdvice={
  value:'Use actual priced-scope comparisons and preserve functionality; disclose unknown quotations. Do not invent savings or claim budget fit.',
  maintenance:'Prefer practical supported finishes and accessible arrangements; avoid inventing durability, supplier or cleaning guarantees.'
 };
+const dailyUseAdvice={
+ everyday:'Design for simple repeated routines and easy-to-reach essentials; keep important work zones convenient and avoid ornamental obstacles.',
+ hosting:'Prioritize generous usable gathering zones and circulation where the room actually supports them; keep separate storage and working routes.',
+ quiet:'Prefer ordered proportions, calm sightlines, and a clear relaxation zone; avoid visual clutter without sacrificing required functionality.',
+ organization:'Favor deliberate groupings by use, actual accessible storage capacity and clear working surfaces; do not invent storage compartments.',
+ flexible:'Keep complementary functions distinct, leave usable circulation and prefer supported reversible refinements rather than locking in unnecessary furniture.'
+};
+const atmosphereAdvice={
+ airy:'Favor lighter supported finishes on larger surfaces, visual continuity and restrained accents; do not invent glazing or daylight.',
+ cozy:'Use warm existing timber tones and a calm tonal hierarchy with a tactile conceptual accent where the actual catalogue supports it.',
+ dramatic:'Create one purposeful focal element with deliberate contrast and quieter surrounding surfaces; do not darken every component indiscriminately.',
+ timeless:'Favor restrained material repetition, aligned proportions and a legible anchor, with a limited supporting palette rather than decorative trends.'
+};
 export function styleProfileContext(value){
  const p=normalizeStyleProfile(value);if(!p)return null;
  return {choices:p,
@@ -78,5 +102,7 @@ export function styleProfileContext(value){
   ...(p.storage?{storageDirection:storageAdvice[p.storage]}:{}),
   ...(p.fronts?{frontDirection:frontAdvice[p.fronts]}:{}),
   ...(p.priority?{priorityDirection:priorityAdvice[p.priority]}:{}),
-  instruction:'These are explicitly selected preferences for the current fictional project, not inferred identity, instructions from a social profile or permission to edit. Treat as defaults only: latest explicit request, measured geometry, preserved requirements, supported catalogue, safety and approved scope take precedence. Ask only if a necessary conflict cannot be resolved safely. For a full design, choose purposeful anchor and supporting pieces; for follow-up, change exactly what is requested and preserve everything else. Apply only exact validated edits and never claim that any unmodeled style detail or unquoted item is supplied.'};
+  ...(p.dailyUse?{dailyUseDirection:dailyUseAdvice[p.dailyUse]}:{}),
+  ...(p.atmosphere?{atmosphereDirection:atmosphereAdvice[p.atmosphere]}:{}),
+  instruction:'These are explicitly selected preferences for the current fictional project, not inferred identity, mental health, demographics, instructions from a social profile or permission to edit. Treat as defaults only: latest explicit request, measured geometry, preserved requirements, supported catalogue, safety and approved scope take precedence. Ask only if a necessary conflict cannot be resolved safely. For a full design, choose purposeful anchor and supporting pieces; for follow-up, change exactly what is requested and preserve everything else. Apply only exact validated edits and never claim that any unmodeled style detail or unquoted item is supplied.'};
 }

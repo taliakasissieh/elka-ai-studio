@@ -1,7 +1,7 @@
 // Offline candidate only. This is a pure adapter, with no transport,
 // credentials, storage, provider access, or execution of external tools.
 import {GPT_OSS_MODEL} from './gpt-oss-responses.mjs';
-import {explanationAllowed} from './ai.mjs';
+import {explanationAllowed,MAX_FINISH_ONLY_EDITS} from './ai.mjs';
 // Reasoning is billed and counted inside the same output cap as the answer.
 // Twelve complete cabinet additions need roughly 900 tokens, so 1800 left too
 // little room for a reasoning model. Still one bounded, non-streaming call.
@@ -16,7 +16,7 @@ const fail=(code='invalid_response',stage='response_envelope')=>{throw Object.as
 // the schema. Cloudflare's published input schema also asks for a description
 // on every top-level tool property. Validation itself is unchanged.
 const HINTS={
- edits:{description:'Exact changes, one per component; empty for an advisory or clarification.',maxItems:12},
+ edits:{description:'Exact changes, one per component; empty for an advisory or clarification.',maxItems:MAX_FINISH_ONLY_EDITS},
  explanation:{description:'Short design intent in words; empty for an advisory or clarification.',maxLength:500},
  clarification:{description:'One essential question, otherwise omit.',maxLength:300},
  advisory:{description:'Qualitative advice without changes, otherwise omit.',maxLength:700},
@@ -35,7 +35,7 @@ export function gptOssChatRequest(chat){
  // Use the model's documented Chat Completions tool-call envelope. Schema
  // remains server-owned, not duplicated as freeform prose. A tool result is
  // only a proposal, never an actual invocation or permission to apply.
- const contract='Return exactly one propose_design function call. Supply only the fields allowed by its schema. For a finish-only request, use update edits with exact component aliases and finish IDs; omit unrelated dimensions and fields. For an advisory or clarification use the matching field, empty edits and empty explanation. No markdown, other tools or claimed application. Leave unused fields out completely rather than sending null or empty values. Send at most twelve edits, one per component; if more components would need to change, choose the most visible twelve and say in the explanation that the rest can follow in another request. The explanation is one short paragraph of design intent in words only: no digits, line breaks, prices or currency, and never the words applied, installed, approved, guaranteed or successfully. ';
+ const contract='Return exactly one propose_design function call. Supply only the fields allowed by its schema. For a finish-only request, use update edits with exact component aliases and finish IDs; omit unrelated dimensions and fields. For an advisory or clarification use the matching field, empty edits and empty explanation. No markdown, other tools or claimed application. Leave unused fields out completely rather than sending null or empty values. Send at most twelve ordinary edits, one per component. For finish-only requests on the current room, send up to thirty-two unique existing-component update edits, each patch containing only finish; preserve every other field. No layoutCandidate with this extended finish-only allowance. If more than thirty-two finishes or more than twelve ordinary changes are needed, explicitly describe the scope of a partial proposal rather than claiming completion. The explanation is one short paragraph of design intent in words only: no digits, line breaks, prices or currency, and never the words applied, installed, approved, guaranteed or successfully. ';
  return {messages:[{role:'system',content:contract+m[0].content},{role:'user',content:m[1].content}],tools:[describedTool(t)],tool_choice:'required',parallel_tool_calls:false,max_tokens:GPT_MAX_OUTPUT_TOKENS,temperature:0.2,stream:false};
 }
 // Cloudflare GPT-OSS messages uses Chat Completions. Accept only one

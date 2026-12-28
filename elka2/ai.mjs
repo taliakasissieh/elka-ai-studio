@@ -902,13 +902,31 @@ function validateConceptDrawerOperation(original,candidate,selected){
  * change and no edit is committed if later validation fails. Review is always
  * mandatory, including additions, removals and decreasing prices.
  */
+// A coordinated room palette may affect more than twelve cabinets. The
+// exception is purely finish-only: unique existing targets and no geometry,
+// room, hardware, storage, add/remove or full-layout operations. The ordinary
+// validator still resolves every target, validates every finish, preserves
+// protected components, recalculates estimates and requires explicit approval.
+export const MAX_FINISH_ONLY_EDITS=32;
+export function allowsExtendedFinishOnly(edits){
+  if(!Array.isArray(edits)||edits.length<=12||edits.length>MAX_FINISH_ONLY_EDITS)return false;
+  const seen=new Set();
+  try{
+    for(const edit of edits){
+      shape(edit,['op','id','patch']);shape(edit.patch,['finish']);
+      if(edit.op!=='update'||!id(edit.id)||seen.has(edit.id)||typeof edit.patch.finish!=='string')return false;
+      seen.add(edit.id);
+    }
+    return true;
+  }catch{return false;}
+}
 function validateProposalInternal(project, proposal, preparedCandidates){
   checkProject(project);
   shape(proposal,['version','projectId','baseRevision','edits','explanation'],['layout']);
   if(proposal.version!==1||!id(proposal.projectId)||proposal.projectId!==project.id)fail('wrong project or protocol version');
   const baseRevision=projectRevision(project);
   if(typeof proposal.baseRevision!=='string'||proposal.baseRevision!==baseRevision)fail('stale project');
-  if(!Array.isArray(proposal.edits)||proposal.edits.length<1||proposal.edits.length>(own(proposal,'layout')?80:12)||
+  if(!Array.isArray(proposal.edits)||proposal.edits.length<1||(own(proposal,'layout')?proposal.edits.length>80:proposal.edits.length>12&&!allowsExtendedFinishOnly(proposal.edits))||
     Reflect.ownKeys(proposal.edits).length!==proposal.edits.length+1||
     Array.from({length:proposal.edits.length},(_,i)=>i).some(i=>!own(proposal.edits,i)||!('value' in Object.getOwnPropertyDescriptor(proposal.edits,i))))fail('invalid edit count');
   let selected=null;
