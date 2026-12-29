@@ -1047,6 +1047,60 @@ function cameraFor(project,aspect,az,el,view,options={}){
     }
    }
   }
+  // Non-island parallel or U-shaped working runs: the generic room orbit can
+  // stand behind a tall cabinet and show its back instead of the kitchen.
+  // Select a clear aisle viewpoint and level lens by visible working faces,
+  // actual orientation diversity, field of view and foreground occlusion.
+  if(project.kind==='kitchen'&&options.kitchenComposition!==false&&aspect>=1.22&&!notch&&furniture.length<=48&&!options.inspectId&&!Object.values(options.operations||{}).some(o=>o?.door>0||o?.drawer>0)&&!furniture.some(o=>o.p.type==='island')){
+   const bank=furniture.filter(o=>frontTypes.has(o.p.type)),rotations=[...new Set(bank.map(o=>o.p.rotation))];
+   const opposing=rotations.some(a=>rotations.includes((a+180)%360));
+   if(opposing&&bank.length>=6){
+    const up=new THREE.Vector3(0,1,0),grid=q=>[.24,...Array.from({length:9},(_,i)=>q*(i+1)/10),q-.24],points=[];
+    const clearance=(x,z,o)=>Math.hypot(Math.max(o.lo.x-x,0,x-o.hi.x),Math.max(o.lo.z-z,0,z-o.hi.z));
+    const corners=o=>[o.lo.x,o.hi.x].flatMap(x=>[o.lo.y,o.hi.y].flatMap(y=>[o.lo.z,o.hi.z].map(z=>new THREE.Vector3(x,y,z))));
+    const work=new Set(['sink','hob-base','fridge','oven-tower']);
+    const samples=bank.map(o=>{const n=new THREE.Vector3(Math.sin(o.p.rotation*Math.PI/180),0,Math.cos(o.p.rotation*Math.PI/180)),mid=centerOf(o).addScaledVector(n,o.p.d/2000-.008),lo=mid.clone(),hi=mid.clone();lo.y=o.lo.y+(o.hi.y-o.lo.y)*.18;hi.y=o.lo.y+(o.hi.y-o.lo.y)*.82;return {o,n,mid,lo,hi};});
+    for(const x of grid(room.x))for(const z of grid(room.z)){
+     if(obstacles.some(o=>(o.lo.y<.35||eyeY>o.lo.y-.12&&eyeY<o.hi.y+.12)&&clearance(x,z,o)<.32))continue;
+     const pos=new THREE.Vector3(x,eyeY,z),seen=samples.filter(t=>{
+      const v=pos.clone().sub(t.mid);v.y=0;if(v.length()<.75||v.normalize().dot(t.n)<.22)return false;
+      return [t.mid,t.lo,t.hi].every(p=>!obstacles.some(o=>o!==t.o&&blocks(pos,p,o)));
+     });
+     if(seen.length<Math.max(4,Math.ceil(bank.length*.35)))continue;
+     const yaw0=Math.atan2(target.x-x,target.z-z),headings=[yaw0,...Array.from({length:16},(_,i)=>i*Math.PI/8)];
+     for(const yaw of headings){
+      const forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),right=new THREE.Vector3().crossVectors(forward,up).normalize();
+      const slope=p=>{const v=p.clone().sub(pos),depth=v.dot(forward);return depth>.20?[v.dot(right)/depth,v.y/depth,depth]:null;};
+      const inView=seen.map(t=>({t,p:[t.mid,t.lo,t.hi].map(slope)}));
+      // Keep a substantial close obstruction out of the composition, even
+      // when many distant fronts are technically visible behind the camera.
+      const near=obstacles.filter(o=>o.hi.y>1.3&&clearance(x,z,o)<1.05).map(o=>corners(o).map(slope).filter(Boolean));
+      for(const fov of [60,66,72,78]){
+       const half=Math.tan(THREE.MathUtils.degToRad(fov/2));
+       for(const cy of [-.28,-.12,0,.12].map(a=>a*half)){
+        const visible=inView.filter(s=>s.p.every(v=>v&&Math.abs(v[0])<half*aspect*.95&&Math.abs(v[1]-cy)<half*.95)),dirs=new Set(visible.map(v=>v.t.o.p.rotation));
+        if(visible.length<Math.max(4,Math.ceil(bank.length*.35))||dirs.size<2)continue;
+        const workCount=visible.filter(v=>work.has(v.t.o.p.type)).length;if(!workCount)continue;
+        let occ=0;
+        for(const vs of near){if(!vs.length||vs.every(v=>v[2]>1.2))continue;
+         const xs=vs.map(v=>v[0]/(half*aspect)),ys=vs.map(v=>(v[1]-cy)/half);
+         occ+=Math.max(0,clamp(Math.max(...xs),-1,1)-clamp(Math.min(...xs),-1,1))*Math.max(0,clamp(Math.max(...ys),-1,1)-clamp(Math.min(...ys),-1,1))*.25;
+        }
+        if(occ>.28)continue;
+        const score=visible.length/bank.length*9+dirs.size*1.15+workCount*.65-occ*12-fov*.062-Math.abs(cy/half+.08)*.7;
+        points.push({pos,forward,fov,shift:-cy/(2*half),score,fronts:visible.map(v=>v.t.o.p.id),dirs:[...dirs],occ,workCount});
+       }
+      }
+     }
+    }
+    const best=points.sort((a,b)=>b.score-a.score)[0];
+    if(best){
+     const {pos,forward,fov,shift,fronts,dirs,occ,workCount}=best,angle=Math.atan2(-forward.x,-forward.z),cam=new THREE.PerspectiveCamera(fov,aspect,.035,Math.max(30,room.length()*3));
+     cam.position.copy(pos);cam.lookAt(pos.clone().add(forward));cam.setViewOffset(aspect*1000,1000,0,shift*1000,aspect*1000,1000);
+     return {cam,angle,room,inside:true,kitchenComposition:{mode:'level-shifted-working-runs',bankFronts:fronts.length,totalBankFronts:bank.length,frontIds:fronts,orientations:dirs,foreground:occ,workZones:workCount,verticalShift:shift,view:{...cam.view}}};
+    }
+   }
+  }
   // Prioritize an immersive eye-level composition over a distant cutaway; the
   // separate Full model camera is available when all furniture must be framed.
   const measured=(project.room.features||[]).length>0;

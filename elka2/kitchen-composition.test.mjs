@@ -50,3 +50,30 @@ test('ineligible layouts, portrait, open components and non-room cameras preserv
  const noIsland={...p,pieces:p.pieces.filter(x=>x.type!=='island')};assert.deepEqual(photographicCameraPose(noIsland,dimensions[0]),photographicCameraPose(noIsland,{...dimensions[0],kitchenComposition:false}));
  const blocked=newProject('custom');blocked.room={w:1200,d:1200,h:2700,columns:[{id:'c1',x:0,z:0,w:1200,d:900}]};assert.deepEqual(photographicCameraPose(blocked,dimensions[0]),photographicCameraPose(blocked,{...dimensions[0],kitchenComposition:false}));
 });
+
+test('parallel and U-shaped kitchens choose a clear level working-run view instead of a near tall-cabinet back',()=>{
+ let cases=0;
+ for(const [w,d] of [[5000,4000],[6500,5000]])for(const style of ['warm','luxury','minimal']){
+  for(const o of planOptions({kind:'kitchen',w,d,h:2700,style,budget:12000}).filter(o=>['u-shape','galley'].includes(o.id))){
+   const p=o.project,original=JSON.stringify([p,estimate(p),bom(p)]);assert.deepEqual(validate(p),[]);
+   for(const opts of [{width:720,height:480},{width:1400,height:900}]){
+    const pose=photographicCameraPose(p,opts),group=pose.kitchenComposition;
+    assert.equal(group?.mode,'level-shifted-working-runs',o.id);assert.ok(pose.inside&&pose.position[1]===1.55);
+    assert.equal(photographicViewInfo(p,opts).actualView,'room');assert.deepEqual(photographicViewInfo(p,opts).kitchenComposition,group);
+    assert.ok(group.orientations.length>=2&&group.workZones>=1&&group.foreground<=.28);
+    assert.ok(group.bankFronts>=Math.ceil(group.totalBankFronts*.35));
+    assert.equal(new Set(group.frontIds).size,group.bankFronts);assert.ok(pose.fov>=60&&pose.fov<=78);
+    const cam=camera(pose,opts),dir=new THREE.Vector3();cam.getWorldDirection(dir);assert.ok(Math.abs(dir.y)<1e-10);
+    for(const piece of p.pieces){const b=ext(piece);if(b.y<350){const [cx,,cz]=pose.position.map(v=>v*1000);assert.ok(Math.hypot(Math.max(b.x-cx,0,cx-b.x-b.w),Math.max(b.z-cz,0,cz-b.z-b.d))>=320-1e-6);}
+     if(!group.frontIds.includes(piece.id))continue;
+     const rot=piece.rotation*Math.PI/180,nx=Math.sin(rot),nz=Math.cos(rot),x=b.x+b.w/2+nx*(piece.d/2-8),z=b.z+b.d/2+nz*(piece.d/2-8);
+     const lo=projectPoint(cam,[x,b.y+b.h*.18,z]),hi=projectPoint(cam,[x,b.y+b.h*.82,z]);
+     assert.ok(Math.abs(lo.x-hi.x)<1e-10&&Math.abs(lo.x)<.951&&Math.abs(lo.y)<.951&&Math.abs(hi.y)<.951);
+    }
+    cases++;
+   }
+   assert.equal(JSON.stringify([p,estimate(p),bom(p)]),original);
+  }
+ }
+ assert.equal(cases,22);
+});
